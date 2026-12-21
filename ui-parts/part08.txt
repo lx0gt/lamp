@@ -271,3 +271,5 @@ if (NATIVE){
     // a bigger window gets bigger covers, bigger words and a wider stage, instead of the same small picture in the middle
     "html.native .stage,html.native .top{max-width:calc(1440px*var(--fit,1))}html.native .app[data-view=words] .stage{max-width:calc(980px*var(--fit,1))}",
     "html.native .cv{width:min(34vh,calc(290px*var(--fit,1)))}html.native .flow{height:min(44vh,calc(360px*var(--fit,1)))}",
+    "html.native .meta{margin-top:calc(min(34vh,290px*var(--fit,1))*.3)}html.native .meta h1{font-size:calc(clamp(22px,2.5vw,32px)*var(--fit,1))}",
+    "html.native .ln{font-size:calc(var(--lsz)*var(--fit,1)*1px)}html.native .lyr{gap:calc(16px*var(--fit,1))}",

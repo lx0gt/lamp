@@ -8,8 +8,9 @@
 })();
 
 /* ---------- updates: lamp checks its own GitHub page, offers the new version, and says what changed ---------- */
-const LAMP_UPDATE = 53;
+const LAMP_UPDATE = 54;
 const LAMP_NEW = [
+  "On home, put the mouse on a row of covers and roll the wheel to move along the row. At the end of the row, the wheel scrolls the page again.",
   "The library and the queue now start level with the top buttons, in the corner the logo leaves when it steps aside, so there is no empty gap above them.",
   "Fixed: one press on the lamp now opens lamp settings. Before, the press was taken as dragging the window, and a double press shrank the window.",
   "The \u201cfrom YouTube Music\u201d line under the song is gone. The highlighter lyric style is readable now: dark words on the highlight (it clashed with the older marker style, so the new one is called highlighter, and the new handwriting one is called cursive).",

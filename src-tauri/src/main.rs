@@ -106,13 +106,40 @@ fn island_place(win: &tauri::WebviewWindow, bar_w: f64) {
     }
 }
 
+/// Move and resize the window in small steps, so it glides from one shape to the other instead of jumping.
+fn glide(win: &tauri::WebviewWindow, to_pos: tauri::PhysicalPosition<i32>, to_size: tauri::PhysicalSize<u32>) {
+    if let (Ok(p0), Ok(s0)) = (win.outer_position(), win.inner_size()) {
+        let steps = 18;
+        for i in 1..=steps {
+            let t = i as f64 / steps as f64;
+            let e = 1.0 - (1.0 - t).powi(3); // quick at first, settling gently
+            let w = (s0.width as f64 + (to_size.width as f64 - s0.width as f64) * e).round().max(1.0) as u32;
+            let h = (s0.height as f64 + (to_size.height as f64 - s0.height as f64) * e).round().max(1.0) as u32;
+            let x = (p0.x as f64 + (to_pos.x as f64 - p0.x as f64) * e).round() as i32;
+            let y = (p0.y as f64 + (to_pos.y as f64 - p0.y as f64) * e).round() as i32;
+            let _ = win.set_size(tauri::PhysicalSize::new(w, h));
+            let _ = win.set_position(tauri::PhysicalPosition::new(x, y));
+            std::thread::sleep(std::time::Duration::from_millis(15));
+        }
+    }
+    let _ = win.set_size(to_size);
+    let _ = win.set_position(to_pos);
+}
+
 /// Island mode: turn lamp's window into a small borderless bar at the top of the screen, or back into the normal window.
+/// The window glides between the two shapes.
 #[tauri::command]
-fn island(app: tauri::AppHandle, on: bool, top: bool, w: f64, h: f64) {
+async fn island(app: tauri::AppHandle, on: bool, top: bool, w: f64, h: f64) {
     if let Some(win) = app.get_webview_window("main") {
         let (bar_w, bar_h) = (w.clamp(240.0, 1600.0), h.clamp(90.0, 600.0));
         if on {
             let was_max = win.is_maximized().unwrap_or(false);
+            let mut whole: Option<(tauri::PhysicalPosition<i32>, tauri::PhysicalSize<u32>)> = None;
+            if was_max {
+                if let (Ok(p), Ok(s)) = (win.outer_position(), win.inner_size()) {
+                    whole = Some((p, s));
+                }
+            }
             if let Ok(mut before) = BEFORE_ISLAND.lock() {
                 if before.is_none() {
                     if was_max {
@@ -129,6 +156,21 @@ fn island(app: tauri::AppHandle, on: bool, top: bool, w: f64, h: f64) {
             let _ = win.set_shadow(false);
             let _ = win.set_resizable(false);
             let _ = win.set_min_size(None::<tauri::LogicalSize<f64>>);
+            // a window that filled the screen starts its glide from the whole screen, not from its smaller restored size
+            if let Some((p, s)) = whole {
+                let _ = win.set_size(s);
+                let _ = win.set_position(p);
+            }
+            let target = win.current_monitor().ok().flatten().map(|m| {
+                let scale = m.scale_factor();
+                let size = tauri::PhysicalSize::new((bar_w * scale).round() as u32, (bar_h * scale).round() as u32);
+                let x = m.position().x as f64 + (m.size().width as f64 - bar_w * scale) / 2.0;
+                let y = m.position().y as f64 + 6.0 * scale;
+                (tauri::PhysicalPosition::new(x as i32, y as i32), size)
+            });
+            if let Some((p, s)) = target {
+                glide(&win, p, s);
+            }
             let _ = win.set_size(tauri::LogicalSize::new(bar_w, bar_h));
             island_place(&win, bar_w);
             let _ = win.set_always_on_top(top);
@@ -136,16 +178,20 @@ fn island(app: tauri::AppHandle, on: bool, top: bool, w: f64, h: f64) {
             let _ = win.set_always_on_top(false);
             // lamp draws its own top bar and window buttons, so Windows' grey title bar stays off
             let _ = win.set_decorations(false);
-            let _ = win.set_shadow(true);
-            let _ = win.set_resizable(true);
-            let _ = win.set_min_size(Some(tauri::LogicalSize::new(900.0_f64, 600.0_f64)));
             let before = BEFORE_ISLAND.lock().ok().and_then(|mut b| b.take());
             match before {
                 Some((p, s, was_max)) => {
-                    let _ = win.set_size(s);
-                    let _ = win.set_position(p);
                     if was_max {
+                        // glide out to the whole screen, then let Windows maximise it properly
+                        let screen = win.current_monitor().ok().flatten().map(|m| (*m.position(), *m.size()));
+                        if let Some((mp, ms)) = screen {
+                            glide(&win, mp, ms);
+                        }
+                        let _ = win.set_size(s);
+                        let _ = win.set_position(p);
                         let _ = win.maximize();
+                    } else {
+                        glide(&win, p, s);
                     }
                 }
                 None => {
@@ -153,6 +199,9 @@ fn island(app: tauri::AppHandle, on: bool, top: bool, w: f64, h: f64) {
                     let _ = win.center();
                 }
             }
+            let _ = win.set_shadow(true);
+            let _ = win.set_resizable(true);
+            let _ = win.set_min_size(Some(tauri::LogicalSize::new(900.0_f64, 600.0_f64)));
         }
         let _ = win.set_focus();
     }

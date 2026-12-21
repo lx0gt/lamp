@@ -1,9 +1,9 @@
 {
-  "update": 60,
+  "update": 61,
   "notes": [
-    "No more ring round a button after a key press, on the island or the player bar.",
+    "The island and the full window now glide into each other in one smooth move.",
+    "No more ring round a button after a key press.",
     "Fixed: when a song ended by itself, the video could restart over and over.",
-    "YouTube's title and pause button no longer appear on the music video.",
     "Fixed: skipping songs quickly could reset the queue and start a different song."
   ]
 }

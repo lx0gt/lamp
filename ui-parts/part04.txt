@@ -258,7 +258,7 @@ if (NATIVE){
   yb.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M10 8.500v7l6-3.500z" fill="currentColor"/></svg><span class="t">library</span>';
   $("queueBtn").before(yb);
   const yp = document.createElement("aside"); yp.className = "panel left"; yp.id = "ytmPanel"; yp.hidden = true; yp.setAttribute("aria-label", "Your YouTube Music");
-  yp.innerHTML = '<h2>your YouTube Music</h2><input class="qsearch" id="ytmSearch" type="search" placeholder="search songs, artists, albums" aria-label="Search YouTube Music"><div class="btnrow"><button class="pbtn" id="ytmLiked">liked songs</button><button class="pbtn" id="ytmLists">playlists</button><button class="pbtn" id="ytmHome">for you</button><button class="pbtn" id="ytmSite" title="Open the full YouTube Music page, for anything lamp does not show yet">full site</button></div><div class="row" style="gap:8px;min-height:30px"><button class="pbtn" id="ytmBack" hidden title="Back to the list before">\u2039 back</button><b id="ytmCrumb" style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px"></b><button class="pbtn" id="ytmAll" hidden title="Play this whole list from the top">play all</button></div><p class="hint" id="ytmMsg">search above, or open your liked songs or playlists.</p><ul class="qlist" id="ytmRes"></ul><div class="btnrow"><button class="pbtn" id="ytmFix" title="Restart the hidden YouTube Music page if it gets stuck">restart YouTube Music</button><button class="pbtn" id="ytmStatBtn" title="Shows what lamp knows about YouTube Music right now, to send when something is wrong">status</button></div><p class="hint" id="ytmStat" hidden></p><p class="hint" style="opacity:.55">lamp update 6 \u00b7 press / to search</p>';
+  yp.innerHTML = '<h2>your YouTube Music</h2><input class="qsearch" id="ytmSearch" type="search" placeholder="search songs, artists, albums" aria-label="Search YouTube Music"><div class="btnrow"><button class="pbtn" id="ytmLiked">liked songs</button><button class="pbtn" id="ytmLists">playlists</button><button class="pbtn" id="ytmHome">for you</button><button class="pbtn" id="ytmSite" title="Open the full YouTube Music page, for anything lamp does not show yet">full site</button></div><div class="row" style="gap:8px;min-height:30px"><button class="pbtn" id="ytmBack" hidden title="Back to the list before">\u2039 back</button><b id="ytmCrumb" style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px"></b><button class="pbtn" id="ytmAll" hidden title="Play this whole list from the top">play all</button></div><p class="hint" id="ytmMsg">search above, or open your liked songs or playlists.</p><ul class="qlist" id="ytmRes"></ul><div class="btnrow"><button class="pbtn" id="ytmFix" title="Restart the hidden YouTube Music page if it gets stuck">restart YouTube Music</button><button class="pbtn" id="ytmStatBtn" title="Shows what lamp knows about YouTube Music right now, to send when something is wrong">status</button></div><p class="hint" id="ytmStat" hidden></p><p class="hint" style="opacity:.55">lamp update 7 \u00b7 press / to search</p>';
   document.body.appendChild(yp);
   PANELS.push(["ytmPanel", "ytmBtn"]);
   yb.onclick = () => {
@@ -274,7 +274,7 @@ if (NATIVE){
   $("ytmFix").onclick = () => { ytmSend("retap").catch(() => {}); ytmSend("reload").catch(() => {}); ytmSynced = false; toast("restarting YouTube Music. give it a few seconds, then pick a song."); };
   $("ytmStatBtn").onclick = () => {
     const el = $("ytmStat"), g = ytmDiag || {}, age = ytmStateAt ? Math.round((Date.now() - ytmStateAt)/1000) + "s ago" : "never";
-    const txt = "lamp update 6 | last word from YouTube Music: " + age + " | signed in: " + ytmSigned + " | song: " + (linkData ? "yes" : "no") + " playing: " + linkLive + " pos: " + Math.round(linkData ? linkData.pos : 0)
+    const txt = "lamp update " + LAMP_UPDATE + " | last word from YouTube Music: " + age + " | signed in: " + ytmSigned + " | song: " + (linkData ? "yes" : "no") + " playing: " + linkLive + " pos: " + Math.round(linkData ? linkData.pos : 0)
       + " | queue: " + ytmKeys.length + " at " + ytmSel + " | sound engine: " + g.ctx + " taps: " + g.taps + " noTap: " + g.noTap + " | video paused: " + g.paused + " muted: " + g.muted + " vol: " + g.vol + " player vol: " + g.pvol + " ready: " + g.rs
       + " | blocked: " + g.blocked + " | window: " + g.vis + " | page: " + g.path + " | last error: " + (g.err || "-") + " | rebuilds: " + ytmRebuilds + " | levels: " + (ytmLevelsAt ? Math.round((Date.now() - ytmLevelsAt)/100)/10 + "s ago, " + ytmLevelsN + " in all" : "never") + " | background: " + bgMode();
     el.textContent = txt; el.hidden = false;
@@ -289,32 +289,3 @@ if (NATIVE){
   // a heart for the song that is playing, and shuffle and repeat that act on YouTube Music's own queue
   const hb = document.createElement("button"); hb.className = "ib tog"; hb.id = "likeBtn"; hb.title = "Like this song in YouTube Music"; hb.setAttribute("aria-pressed", "false"); hb.hidden = true;
   hb.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 20.500s-7.500-4.600-7.500-10.200A4.300 4.300 0 0 1 12 7.600a4.300 4.300 0 0 1 7.500 2.700c0 5.600-7.500 10.200-7.500 10.200z"/></svg>';
-  $("lyrBtn").before(hb);
-  hb.onclick = () => { if (!(cur() && cur().kind === "link")) return; ytmLiked = !ytmLiked; ytmHeart(); ytmSend("like").catch(() => {}); toast(ytmLiked ? "added to your liked songs." : "taken out of your liked songs."); if (hb.animate) hb.animate([{transform:"scale(1)"},{transform:"scale(1.35)"},{transform:"scale(1)"}], {duration:420, easing:"cubic-bezier(.22,1,.36,1)"}); };
-  const shuf0 = $("shufBtn").onclick, rep0 = $("repBtn").onclick;
-  $("shufBtn").onclick = e => { if (cur() && cur().kind === "link"){ ytmSend("shuffle").catch(() => {}); toast("shuffled what comes next."); } else shuf0.call(e.currentTarget, e); };
-  $("repBtn").onclick = e => { if (cur() && cur().kind === "link") ytmSend("repeat").catch(() => {}); else rep0.call(e.currentTarget, e); };
-  ytmLabel();
-  NATIVE.event.listen("ytm-levels", e => {
-    const a = e.payload; if (!Array.isArray(a)) return;
-    for (let i = 0; i < a.length && i < 512; i++) ytmFreq[i] = a[i];
-    ytmLevelsAt = Date.now(); ytmLevelsN++;
-  });
-  NATIVE.event.listen("ytm-state", e => { try { ytmState(e.payload || {}); } catch(err){ console.error(err); } });
-  NATIVE.event.listen("ytm-list", e => { try { ytmShowList(e.payload); } catch(err){ console.error(err); } });
-  // the lamp reads its sound levels through one meter: YouTube Music's while a linked song plays, lamp's own otherwise
-  setInterval(() => { if (analyser !== fakeAn){ if (analyser) realAn = analyser; analyser = fakeAn; } if (!freq) freq = new Uint8Array(512); }, 300);
-  vol.addEventListener("input", () => { if (cur() && cur().kind === "link") ytmSend("volume", vol.value/100).catch(() => {}); });
-  setTimeout(() => { if (!linkData) toast(ytmSigned === false ? "press sign in to YouTube Music to get started." : "press library to pick something to play."); }, 7000);
-}
-
-/* ---------- backgrounds: nineteen rooms for the music, picked like the cover styles ----------
-   Each one is plain CSS painted from the cover (--cv) and its three colours, so it changes with every song.
-   A few of them breathe with the beat through --b. */
-const BG_STYLES = [
-  {id:"blur", note:"the cover, melted"}, {id:"aurora", note:"three colours drifting"}, {id:"mesh", note:"a slow colour wheel"},
-  {id:"spot", note:"one light from above"}, {id:"black", note:"lights off"}, {id:"zoom", note:"the cover, up close"},
-  {id:"mirror", note:"a wall of covers"}, {id:"grain", note:"film grain"}, {id:"stripes", note:"sliding bands"},
-  {id:"grid", note:"night drive"}, {id:"stars", note:"a clear sky"}, {id:"waves", note:"ripples on the beat"},
-  {id:"rings", note:"rings on the beat"}, {id:"dusk", note:"evening fade"}, {id:"halo", note:"a glow behind the cover"},
-  {id:"glass", note:"bright frosted glass"}, {id:"dots", note:"printed in dots"}, {id:"scan", note:"old screen lines"}, {id:"noir", note:"black and white"}

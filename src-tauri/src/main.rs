@@ -3,7 +3,7 @@
 // kept hidden most of the time. bridge.js runs inside the YouTube Music window and tells lamp what is playing.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use tauri::{Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri::{Emitter, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
 const BRIDGE: &str = include_str!("../bridge.js");
 // The same flags as the main window in tauri.conf.json: both windows share one browser engine, so they must match.
@@ -35,6 +35,45 @@ fn ytm_cmd(app: tauri::AppHandle, cmd: String, value: Option<f64>, text: Option<
     }
 }
 
+/// Download the installer for one of lamp's own builds from its GitHub releases, run it, and close lamp so it can
+/// be replaced. Only ever fetches from this app's own release page; the page tells us nothing but the build number.
+#[tauri::command]
+fn update_install(app: tauri::AppHandle, build: u32) {
+    std::thread::spawn(move || {
+        let url = format!(
+            "https://github.com/lx0gt/lamp/releases/download/build-{}/midnite-lamp-setup.exe",
+            build
+        );
+        let path = std::env::temp_dir().join(format!("midnite-lamp-setup-{}.exe", build));
+        let _ = app.emit("update-state", "downloading");
+        // curl ships with Windows 10 and 11
+        let mut cmd = std::process::Command::new("curl.exe");
+        cmd.args(["-L", "--fail", "--silent", "--show-error", "-o"]).arg(&path).arg(&url);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x0800_0000); // no console window
+        }
+        let ok = cmd.status().map(|s| s.success()).unwrap_or(false);
+        let big = std::fs::metadata(&path).map(|m| m.len() > 500_000).unwrap_or(false);
+        if !ok || !big {
+            let _ = app.emit("update-state", "failed");
+            return;
+        }
+        let _ = app.emit("update-state", "installing");
+        // /P: install without questions, /R: open lamp again when done
+        match std::process::Command::new(&path).args(["/P", "/R"]).spawn() {
+            Ok(_) => {
+                std::thread::sleep(std::time::Duration::from_millis(700));
+                app.exit(0);
+            }
+            Err(_) => {
+                let _ = app.emit("update-state", "failed");
+            }
+        }
+    });
+}
+
 fn main() {
     tauri::Builder::default()
         .setup(|app| {
@@ -60,7 +99,7 @@ fn main() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![ytm_show, ytm_cmd])
+        .invoke_handler(tauri::generate_handler![ytm_show, ytm_cmd, update_install])
         .run(tauri::generate_context!())
         .expect("error while running midnite lamp");
 }

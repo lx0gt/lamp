@@ -1,3 +1,32 @@
+  $("lyrBtn").before(hb);
+  hb.onclick = () => { if (!(cur() && cur().kind === "link")) return; ytmLiked = !ytmLiked; ytmHeart(); ytmSend("like").catch(() => {}); toast(ytmLiked ? "added to your liked songs." : "taken out of your liked songs."); if (hb.animate) hb.animate([{transform:"scale(1)"},{transform:"scale(1.35)"},{transform:"scale(1)"}], {duration:420, easing:"cubic-bezier(.22,1,.36,1)"}); };
+  const shuf0 = $("shufBtn").onclick, rep0 = $("repBtn").onclick;
+  $("shufBtn").onclick = e => { if (cur() && cur().kind === "link"){ ytmSend("shuffle").catch(() => {}); toast("shuffled what comes next."); } else shuf0.call(e.currentTarget, e); };
+  $("repBtn").onclick = e => { if (cur() && cur().kind === "link") ytmSend("repeat").catch(() => {}); else rep0.call(e.currentTarget, e); };
+  ytmLabel();
+  NATIVE.event.listen("ytm-levels", e => {
+    const a = e.payload; if (!Array.isArray(a)) return;
+    for (let i = 0; i < a.length && i < 512; i++) ytmFreq[i] = a[i];
+    ytmLevelsAt = Date.now(); ytmLevelsN++;
+  });
+  NATIVE.event.listen("ytm-state", e => { try { ytmState(e.payload || {}); } catch(err){ console.error(err); } });
+  NATIVE.event.listen("ytm-list", e => { try { ytmShowList(e.payload); } catch(err){ console.error(err); } });
+  // the lamp reads its sound levels through one meter: YouTube Music's while a linked song plays, lamp's own otherwise
+  setInterval(() => { if (analyser !== fakeAn){ if (analyser) realAn = analyser; analyser = fakeAn; } if (!freq) freq = new Uint8Array(512); }, 300);
+  vol.addEventListener("input", () => { if (cur() && cur().kind === "link") ytmSend("volume", vol.value/100).catch(() => {}); });
+  setTimeout(() => { if (!linkData) toast(ytmSigned === false ? "press sign in to YouTube Music to get started." : "press library to pick something to play."); }, 7000);
+}
+
+/* ---------- backgrounds: nineteen rooms for the music, picked like the cover styles ----------
+   Each one is plain CSS painted from the cover (--cv) and its three colours, so it changes with every song.
+   A few of them breathe with the beat through --b. */
+const BG_STYLES = [
+  {id:"blur", note:"the cover, melted"}, {id:"aurora", note:"three colours drifting"}, {id:"mesh", note:"a slow colour wheel"},
+  {id:"spot", note:"one light from above"}, {id:"black", note:"lights off"}, {id:"zoom", note:"the cover, up close"},
+  {id:"mirror", note:"a wall of covers"}, {id:"grain", note:"film grain"}, {id:"stripes", note:"sliding bands"},
+  {id:"grid", note:"night drive"}, {id:"stars", note:"a clear sky"}, {id:"waves", note:"ripples on the beat"},
+  {id:"rings", note:"rings on the beat"}, {id:"dusk", note:"evening fade"}, {id:"halo", note:"a glow behind the cover"},
+  {id:"glass", note:"bright frosted glass"}, {id:"dots", note:"printed in dots"}, {id:"scan", note:"old screen lines"}, {id:"noir", note:"black and white"}
 ];
 const BG_CSS = `
 .bgx{position:absolute;inset:0;overflow:hidden;pointer-events:none;background:#07070b;--bl:70px;--A:var(--accent,#ff5fb8);--B:var(--accent2,#5ee7ff);--C:var(--accent3,#9b6bff)}
@@ -78,6 +107,74 @@ function setBg(id){ S.bg = id; save(); applyBg(); const b = BG_STYLES.find(x => 
     if (m === "spot" || m === "grid" || m === "waves" || m === "rings" || m === "halo"){ const b = Math.round(pulse*40)/40; if (b !== lastB){ lastB = b; el.style.setProperty("--b", b); } }
   })();
 })();
+
+/* ---------- updates: lamp checks its own GitHub page, offers the new version, and says what changed ---------- */
+const LAMP_UPDATE = 7;
+const LAMP_NEW = [
+  "lamp now tells you when there is a new version. An update button appears up here; press it and lamp downloads it, installs it and opens again.",
+  "After every update, this card shows what changed.",
+  "The lights follow the music at any volume, and lamp's volume slider really controls YouTube Music.",
+  "19 backgrounds to pick from, in the styles panel under \u201cthe background\u201d.",
+  "A heart, shuffle and repeat that act on your real YouTube Music queue, and a mixer that shapes its sound.",
+  "A library with search, liked songs and playlists, a back button and play all."
+];
+function lampNews(title, lines, foot){
+  const old = $("newsCard"); if (old) old.remove();
+  const w = document.createElement("div"); w.id = "newsCard";
+  w.style.cssText = "position:fixed;inset:0;z-index:200;display:grid;place-items:center;background:rgba(4,4,8,.55);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);padding:24px;animation:inFade .5s both";
+  const c = document.createElement("div");
+  c.style.cssText = "width:min(480px,100%);max-height:80vh;overflow:auto;border-radius:24px;padding:26px 28px 22px;background:rgba(30,30,38,.9);border:1px solid rgba(255,255,255,.14);box-shadow:0 30px 90px -20px rgba(0,0,0,.85),0 0 60px -20px var(--accent)";
+  const h = document.createElement("h2"); h.textContent = title; h.style.cssText = "margin:0 0 14px;font-size:22px";
+  const ul = document.createElement("ul"); ul.style.cssText = "margin:0 0 18px;padding-left:20px;display:grid;gap:9px;line-height:1.45;font-size:14px";
+  lines.forEach(t => { const li = document.createElement("li"); li.textContent = String(t).slice(0, 300); ul.appendChild(li); });
+  const row = document.createElement("div"); row.style.cssText = "display:flex;justify-content:space-between;align-items:center;gap:12px";
+  const sm = document.createElement("span"); sm.textContent = foot || ""; sm.style.cssText = "font-size:12px;opacity:.55";
+  const ok = document.createElement("button"); ok.className = "pbtn"; ok.textContent = "nice"; ok.style.cssText = "padding:0 22px;height:36px";
+  ok.onclick = () => w.remove(); w.addEventListener("click", e => { if (e.target === w) w.remove(); });
+  row.append(sm, ok); c.append(h, ul, row); w.appendChild(c); document.body.appendChild(w); ok.focus();
+}
+if (NATIVE){
+  const REPO = "lx0gt/lamp";
+  let upd = null, updBusy = false;
+  const ub = document.createElement("button"); ub.className = "tbtn lit"; ub.id = "updBtn"; ub.hidden = true;
+  ub.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg><span class="t">update</span>';
+  ub.style.cssText = "border-color:var(--accent);box-shadow:0 0 18px -4px var(--accent)";
+  const anchor = $("ytmBtn") || $("queueBtn"); anchor.before(ub);
+  const label = t => { ub.querySelector(".t").textContent = t; };
+  async function checkUpdate(){
+    if (updBusy) return;
+    try {
+      const j = async u => { const r = await fetch(u, { cache: "no-store" }); if (!r.ok) throw new Error(r.status); return r.json(); };
+      const commits = await j("https://api.github.com/repos/" + REPO + "/commits?path=whatsnew.json&per_page=1");
+      const sha = commits && commits[0] && commits[0].sha; if (!/^[0-9a-f]{40}$/.test(sha || "")) return;
+      const news = await j("https://raw.githubusercontent.com/" + REPO + "/" + sha + "/whatsnew.json");
+      if (!news || !(+news.update > LAMP_UPDATE)){ upd = null; ub.hidden = true; return; }
+      // only offer it once the installer for exactly that version has finished building
+      const rels = await j("https://api.github.com/repos/" + REPO + "/releases?per_page=12");
+      const rel = Array.isArray(rels) && rels.find(r => r && typeof r.body === "string" && r.body.includes(sha) && /^build-\d+$/.test(r.tag_name || ""));
+      if (!rel){ upd = null; ub.hidden = true; return; }
+      upd = { build: +rel.tag_name.slice(6), update: +news.update, notes: Array.isArray(news.notes) ? news.notes.slice(0, 12).map(String) : [] };
+      ub.hidden = false; label("update"); ub.title = "lamp update " + upd.update + " is ready. Press to install it.";
+    } catch(e){}
+  }
+  ub.onclick = () => {
+    if (!upd || updBusy) return;
+    updBusy = true; label("downloading\u2026");
+    NATIVE.core.invoke("update_install", { build: upd.build }).catch(e => { updBusy = false; label("update"); toast("couldn't start the update: " + String(e && e.message || e).slice(0,100)); });
+  };
+  NATIVE.event.listen("update-state", e => {
+    const s = String(e.payload || "");
+    if (s === "installing"){ label("installing\u2026"); toast("installing the update. lamp closes and opens again by itself."); }
+    else if (s === "failed"){ updBusy = false; label("update"); toast("the update didn't download. check your internet and press update again."); }
+  });
+  setTimeout(checkUpdate, 6000); setInterval(checkUpdate, 20*60*1000);
+  // after an update (or a first install), say what's new once
+  let seen = 0; try { seen = +localStorage.getItem("midnite.lamp.seenUpdate") || 0; } catch(e){}
+  if (seen !== LAMP_UPDATE){
+    try { localStorage.setItem("midnite.lamp.seenUpdate", String(LAMP_UPDATE)); } catch(e){}
+    setTimeout(() => lampNews(seen ? "lamp is updated" : "welcome to lamp", LAMP_NEW, "lamp update " + LAMP_UPDATE), 3600);
+  }
+}
 
 /* ---------- desktop app: float over the desktop ---------- */
 const OV = {frame:false, transparent:true, alwaysOnTop:true, hasShadow:false, resizable:false, dragHeight:0};

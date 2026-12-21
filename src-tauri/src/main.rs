@@ -134,7 +134,8 @@ fn island(app: tauri::AppHandle, on: bool, top: bool, w: f64, h: f64) {
             let _ = win.set_always_on_top(top);
         } else {
             let _ = win.set_always_on_top(false);
-            let _ = win.set_decorations(true);
+            // lamp draws its own top bar and window buttons, so Windows' grey title bar stays off
+            let _ = win.set_decorations(false);
             let _ = win.set_shadow(true);
             let _ = win.set_resizable(true);
             let _ = win.set_min_size(Some(tauri::LogicalSize::new(900.0_f64, 600.0_f64)));
@@ -223,6 +224,27 @@ fn island_untuck(app: tauri::AppHandle, w: f64, h: f64, top: bool) {
 fn island_top(app: tauri::AppHandle, top: bool) {
     if let Some(win) = app.get_webview_window("main") {
         let _ = win.set_always_on_top(top);
+    }
+}
+
+/// lamp's own window buttons: minimise, maximise or restore, close.
+#[tauri::command]
+fn win_ctl(app: tauri::AppHandle, action: String) {
+    if let Some(win) = app.get_webview_window("main") {
+        match action.as_str() {
+            "min" => {
+                let _ = win.minimize();
+            }
+            "max" => {
+                if win.is_maximized().unwrap_or(false) {
+                    let _ = win.unmaximize();
+                } else {
+                    let _ = win.maximize();
+                }
+            }
+            "close" => app.exit(0),
+            _ => {}
+        }
     }
 }
 
@@ -395,7 +417,7 @@ fn main() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![ytm_show, ytm_cmd, update_install, island, island_size, island_home, island_top, island_tuck, island_untuck, win_drag, ytm_restart, discord_set, discord_off])
+        .invoke_handler(tauri::generate_handler![ytm_show, ytm_cmd, update_install, island, island_size, island_home, island_top, island_tuck, island_untuck, win_drag, win_ctl, ytm_restart, discord_set, discord_off])
         .run(tauri::generate_context!())
         .expect("error while running midnite lamp");
 }

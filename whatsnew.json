@@ -1,9 +1,9 @@
 {
-  "update": 41,
+  "update": 42,
   "notes": [
+    "lamp fits every window shape: very wide, normal, square, tall and small.",
     "Press the lamp logo for settings; the lamp button in the top bar is gone.",
-    "The music video no longer shows its own subtitles.",
-    "lamp by midnite sits in the far left corner and glides beside the library.",
-    "Quiet mode: leave the mouse still and only the covers and the words stay."
+    "Quiet mode: leave the mouse still and only the covers and the words stay.",
+    "Home is lamp's own now, with a refresh button."
   ]
 }

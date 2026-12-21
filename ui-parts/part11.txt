@@ -1,3 +1,6 @@
+html.mv-on[data-mv=blur] #mvLayer{filter:blur(30px) saturate(1.5) brightness(.72);scale:1.12}
+html.mv-on[data-mv=blur] #wall,html.mv-on[data-mv=blur] #bgx{opacity:0!important}
+html.mv-on[data-mv=strip] #mvLayer{filter:brightness(.62) saturate(1.2);-webkit-mask-image:linear-gradient(transparent,#000 22%,#000 78%,transparent);mask-image:linear-gradient(transparent,#000 22%,#000 78%,transparent)}
 html[data-mv=split] #mvLayer{z-index:1;border-radius:26px;box-shadow:0 30px 80px -30px rgba(0,0,0,.9)}
 html.mv-on[data-mv=split] #mvLayer{filter:brightness(.74)}
 html.mv-on[data-mv=split] #mvLayer::after{opacity:1;background:linear-gradient(transparent 45%,rgba(8,8,12,.85))}

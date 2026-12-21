@@ -1,9 +1,9 @@
 {
-  "update": 63,
+  "update": 64,
   "notes": [
+    "Opening the library or queue is one smooth move, and the island folds down and opens out smoothly.",
     "Tidied for sharing: long song names, the version line, a shorter what's-new card and a first-time welcome.",
     "The update button shows up sooner after a new update is ready.",
-    "The island and the full window glide into each other in one smooth move.",
     "Fixed: when a song ended by itself, the video could restart over and over."
   ]
 }

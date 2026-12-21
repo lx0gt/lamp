@@ -1,9 +1,3 @@
-  const shuf0 = $("shufBtn").onclick, rep0 = $("repBtn").onclick;
-  $("shufBtn").onclick = e => { if (cur() && cur().kind === "link"){ ytmSend("shuffle").catch(() => {}); toast("shuffled what comes next."); } else shuf0.call(e.currentTarget, e); };
-  $("repBtn").onclick = e => { if (cur() && cur().kind === "link") ytmSend("repeat").catch(() => {}); else rep0.call(e.currentTarget, e); };
-  ytmLabel();
-  NATIVE.event.listen("ytm-levels", e => {
-    const a = e.payload; if (!Array.isArray(a)) return;
     for (let i = 0; i < a.length && i < 512; i++) ytmFreq[i] = a[i];
     ytmLevelsAt = Date.now(); ytmLevelsN++;
   });
@@ -120,8 +114,9 @@ function setBg(id){ S.bg = id; save(); applyBg(); const b = BG_STYLES.find(x => 
 })();
 
 /* ---------- updates: lamp checks its own GitHub page, offers the new version, and says what changed ---------- */
-const LAMP_UPDATE = 16;
+const LAMP_UPDATE = 17;
 const LAMP_NEW = [
+  "The island's words now use the lyric style you picked in the big window: same typeface, weight, slant and spacing. Change the style there and the island follows.",
   "The view switch in the top bar now says what each view is: both, lyrics, cover. The old small-player view is gone, because the island does that job.",
   "Vinyl now shows the songs before and after as smaller records beside the one that is spinning. Click one to jump to it.",
   "Discord: lamp can show the song you are playing on your Discord profile. Switch it on in the lamp settings panel (the lamp button, top right), under Discord. It has an off switch, and nothing shows while the music is paused.",
@@ -228,7 +223,7 @@ html.native #toast{font-family:var(--f-hand);font-size:16px}
 html.native #newsCard ul{font-size:16.500px!important}
 html.native #isl{font-family:var(--f-hand)}
 html.native #islT{font-size:21px;font-weight:400} html.native #islA{font-size:15.500px} html.native #islBar{font-size:13px}
-html.native #islR p{font-family:var(--f-display);font-size:13.500px;transform-origin:0 50%} html.native #islR p.on{font-size:16px;font-weight:700}
+html.native #islR p{font-family:var(--il-font,var(--f-display));font-style:var(--il-style,normal);text-transform:var(--il-case,none);letter-spacing:var(--il-space,0);font-weight:var(--il-weight,400);font-size:calc(13.500px*var(--il-scale,1));transform-origin:0 50%} html.native #islR p.on{font-size:calc(16px*var(--il-scale,1));font-weight:var(--il-weight,700)}
 html.native #islSet .k{font-family:var(--f-hand);font-size:14px;text-transform:none;letter-spacing:0;font-weight:400;width:52px}
 html.native #islSet .c{font-size:14.500px}
 html.native #islLogo{font:400 15px/1 var(--f-hand);letter-spacing:0}
@@ -273,3 +268,10 @@ html.island #isl{display:block}
 #islSeek b{display:block;height:100%;width:0;border-radius:4px;background:linear-gradient(90deg,var(--accent,#ff5fb8),var(--accent2,#5ee7ff))}
 #islC{display:flex;align-items:center;gap:4px;margin-top:8px}
 #isl button{color:inherit;cursor:pointer;transition:background .25s,transform .3s cubic-bezier(.2,1.4,.4,1),opacity .25s,color .25s}
+#islC button,.islTop button{width:34px;height:34px;border-radius:50%;display:grid;place-items:center}
+#islC button:hover,.islTop button:hover{background:color-mix(in srgb,var(--ink) 12%,transparent)} #isl button:active{transform:scale(.88)}
+#islC svg{width:20px;height:20px} .islTop svg{width:17px;height:17px}
+#islC .x{opacity:.5} #islC .x.on{opacity:1;color:var(--accent,#ff5fb8)} #isl.noextra #islC .x{display:none}
+#islPlay{width:40px!important;height:40px!important;background:var(--ink);color:#0b0b10!important}
+#islLike.on{color:var(--accent,#ff5fb8)}
+#islR{display:grid;align-content:center;gap:7px;padding:30px 20px 14px 16px;border-left:1px solid var(--line);min-width:0}

@@ -108,6 +108,7 @@ const X_STYLES = [
 const X_CSS = `
 .flow[data-cover=halo] .cv:not(.on){border-radius:50%;box-shadow:0 10px 26px -10px rgba(0,0,0,.8),0 0 0 2px rgba(255,255,255,.14)}
 .flow[data-cover=halo] .cv{-webkit-box-reflect:unset}
+.flow[data-cover=halo] .cv:not(.on):hover,.flow[data-cover=halo] .cv:not(.on):active{translate:0 0;scale:1.16}
 .flow[data-cover=ferris] .cv,.flow[data-cover=tunnel] .cv,.flow[data-cover=cascade] .cv{-webkit-box-reflect:unset}
 .flow[data-cover=tunnel] .cv:not(.on){box-shadow:0 0 0 1px rgba(255,255,255,.14),0 0 40px -6px var(--accent)}
 .st-chrome .ln{font-family:"Audiowide",var(--f-display);font-size:calc(var(--lsz)*.86px);letter-spacing:.03em;color:rgba(255,255,255,.18)}
@@ -223,3 +224,19 @@ function setBg(id){ S.bg = id; save(); applyBg(); const b = BG_STYLES.find(x => 
   const grp = document.createElement("div"); grp.className = "grp";
   const lab = document.createElement("div"); lab.className = "lab"; lab.textContent = "the background";
   const box = document.createElement("div"); box.className = "tiles"; box.id = "bgTiles"; grp.append(lab, box);
+  const cg = $("coverTiles").closest(".grp"); if (cg) cg.after(grp); else $("stylePanel").appendChild(grp);
+  BG_STYLES.forEach(b => {
+    const t = document.createElement("button"); t.className = "tile"; t.dataset.bg = b.id;
+    const pv = document.createElement("div"); pv.className = "bgx"; pv.dataset.bg = b.id;
+    const cap = document.createElement("div"); cap.className = "cap";
+    const nb = document.createElement("b"); nb.textContent = b.id; const ns = document.createElement("span"); ns.textContent = b.note; cap.append(nb, ns);
+    t.append(pv, cap); t.onclick = () => setBg(b.id); box.appendChild(t);
+  });
+  applyBg();
+  // keep the cover and the beat flowing into the background
+  let lastCv = null, lastB = -1;
+  (function tick(){
+    requestAnimationFrame(tick);
+    const t = cur(); if (t && t.cover !== lastCv){ lastCv = t.cover; document.documentElement.style.setProperty("--cv", `url("${t.cover}")`); }
+    const m = el.dataset.bg;
+    if (m === "spot" || m === "grid" || m === "waves" || m === "rings" || m === "halo"){ const b = Math.round(pulse*40)/40; if (b !== lastB){ lastB = b; el.style.setProperty("--b", b); } }

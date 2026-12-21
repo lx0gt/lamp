@@ -1,19 +1,3 @@
-html.mv-on[data-mv=stage] #mvLayer,html.mv-on[data-mv=cinema] #mvLayer,html.mv-on[data-mv=corner] #mvLayer{pointer-events:auto}
-html[data-mv=corner] #mvLayer{z-index:58;border-radius:16px}
-html.mv-on[data-mv=stage] .flow,html.mv-on[data-mv=cinema] .flow,html.mv-on[data-mv=stage] #ctxBadge,html.mv-on[data-mv=cinema] #ctxBadge{opacity:0;pointer-events:none;transition:opacity .5s}
-html.mv-on[data-mv=cinema] .lyrics,html.mv-on[data-mv=cinema] .meta{opacity:0;pointer-events:none;transition:opacity .5s}
-html.lp-open #mvLayer{transition-duration:.7s,.55s,.55s,.55s,.55s,.6s,.6s,.6s}
-#mvBtn.none{opacity:.38}
-.tile .mvpv{position:relative;height:92px;background:linear-gradient(135deg,#15151d,#0c0c12);overflow:hidden}
-.tile .mvpv i{position:absolute;border-radius:5px;background:linear-gradient(135deg,var(--accent),var(--accent3));opacity:.85;box-shadow:0 6px 16px -8px #000}
-.tile .mvpv[data-mv=off] i{left:38%;top:24%;width:24%;height:52%;background:rgba(255,255,255,.14)}
-.tile .mvpv[data-mv=backdrop] i{inset:0;border-radius:0;opacity:.42}
-.tile .mvpv[data-mv=stage] i{left:10%;top:26%;width:38%;height:44%}
-.tile .mvpv[data-mv=cinema] i{left:9%;top:16%;width:82%;height:62%}
-.tile .mvpv[data-mv=corner] i{right:8%;bottom:12%;width:30%;height:36%}
-.tile .mvpv::after{content:'';position:absolute;left:10%;right:10%;bottom:6%;height:5px;border-radius:5px;background:rgba(255,255,255,.2)}
-`;
-var mvSong = "", mvLeft = "";
 var mvId = "", mvShown = "", mvBad = {}, mvFrame = null, mvTime = -1, mvTimeAt = 0, mvReady = false;
 function mvMode(){ return MV_STYLES.some(m => m.id === S.mv) ? S.mv : "off"; }
 // the video's own subtitles stay off: lamp shows the words itself
@@ -122,6 +106,8 @@ if (NATIVE){
     "html.rest .top>*,html.rest .player,html.rest #winctl,html.rest #lyMenuBtn,html.rest #ctxBadge,html.rest .lyrics,html.rest .meta,html.rest .lyTools,html.rest #mvBtn{opacity:0!important;pointer-events:none!important;transition:opacity 1.3s ease!important}",
     "html.rest .player{transform:translateY(16px);transition:opacity 1.3s ease,transform 1.6s cubic-bezier(.3,.9,.2,1)!important}",
     "html.rest .flowWrap{-webkit-mask-image:none!important;mask-image:none!important}",
+    // a video that sits in front of the room (stage, tv, cinema, corner, porthole, split) steps back too, so only the cover is left
+    "html.rest[data-mv=stage] #mvLayer,html.rest[data-mv=tv] #mvLayer,html.rest[data-mv=cinema] #mvLayer,html.rest[data-mv=corner] #mvLayer,html.rest[data-mv=porthole] #mvLayer,html.rest[data-mv=split] #mvLayer{opacity:0!important;pointer-events:none!important}",
     "html.rest .flow{translate:var(--restx,0px) var(--resty,0px);scale:1.08;transition:transform .8s var(--ease-out),translate 2s cubic-bezier(.3,.85,.2,1),scale 2s cubic-bezier(.3,.85,.2,1)!important}",
     "html.rest .cv:not(.on){opacity:0!important;pointer-events:none}",
     "html.calm-out .flow{transition:transform .8s var(--ease-out),translate 1.1s cubic-bezier(.2,1.05,.3,1),scale 1.1s cubic-bezier(.2,1.05,.3,1)!important}",
@@ -157,6 +143,7 @@ if (NATIVE){
   ["ytmPanel", "queuePanel"].forEach(id => { const e = $(id); if (e) new MutationObserver(() => { brandPlace(); setTimeout(brandPlace, 250); }).observe(e, { attributes: true, attributeFilter: ["hidden"] }); });
   const calmOn = () => {
     if (busy()){ arm(); return; }
+    if (playing ? S.calm === false : S.rest === false){ arm(); return; }
     clearTimeout(outT); root.classList.remove("calm-out");
     if (playing){ root.classList.add("calm"); brandPlace(); return; }
     // paused and left alone: the room dims and the cover drifts to the middle, by itself
@@ -167,7 +154,8 @@ if (NATIVE){
     root.classList.add("rest");
   };
   setInterval(() => { if ((root.classList.contains("calm") && !playing) || (root.classList.contains("rest") && playing)) wake(); }, 400);
-  const arm = () => { clearTimeout(calmT); calmT = setTimeout(calmOn, 5000); };
+  const calmWait = () => ([3, 5, 10, 30].includes(S.calmWait) ? S.calmWait : 5)*1000;
+  const arm = () => { clearTimeout(calmT); calmT = setTimeout(calmOn, calmWait()); };
   const wake = () => {
     if (root.classList.contains("calm") || root.classList.contains("rest")){ root.classList.remove("calm", "rest"); root.classList.add("calm-out"); brandPlace(); clearTimeout(outT); outT = setTimeout(() => root.classList.remove("calm-out"), 1300); }
     arm();
@@ -176,6 +164,18 @@ if (NATIVE){
   ["mousedown", "keydown", "wheel", "touchstart"].forEach(ev => addEventListener(ev, wake, { passive: true }));
   addEventListener("resize", () => { if (root.classList.contains("calm") || root.classList.contains("rest")) wake(); });
   const dim = document.createElement("div"); dim.id = "restDim"; document.body.appendChild(dim);
+  // its own corner of lamp settings: switch either one off, and choose how long lamp waits
+  const g = document.createElement("div"); g.className = "grp"; g.id = "calmGrp";
+  g.innerHTML = '<div class="lab">when the mouse is still</div>'
+    + '<div class="row"><label for="calmOnT">Playing: keep only the covers and the words</label><span class="sw"><input type="checkbox" id="calmOnT"><i></i></span></div>'
+    + '<div class="row"><label for="restOnT">Paused: dim, and bring the cover to the middle</label><span class="sw"><input type="checkbox" id="restOnT"><i></i></span></div>'
+    + '<div class="chips" id="calmChips"><button data-w="3">after 3 s</button><button data-w="5">5 s</button><button data-w="10">10 s</button><button data-w="30">30 s</button></div>';
+  const dr = $("drawer"); if (dr){ const before = $("dcGrp"); if (before && before.parentNode === dr) dr.insertBefore(g, before); else dr.appendChild(g);
+    const show = () => { $("calmOnT").checked = S.calm !== false; $("restOnT").checked = S.rest !== false; g.querySelectorAll("#calmChips button").forEach(b => b.setAttribute("aria-pressed", +b.dataset.w*1000 === calmWait())); };
+    $("calmOnT").onchange = e => { S.calm = e.target.checked; save(); wake(); };
+    $("restOnT").onchange = e => { S.rest = e.target.checked; save(); wake(); };
+    g.querySelectorAll("#calmChips button").forEach(b => b.onclick = () => { S.calmWait = +b.dataset.w; save(); show(); arm(); });
+    show(); }
   arm();
 }
 

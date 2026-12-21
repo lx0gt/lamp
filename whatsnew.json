@@ -1,9 +1,9 @@
 {
-  "update": 46,
+  "update": 47,
   "notes": [
-    "Fixed: halo covers shaking under the mouse, and a new song keeping the last song's video.",
+    "Quiet mode has switches and a wait time in lamp settings.",
+    "Fixed: halo covers shaking, and a new song keeping the last song's video.",
     "Squarer music videos fill their place, with no black bars and no subtitles.",
-    "Paused and left alone: the room dims and the cover drifts to the middle.",
     "lamp fits every window shape, and the lamp logo opens settings."
   ]
 }

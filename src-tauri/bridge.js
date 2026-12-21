@@ -23,7 +23,13 @@
   // ---------- sound levels, so the lamp can follow the real beat ----------
   // YouTube Music plays through a same-origin media stream, so its sound can be measured here.
   // If that ever turns out not to be true the sound would go silent, so the tap checks itself and backs out.
-  let ctx = null, analyser = null, bins = null, tapped = null, silentSince = 0;
+  let ctx = null, analyser = null, bins = null, tapped = null, silentSince = 0, fx = null, taps = 0, mixNow = [0, 0, 0, 0];
+  const lim = (x, a, b) => Math.max(a, Math.min(b, isFinite(+x) ? +x : 0));
+  function setMix(m) {
+    mixNow = [lim(m[0], -14, 18), lim(m[1], -12, 12), lim(m[2], -12, 12), lim(m[3], -1, 1)];
+    if (!fx || !ctx) return; const t = ctx.currentTime;
+    try { fx.lo.gain.setTargetAtTime(mixNow[0], t, 0.04); fx.mid.gain.setTargetAtTime(mixNow[1], t, 0.04); fx.hi.gain.setTargetAtTime(mixNow[2], t, 0.04); if (fx.pan) fx.pan.pan.setTargetAtTime(mixNow[3], t, 0.04); } catch (e) {}
+  }
   const NO_TAP = "lamp.noTap";
   function tap(v) {
     try { if (localStorage.getItem(NO_TAP) === "1") return; } catch (e) {}
@@ -32,10 +38,18 @@
       ctx = ctx || new (window.AudioContext || window.webkitAudioContext)();
       const src = ctx.createMediaElementSource(v);
       analyser = ctx.createAnalyser(); analyser.fftSize = 1024; analyser.smoothingTimeConstant = 0.72;
-      src.connect(analyser); analyser.connect(ctx.destination);
+      // lamp's mixer: bass, voice and treble, then left/right
+      const lo = ctx.createBiquadFilter(); lo.type = "lowshelf"; lo.frequency.value = 130;
+      const mid = ctx.createBiquadFilter(); mid.type = "peaking"; mid.frequency.value = 2200; mid.Q.value = 0.9;
+      const hi = ctx.createBiquadFilter(); hi.type = "highshelf"; hi.frequency.value = 7500;
+      const pan = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
+      src.connect(lo); lo.connect(mid); mid.connect(hi);
+      if (pan) { hi.connect(pan); pan.connect(analyser); } else hi.connect(analyser);
+      analyser.connect(ctx.destination);
+      fx = { lo, mid, hi, pan }; taps++; setMix(mixNow);
       bins = new Uint8Array(analyser.frequencyBinCount);
       tapped = v; silentSince = 0;
-    } catch (e) { tapped = v; analyser = null; }
+    } catch (e) { tapped = v; analyser = null; fx = null; }
   }
   setInterval(() => {
     const v = video();
@@ -73,6 +87,11 @@
   function thumbOf(t) {
     try { const a = t && (t.musicThumbnailRenderer ? t.musicThumbnailRenderer.thumbnail.thumbnails : t.thumbnails); return a && a.length ? big(a[a.length - 1].url) : ""; } catch (e) { return ""; }
   }
+  function likedNow() {
+    const el = document.querySelector("ytmusic-player-bar ytmusic-like-button-renderer"); if (!el) return null;
+    const st = el.getAttribute("like-status") || (el.data && el.data.likeStatus) || ""; return st ? st === "LIKE" : null;
+  }
+  function repeatNow() { const el = document.querySelector("ytmusic-player-bar"); return (el && (el.getAttribute("repeat-mode") || el.getAttribute("repeat-mode_"))) || ""; }
   function queueEls() { return [...document.querySelectorAll("ytmusic-player-queue ytmusic-player-queue-item")].filter((el) => !el.closest("#counterpart-renderer")); }
   let qFrom = 0;
   function queueNow() {
@@ -109,7 +128,7 @@
     emit("ytm-state", {
       ready: true, title: String(title).slice(0, 160), artist: String(artist).slice(0, 160),
       pos: v ? v.currentTime || 0 : 0, dur: v && isFinite(v.duration) ? v.duration : 0, playing: !!(v && !v.paused),
-      art: artData, artUrl: /^https:/.test(art) ? big(art) : "", queue: q.list, sel: q.sel, levels: !!analyser, signedIn: signedIn(),
+      art: artData, artUrl: /^https:/.test(art) ? big(art) : "", queue: q.list, sel: q.sel, levels: !!analyser, signedIn: signedIn(), liked: likedNow(), repeat: repeatNow(), tapped: taps,
     });
   }, 700);
 
@@ -126,7 +145,7 @@
     const headers = { "Content-Type": "application/json", "X-Origin": location.origin, "X-Goog-AuthUser": String(cfg("SESSION_INDEX") || 0) };
     const a = await authHeader(); if (a) headers.Authorization = a;
     const vd = cfg("VISITOR_DATA"); if (vd) headers["X-Goog-Visitor-Id"] = vd;
-    const r = await fetch("/youtubei/v1/" + endpoint + "?prettyPrint=false", { method: "POST", credentials: "include", headers, body: JSON.stringify(Object.assign({ context }, body)) });
+    const r = await fetch("/youtubei/v1/" + endpoint + (endpoint.includes("?") ? "&" : "?") + "prettyPrint=false", { method: "POST", credentials: "include", headers, body: JSON.stringify(Object.assign({ context }, body)) });
     if (!r.ok) throw new Error("YouTube Music answered " + r.status);
     return r.json();
   }
@@ -157,9 +176,32 @@
     }
     for (const k in node) collect(node[k], out, depth + 1);
   }
+  function moreToken(node, depth) {
+    if (!node || typeof node !== "object" || depth > 40) return "";
+    if (node.nextContinuationData && node.nextContinuationData.continuation) return node.nextContinuationData.continuation;
+    if (node.continuationCommand && node.continuationCommand.token) return node.continuationCommand.token;
+    if (node.musicResponsiveListItemRenderer || node.musicTwoRowItemRenderer) return "";
+    if (Array.isArray(node)) { for (let i = node.length - 1; i >= 0; i--) { const t = moreToken(node[i], depth + 1); if (t) return t; } return ""; }
+    for (const k in node) { const t = moreToken(node[k], depth + 1); if (t) return t; }
+    return "";
+  }
+  let listReq = 0;
   async function listFor(req, endpoint, body, list) {
-    try { const out = []; collect(await api(endpoint, body), out, 0); emit("ytm-list", { req, items: out, list: list || "" }); }
-    catch (e) { emit("ytm-list", { req, error: String((e && e.message) || e).slice(0, 160) }); }
+    listReq = req;
+    try {
+      let res = await api(endpoint, body), out = []; collect(res, out, 0);
+      emit("ytm-list", { req, items: out, list: list || "" });
+      // a long playlist comes in pages: fetch a few more and add them to the end
+      let total = out.length;
+      try {
+        for (let page = 0; page < 5 && list && out.length && total < 600 && listReq === req; page++) {
+          const tok = moreToken(res, 0); if (!tok || tok.length < 10 || tok.length > 4000) break;
+          res = await api(endpoint + "?ctoken=" + encodeURIComponent(tok) + "&continuation=" + encodeURIComponent(tok) + "&type=next", { continuation: tok });
+          out = []; collect(res, out, 0); if (!out.length) break;
+          total += out.length; emit("ytm-list", { req, items: out, list, append: true });
+        }
+      } catch (e) {} // the first page is already showing: a failed later page just ends the list there
+    } catch (e) { if (listReq === req) emit("ytm-list", { req, error: String((e && e.message) || e).slice(0, 160) }); }
   }
   function playId(id, list) {
     if (!/^[\w-]{6,20}$/.test(id)) return;
@@ -185,6 +227,10 @@
     else if (c.cmd === "seek" && v && isFinite(+c.value)) v.currentTime = Math.max(0, +c.value);
     else if (c.cmd === "volume" && v && isFinite(+c.value)) v.volume = Math.max(0, Math.min(1, +c.value));
     else if (c.cmd === "jump" && Number.isInteger(c.value)) jump(c.value, txt);
+    else if (c.cmd === "mix") setMix(txt.split(",").map(Number));
+    else if (c.cmd === "like") click("ytmusic-player-bar ytmusic-like-button-renderer #button-shape-like button") || click("ytmusic-player-bar ytmusic-like-button-renderer .like");
+    else if (c.cmd === "shuffle") click("ytmusic-player-bar .shuffle");
+    else if (c.cmd === "repeat") click("ytmusic-player-bar .repeat");
     else if (c.cmd === "playId") { const p = txt.split("|"); playId(p[0], p[1] || ""); }
     else if (c.cmd === "search" && txt) listFor(c.value, "search", { query: txt.slice(0, 120) }, "");
     else if (c.cmd === "browse" && /^[\w-]{2,80}$/.test(txt)) listFor(c.value, "browse", { browseId: txt }, /^VL/.test(txt) ? txt.slice(2) : "");

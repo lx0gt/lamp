@@ -1,9 +1,9 @@
 {
-  "update": 28,
+  "update": 29,
   "notes": [
+    "Smoother all round: things fade out instead of vanishing, lists arrive row by row.",
     "Home: YouTube Music's front page in lamp, with mood buttons and rows of covers.",
     "Albums in the library, and an 'in the album' line above the covers.",
-    "lamp fits its window: panels move the music aside, tall windows stack.",
-    "No more grey Windows title bar."
+    "lamp fits its window."
   ]
 }

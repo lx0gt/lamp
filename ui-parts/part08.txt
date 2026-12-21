@@ -1,3 +1,13 @@
+if (NATIVE){
+  const st = document.createElement("style");
+  st.textContent = "#winctl{position:fixed;top:11px;right:13px;z-index:70;display:flex;gap:6px}"
+    + "#winctl button{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;color:var(--muted);border:1px solid var(--line);background:rgba(255,255,255,.06);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);transition:background .25s,color .25s,transform .35s cubic-bezier(.2,1.5,.4,1),border-color .25s}"
+    + "#winctl button:hover{color:var(--fg);background:rgba(255,255,255,.14);transform:scale(1.1)}#winctl button:active{transform:scale(.9)}"
+    + "#winctl svg{width:13px;height:13px}#winX:hover{background:#e5484d!important;border-color:#e5484d!important;color:#fff!important}"
+    + "@media (max-width:1720px){html.native .top{padding-right:118px}}html.island #winctl{display:none}";
+  document.head.appendChild(st);
+  const O = d => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg>';
+  const wc = document.createElement("div"); wc.id = "winctl";
   wc.innerHTML = '<button id="winMin" title="Minimise">' + O('<path d="M5 12h14"/>') + '</button><button id="winMax" title="Make the window fill the screen, or shrink it back">' + O('<rect x="5" y="5" width="14" height="14" rx="3"/>') + '</button><button id="winX" title="Close lamp">' + O('<path d="M6 6l12 12M18 6L6 18"/>') + '</button>';
   document.body.appendChild(wc);
   const ctl = a => NATIVE.core.invoke("win_ctl", { action: a }).catch(() => {});
@@ -81,8 +91,8 @@ html.island #homeView{display:none!important}
 `;
 var homeReq = 0, homeMood = "", homeChipsDone = false;
 function setHome(on){
-  const v = $("homeView"); if (!v || v.hidden === !on) return;
-  v.hidden = !on;
+  const v = $("homeView"); if (!v || v._leaving || v.hidden === !on) return;
+  if (!on){ lampLeave(v, () => { v.hidden = true; }); } else v.hidden = false;
   const b = $("homeBtn"); if (b){ b.classList.toggle("lit", on); b.setAttribute("aria-expanded", on); }
   if (on){ PANELS.forEach(([p, bt]) => { $(p).hidden = true; $(bt).setAttribute("aria-expanded", false); }); if (!$("homeBody").children.length || $("homeBody").querySelector(".msg")) homeLoad(homeMood, homeMoodName); }
 }

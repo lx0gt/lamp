@@ -259,6 +259,20 @@
     });
   }
   setInterval(() => { if (Date.now() - lastPush > 600) pushState(); }, 700);
+  // The next song can arrive on a brand-new player that nothing is listening to yet, and this hidden page's timers
+  // run as slowly as once a minute. So listen at the top of the page, where every player's events pass through:
+  // the moment any song starts, ends or changes, lamp hears about it, with a few follow-ups while the title catches up.
+  let nudgeT = [];
+  const nudge = () => { nudgeT.forEach(clearTimeout); nudgeT = [0, 250, 900, 2200, 4500].map((ms) => setTimeout(() => { try { pushState(); } catch (e) {} }, ms)); };
+  ["play", "playing", "pause", "ended", "loadedmetadata", "durationchange", "emptied", "seeked"].forEach((n) => document.addEventListener(n, (e) => {
+    const t = e.target; if (!t || (t.tagName !== "VIDEO" && t.tagName !== "AUDIO")) return;
+    if (n === "playing" || n === "pause" || n === "seeked") { try { pushState(); } catch (x) {} } else nudge();
+  }, true));
+  document.addEventListener("timeupdate", (e) => { const t = e.target; if (t && t.tagName === "VIDEO" && Date.now() - lastPush > 600) { try { pushState(); } catch (x) {} } }, true);
+  ["yt-navigate-finish", "yt-page-data-updated"].forEach((n) => document.addEventListener(n, nudge));
+  // the player also says so itself when it moves to another song
+  let apiHooked = null;
+  setInterval(() => { try { const p = player(); if (p && p !== apiHooked && p.addEventListener) { apiHooked = p; p.addEventListener("onStateChange", nudge); p.addEventListener("onVideoDataChange", nudge); } } catch (e) {} }, 3000);
 
   // ---------- your library: search, liked songs, playlists ----------
   // Asked the same way the YouTube Music page asks its own server, from inside this signed-in window.

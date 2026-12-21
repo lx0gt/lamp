@@ -1,3 +1,4 @@
+#islSet .c[aria-pressed=true]{background:var(--ink);color:#0b0b10;border-color:transparent}
 #isl.s-paper #islSet .c[aria-pressed=true]{color:#f4f1ea}
 #islVol{flex:1;min-width:60px;accent-color:var(--accent,#ff5fb8);height:4px}
 #islDone{margin-left:auto}
@@ -275,4 +276,3 @@ if (NATIVE){
     "html.native .ln{font-size:calc(var(--lsz)*var(--fit,1)*1px)}html.native .lyr{gap:calc(16px*var(--fit,1))}",
     "html.native .player{max-width:calc(1120px*var(--fit2,1))}",
     "html.native .top{padding-right:118px}",
-    // very wide screens (21:9, 32:9) spread the covers and the words further apart instead of leaving the sides empty

@@ -8,8 +8,9 @@
 })();
 
 /* ---------- updates: lamp checks its own GitHub page, offers the new version, and says what changed ---------- */
-const LAMP_UPDATE = 55;
+const LAMP_UPDATE = 56;
 const LAMP_NEW = [
+  "Fixed: skipping several songs quickly could throw away the queue and start over on a different song.",
   "A background video that is narrower than the window now fills it. If lamp cannot find out the video\u2019s shape, its sides fade out softly instead of ending in a hard line.",
   "On home, put the mouse on a row of covers and roll the wheel to move along the row. At the end of the row, the wheel scrolls the page again.",
   "The library and the queue now start level with the top buttons, in the corner the logo leaves when it steps aside, so there is no empty gap above them.",
@@ -252,4 +253,3 @@ html.island #isl{display:block}
 #islSet .k{font:600 10.5px/1 var(--f-ui,system-ui);letter-spacing:.06em;text-transform:uppercase;opacity:.5;width:46px;flex:none}
 #islSet .c{height:27px;padding:0 11px;border-radius:999px;border:1px solid color-mix(in srgb,var(--ink) 18%,transparent);font-size:12px;white-space:nowrap}
 #islSet .c:hover{background:color-mix(in srgb,var(--ink) 10%,transparent)}
-#islSet .c[aria-pressed=true]{background:var(--ink);color:#0b0b10;border-color:transparent}

@@ -467,24 +467,136 @@ async function linkCmd(call){
   if (!NATIVE) return;
   const m = /^Try(Play|Pause|SkipNext|SkipPrevious|ChangePlaybackPosition)Async\((?:\[int64\](\d+))?/.exec(call); if (!m) return;
   const cmd = {Play:"play", Pause:"pause", SkipNext:"next", SkipPrevious:"prev", ChangePlaybackPosition:"seek"}[m[1]];
-  try { await NATIVE.core.invoke("ytm_cmd", { cmd, value: m[2] ? +m[2]/1e7 : null }); }
+  try { await NATIVE.core.invoke("ytm_cmd", { cmd, value: m[2] ? +m[2]/1e7 : null, text: null }); }
   catch(e){ toast("couldn't reach YouTube Music: " + String(e && e.message || e).slice(0,100)); }
 }
 function renderLink(){}
 async function autoLink(){}
 function upNext(){
   const t = cur(), n = queue.length; let s = "";
-  if (t && t.kind === "link"){ if (ytmNext.length) s = "next: " + ytmNext[0].title + (ytmNext[0].artist ? " \u00b7 " + ytmNext[0].artist : ""); }
+  if (t && t.kind === "link"){ const q = queue[idx + 1]; if (q) s = "next: " + q.title + (q.artist ? " \u00b7 " + q.artist : ""); }
   else if (shuffle && n > 1) s = "next: shuffle picks";
   else if (n > 1 && (repeat || idx < n - 1)){ const q = queue[(idx + 1) % n]; s = "next: " + q.title + (q.artist ? " \u00b7 " + q.artist : ""); }
   if (nextEl.textContent !== s){ nextEl.textContent = s; $("nextBtn").title = s ? s + " (\u2192)" : "Next (\u2192)"; }
 }
-function renderYtmQueue(){
-  const key = ytmNext.map(x => x.title + "|" + x.artist).join("\n"); if (key === ytmQKey) return; ytmQKey = key;
-  const box = $("ytmQ"), ul = $("ytmQList"); ul.textContent = ""; box.hidden = !ytmNext.length;
-  ytmNext.forEach((x, i) => {
-    const li = document.createElement("li"), d = document.createElement("div"), b = document.createElement("b"), sp = document.createElement("span");
-    li.className = "rp"; b.textContent = (i + 1) + ". " + x.title; sp.textContent = x.artist || ""; d.append(b, sp); li.appendChild(d); ul.appendChild(li);
+/* lamp's queue is YouTube Music's queue: the song playing now is the linked track, the songs around it are stand-ins
+   that show their covers and jump to that song when clicked. */
+var ytmSel = -1, ytmSigned = null, ytmShown = false, ytmLyKey = "", ytmReq = 0, ytmListId = "", ytmCrumb = "";
+function ytmUrl(u){ return typeof u === "string" && /^https:\/\/[^"'()\\\s<>]+$/.test(u) ? u : ""; }
+function ytmStub(it){
+  const title = String(it.title).slice(0,120), artist = String(it.artist || "").slice(0,120);
+  return { kind:"ytq", title, artist, base:title.toLowerCase(), cover: ytmUrl(it.thumb) || placeholderCover(title), palette:null, sets:[], set:0, offset:0, duration:0, tag:"in your YouTube Music queue", vid: typeof it.id === "string" ? it.id : "" };
+}
+function ytmSend(cmd, value, text){ return NATIVE.core.invoke("ytm_cmd", { cmd, value: value == null ? null : value, text: text == null ? null : String(text) }); }
+function load(i, autoplay){
+  const n = queue.length, j = ((i % n) + n) % n;
+  if (NATIVE && queue[j] && queue[j].kind === "ytq"){ ytmSend("jump", j, queue[j].vid).catch(() => {}); return; }
+  const was = cur();
+  stopSources();
+  idx = j; pausedAt = 0;
+  const t = cur();
+  if (t.kind === "link"){ renderTrack(); playing = linkLive; uiPlay(); if (autoplay && !linkLive && linkProc) linkCmd("TryPlayAsync()"); return; }
+  if (was && was.kind === "link" && linkLive && linkProc) linkCmd("TryPauseAsync()");
+  if (t.kind === "file" && mediaEl) mediaEl.src = t.url;
+  renderTrack(); if (autoplay) play(); else { playing = false; uiPlay(); }
+}
+/* the words come from LRCLIB, a free public lyrics library: only the song's title, artist and length are sent */
+async function ytmLyrics(t, key){
+  if (linkTrack !== t || linkKey !== key || ytmLyKey === key) return;
+  ytmLyKey = key;
+  const tidy = s => s.replace(/\s*[\(\[][^\)\]]*(official|video|audio|lyrics?|visuali[sz]er|remaster(ed)?|hd|4k|mv)[^\)\]]*[\)\]]/gi, "").replace(/\s+/g, " ").trim();
+  const title = tidy(t.title) || t.title, artist = t.artist.split(/,|&|\u2022| feat\.? | ft\.? | x /i)[0].trim(), dur = Math.round(t.duration || 0);
+  const ask = async (path, q) => { try { const u = new URL("https://lrclib.net/api/" + path); for (const k in q) if (q[k]) u.searchParams.set(k, q[k]); const r = await fetch(u.href); return r.ok ? await r.json() : null; } catch(e){ return null; } };
+  const good = h => h && (h.syncedLyrics || h.plainLyrics);
+  const pick = a => !Array.isArray(a) ? null : a.find(x => x.syncedLyrics && (!dur || Math.abs((+x.duration || 0) - dur) < 4)) || a.find(x => x.syncedLyrics) || a.find(x => x.plainLyrics) || null;
+  let hit = await ask("get", { track_name: title, artist_name: artist, duration: dur || "" });
+  if (!good(hit) || !hit.syncedLyrics){ const h2 = pick(await ask("search", { track_name: title, artist_name: artist })); if (good(h2) && (h2.syncedLyrics || !good(hit))) hit = h2; }
+  if (!good(hit)) hit = pick(await ask("search", { q: title + " " + artist }));
+  if (linkTrack !== t || linkKey !== key) return;
+  let raw = [], name = "from LRCLIB";
+  if (good(hit) && hit.syncedLyrics) raw = parseLrc(String(hit.syncedLyrics));
+  if (!raw.length && good(hit) && hit.plainLyrics){
+    const lines = String(hit.plainLyrics).split(/\r?\n/).map(s => s.trim()).filter(Boolean), d = dur || +hit.duration || lines.length*4;
+    raw = lines.map((text, i) => ({ t: 6 + i*(Math.max(20, d - 12)/Math.max(1, lines.length)), text, words: null })); name = "from LRCLIB (not timed to the song)";
+  }
+  if (!raw.length) return;
+  t.sets.push({ name, raw });
+  if (cur() === t){ renderLyrics(); renderLyMenu(); lyKey = null; updateTime(true); }
+}
+function ytmState(d){
+  ytmSeen = true;
+  if (typeof d.signedIn === "boolean" && d.signedIn !== ytmSigned){
+    ytmSigned = d.signedIn; ytmLabel();
+    if (d.signedIn && ytmShown){ ytmShown = false; NATIVE.core.invoke("ytm_show", { show: false }).catch(() => {}); toast("signed in. press library to pick your music."); }
+  }
+  linkErr = "";
+  const has = !!d.title; linkAt = Date.now();
+  linkData = has ? { app:"YouTube Music", title:String(d.title), artist:String(d.artist || ""), pos:+d.pos || 0, dur:+d.dur || 0, playing:!!d.playing } : null;
+  linkLive = has && !!d.playing;
+  if (!has){ if (linkTrack && cur() === linkTrack && playing){ playing = false; uiPlay(); } return; }
+  if (!linkTrack) linkTrack = { kind:"link", title:"", artist:"", base:"", cover:"", palette:null, sets:[], set:0, offset:0, duration:0, tag:"" };
+  const key = linkData.title + "|" + linkData.artist, wasCur = cur() === linkTrack;
+  let redraw = false;
+  if (key !== linkKey){
+    linkKey = key;
+    linkTrack.title = linkData.title.slice(0,120); linkTrack.artist = linkData.artist.slice(0,120) || "YouTube Music"; linkTrack.base = linkTrack.title.toLowerCase();
+    linkTrack.sets = []; linkTrack.set = 0; linkTrack.offset = 0; linkTrack._art = false; linkTrack.palette = null;
+    linkTrack.cover = ytmUrl(d.artUrl) || placeholderCover(linkTrack.title); linkTrack.tag = "from YouTube Music";
+    attachLrc(linkTrack); redraw = true;
+    const t = linkTrack; setTimeout(() => ytmLyrics(t, key), 1500);
+  }
+  if (!linkTrack._art && typeof d.art === "string" && /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+\/=]{100,}$/.test(d.art)){ linkTrack.cover = d.art; linkTrack._art = true; linkTrack.palette = null; redraw = true; }
+  linkTrack.duration = +d.dur || 0;
+  const list = Array.isArray(d.queue) ? d.queue.filter(x => x && typeof x.title === "string" && x.title).slice(0, 60) : [];
+  const sel = Number.isInteger(d.sel) && d.sel >= 0 && d.sel < list.length ? d.sel : -1;
+  const qk = sel < 0 ? "" : list.map(x => x.title + "|" + (x.artist || "")).join("\n");
+  if (qk !== ytmQKey || !queue.includes(linkTrack)){
+    ytmQKey = qk;
+    if (!wasCur) stopSources();
+    queue.length = 0;
+    if (sel < 0) queue.push(linkTrack); else list.forEach((it, i) => queue.push(i === sel ? linkTrack : ytmStub(it)));
+    idx = Math.max(0, queue.indexOf(linkTrack)); ytmSel = sel; pausedAt = 0;
+    renderFlow(); redraw = true;
+  } else if (sel >= 0 && sel !== ytmSel){
+    const old = queue.indexOf(linkTrack), cvs = $("flow").querySelectorAll(".cv");
+    if (old >= 0 && old !== sel){ queue[old] = ytmStub(list[old]); queue[sel] = linkTrack; if (cvs[old]) cvs[old].style.backgroundImage = `url("${queue[old].cover}")`; }
+    idx = sel; ytmSel = sel; redraw = true;
+  }
+  if (redraw){ const cvs = $("flow").querySelectorAll(".cv"); if (cvs[idx]) cvs[idx].style.backgroundImage = `url("${linkTrack.cover}")`; renderTrack(); }
+  else $("tDur").textContent = fmt(linkTrack.duration || 0);
+  if (playing !== linkLive){ playing = linkLive; uiPlay(); if (linkLive) wake(); }
+}
+function ytmLabel(){
+  const b = $("ytmBtn"); if (!b) return;
+  b.querySelector(".t").textContent = ytmSigned === false ? "sign in to YouTube Music" : "library";
+  b.title = ytmSigned === false ? "Sign in to YouTube Music. The window closes by itself when you're in." : "Search YouTube Music, your liked songs and your playlists";
+}
+/* the library panel: search, liked songs and playlists, asked from the hidden YouTube Music window */
+function ytmAsk(cmd, text, crumb){
+  ytmCrumb = crumb; ytmListId = ""; const req = ++ytmReq;
+  $("ytmMsg").textContent = "loading " + crumb + "\u2026"; $("ytmMsg").hidden = false; $("ytmRes").textContent = "";
+  ytmSend(cmd, req, text).catch(e => { $("ytmMsg").textContent = "couldn't reach YouTube Music: " + String(e && e.message || e).slice(0,100); });
+  setTimeout(() => { if (req === ytmReq && !$("ytmRes").children.length && /^loading/.test($("ytmMsg").textContent)) $("ytmMsg").textContent = "YouTube Music didn't answer. it may still be starting, so try again in a moment."; }, 12000);
+}
+function ytmShowList(d){
+  if (!d || d.req !== ytmReq) return;
+  const ul = $("ytmRes"), msg = $("ytmMsg"); ul.textContent = "";
+  if (d.error){ msg.hidden = false; msg.textContent = "couldn't load " + ytmCrumb + ": " + String(d.error).slice(0,140); return; }
+  const items = Array.isArray(d.items) ? d.items.filter(x => x && typeof x.title === "string" && x.title && (x.id || x.browse)).slice(0, 150) : [];
+  ytmListId = typeof d.list === "string" && /^[\w-]{2,80}$/.test(d.list) ? d.list : "";
+  msg.hidden = !!items.length; if (!items.length) msg.textContent = "nothing found in " + ytmCrumb + ".";
+  items.forEach(x => {
+    const li = document.createElement("li"), b = document.createElement("button"); b.className = "qi";
+    const img = document.createElement("img"); img.alt = ""; img.loading = "lazy"; img.src = ytmUrl(x.thumb) || "data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==";
+    const dv = document.createElement("div"), tb = document.createElement("b"), ts = document.createElement("span");
+    tb.textContent = String(x.title).slice(0,140); ts.textContent = String(x.sub || "").slice(0,140) + (x.id ? "" : "  \u203a"); dv.append(tb, ts); b.append(img, dv);
+    const id = typeof x.id === "string" && /^[\w-]{6,20}$/.test(x.id) ? x.id : "", br = typeof x.browse === "string" && /^[\w-]{2,80}$/.test(x.browse) ? x.browse : "";
+    const pl = typeof x.list === "string" && /^[\w-]{2,80}$/.test(x.list) ? x.list : ytmListId;
+    b.onclick = () => {
+      if (id){ toast("starting " + tb.textContent.slice(0,60) + "\u2026"); ytmSend("playId", null, id + "|" + pl).catch(() => {}); }
+      else if (br) ytmAsk("browse", br, tb.textContent.slice(0,60));
+    };
+    li.appendChild(b); ul.appendChild(li);
   });
 }
 if (NATIVE){
@@ -492,31 +604,35 @@ if (NATIVE){
   linkProc = { native: true };
   if (!freq) freq = new Uint8Array(512);
   const og = $("oLink").closest(".grp"); if (og) og.hidden = true;
-  const yq = document.createElement("div"); yq.className = "grp"; yq.id = "ytmQ"; yq.hidden = true;
-  const yl = document.createElement("div"); yl.className = "lab"; yl.textContent = "coming up in YouTube Music";
-  const yu = document.createElement("ul"); yu.className = "qlist"; yu.id = "ytmQList"; yq.append(yl, yu); $("queuePanel").appendChild(yq);
-  const yb = document.createElement("button"); yb.className = "tbtn"; yb.id = "ytmBtn"; yb.title = "Open YouTube Music to sign in, browse and pick what plays";
-  yb.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M10 8.500v7l6-3.500z" fill="currentColor"/></svg><span class="t">YouTube Music</span>';
+  const st = document.createElement("style"); st.textContent = "html.native .qx,html.native #queuePanel>.hint{display:none}#ytmPanel{width:min(400px,calc(100vw - 32px))}#ytmPanel .btnrow{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}#ytmPanel .pbtn{padding:0 14px}#ytmRes .qi img{width:44px;height:44px}"; document.head.appendChild(st);
+  const yb = document.createElement("button"); yb.className = "tbtn"; yb.id = "ytmBtn"; yb.setAttribute("aria-expanded", "false");
+  yb.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M10 8.500v7l6-3.500z" fill="currentColor"/></svg><span class="t">library</span>';
   $("queueBtn").before(yb);
-  yb.onclick = () => { NATIVE.core.invoke("ytm_show", { show: true }).catch(e => toast("couldn't open YouTube Music: " + String(e).slice(0,100))); };
+  const yp = document.createElement("aside"); yp.className = "panel left"; yp.id = "ytmPanel"; yp.hidden = true; yp.setAttribute("aria-label", "Your YouTube Music");
+  yp.innerHTML = '<h2>your YouTube Music</h2><input class="qsearch" id="ytmSearch" type="search" placeholder="search songs, artists, albums" aria-label="Search YouTube Music"><div class="btnrow"><button class="pbtn" id="ytmLiked">liked songs</button><button class="pbtn" id="ytmLists">playlists</button><button class="pbtn" id="ytmHome">for you</button><button class="pbtn" id="ytmSite" title="Open the full YouTube Music page, for anything lamp does not show yet">full site</button></div><p class="hint" id="ytmMsg">search above, or open your liked songs or playlists.</p><ul class="qlist" id="ytmRes"></ul>';
+  document.body.appendChild(yp);
+  PANELS.push(["ytmPanel", "ytmBtn"]);
+  yb.onclick = () => {
+    if (ytmSigned === false){ ytmShown = true; ytmSend("signin").catch(() => {}); NATIVE.core.invoke("ytm_show", { show: true }).catch(e => toast("couldn't open the sign-in window: " + String(e).slice(0,100))); return; }
+    openPanel("ytmPanel"); if (!$("ytmPanel").hidden) $("ytmSearch").focus();
+  };
+  $("ytmSearch").addEventListener("keydown", e => { if (e.key === "Enter"){ const q = e.target.value.trim(); if (q) ytmAsk("search", q.slice(0,120), '"' + q.slice(0,40) + '"'); } });
+  $("ytmLiked").onclick = () => ytmAsk("browse", "VLLM", "liked songs");
+  $("ytmLists").onclick = () => ytmAsk("browse", "FEmusic_liked_playlists", "playlists");
+  $("ytmHome").onclick = () => ytmAsk("browse", "FEmusic_home", "for you");
+  $("ytmSite").onclick = () => { NATIVE.core.invoke("ytm_show", { show: true }).catch(() => {}); };
+  ytmLabel();
   NATIVE.event.listen("ytm-levels", e => {
     const a = e.payload; if (!Array.isArray(a)) return;
     for (let i = 0; i < a.length && i < 512; i++) ytmFreq[i] = a[i];
     ytmLevelsAt = Date.now();
   });
-  NATIVE.event.listen("ytm-state", e => {
-    const d = e.payload || {}; ytmSeen = true;
-    ytmNext = Array.isArray(d.next) ? d.next.filter(x => x && typeof x.title === "string").slice(0, 12).map(x => ({ title: String(x.title).slice(0,120), artist: String(x.artist || "").slice(0,120) })) : [];
-    renderYtmQueue();
-    if (!d.title){ onLink({}); return; }
-    let art = "", mime = "";
-    const m = /^data:(image\/[a-z]+);base64,([A-Za-z0-9+\/=]+)$/.exec(d.art || ""); if (m){ mime = m[1]; art = m[2]; }
-    onLink({ app: "YouTube Music", title: d.title, artist: d.artist, pos: +d.pos || 0, dur: +d.dur || 0, playing: !!d.playing, art, mime });
-  });
+  NATIVE.event.listen("ytm-state", e => { try { ytmState(e.payload || {}); } catch(err){ console.error(err); } });
+  NATIVE.event.listen("ytm-list", e => { try { ytmShowList(e.payload); } catch(err){ console.error(err); } });
   // the lamp reads its sound levels through one meter: YouTube Music's while a linked song plays, lamp's own otherwise
   setInterval(() => { if (analyser !== fakeAn){ if (analyser) realAn = analyser; analyser = fakeAn; } if (!freq) freq = new Uint8Array(512); }, 300);
-  vol.addEventListener("input", () => { if (cur() && cur().kind === "link") NATIVE.core.invoke("ytm_cmd", { cmd: "volume", value: vol.value/100 }).catch(() => {}); });
-  setTimeout(() => { if (!linkData) toast("press the YouTube Music button to sign in and start a song. lamp picks it up from there."); }, 7000);
+  vol.addEventListener("input", () => { if (cur() && cur().kind === "link") ytmSend("volume", vol.value/100).catch(() => {}); });
+  setTimeout(() => { if (!linkData) toast(ytmSigned === false ? "press sign in to YouTube Music to get started." : "press library to pick something to play."); }, 7000);
 }
 
 /* ---------- desktop app: float over the desktop ---------- */

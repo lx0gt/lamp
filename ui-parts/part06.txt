@@ -243,8 +243,9 @@ function setBg(id){ S.bg = id; save(); applyBg(); const b = BG_STYLES.find(x => 
 })();
 
 /* ---------- updates: lamp checks its own GitHub page, offers the new version, and says what changed ---------- */
-const LAMP_UPDATE = 37;
+const LAMP_UPDATE = 38;
 const LAMP_NEW = [
+  "Quiet mode: leave the mouse still for five seconds while a song plays and everything fades away except the covers and the words, and lamp by midnite glides to the right. Move the mouse and it all comes back.",
   "lamp fills a big window now: covers, words and the song name grow with the window instead of staying small in the middle. Beside the covers, the words sit a little lower and further right. The music video no longer shows its own subtitles.",
   "A refresh button on home (the round arrow, or press R): it asks for picks again and deals them out in a new order.",
   "Home is lamp's own now: a greeting with one pick under the light, then rows laid out three ways (one big pick with the rest beside it, photos tossed on a desk, records standing in a crate). And pressing an artist's name opens their page again, instead of home.",
@@ -256,3 +257,4 @@ const LAMP_NEW = [
   "Smoother all round: things that close now fade and settle instead of vanishing (this card, home, the island's options), lists arrive row by row, and buttons and rows respond when you point at them. Opening \u201cwhat\u2019s new\u201d no longer closes the library behind it.",
   "Home: a new home button opens YouTube Music's front page inside lamp. The mood buttons run along the top (Podcasts, Energize, Workout, Relax and the rest) and under them are rows of covers to play, each with its own heading, just like on YouTube Music. Press a mood and the whole page changes to match. lamp now opens here.",
   "Albums: a new albums button in the library shows the albums you saved. Play a song from an album or a playlist and a line above the covers says where you are (\u201cin the album \u2026\u201d). Point at that line and every song in it drops down, ready to click.",
+  "lamp fits its window now. Open the library or the queue and the covers and words move aside instead of hiding behind it. In a tall window the covers sit on top with the words underneath, and the top bar drops its labels before it runs out of room.",

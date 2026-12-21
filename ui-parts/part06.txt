@@ -39,8 +39,9 @@ function setBg(id){ S.bg = id; save(); applyBg(); const b = BG_STYLES.find(x => 
 })();
 
 /* ---------- updates: lamp checks its own GitHub page, offers the new version, and says what changed ---------- */
-const LAMP_UPDATE = 33;
+const LAMP_UPDATE = 34;
 const LAMP_NEW = [
+  "Updates show up by themselves now. lamp looks for a new one every few minutes while it is open, and when you come back to it, so you no longer have to close and reopen it to see the update button.",
   "More to choose from. Five more ways to show the music video (blur and strip sit in the background; split, tv and porthole take the place of the covers). Six new cover styles: ferris, domino, wave, tunnel, cascade and halo. Six new lyric styles: chrome, marker, pixel, royal, sticker and script.",
   "Music videos: when a song has a video, lamp can show it, silent and in step with the music. Press the small camera button in the player bar, and pick how it sits in the styles panel under \u201cthe music video\u201d: behind everything, where the covers are, big across the middle, or a small screen in the corner. Songs without a video look the way they always do.",
   "Listening stats: minutes listened, your top artist and your top song for this week, your most played songs, and the weeks before. Open it from the stats button in the library or on the home page. lamp counts this on your PC only, starting now.",
@@ -99,10 +100,15 @@ if (NATIVE){
   ub.style.cssText = "border-color:var(--accent);box-shadow:0 0 18px -4px var(--accent)";
   const anchor = $("ytmBtn") || $("queueBtn"); anchor.before(ub);
   const label = t => { ub.querySelector(".t").textContent = t; };
+  let updAt = 0;
   async function checkUpdate(){
     if (updBusy) return;
+    updAt = Date.now();
     try {
       const j = async u => { const r = await fetch(u, { cache: "no-store" }); if (!r.ok) throw new Error(r.status); return r.json(); };
+      // a light look first, so lamp can look often without bothering GitHub
+      const peek = await j("https://raw.githubusercontent.com/" + REPO + "/main/whatsnew.json");
+      if (!peek || !(+peek.update > LAMP_UPDATE)){ upd = null; ub.hidden = true; return; }
       const commits = await j("https://api.github.com/repos/" + REPO + "/commits?path=whatsnew.json&per_page=1");
       const sha = commits && commits[0] && commits[0].sha; if (!/^[0-9a-f]{40}$/.test(sha || "")) return;
       const news = await j("https://raw.githubusercontent.com/" + REPO + "/" + sha + "/whatsnew.json");
@@ -112,6 +118,7 @@ if (NATIVE){
       const rel = Array.isArray(rels) && rels.find(r => r && typeof r.body === "string" && r.body.includes(sha) && (IS_MAC ? /^mac-\d+$/ : /^build-\d+$/).test(r.tag_name || ""));
       if (!rel){ upd = null; ub.hidden = true; return; }
       upd = { build: +rel.tag_name.replace(/^\D+/, ""), update: +news.update, notes: Array.isArray(news.notes) ? news.notes.slice(0, 12).map(String) : [] };
+      if (ub.hidden) toast("lamp update " + upd.update + " is ready. press update when you like.");
       ub.hidden = false; label("update"); ub.title = "lamp update " + upd.update + " is ready. Press to install it.";
     } catch(e){}
   }
@@ -125,7 +132,12 @@ if (NATIVE){
     if (s === "installing"){ label("installing\u2026"); toast(IS_MAC ? "the new lamp is opening in Finder. drag it onto Applications, then open it." : "installing the update. lamp closes and opens again by itself."); }
     else if (s === "failed"){ updBusy = false; label("update"); toast("the update didn't download. check your internet and press update again."); }
   });
-  setTimeout(checkUpdate, 6000); setInterval(checkUpdate, 20*60*1000);
+  // keep looking while lamp is open, so a new update shows up without closing and reopening
+  const updLook = gap => { if (Date.now() - updAt > gap) checkUpdate(); };
+  setTimeout(checkUpdate, 6000);
+  setInterval(() => updLook(upd ? 20*60*1000 : 3*60*1000), 30*1000);
+  addEventListener("focus", () => updLook(upd ? 20*60*1000 : 90*1000));
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) updLook(upd ? 20*60*1000 : 90*1000); });
   // after an update (or a first install), say what's new once
   let seen = 0; try { seen = +localStorage.getItem("midnite.lamp.seenUpdate") || 0; } catch(e){}
   if (seen !== LAMP_UPDATE){
@@ -248,10 +260,3 @@ html.island #isl{display:block}
 #islSet .r{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;min-width:0}
 #islSet{overflow:hidden}
 #islSet .k{font:600 10.5px/1 var(--f-ui,system-ui);letter-spacing:.06em;text-transform:uppercase;opacity:.5;width:46px;flex:none}
-#islSet .c{height:27px;padding:0 11px;border-radius:999px;border:1px solid color-mix(in srgb,var(--ink) 18%,transparent);font-size:12px;white-space:nowrap}
-#islSet .c:hover{background:color-mix(in srgb,var(--ink) 10%,transparent)}
-#islSet .c[aria-pressed=true]{background:var(--ink);color:#0b0b10;border-color:transparent}
-#isl.s-paper #islSet .c[aria-pressed=true]{color:#f4f1ea}
-#islVol{flex:1;min-width:60px;accent-color:var(--accent,#ff5fb8);height:4px}
-#islDone{margin-left:auto}
-/* tucked away: only a small tab stays at the edge of the screen, with an arrow that brings the island back */

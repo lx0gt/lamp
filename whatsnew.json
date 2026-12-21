@@ -1,9 +1,9 @@
 {
-  "update": 38,
+  "update": 39,
   "notes": [
+    "lamp by midnite sits in the far left corner and glides beside the library when it opens.",
     "Quiet mode: leave the mouse still and only the covers and the words stay.",
     "lamp fills a big window, and the words sit lower and further right.",
-    "A refresh button on home for different picks.",
-    "Home is lamp's own now, and an artist's name opens their page."
+    "Home is lamp's own now, with a refresh button."
   ]
 }

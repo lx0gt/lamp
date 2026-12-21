@@ -1,3 +1,7 @@
+    "html.native .top{flex-wrap:wrap;row-gap:8px}",
+    "@media (max-width:1680px){html.native .brand small,html.native #status span{display:none}html.native #status{padding:0 9px}}",
+    "@media (max-width:1460px){html.native #addBtn .t,html.native #folderBtn .t,html.native #styleBtn .t,html.native #setBtn .t{display:none}}",
+    "@media (max-width:1180px){html.native .top .tbtn .t{display:none!important}html.native .seg button .t{display:none!important}html.native .tbtn{padding:0 11px}}",
     // wide window: an open panel on the left pushes the covers and words to the right of it
     "@media (min-aspect-ratio:11/10){html.lp-open .stage{padding-left:min(424px,40vw)}}",
     "@media (min-aspect-ratio:11/10) and (max-width:1320px){html.lp-open .app[data-view=beside] .stage{grid-template-columns:minmax(0,1fr)}html.lp-open .app[data-view=beside] .lyrics{display:none}}",
@@ -257,7 +261,3 @@ const STATS_CSS = `
 `;
 const NOTE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4v11.500"/><circle cx="10.500" cy="16" r="3.500"/></svg>';
 function statsWeekKey(d){ const x = new Date(d); x.setHours(0, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x.getFullYear() + "-" + String(x.getMonth() + 1).padStart(2, "0") + "-" + String(x.getDate()).padStart(2, "0"); }
-function statsRange(key){
-  const a = new Date(key + "T00:00:00"), b = new Date(a); b.setDate(a.getDate() + 6);
-  const m = d => d.toLocaleDateString(undefined, { month: "short" });
-  return m(a) + " " + a.getDate() + " \u2013 " + (a.getMonth() === b.getMonth() ? "" : m(b) + " ") + b.getDate();

@@ -1,9 +1,9 @@
 {
-  "update": 33,
+  "update": 34,
   "notes": [
+    "The update button now appears by itself, without closing and reopening lamp.",
     "Five more video looks, six new cover styles, six new lyric styles.",
     "Music videos for songs that have one.",
-    "Listening stats.",
-    "Artist pages and related songs."
+    "Listening stats."
   ]
 }

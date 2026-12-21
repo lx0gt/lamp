@@ -1,8 +1,8 @@
 {
-  "update": 7,
+  "update": 8,
   "notes": [
-    "lamp tells you when there is a new version and installs it for you.",
-    "The lights follow the music at any volume, and lamp's volume slider controls YouTube Music.",
-    "19 backgrounds in the styles panel."
+    "Island: lamp as a small bar at the top of your screen, above everything.",
+    "lamp updates itself from now on.",
+    "Lights follow the music at any volume; 19 backgrounds."
   ]
 }

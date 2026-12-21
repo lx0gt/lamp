@@ -312,6 +312,30 @@
     if (node.musicResponsiveListItemRenderer || node.musicTwoRowItemRenderer) return;
     for (const k in node) chips(node[k], out, depth + 1);
   }
+  // the home page as YouTube Music lays it out: rows of things to play, each with its own heading
+  function shelves(node, out, depth) {
+    if (!node || typeof node !== "object" || out.length >= 14 || depth > 40) return;
+    if (Array.isArray(node)) { for (const n of node) shelves(n, out, depth + 1); return; }
+    const c = node.musicCarouselShelfRenderer || node.musicShelfRenderer || node.musicImmersiveCarouselShelfRenderer;
+    if (c) {
+      try {
+        const h = c.header && (c.header.musicCarouselShelfBasicHeaderRenderer || c.header.musicImmersiveCarouselShelfBasicHeaderRenderer);
+        const title = runs(h ? h.title : c.title), items = [];
+        collect(c.contents, items, 0);
+        if (items.length) out.push({ title: (title || "").slice(0, 80), sub: h ? runs(h.strapline).slice(0, 80) : "", items: items.slice(0, 24) });
+      } catch (e) {}
+      return;
+    }
+    for (const k in node) shelves(node[k], out, depth + 1);
+  }
+  async function home(req, params) {
+    try {
+      const body = { browseId: "FEmusic_home" }; if (params) body.params = params;
+      const res = await api("browse", body), cs = [], sh = [];
+      chips(res, cs, 0); shelves(res, sh, 0);
+      emit("ytm-home", { req, chips: cs, shelves: sh });
+    } catch (e) { emit("ytm-home", { req, chips: [], shelves: [], error: String((e && e.message) || e).slice(0, 140) }); }
+  }
   async function moods(req) {
     try { const out = []; chips(await api("browse", { browseId: "FEmusic_home" }), out, 0); emit("ytm-chips", { req, chips: out }); }
     catch (e) { emit("ytm-chips", { req, chips: [], error: String((e && e.message) || e).slice(0, 120) }); }
@@ -385,6 +409,7 @@
     else if (c.cmd === "browse" && /^[\w-]{2,80}$/.test(txt)) listFor(c.value, "browse", { browseId: txt }, /^VL/.test(txt) ? txt.slice(2) : "");
     else if (c.cmd === "browseP") { const p = txt.split("|"); if (/^[\w-]{2,80}$/.test(p[0]) && /^[\w%.~=-]{1,600}$/.test(p[1] || "")) listFor(c.value, "browse", { browseId: p[0], params: p[1] }, ""); }
     else if (c.cmd === "moods") moods(c.value);
+    else if (c.cmd === "home") home(c.value, /^[\w%.~=-]{1,600}$/.test(txt) ? txt : "");
     else if (c.cmd === "signin") { if (signedIn() === false) { const a = document.querySelector('a[href*="ServiceLogin"], a.sign-in-link'); if (a) a.click(); else location.assign("https://accounts.google.com/ServiceLogin?service=youtube&continue=" + encodeURIComponent("https://music.youtube.com/")); } }
   }
   const onCmd0 = onCmd;

@@ -2,7 +2,7 @@
   yb.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M10 8.500v7l6-3.500z" fill="currentColor"/></svg><span class="t">library</span>';
   $("queueBtn").before(yb);
   const yp = document.createElement("aside"); yp.className = "panel left"; yp.id = "ytmPanel"; yp.hidden = true; yp.setAttribute("aria-label", "Your YouTube Music");
-  yp.innerHTML = '<h2>your YouTube Music</h2><input class="qsearch" id="ytmSearch" type="search" placeholder="search songs, artists, albums" aria-label="Search YouTube Music"><div class="btnrow"><button class="pbtn" id="ytmLiked">liked songs</button><button class="pbtn" id="ytmLists">playlists</button><button class="pbtn" id="ytmAlbums" title="The albums you saved">albums</button><button class="pbtn" id="ytmRecent" title="The songs lamp played lately">recent</button><button class="pbtn" id="ytmHome">for you</button><button class="pbtn" id="ytmSite" title="Open the full YouTube Music page, for anything lamp does not show yet">full site</button></div><div id="ytmMoods" hidden></div><div class="row" style="gap:8px;min-height:30px"><button class="pbtn" id="ytmBack" hidden title="Back to the list before">\u2039 back</button><b id="ytmCrumb" style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px"></b><button class="pbtn" id="ytmAll" hidden title="Play this whole list from the top">play all</button></div><p class="hint" id="ytmMsg">search above, or open your liked songs or playlists.</p><ul class="qlist" id="ytmRes"></ul><div class="btnrow"><button class="pbtn" id="ytmFix" title="Restart the hidden YouTube Music page if it gets stuck">restart YouTube Music</button><button class="pbtn" id="ytmStatBtn" title="Shows what lamp knows about YouTube Music right now, to send when something is wrong">status</button><button class="pbtn" id="ytmNewsBtn" title="What changed in this version">what\u2019s new</button></div><p class="hint" id="ytmStat" hidden></p><p class="hint" style="opacity:.55">lamp update 27 \u00b7 press / to search</p>';
+  yp.innerHTML = '<h2>your YouTube Music</h2><input class="qsearch" id="ytmSearch" type="search" placeholder="search songs, artists, albums" aria-label="Search YouTube Music"><div class="btnrow"><button class="pbtn" id="ytmLiked">liked songs</button><button class="pbtn" id="ytmLists">playlists</button><button class="pbtn" id="ytmAlbums" title="The albums you saved">albums</button><button class="pbtn" id="ytmRecent" title="The songs lamp played lately">recent</button><button class="pbtn" id="ytmHome">for you</button><button class="pbtn" id="ytmSite" title="Open the full YouTube Music page, for anything lamp does not show yet">full site</button></div><div id="ytmMoods" hidden></div><div class="row" style="gap:8px;min-height:30px"><button class="pbtn" id="ytmBack" hidden title="Back to the list before">\u2039 back</button><b id="ytmCrumb" style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px"></b><button class="pbtn" id="ytmAll" hidden title="Play this whole list from the top">play all</button></div><p class="hint" id="ytmMsg">search above, or open your liked songs or playlists.</p><ul class="qlist" id="ytmRes"></ul><div class="btnrow"><button class="pbtn" id="ytmFix" title="Restart the hidden YouTube Music page if it gets stuck">restart YouTube Music</button><button class="pbtn" id="ytmStatBtn" title="Shows what lamp knows about YouTube Music right now, to send when something is wrong">status</button><button class="pbtn" id="ytmNewsBtn" title="What changed in this version">what\u2019s new</button></div><p class="hint" id="ytmStat" hidden></p><p class="hint" style="opacity:.55">lamp update 28 \u00b7 press / to search</p>';
   document.body.appendChild(yp);
   PANELS.push(["ytmPanel", "ytmBtn"]);
   yb.onclick = () => {
@@ -15,7 +15,7 @@
   $("ytmSearch").addEventListener("keydown", e => { if (e.key === "Enter"){ ytmLastQ = ""; ytmFind(e.target.value.trim()); } });
   $("ytmLiked").onclick = () => ytmAsk("browse", "VLLM", "liked songs");
   $("ytmLists").onclick = () => ytmAsk("browse", "FEmusic_liked_playlists", "playlists");
-  $("ytmHome").onclick = () => ytmAsk("browse", "FEmusic_home", "for you");
+  $("ytmHome").onclick = () => { homeLoad("", ""); setHome(true); };
   $("ytmAlbums").onclick = () => ytmAsk("browse", "FEmusic_liked_albums", "albums");
   $("ytmRecent").onclick = () => {
     ytmCrumb = "recent"; $("ytmCrumb").textContent = "recent"; $("ytmBack").hidden = ytmTrail.length < 1; $("ytmAll").hidden = true; ytmRows = 0;
@@ -89,7 +89,7 @@
       const b = document.createElement("button"); b.textContent = c.title.slice(0, 40); b.setAttribute("aria-pressed", "false");
       b.onclick = () => {
         box.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === b));
-        if (c.params && /^[\w%.~=-]{1,600}$/.test(c.params)) ytmAsk("browseP", c.browse + "|" + c.params, b.textContent); else ytmAsk("browse", c.browse, b.textContent);
+        if (c.params && /^[\w%.~=-]{1,600}$/.test(c.params)){ homeLoad(c.params, b.textContent); setHome(true); } else ytmAsk("browse", c.browse, b.textContent);
       };
       box.appendChild(b);
     });
@@ -106,10 +106,9 @@
   const ytmGreet = setInterval(() => {
     if (ytmGreeted || linkData){ clearInterval(ytmGreet); return; }
     if (ytmSigned === false){ ytmGreeted = true; clearInterval(ytmGreet); toast("press sign in to YouTube Music to get started."); return; }
-    if (ytmSigned !== true || islOn || $("newsCard") || !$("ytmPanel").hidden) return;
+    if (ytmSigned !== true || islOn || $("newsCard") || !$("ytmPanel").hidden || !$("homeView")) return;
     ytmGreeted = true; clearInterval(ytmGreet);
-    openPanel("ytmPanel"); if ($("ytmPanel").hidden) return;
-    if (ytmRecents().length) $("ytmRecent").click(); else ytmAsk("browse", "VLLM", "liked songs");
+    setHome(true);
     toast("welcome back. pick something to play.");
   }, 1500);
 }
@@ -193,36 +192,3 @@ function setBg(id){ S.bg = id; save(); applyBg(); const b = BG_STYLES.find(x => 
     const cap = document.createElement("div"); cap.className = "cap";
     const nb = document.createElement("b"); nb.textContent = b.id; const ns = document.createElement("span"); ns.textContent = b.note; cap.append(nb, ns);
     t.append(pv, cap); t.onclick = () => setBg(b.id); box.appendChild(t);
-  });
-  applyBg();
-  // keep the cover and the beat flowing into the background
-  let lastCv = null, lastB = -1;
-  (function tick(){
-    requestAnimationFrame(tick);
-    const t = cur(); if (t && t.cover !== lastCv){ lastCv = t.cover; document.documentElement.style.setProperty("--cv", `url("${t.cover}")`); }
-    const m = el.dataset.bg;
-    if (m === "spot" || m === "grid" || m === "waves" || m === "rings" || m === "halo"){ const b = Math.round(pulse*40)/40; if (b !== lastB){ lastB = b; el.style.setProperty("--b", b); } }
-  })();
-})();
-
-/* ---------- updates: lamp checks its own GitHub page, offers the new version, and says what changed ---------- */
-const LAMP_UPDATE = 27;
-const LAMP_NEW = [
-  "Albums: a new albums button in the library shows the albums you saved. Play a song from an album or a playlist and a line above the covers says where you are (\u201cin the album \u2026\u201d). Point at that line and every song in it drops down, ready to click.",
-  "lamp fits its window now. Open the library or the queue and the covers and words move aside instead of hiding behind it. In a tall window the covers sit on top with the words underneath, and the top bar drops its labels before it runs out of room.",
-  "Moods in the library: the same buttons YouTube Music has on its home page, like Podcasts, Energize, Workout and Relax. Press one and lamp lists what YouTube Music suggests for it.",
-  "The grey Windows title bar is gone. lamp has its own minimise, maximise and close buttons in the top right corner, and you move the window by dragging the strip along the top (double-click it to fill the screen).",
-  "The lights hit with the bass now. The kick is caught inside YouTube Music the instant it happens and timed to when you hear it, instead of being guessed from a slower reading.",
-  "Fixed: hearing the song from before while lamp showed a different one. Only the song on screen is allowed to make sound.",
-  "The island can hide: point at it and a small arrow appears on its edge. Press it and the island slips away to the top of the screen, leaving a little tab with the song's name. Press the tab's arrow and the island comes back (the big window only returns with the corner arrows). In the island's options you can choose whether it hides to the top or the bottom.",
-  "Picking a song feels alive: while it loads, a light runs along the progress bar and the play button breathes, so you can tell lamp is working.",
-  "Covers lift and glow when you point at them, and vinyl shows the songs before and after as records.",
-  "lamp opens on your music, with recent songs, search as you type, liked songs and playlists in the library.",
-  "The island: six looks, three sizes, your lyric style, options under its gear, and an arrow to send it back to its place.",
-  "lamp looks after itself: it updates from the button up here, and restarts the music by itself if the sound breaks.",
-  "Discord: show your song on your profile, with an off switch, in the lamp settings panel.",
-  "Missed this card? \u201cwhat\u2019s new\u201d at the bottom of the library panel opens it again."
-];
-function lampNews(title, lines, foot){
-  const old = $("newsCard"); if (old) old.remove();
-  const w = document.createElement("div"); w.id = "newsCard";

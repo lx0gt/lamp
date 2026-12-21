@@ -231,3 +231,6 @@ function pageShow(d){
     const name = String(d.name || (cur() && cur().artist) || "").slice(0, 120); $("homeTitle").textContent = name;
     const hero = document.createElement("div"); hero.id = "pageHero";
     const img = ytmUrl(d.image); if (img) hero.style.setProperty("--hero", `url("${img}")`);
+    const h1 = document.createElement("h1"); h1.textContent = name;
+    const sub = document.createElement("small"); sub.textContent = String(d.sub || "").slice(0, 120);
+    const ab = document.createElement("p"); ab.textContent = String(d.about || "").slice(0, 900); ab.title = "Click to read all of it"; ab.onclick = () => ab.classList.toggle("all");

@@ -425,6 +425,26 @@
       } catch (e) {} // the first page is already showing: a failed later page just ends the list there
     } catch (e) { if (listReq === req) emit("ytm-list", { req, error: String((e && e.message) || e).slice(0, 160) }); }
   }
+  // search: the real songs come first (the studio version by the artist), then everything else YouTube Music found,
+  // so a live upload or a slowed-down copy never sits above the song itself
+  async function search(req, q) {
+    listReq = req;
+    try {
+      const [all, songs] = await Promise.all([
+        api("search", { query: q }),
+        api("search", { query: q, params: "EgWKAQIIAWoMEA4QChADEAQQCRAF" }).catch(() => null),
+      ]);
+      const rest = [], top = [], seen = {};
+      collect(all, rest, 0);
+      if (songs) { try { collect(songs, top, 0); } catch (e) {} }
+      const first = top.filter((x) => x && x.id).slice(0, 6).map((x) => Object.assign({}, x, { sub: /^song\b/i.test(x.sub || "") ? x.sub : "Song \u2022 " + (x.sub || "") }));
+      first.forEach((x) => { seen[x.id] = 1; });
+      const isSong = (x) => /^song\b/i.test((x && x.sub) || "");
+      const others = rest.filter((x) => x && !(x.id && seen[x.id]));
+      const out = first.concat(others.filter(isSong), others.filter((x) => !isSong(x)));
+      if (listReq === req) emit("ytm-list", { req, items: out, list: "" });
+    } catch (e) { if (listReq === req) emit("ytm-list", { req, error: String((e && e.message) || e).slice(0, 160) }); }
+  }
   function playId(id, list) {
     if (!/^[\w-]{6,20}$/.test(id)) return;
     try { sessionStorage.setItem(WANT, String(Date.now())); } catch (e) {}
@@ -463,7 +483,7 @@
     else if (c.cmd === "shuffle") click("ytmusic-player-bar .shuffle");
     else if (c.cmd === "repeat") click("ytmusic-player-bar .repeat");
     else if (c.cmd === "playId") { const p = txt.split("|"); playId(p[0], p[1] || ""); }
-    else if (c.cmd === "search" && txt) listFor(c.value, "search", { query: txt.slice(0, 120) }, "");
+    else if (c.cmd === "search" && txt) search(c.value, txt.slice(0, 120));
     else if (c.cmd === "browse" && /^[\w-]{2,80}$/.test(txt)) listFor(c.value, "browse", { browseId: txt }, /^VL/.test(txt) ? txt.slice(2) : "");
     else if (c.cmd === "browseP") { const p = txt.split("|"); if (/^[\w-]{2,80}$/.test(p[0]) && /^[\w%.~=-]{1,600}$/.test(p[1] || "")) listFor(c.value, "browse", { browseId: p[0], params: p[1] }, ""); }
     else if (c.cmd === "moods") moods(c.value);

@@ -1,3 +1,4 @@
+#isl.tucked{padding:0;zoom:1} #isl.tucked #islBox{display:none} #isl.tucked #islTab{display:flex}
 #isl.tucked.hide-bottom #islTab{border-radius:15px 15px 0 0;box-shadow:inset 0 0 0 1px var(--line),inset 0 calc(6px + var(--b)*8px) 14px -8px var(--accent,#ff5fb8)}
 /* looks */
 #isl.s-mono{--bg:#000} #isl.s-mono #islBox::before,#isl.s-mono #islBox::after{display:none} #isl.s-mono #islBox{box-shadow:0 0 0 1px rgba(255,255,255,.14)} #isl.s-mono #islSeek b{background:var(--ink)} #isl.s-mono #islLogo{color:var(--ink);filter:none} #isl.s-mono #islR p.on{text-shadow:none}

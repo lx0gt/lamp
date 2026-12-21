@@ -1,3 +1,4 @@
+  const chev = p => '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round"><path d="' + p + '"/></svg>';
   let lay = homeLay;
   secs.forEach((s, si) => {
     const sec = document.createElement("section"); sec.className = "hsec"; sec.style.animationDelay = Math.min(si, 6)*70 + "ms";
@@ -294,4 +295,3 @@ function mvPlace(){
   else if (m === "split"){ const f = document.querySelector(".flowWrap"); if (f){ const b = f.getBoundingClientRect(); r = [b.left, b.top, b.width, b.height]; } }
   else if (m === "porthole"){ const f = document.querySelector(".flow"); if (f){ const b = f.getBoundingClientRect(), z = Math.min(b.width - 30, b.height + 60); r = [b.left + (b.width - z)/2, b.top + (b.height - z)/2, z, z]; } }
   else if (m === "stage" || m === "tv"){ const f = document.querySelector(".flowWrap"); if (f){ const b = f.getBoundingClientRect(), w = Math.min(b.width - 24, (b.height - 150)*mvA), h = w*(1/mvA); r = [b.left + (b.width - w)/2, b.top + Math.max(8, (b.height - 150 - h)/2), w, h]; } }
-  else if (m === "cinema"){ const f = document.querySelector(".stage"); if (f){ const b = f.getBoundingClientRect(), pl = parseFloat(getComputedStyle(f).paddingLeft) || 0, pt = parseFloat(getComputedStyle(f).paddingTop) || 0, aw = b.width - pl, ah = b.height - pt, w = Math.min(aw, ah*mvA), h = w*(1/mvA); r = [b.left + pl + (aw - w)/2, b.top + pt + (ah - h)/2, w, h]; } }

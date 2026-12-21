@@ -3513,6 +3513,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "lamp-webplay"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "serde",
+ "serde_json",
+ "tracing",
+ "wry",
+]
+
+[[package]]
 name = "lamp-ytm"
 version = "0.1.0"
 dependencies = [
@@ -8518,7 +8529,9 @@ dependencies = [
  "anyhow",
  "lamp-audio",
  "lamp-core",
+ "lamp-webplay",
  "lamp-ytm",
+ "tao",
  "tokio",
  "tracing-subscriber",
 ]

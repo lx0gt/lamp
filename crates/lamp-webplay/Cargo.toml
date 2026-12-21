@@ -1,0 +1,13 @@
+[package]
+name = "lamp-webplay"
+description = "Audio-only playback through a hidden webview, for services whose streams only their own web player can open (YouTube Music; later Apple Music on Windows)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+wry = "0.53"

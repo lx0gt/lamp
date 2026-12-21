@@ -6,6 +6,7 @@ members = [
     "crates/lamp-core",
     "crates/lamp-audio",
     "crates/lamp-ytm",
+    "crates/lamp-webplay",
     "crates/lamp-app",
     "tools/ytm-probe",
     "tools/apple-probe",
@@ -21,6 +22,7 @@ license = "MIT"
 lamp-core = { path = "crates/lamp-core" }
 lamp-audio = { path = "crates/lamp-audio" }
 lamp-ytm = { path = "crates/lamp-ytm" }
+lamp-webplay = { path = "crates/lamp-webplay" }
 anyhow = "1"
 async-trait = "0.1"
 serde = { version = "1", features = ["derive"] }

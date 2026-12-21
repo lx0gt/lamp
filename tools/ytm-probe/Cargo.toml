@@ -1,6 +1,6 @@
 [package]
 name = "ytm-probe"
-description = "Phase 0 test: search YouTube Music in pure Rust and play the first result"
+description = "Phase 0 test: search YouTube Music in Rust, play through lamp's hidden audio page"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
@@ -10,6 +10,8 @@ publish = false
 lamp-core.workspace = true
 lamp-ytm.workspace = true
 lamp-audio.workspace = true
+lamp-webplay.workspace = true
 anyhow.workspace = true
 tokio.workspace = true
 tracing-subscriber.workspace = true
+tao = "0.34"

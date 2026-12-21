@@ -17,7 +17,23 @@ async fn main() -> anyhow::Result<()> {
     }
     let query = if args.is_empty() { "midnight city m83".to_string() } else { args.join(" ") };
 
-    let ytm = lamp_ytm::YouTubeMusic::new(None)?;
+    let ytm = lamp_ytm::YouTubeMusic::new(Some(&lamp_ytm::YouTubeMusic::default_storage_dir()))?;
+
+    // YouTube now wants a signed-in account before it gives out audio. Sign in once; it's remembered.
+    if args.first().is_some_and(|a| a == "--sign-out") {
+        ytm.sign_out().await?;
+        println!("signed out");
+        return Ok(());
+    }
+    if !ytm.is_signed_in().await {
+        let code = ytm.begin_sign_in().await?;
+        println!("\nSign in to YouTube Music once:");
+        println!("  1. open   {}", code.url);
+        println!("  2. enter  {}", code.code);
+        println!("  3. pick your Google account (lamp never sees your password)\n");
+        ytm.finish_sign_in(&code).await?;
+        println!("signed in, remembered for next time\n");
+    }
     let t0 = std::time::Instant::now();
     let results = ytm.search_tracks(&query).await?;
     println!("search \"{query}\": {} tracks in {:?}", results.len(), t0.elapsed());

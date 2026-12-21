@@ -1,3 +1,5 @@
+  "Older, squarer music videos now fill their place instead of leaving black bars at the sides.",
+  "Pause a song and leave the mouse still: the room dims a little, everything fades, and the cover drifts to the middle by itself. Move the mouse and it all comes back.",
   "lamp fits every window shape: very wide screens, normal ones, square, tall and small. Each one gets its own sizing so the covers and words fill the window.",
   "The lamp button in the top bar is gone. Press the lamp itself (the logo) instead: it gives a little nod and opens lamp settings.",
   "The music video no longer shows its own subtitles.",
@@ -240,4 +242,3 @@ html.island #isl{display:block}
 #islTab svg{width:15px;height:15px;flex:none} #islTab .lg{color:var(--accent,#ff5fb8);filter:drop-shadow(0 0 calc(2px + var(--b)*6px) var(--accent,#ff5fb8))}
 #islTab span{max-width:150px;overflow:hidden;text-overflow:ellipsis;opacity:.8}
 #islTab:hover{color:var(--accent,#ff5fb8)}
-#isl.tucked{padding:0;zoom:1} #isl.tucked #islBox{display:none} #isl.tucked #islTab{display:flex}

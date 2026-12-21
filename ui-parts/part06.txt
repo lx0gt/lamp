@@ -244,12 +244,11 @@ function setBg(id){ S.bg = id; save(); applyBg(); const b = BG_STYLES.find(x => 
 })();
 
 /* ---------- updates: lamp checks its own GitHub page, offers the new version, and says what changed ---------- */
-const LAMP_UPDATE = 49;
+const LAMP_UPDATE = 50;
 const LAMP_NEW = [
+  "Search puts the real song first. Type a song and the studio version by the artist comes at the top, before live uploads, covers and slowed versions.",
   "A lights timing slider in lamp settings, to nudge the lights earlier or later against the bass. Two new island looks, aurora and candle. And a new song\u2019s name now rises into place.",
   "Covers hold steady under the mouse in every cover style, and the paused cover breathes slowly in the middle.",
   "Quiet mode has its own switches now. Press the lamp, find \u201cwhen the mouse is still\u201d, and turn either one off or choose how long lamp waits: 3, 5, 10 or 30 seconds.",
   "Fixed: in the halo cover style, the small covers shook when the mouse was near them.",
   "Fixed: a new song could keep showing the last song's video. The video now always belongs to the song that is playing.",
-  "Older, squarer music videos now fill their place instead of leaving black bars at the sides.",
-  "Pause a song and leave the mouse still: the room dims a little, everything fades, and the cover drifts to the middle by itself. Move the mouse and it all comes back.",

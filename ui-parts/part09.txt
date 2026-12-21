@@ -1,3 +1,82 @@
+.hsec .hh .sp{flex:1}
+.hsec .hh button{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;border:1px solid var(--line);color:var(--muted);transition:background .25s,color .25s,transform .3s}
+.hsec .hh button:hover{background:rgba(255,255,255,.12);color:var(--fg)} .hsec .hh button:active{transform:scale(.88)}
+.hrow{display:flex;align-items:flex-start;gap:16px;overflow-x:auto;padding:6px 22px 12px;scroll-behavior:smooth;scrollbar-width:none;scroll-snap-type:x proximity}
+.hrow::-webkit-scrollbar{display:none}
+.hcard{flex:none;width:164px;text-align:left;scroll-snap-align:start;transition:transform .45s cubic-bezier(.2,1.5,.35,1)}
+.hcard:hover{transform:translateY(-8px)}
+.hcard:active{transform:translateY(-2px) scale(.98)}
+.hcard .im{position:relative;width:164px;height:164px;border-radius:14px;background:#15151c center/cover;box-shadow:0 14px 30px -14px rgba(0,0,0,.85);overflow:hidden;transition:box-shadow .4s}
+.hcard:hover .im{box-shadow:0 26px 44px -16px rgba(0,0,0,.95),0 0 0 1px rgba(255,255,255,.2),0 0 30px -8px var(--accent)}
+.hcard .im::after{content:'';position:absolute;right:10px;bottom:10px;width:40px;height:40px;border-radius:50%;background:var(--fg) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M9 6v12l10-6z' fill='%230b0b10'/%3E%3C/svg%3E") center/22px no-repeat;opacity:0;translate:0 8px;transition:opacity .3s,translate .4s cubic-bezier(.2,1.5,.4,1)}
+.hcard:hover .im::after{opacity:1;translate:0 0}
+.hcard.list .im::after{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230b0b10' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M9 6l6 6-6 6'/%3E%3C/svg%3E")}
+.hcard b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin-top:10px;font-weight:400;font-size:16px;line-height:1.2}
+.hcard span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin-top:3px;color:var(--muted);font-size:13.500px;line-height:1.25}
+@media (max-width:1100px){.hcard,.hcard .im{width:132px}.hcard .im{height:132px}}
+`;
+const HOME2_CSS = `
+#lampDesk{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:22px 40px;margin:0 22px 8px;padding:26px 30px;border-radius:24px;overflow:hidden;border:1px solid rgba(255,255,255,.1);background:linear-gradient(135deg,rgba(255,255,255,.06),rgba(255,255,255,.015));animation:homeIn .6s cubic-bezier(.2,1.1,.3,1) both}
+#lampDesk::before{content:'';position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse 44% 130% at 76% -18%,color-mix(in srgb,var(--accent) 52%,transparent),transparent 70%),radial-gradient(ellipse 30% 60% at 8% 120%,color-mix(in srgb,var(--accent3,var(--accent)) 30%,transparent),transparent 70%);animation:deskGlow 7s ease-in-out infinite alternate}
+@keyframes deskGlow{from{opacity:.75}to{opacity:1}}
+#lampDesk>*{position:relative}
+#lampDesk .hi{flex:1 1 260px;min-width:0}
+#lampDesk h1{margin:0;font-family:var(--f-hand);font-weight:400;font-size:clamp(38px,4.6vw,64px);line-height:1;text-shadow:0 0 34px color-mix(in srgb,var(--accent) 55%,transparent)}
+#lampDesk small{display:block;margin-top:10px;color:var(--muted);font-family:var(--f-hand);font-size:20px}
+#lampDesk .spot{flex:0 1 430px;min-width:0;display:flex;align-items:center;gap:22px;text-align:left}
+#lampDesk .spot .im{flex:none;width:132px;height:132px;border-radius:12px;background:#15151c center/cover;rotate:-5deg;box-shadow:0 22px 40px -14px rgba(0,0,0,.9),0 0 46px -6px var(--accent);transition:rotate .5s cubic-bezier(.2,1.5,.35,1),scale .5s cubic-bezier(.2,1.5,.35,1)}
+#lampDesk .spot:hover .im{rotate:0deg;scale:1.06}
+#lampDesk .spot .t{min-width:0;display:grid;gap:3px}
+#lampDesk .spot i{font-style:normal;font-family:var(--f-hand);font-size:16px;color:var(--accent)}
+#lampDesk .spot b{font-weight:400;font-size:21px;line-height:1.15;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+#lampDesk .spot span{color:var(--muted);font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#lampDesk .spot em{justify-self:start;margin-top:9px;font-style:normal;font-family:var(--f-hand);font-size:18px;padding:5px 18px;border-radius:999px;background:var(--fg);color:#0b0b10;transition:transform .35s cubic-bezier(.2,1.5,.4,1),box-shadow .3s}
+#lampDesk .spot:hover em{transform:translateX(4px);box-shadow:0 0 22px -2px var(--accent)}
+#homeChips{gap:11px;padding:10px 22px 14px}
+#homeChips button{border-radius:999px;font-family:var(--f-hand);font-size:19px;height:38px;background:transparent;border:1px dashed rgba(255,255,255,.28)}
+#homeChips button:nth-child(odd){rotate:-1.6deg} #homeChips button:nth-child(even){rotate:1.3deg}
+#homeChips button:hover{rotate:0deg;border-style:solid;background:rgba(255,255,255,.08)}
+#homeChips button[aria-pressed=true]{rotate:0deg;border:1px solid var(--accent);background:color-mix(in srgb,var(--accent) 26%,transparent);color:var(--fg);box-shadow:0 0 22px -4px var(--accent)}
+.hsec .hh b::before{content:'';display:inline-block;width:9px;height:9px;margin-right:11px;border-radius:50%;vertical-align:middle;background:var(--accent);box-shadow:0 0 14px 3px var(--accent)}
+.hsec .hh b{font-size:27px}
+.hsec:nth-of-type(even) .hh b::before{background:var(--accent3,var(--accent));box-shadow:0 0 14px 3px var(--accent3,var(--accent))}
+.hrow.scatter{gap:10px;padding-top:16px;padding-bottom:20px}
+.hrow.scatter .hcard{width:176px;padding:8px 8px 10px;border-radius:5px;background:#f1ece2;color:#17171d;box-shadow:0 16px 28px -14px rgba(0,0,0,.9);transition:transform .45s cubic-bezier(.2,1.5,.35,1),rotate .45s cubic-bezier(.2,1.5,.35,1),box-shadow .4s}
+.hrow.scatter .hcard:nth-child(4n+1){rotate:-3.2deg}.hrow.scatter .hcard:nth-child(4n+2){rotate:2.1deg;margin-top:10px}.hrow.scatter .hcard:nth-child(4n+3){rotate:-1.2deg}.hrow.scatter .hcard:nth-child(4n){rotate:3.4deg;margin-top:6px}
+.hrow.scatter .hcard:hover{rotate:0deg;transform:translateY(-10px) scale(1.04);box-shadow:0 30px 44px -16px rgba(0,0,0,.95),0 0 34px -8px var(--accent);z-index:2;position:relative}
+.hrow.scatter .hcard .im{width:160px;height:160px;border-radius:2px;box-shadow:none}
+.hrow.scatter .hcard:hover .im{box-shadow:none}
+.hrow.scatter .hcard b{font-family:var(--f-hand);font-size:18px;margin-top:8px;-webkit-line-clamp:1}
+.hrow.scatter .hcard span{color:#5c5a63;-webkit-line-clamp:1}
+.hrow.crate{gap:0;scroll-snap-type:none;padding-top:10px}
+.hrow.crate .hcard{position:relative;margin-right:-84px;transform:perspective(800px) rotateY(40deg);transform-origin:left center;transition:transform .55s cubic-bezier(.2,1.2,.3,1),margin .55s cubic-bezier(.2,1.2,.3,1)}
+.hrow.crate .hcard:last-child{margin-right:0}
+.hrow.crate .hcard:hover,.hrow.crate .hcard:focus-visible{transform:perspective(800px) rotateY(0deg) translateY(-8px);margin-right:18px;z-index:2}
+.hrow.crate .hcard .im{box-shadow:-10px 14px 26px -12px rgba(0,0,0,.95),inset 3px 0 0 rgba(255,255,255,.22)}
+.hrow.crate .hcard b,.hrow.crate .hcard span{opacity:0;transition:opacity .35s}
+.hrow.crate .hcard:hover b,.hrow.crate .hcard:hover span,.hrow.crate .hcard:focus-visible b,.hrow.crate .hcard:focus-visible span{opacity:1}
+.hrow.spot{display:grid;grid-auto-flow:column;grid-template-rows:repeat(3,66px);grid-auto-columns:270px;gap:11px 16px;justify-content:start}
+.hrow.spot .hcard{width:auto;display:grid;grid-template-columns:66px minmax(0,1fr);grid-template-rows:1fr 1fr;column-gap:13px;padding-right:8px;border-radius:13px;transition:background .25s,transform .4s cubic-bezier(.2,1.5,.4,1)}
+.hrow.spot .hcard:hover{transform:translateX(5px);background:rgba(255,255,255,.07)}
+.hrow.spot .hcard .im{width:66px;height:66px;border-radius:10px;grid-row:1/3}
+.hrow.spot .hcard .im::after{width:28px;height:28px;right:19px;bottom:19px;background-size:16px}
+.hrow.spot .hcard b{margin:0;align-self:end;-webkit-line-clamp:1}.hrow.spot .hcard span{margin:0;align-self:start;-webkit-line-clamp:1}
+.hrow.spot .hcard:first-child{grid-row:1/4;width:100%;display:block;position:relative;padding:0;border-radius:18px;overflow:hidden;box-shadow:0 20px 40px -18px rgba(0,0,0,.95),0 0 40px -12px var(--accent)}
+.hrow.spot .hcard:first-child:hover{transform:translateY(-6px) scale(1.02);background:none}
+.hrow.spot .hcard:first-child .im{width:100%;height:220px;border-radius:0}
+.hrow.spot .hcard:first-child .im::after{width:44px;height:44px;right:12px;bottom:auto;top:12px;background-size:24px}
+.hrow.spot .hcard:first-child b,.hrow.spot .hcard:first-child span{position:absolute;left:0;right:0;padding:0 14px;text-shadow:0 2px 10px #000}
+.hrow.spot .hcard:first-child b{bottom:30px;font-family:var(--f-hand);font-size:22px}
+.hrow.spot .hcard:first-child span{bottom:11px;color:rgba(255,255,255,.8)}
+.hrow.spot .hcard:first-child::after{content:'';position:absolute;inset:45% 0 0;background:linear-gradient(transparent,rgba(8,8,12,.92));pointer-events:none}
+.hrow.spot .hcard:first-child b,.hrow.spot .hcard:first-child span{z-index:1}
+@media (max-width:1100px){.hrow.scatter .hcard{width:148px}.hrow.scatter .hcard .im{width:132px;height:132px}.hrow.crate .hcard{margin-right:-66px}}
+#homeFresh{width:34px;height:34px;flex:none;border-radius:50%;display:grid;place-items:center;border:1px solid var(--line);color:var(--muted);transition:background .25s,color .25s,box-shadow .3s}
+#homeFresh[hidden]{display:none}
+#homeFresh:hover{background:rgba(255,255,255,.12);color:var(--fg);box-shadow:0 0 18px -4px var(--accent)}
+#homeFresh.spin svg{animation:freshSpin .8s cubic-bezier(.3,1.3,.4,1)}
+@keyframes freshSpin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){#lampDesk::before{animation:none}#homeFresh.spin svg{animation:none}}
 `;
 var homeReq = 0, homeMood = "", homeChipsDone = false, homeMix = false, homeLay = 0;
 function setHome(on, page){
@@ -198,62 +277,3 @@ const STATS_CSS = `
 .stTop .r i{font-style:normal;color:var(--muted);text-align:right}
 .stTop .r .th{width:44px;height:44px;border-radius:8px;background:#17171f center/cover}
 .stTop .r b{display:block;font-weight:400;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.stTop .r span{display:block;color:var(--muted);font-size:13.500px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.stTop .r em{font-style:normal;color:var(--muted);font-size:14px}
-.stWeeks{display:grid;gap:10px;margin-top:16px}
-.stWeek{display:grid;grid-template-columns:64px minmax(0,1fr) auto;gap:14px;align-items:center;padding:11px 14px;border-radius:18px;border:1px solid rgba(255,255,255,.08);background:rgba(255,255,255,.035);text-align:left;width:100%;transition:transform .45s cubic-bezier(.2,1.5,.4,1),background .25s,border-color .3s}
-.stWeek:not(.none):hover{transform:translateX(5px);background:rgba(255,255,255,.08);border-color:color-mix(in srgb,var(--accent) 55%,transparent)}
-.stWeek.none{opacity:.45;cursor:default}
-.stWeek[aria-pressed=true]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent)}
-.stWeek .th{width:64px;height:64px;border-radius:11px;background:#17171f center/cover;display:grid;place-items:center;color:rgba(255,255,255,.3)}
-.stWeek .th svg{width:40%;height:40%}
-.stWeek b{display:block;font-family:var(--f-hand);font-weight:400;font-size:21px}
-.stWeek span{display:block;color:var(--muted);font-size:14.500px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.stWeek em{font-style:normal;font-size:17px;color:var(--accent)}
-`;
-const NOTE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4v11.500"/><circle cx="10.500" cy="16" r="3.500"/></svg>';
-function statsWeekKey(d){ const x = new Date(d); x.setHours(0, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x.getFullYear() + "-" + String(x.getMonth() + 1).padStart(2, "0") + "-" + String(x.getDate()).padStart(2, "0"); }
-function statsRange(key){
-  const a = new Date(key + "T00:00:00"), b = new Date(a); b.setDate(a.getDate() + 6);
-  const m = d => d.toLocaleDateString(undefined, { month: "short" });
-  return m(a) + " " + a.getDate() + " \u2013 " + (a.getMonth() === b.getMonth() ? "" : m(b) + " ") + b.getDate();
-}
-function statsLoad(){ try { const o = JSON.parse(localStorage.getItem("midnite.lamp.stats") || "{}"); return o && typeof o === "object" && !Array.isArray(o) ? o : {}; } catch(e){ return {}; } }
-var statsData = statsLoad(), statsDirty = 0, statsAt = 0;
-function statsSave(){
-  try {
-    const keys = Object.keys(statsData).sort().reverse();
-    keys.slice(16).forEach(k => delete statsData[k]);
-    keys.slice(0, 16).forEach(k => { const w = statsData[k]; if (!w || !w.songs) return; const ids = Object.keys(w.songs); if (ids.length > 400) ids.sort((a, b) => w.songs[b].s - w.songs[a].s).slice(400).forEach(i => delete w.songs[i]); });
-    localStorage.setItem("midnite.lamp.stats", JSON.stringify(statsData)); statsDirty = 0;
-  } catch(e){}
-}
-function statsTick(){
-  const now = Date.now(), gap = statsAt ? (now - statsAt)/1000 : 0; statsAt = now;
-  const t = cur(); if (!t || t.kind !== "link" || !linkLive || !playing || gap <= 0 || gap > 20) return;
-  const k = statsWeekKey(now), w = statsData[k] || (statsData[k] = { sec: 0, songs: {} });
-  const id = (t.title + "|" + t.artist).slice(0, 200), s = w.songs[id] || (w.songs[id] = { t: t.title.slice(0, 120), a: t.artist.slice(0, 120), th: "", v: "", s: 0 });
-  w.sec += gap; s.s += gap;
-  if (!s.th){ const r = ytmRecents()[0]; s.th = (r && r.title === t.title ? r.thumb : "") || ytmUrl(t.cover) || ""; }
-  if (!s.v && ytmVid) s.v = ytmVid;
-  if (++statsDirty >= 6) statsSave();
-}
-function statsWeek(k){
-  const w = statsData[k]; if (!w || !w.songs) return null;
-  const songs = Object.values(w.songs).filter(x => x && x.s > 0).sort((a, b) => b.s - a.s); if (!songs.length) return null;
-  const by = {}; songs.forEach(x => { const a = String(x.a || "").split(/,|&|\u2022/)[0].trim() || "?"; const o = by[a] || (by[a] = { a, s: 0, th: x.th }); o.s += x.s; });
-  const artists = Object.values(by).sort((a, b) => b.s - a.s);
-  return { min: Math.round((w.sec || 0)/60), songs, artists };
-}
-function statsShow(sel){
-  statsSave();
-  const nowK = statsWeekKey(Date.now()); sel = sel || nowK;
-  pageMode("stats", "listening stats"); homeReq = 0; pageReq = 0;
-  const body = $("homeBody"); body.textContent = "";
-  const wrap = document.createElement("div"); wrap.id = "statsWrap";
-  const mk = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
-  const art = (cls, u) => { const d = mk("div", cls); const x = ytmUrl(u); if (x) d.style.backgroundImage = `url("${x}")`; else d.innerHTML = NOTE_SVG; return d; };
-  const fmtMin = s => { const m = Math.round(s/60); return m < 1 ? "<1 min" : m + " min"; };
-  // left: the chosen week
-  const L = mk("div"), W = statsWeek(sel);
-  L.append(mk("h3", "", sel === nowK ? "this week" : "that week"), mk("div", "rng", statsRange(sel)));

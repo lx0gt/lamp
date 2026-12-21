@@ -1,4 +1,3 @@
-    "@media (max-width:900px){html.native body{overflow:hidden}html.native .app{height:100%;min-height:0}html.native .lyrics{height:auto}}",
     "@media (max-width:900px) and (min-aspect-ratio:11/10){html.native .app[data-view=beside] .stage{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr)}html.native .player{grid-template-columns:minmax(0,1fr) auto minmax(0,1fr)}html.native .right{justify-content:flex-end}}",
     // beside the covers, the words sit a little lower and further right, level with the middle of the covers
     "@media (min-aspect-ratio:11/10){html.native .app[data-view=beside] .stage{column-gap:calc(24px + 3.5vw)}html.native .app[data-view=beside] .lyr{top:52%}}",
@@ -266,3 +265,5 @@ function homeSecs(d, list0){
     const sec = document.createElement("section"); sec.className = "hsec"; sec.style.animationDelay = Math.min(si, 6)*70 + "ms";
     const hh = document.createElement("div"); hh.className = "hh"; const tt = document.createElement("div");
     if (s.sub){ const sm = document.createElement("small"); sm.textContent = String(s.sub).slice(0, 80); tt.appendChild(sm); }
+    const hb = document.createElement("b"); hb.textContent = String(s.title || "for you").slice(0, 80); tt.appendChild(hb);
+    const sp = document.createElement("div"); sp.className = "sp";

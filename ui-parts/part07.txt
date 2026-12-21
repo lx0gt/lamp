@@ -18,8 +18,9 @@
 })();
 
 /* ---------- updates: lamp checks its own GitHub page, offers the new version, and says what changed ---------- */
-const LAMP_UPDATE = 39;
+const LAMP_UPDATE = 40;
 const LAMP_NEW = [
+  "The music video no longer shows its own subtitles.",
   "lamp by midnite now sits in the empty corner at the far left. Open the library or the queue and it glides to the right of it; close it and it glides back.",
   "Quiet mode: leave the mouse still for five seconds while a song plays and everything fades away except the covers and the words, and lamp by midnite glides to the right. Move the mouse and it all comes back.",
   "lamp fills a big window now: covers, words and the song name grow with the window instead of staying small in the middle. Beside the covers, the words sit a little lower and further right. The music video no longer shows its own subtitles.",
@@ -233,3 +234,4 @@ html.island #isl{display:block}
 #islLike.on{color:var(--accent,#ff5fb8)}
 #islR{display:grid;align-content:center;gap:7px;padding:30px 20px 14px 16px;border-left:1px solid var(--line);min-width:0}
 #islR p{margin:0;font-size:13.5px;line-height:1.3;opacity:.38;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:opacity .4s}
+#islR p.on{opacity:1;font-weight:700;font-size:16px;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;text-shadow:0 0 18px color-mix(in srgb,var(--accent,#ff5fb8) 70%,transparent)}

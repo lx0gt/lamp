@@ -1,9 +1,3 @@
-  const hc = $("homeClose"); if (hc) hc.before(hs);
-  hs.onclick = () => statsShow();
-}
-
-/* ---------- the music video: when a song has one, lamp can show it, silent, in step with the music. You choose how
-   it sits in the window. Songs without a video simply look the way they always do. ---------- */
 const MV_STYLES = [
   {id:"off", note:"no video, just lamp"}, {id:"backdrop", note:"behind everything, dimmed"}, {id:"stage", note:"where the covers are"},
   {id:"cinema", note:"big, across the middle"}, {id:"corner", note:"a small screen in the corner"},
@@ -57,6 +51,8 @@ html.lp-open #mvLayer{transition-duration:.7s,.55s,.55s,.55s,.55s,.6s,.6s,.6s}
 `;
 var mvId = "", mvShown = "", mvBad = {}, mvFrame = null, mvTime = -1, mvTimeAt = 0, mvReady = false;
 function mvMode(){ return MV_STYLES.some(m => m.id === S.mv) ? S.mv : "off"; }
+// the video's own subtitles stay off: lamp shows the words itself
+function mvNoSubs(){ mvPost("unloadModule", ["captions"]); mvPost("unloadModule", ["cc"]); mvPost("setOption", ["captions", "track", {}]); mvPost("setOption", ["cc", "track", {}]); }
 function mvPost(func, args){ try { if (mvFrame && mvFrame.contentWindow) mvFrame.contentWindow.postMessage(JSON.stringify({ event: "command", func, args: args || [] }), "*"); } catch(e){} }
 function mvClose(){ if (mvFrame){ const f = mvFrame; mvFrame = null; setTimeout(() => f.remove(), 700); } mvShown = ""; mvReady = false; mvTime = -1; document.documentElement.classList.remove("mv-on"); }
 function mvPlace(){
@@ -81,8 +77,8 @@ function mvSync(){
     if (want){
       mvShown = want; const f = document.createElement("iframe"); mvFrame = f;
       f.allow = "autoplay; encrypted-media; picture-in-picture"; f.referrerPolicy = "strict-origin-when-cross-origin"; f.setAttribute("tabindex", "-1"); f.title = "Music video";
-      f.src = "https://www.youtube-nocookie.com/embed/" + want + "?autoplay=1&mute=1&controls=0&disablekb=1&fs=0&playsinline=1&rel=0&iv_load_policy=3&enablejsapi=1&start=" + Math.max(0, Math.floor(position())) + "&origin=" + encodeURIComponent(location.origin);
-      f.onload = () => { if (mvFrame !== f) return; try { f.contentWindow.postMessage(JSON.stringify({ event: "listening", id: "lampmv", channel: "widget" }), "*"); } catch(e){} mvPost("mute"); mvPost("unloadModule", ["captions"]); };
+      f.src = "https://www.youtube-nocookie.com/embed/" + want + "?autoplay=1&mute=1&controls=0&disablekb=1&fs=0&playsinline=1&rel=0&iv_load_policy=3&cc_load_policy=0&enablejsapi=1&start=" + Math.max(0, Math.floor(position())) + "&origin=" + encodeURIComponent(location.origin);
+      f.onload = () => { if (mvFrame !== f) return; try { f.contentWindow.postMessage(JSON.stringify({ event: "listening", id: "lampmv", channel: "widget" }), "*"); } catch(e){} mvPost("mute"); mvNoSubs(); };
       $("mvLayer").appendChild(f);
     }
   }
@@ -110,7 +106,7 @@ if (NATIVE){
     if (d.event === "onReady" || d.event === "initialDelivery" || d.event === "infoDelivery"){
       const i = d.info || {};
       if (typeof i.currentTime === "number"){ mvTime = i.currentTime; mvTimeAt = Date.now(); }
-      if (i.playerState === 1 || i.playerState === 2 || i.playerState === 3){ if (!mvReady){ mvPost("unloadModule", ["captions"]); mvPost("unloadModule", ["cc"]); } mvReady = true; }
+      if (i.playerState === 1 || i.playerState === 2 || i.playerState === 3){ if (!mvReady){ mvNoSubs(); [600, 1500, 3000, 6000].forEach(t => setTimeout(mvNoSubs, t)); } else if (i.playerState === 1) mvNoSubs(); mvReady = true; }
       if (typeof i.muted === "boolean" && !i.muted) mvPost("mute");
     } else if (d.event === "onError"){ if (mvShown) mvBad[mvShown] = 1; mvClose(); mvSync(); if (mvMode() !== "off") toast("this video can't be shown outside YouTube. back to the covers."); }
   });

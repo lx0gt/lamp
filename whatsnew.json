@@ -1,9 +1,9 @@
 {
-  "update": 39,
+  "update": 40,
   "notes": [
+    "The music video no longer shows its own subtitles.",
     "lamp by midnite sits in the far left corner and glides beside the library when it opens.",
     "Quiet mode: leave the mouse still and only the covers and the words stay.",
-    "lamp fills a big window, and the words sit lower and further right.",
-    "Home is lamp's own now, with a refresh button."
+    "lamp fills a big window, and the words sit lower and further right."
   ]
 }

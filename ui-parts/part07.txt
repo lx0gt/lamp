@@ -18,8 +18,9 @@
 })();
 
 /* ---------- updates: lamp checks its own GitHub page, offers the new version, and says what changed ---------- */
-const LAMP_UPDATE = 42;
+const LAMP_UPDATE = 43;
 const LAMP_NEW = [
+  "Pause a song and leave the mouse still: the room dims a little, everything fades, and the cover drifts to the middle by itself. Move the mouse and it all comes back.",
   "lamp fits every window shape: very wide screens, normal ones, square, tall and small. Each one gets its own sizing so the covers and words fill the window.",
   "The lamp button in the top bar is gone. Press the lamp itself (the logo) instead: it gives a little nod and opens lamp settings.",
   "The music video no longer shows its own subtitles.",
@@ -240,3 +241,5 @@ html.island #isl{display:block}
 .islTop{position:absolute!important;top:9px;right:12px;z-index:3!important;display:flex;align-items:center;gap:0}
 .islTop button{width:28px;height:28px;opacity:.55} .islTop button:hover{opacity:1}
 #islLogo{display:flex;align-items:center;gap:5px;margin-right:6px;font:600 11px/1 var(--f-ui,system-ui);letter-spacing:.04em;opacity:.7;color:var(--accent,#ff5fb8);filter:drop-shadow(0 0 calc(3px + var(--b)*7px) var(--accent,#ff5fb8));pointer-events:none}
+#islLogo svg{width:17px;height:17px}
+#islHome{color:var(--accent,#ff5fb8)!important;opacity:1!important}

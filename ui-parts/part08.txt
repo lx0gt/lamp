@@ -259,3 +259,4 @@ if (NATIVE){
   const O = d => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg>';
   const wc = document.createElement("div"); wc.id = "winctl";
   wc.innerHTML = '<button id="winMin" title="Minimise">' + O('<path d="M5 12h14"/>') + '</button><button id="winMax" title="Make the window fill the screen, or shrink it back">' + O('<rect x="5" y="5" width="14" height="14" rx="3"/>') + '</button><button id="winX" title="Close lamp">' + O('<path d="M6 6l12 12M18 6L6 18"/>') + '</button>';
+  document.body.appendChild(wc);

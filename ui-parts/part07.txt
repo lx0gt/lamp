@@ -18,8 +18,9 @@
 })();
 
 /* ---------- updates: lamp checks its own GitHub page, offers the new version, and says what changed ---------- */
-const LAMP_UPDATE = 44;
+const LAMP_UPDATE = 45;
 const LAMP_NEW = [
+  "Fixed: a new song could keep showing the last song's video. The video now always belongs to the song that is playing.",
   "Older, squarer music videos now fill their place instead of leaving black bars at the sides.",
   "Pause a song and leave the mouse still: the room dims a little, everything fades, and the cover drifts to the middle by itself. Move the mouse and it all comes back.",
   "lamp fits every window shape: very wide screens, normal ones, square, tall and small. Each one gets its own sizing so the covers and words fill the window.",

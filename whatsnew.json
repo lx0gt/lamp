@@ -1,9 +1,9 @@
 {
-  "update": 47,
+  "update": 48,
   "notes": [
+    "Covers hold steady under the mouse in every cover style.",
     "Quiet mode has switches and a wait time in lamp settings.",
-    "Fixed: halo covers shaking, and a new song keeping the last song's video.",
-    "Squarer music videos fill their place, with no black bars and no subtitles.",
+    "Fixed: a new song keeping the last song's video; black bars and subtitles on videos.",
     "lamp fits every window shape, and the lamp logo opens settings."
   ]
 }

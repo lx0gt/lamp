@@ -1,10 +1,3 @@
-  const desk = document.createElement("div"); desk.id = "lampDesk";
-  const tx = document.createElement("div"); tx.className = "hi";
-  const h1 = document.createElement("h1"); h1.textContent = hi; const sm = document.createElement("small"); sm.textContent = "here is what's under the lamp right now."; tx.append(h1, sm); desk.appendChild(tx);
-  if (pick){
-    const sp = document.createElement("button"); sp.className = "spot"; sp.title = "Play " + pick.title.slice(0, 80);
-    const im = document.createElement("div"); im.className = "im"; im.style.backgroundImage = 'url("' + ytmUrl(pick.thumb) + '")';
-    const t = document.createElement("div"); t.className = "t"; const k = document.createElement("i"); k.textContent = "under the light";
     const b = document.createElement("b"); b.textContent = pick.title.slice(0, 90); const a = document.createElement("span"); a.textContent = String(pick.sub || "").slice(0, 90);
     const go = document.createElement("em"); go.textContent = "play it";
     t.append(k, b, a, go); sp.append(im, t);
@@ -272,3 +265,17 @@ html.lp-open #mvLayer{transition-duration:.7s,.55s,.55s,.55s,.55s,.6s,.6s,.6s}
 .tile .mvpv::after{content:'';position:absolute;left:10%;right:10%;bottom:6%;height:5px;border-radius:5px;background:rgba(255,255,255,.2)}
 `;
 var mvSong = "", mvLeft = "";
+var mvId = "", mvShown = "", mvBad = {}, mvFrame = null, mvTime = -1, mvTimeAt = 0, mvReady = false;
+function mvMode(){ return MV_STYLES.some(m => m.id === S.mv) ? S.mv : "off"; }
+// the video's own subtitles stay off: lamp shows the words itself
+// the video's own shape (older videos are squarer than today's), so it fills its place with no black bars at the sides
+var mvA = 16/9, mvAFor = "";
+function mvShape(id){
+  if (mvAFor === id) return; mvAFor = id; mvA = 16/9; document.documentElement.style.setProperty("--mva", "1.778");
+  if (!/^[\w-]{6,20}$/.test(id)) return;
+  fetch("https://www.youtube.com/oembed?format=json&url=" + encodeURIComponent("https://www.youtube.com/watch?v=" + id)).then(r => r.ok ? r.json() : null).then(j => {
+    if (!j || mvAFor !== id) return; const a = (+j.width)/(+j.height);
+    if (a > .9 && a < 2.6){ mvA = Math.abs(a - 16/9) < .06 ? 16/9 : a; document.documentElement.style.setProperty("--mva", mvA.toFixed(3)); mvPlace(); }
+  }).catch(() => {});
+}
+function mvNoSubs(){ mvPost("unloadModule", ["captions"]); mvPost("unloadModule", ["cc"]); mvPost("setOption", ["captions", "track", {}]); mvPost("setOption", ["cc", "track", {}]); }

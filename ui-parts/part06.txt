@@ -1,6 +1,3 @@
-#islC button,.islTop button{width:34px;height:34px;border-radius:50%;display:grid;place-items:center}
-#islC button:hover,.islTop button:hover{background:color-mix(in srgb,var(--ink) 12%,transparent)} #isl button:active{transform:scale(.88)}
-#islC svg{width:20px;height:20px} .islTop svg{width:17px;height:17px}
 #islC .x{opacity:.5} #islC .x.on{opacity:1;color:var(--accent,#ff5fb8)} #isl.noextra #islC .x{display:none}
 #islPlay{width:40px!important;height:40px!important;background:var(--ink);color:#0b0b10!important}
 #islLike.on{color:var(--accent,#ff5fb8)}

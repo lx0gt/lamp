@@ -1,9 +1,9 @@
 {
-  "update": 20,
+  "update": 21,
   "notes": [
-    "Covers lift and glow when you point at them.",
-    "lamp opens on your music: recent or liked songs.",
-    "No more Leave or stay question when you pick a song.",
-    "The island's words use the lyric style you picked."
+    "A light runs along the progress bar while a picked song loads.",
+    "Covers lift and glow; vinyl shows neighbours.",
+    "lamp opens on your music; recent songs; search as you type.",
+    "Island looks, sizes and your lyric style."
   ]
 }

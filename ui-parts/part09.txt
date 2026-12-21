@@ -1,10 +1,3 @@
-    "html.native .meta{margin-top:calc(min(34vh,290px*var(--fit,1))*.3)}html.native .meta h1{font-size:calc(clamp(22px,2.5vw,32px)*var(--fit,1))}",
-    "html.native .ln{font-size:calc(var(--lsz)*var(--fit,1)*1px)}html.native .lyr{gap:calc(16px*var(--fit,1))}",
-    "html.native .player{max-width:calc(1120px*var(--fit2,1))}",
-    "html.native .top{padding-right:118px}",
-    // very wide screens (21:9, 32:9) spread the covers and the words further apart instead of leaving the sides empty
-    "@media (min-aspect-ratio:21/10){html.native .stage,html.native .top{max-width:min(92vw,calc(1800px*var(--fit,1)))}}",
-    // a small window keeps the same layout as a big one, only smaller, and never scrolls
     "@media (max-width:900px){html.native body{overflow:hidden}html.native .app{height:100%;min-height:0}html.native .lyrics{height:auto}}",
     "@media (max-width:900px) and (min-aspect-ratio:11/10){html.native .app[data-view=beside] .stage{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr)}html.native .player{grid-template-columns:minmax(0,1fr) auto minmax(0,1fr)}html.native .right{justify-content:flex-end}}",
     // beside the covers, the words sit a little lower and further right, level with the middle of the covers
@@ -246,3 +239,10 @@ function homeDesk(d){
   const body = $("homeBody"), hr = new Date().getHours();
   const hi = hr < 5 ? "still up?" : hr < 12 ? "good morning" : hr < 18 ? "good afternoon" : "good evening";
   let pick = null; (Array.isArray(d.shelves) ? d.shelves : []).some(s => (s && Array.isArray(s.items) ? s.items : []).some(x => { if (x && typeof x.title === "string" && x.title && typeof x.id === "string" && /^[\w-]{6,20}$/.test(x.id) && ytmUrl(x.thumb)){ pick = x; return true; } return false; }));
+  const desk = document.createElement("div"); desk.id = "lampDesk";
+  const tx = document.createElement("div"); tx.className = "hi";
+  const h1 = document.createElement("h1"); h1.textContent = hi; const sm = document.createElement("small"); sm.textContent = "here is what's under the lamp right now."; tx.append(h1, sm); desk.appendChild(tx);
+  if (pick){
+    const sp = document.createElement("button"); sp.className = "spot"; sp.title = "Play " + pick.title.slice(0, 80);
+    const im = document.createElement("div"); im.className = "im"; im.style.backgroundImage = 'url("' + ytmUrl(pick.thumb) + '")';
+    const t = document.createElement("div"); t.className = "t"; const k = document.createElement("i"); k.textContent = "under the light";

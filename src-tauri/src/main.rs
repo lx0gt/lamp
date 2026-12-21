@@ -401,6 +401,14 @@ async fn ytm_restart(app: tauri::AppHandle) {
 }
 
 fn main() {
+    // lamp's program file used to be called lamp.exe; clear away the old one left by an update
+    #[cfg(target_os = "windows")]
+    if let Ok(me) = std::env::current_exe() {
+        let old = me.with_file_name("lamp.exe");
+        if me != old && old.exists() {
+            let _ = std::fs::remove_file(&old);
+        }
+    }
     tauri::Builder::default()
         .setup(|app| {
             make_ytm(app.handle())?;

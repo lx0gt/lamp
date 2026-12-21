@@ -23,7 +23,7 @@
     const el = $("ytmStat"), g = ytmDiag || {}, age = ytmStateAt ? Math.round((Date.now() - ytmStateAt)/1000) + "s ago" : "never";
     const txt = "lamp update " + LAMP_UPDATE + " | last word from YouTube Music: " + age + " | signed in: " + ytmSigned + " | song: " + (linkData ? "yes" : "no") + " playing: " + linkLive + " pos: " + Math.round(linkData ? linkData.pos : 0)
       + " | queue: " + ytmKeys.length + " at " + ytmSel + " | sound engine: " + g.ctx + " taps: " + g.taps + " noTap: " + g.noTap + " | video paused: " + g.paused + " muted: " + g.muted + " vol: " + g.vol + " player vol: " + g.pvol + " ready: " + g.rs
-      + " | blocked: " + g.blocked + " | window: " + g.vis + " | page: " + g.path + " | last error: " + (g.err || "-") + " | rebuilds: " + ytmRebuilds + " | levels: " + (ytmLevelsAt ? Math.round((Date.now() - ytmLevelsAt)/100)/10 + "s ago, " + ytmLevelsN + " in all" : "never") + " | background: " + bgMode();
+      + " | blocked: " + g.blocked + " | window: " + g.vis + " | page: " + g.path + " | last error: " + (g.err || "-") + " | rebuilds: " + ytmRebuilds + " | levels: " + (ytmLevelsAt ? Math.round((Date.now() - ytmLevelsAt)/100)/10 + "s ago, " + ytmLevelsN + " in all" : "never") + " | beats: " + (ytmBeatAt ? Math.round((Date.now() - ytmBeatAt)/100)/10 + "s ago" : "none") + " | background: " + bgMode();
     el.textContent = txt; el.hidden = false;
     if (navigator.clipboard) navigator.clipboard.writeText(txt).then(() => toast("status copied. paste it into the chat."), () => {});
   };
@@ -43,7 +43,13 @@
   $("repBtn").onclick = e => { if (cur() && cur().kind === "link") ytmSend("repeat").catch(() => {}); else rep0.call(e.currentTarget, e); };
   ytmLabel();
   NATIVE.event.listen("ytm-levels", e => {
-    const a = e.payload; if (!Array.isArray(a)) return;
+    const pl = e.payload, a = Array.isArray(pl) ? pl : pl && Array.isArray(pl.l) ? pl.l : null; if (!a) return;
+    if (pl && pl.b){
+      // the kick was heard inside YouTube Music: light the lamp when that sound reaches the speakers
+      ytmBeatAt = Date.now();
+      const wait = Math.max(0, Math.min(260, (+pl.lat || 0) - 12 + (S.beatLag|0)));
+      setTimeout(() => { pulseT = 1; lastBeat = performance.now()/1000; }, wait);
+    }
     for (let i = 0; i < a.length && i < 512; i++) ytmFreq[i] = a[i];
     ytmLevelsAt = Date.now(); ytmLevelsN++;
   });
@@ -54,7 +60,7 @@
     if (!ytmSeen || !ytmStateAt || ytmSigned !== true || ytmNeed || ytmShown) return;
     const quiet = Date.now() - ytmStateAt;
     if (quiet > 5000 && Date.now() - ytmPingAt > 5000){ ytmPingAt = Date.now(); ytmSend("ping").catch(() => {}); }
-    if (!(linkLive && quiet > 14000) || Date.now() - ytmFixAt < 60000) return;
+    if (!(linkLive && quiet > 25000) || Date.now() - ytmFixAt < 120000 || document.documentElement.classList.contains("ytmwait")) return;
     ytmFixAt = Date.now(); const last = ytmRecents()[0];
     ytmResume = last && linkTrack && last.title === linkTrack.title ? last.id : null; ytmSynced = false;
     toast("YouTube Music stopped answering. starting it again\u2026");
@@ -170,8 +176,10 @@ function setBg(id){ S.bg = id; save(); applyBg(); const b = BG_STYLES.find(x => 
 })();
 
 /* ---------- updates: lamp checks its own GitHub page, offers the new version, and says what changed ---------- */
-const LAMP_UPDATE = 22;
+const LAMP_UPDATE = 23;
 const LAMP_NEW = [
+  "The lights hit with the bass now. The kick is caught inside YouTube Music the instant it happens and timed to when you hear it, instead of being guessed from a slower reading.",
+  "Fixed: hearing the song from before while lamp showed a different one. Only the song on screen is allowed to make sound.",
   "The island can hide: point at it and a small arrow appears on its edge. Press it and the island slips away to the top of the screen, leaving a little tab with the song's name. Press the tab's arrow and the island comes back (the big window only returns with the corner arrows). In the island's options you can choose whether it hides to the top or the bottom.",
   "Picking a song feels alive: while it loads, a light runs along the progress bar and the play button breathes, so you can tell lamp is working.",
   "Covers lift and glow when you point at them, and vinyl shows the songs before and after as records.",
@@ -197,8 +205,3 @@ function lampNews(title, lines, foot){
   row.append(sm, ok); c.append(h, ul, row); w.appendChild(c); document.body.appendChild(w); ok.focus();
 }
 if (NATIVE){
-  const REPO = "lx0gt/lamp", IS_MAC = /Macintosh|Mac OS X/.test(navigator.userAgent);
-  let upd = null, updBusy = false;
-  const ub = document.createElement("button"); ub.className = "tbtn lit"; ub.id = "updBtn"; ub.hidden = true;
-  ub.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg><span class="t">update</span>';
-  ub.style.cssText = "border-color:var(--accent);box-shadow:0 0 18px -4px var(--accent)";

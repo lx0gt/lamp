@@ -1,20 +1,3 @@
-  const chev = p => '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round"><path d="' + p + '"/></svg>';
-  let lay = homeLay;
-  secs.forEach((s, si) => {
-    const sec = document.createElement("section"); sec.className = "hsec"; sec.style.animationDelay = Math.min(si, 6)*70 + "ms";
-    const hh = document.createElement("div"); hh.className = "hh"; const tt = document.createElement("div");
-    if (s.sub){ const sm = document.createElement("small"); sm.textContent = String(s.sub).slice(0, 80); tt.appendChild(sm); }
-    const hb = document.createElement("b"); hb.textContent = String(s.title || "for you").slice(0, 80); tt.appendChild(hb);
-    const sp = document.createElement("div"); sp.className = "sp";
-    const row = document.createElement("div"); row.className = s.kind === "list" ? "hlist" : "hrow";
-    const lf = document.createElement("button"); lf.innerHTML = chev("M15 6l-6 6 6 6"); lf.title = "Back along the row"; lf.onclick = () => { row.scrollLeft -= row.clientWidth*.8; };
-    const rt = document.createElement("button"); rt.innerHTML = chev("M9 6l6 6-6 6"); rt.title = "Further along the row"; rt.onclick = () => { row.scrollLeft += row.clientWidth*.8; };
-    if (s.kind === "list") hh.append(tt, sp); else hh.append(tt, sp, lf, rt);
-    s.items.slice(0, 24).forEach(x => {
-      if (!x || typeof x.title !== "string" || !x.title) return;
-      const id = typeof x.id === "string" && /^[\w-]{6,20}$/.test(x.id) ? x.id : "", br = typeof x.browse === "string" && /^[\w-]{2,80}$/.test(x.browse) ? x.browse : "";
-      const pl = typeof x.list === "string" && /^[\w-]{2,80}$/.test(x.list) ? x.list : (list0 || "");
-      if (!id && !br) return;
       const c = document.createElement("button"); c.className = "hcard" + (id ? "" : " list");
       const im = document.createElement("div"); im.className = "im"; const u = ytmUrl(x.thumb); if (u) im.style.backgroundImage = `url("${u}")`;
       const tb = document.createElement("b"); tb.textContent = x.title.slice(0, 120); const ts = document.createElement("span"); ts.textContent = String(x.sub || "").slice(0, 120);
@@ -295,3 +278,10 @@ function mvPlace(){
   else if (m === "split"){ const f = document.querySelector(".flowWrap"); if (f){ const b = f.getBoundingClientRect(); r = [b.left, b.top, b.width, b.height]; } }
   else if (m === "porthole"){ const f = document.querySelector(".flow"); if (f){ const b = f.getBoundingClientRect(), z = Math.min(b.width - 30, b.height + 60); r = [b.left + (b.width - z)/2, b.top + (b.height - z)/2, z, z]; } }
   else if (m === "stage" || m === "tv"){ const f = document.querySelector(".flowWrap"); if (f){ const b = f.getBoundingClientRect(), w = Math.min(b.width - 24, (b.height - 150)*mvA), h = w*(1/mvA); r = [b.left + (b.width - w)/2, b.top + Math.max(8, (b.height - 150 - h)/2), w, h]; } }
+  else if (m === "cinema"){ const f = document.querySelector(".stage"); if (f){ const b = f.getBoundingClientRect(), pl = parseFloat(getComputedStyle(f).paddingLeft) || 0, pt = parseFloat(getComputedStyle(f).paddingTop) || 0, aw = b.width - pl, ah = b.height - pt, w = Math.min(aw, ah*mvA), h = w*(1/mvA); r = [b.left + pl + (aw - w)/2, b.top + pt + (ah - h)/2, w, h]; } }
+  else if (m === "corner"){ const w = Math.min(380, innerWidth*.3), h = w*(1/mvA); r = [innerWidth - w - 22, innerHeight - h - 132, w, h]; }
+  if (r && r[2] > 80){ L.style.left = r[0] + "px"; L.style.top = r[1] + "px"; L.style.width = r[2] + "px"; L.style.height = r[3] + "px"; }
+  else { L.style.left = L.style.top = "0px"; L.style.width = "100vw"; L.style.height = "100vh"; }
+}
+function mvSync(){
+  const t = cur(), m = mvMode(), btn = $("mvBtn"), root = document.documentElement;

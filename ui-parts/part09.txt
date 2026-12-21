@@ -1,29 +1,3 @@
-if (NATIVE){
-  const st = document.createElement("style");
-  st.textContent = [
-    "html.native .stage{transition:padding .55s cubic-bezier(.2,1,.3,1)}",
-    // a bigger window gets bigger covers, bigger words and a wider stage, instead of the same small picture in the middle
-    "html.native .stage,html.native .top{max-width:calc(1440px*var(--fit,1))}html.native .app[data-view=words] .stage{max-width:calc(980px*var(--fit,1))}",
-    "html.native .cv{width:min(34vh,calc(290px*var(--fit,1)))}html.native .flow{height:min(44vh,calc(360px*var(--fit,1)))}",
-    "html.native .meta{margin-top:calc(min(34vh,290px*var(--fit,1))*.3)}html.native .meta h1{font-size:calc(clamp(22px,2.5vw,32px)*var(--fit,1))}",
-    "html.native .ln{font-size:calc(var(--lsz)*var(--fit,1)*1px)}html.native .lyr{gap:calc(16px*var(--fit,1))}",
-    "html.native .player{max-width:calc(1120px*var(--fit2,1))}",
-    "html.native .top{padding-right:118px}",
-    // very wide screens (21:9, 32:9) spread the covers and the words further apart instead of leaving the sides empty
-    "@media (min-aspect-ratio:21/10){html.native .stage,html.native .top{max-width:min(92vw,calc(1800px*var(--fit,1)))}}",
-    // a small window keeps the same layout as a big one, only smaller, and never scrolls
-    "@media (max-width:900px){html.native body{overflow:hidden}html.native .app{height:100%;min-height:0}html.native .lyrics{height:auto}}",
-    "@media (max-width:900px) and (min-aspect-ratio:11/10){html.native .app[data-view=beside] .stage{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr)}html.native .player{grid-template-columns:minmax(0,1fr) auto minmax(0,1fr)}html.native .right{justify-content:flex-end}}",
-    // beside the covers, the words sit a little lower and further right, level with the middle of the covers
-    "@media (min-aspect-ratio:11/10){html.native .app[data-view=beside] .stage{column-gap:calc(24px + 3.5vw)}html.native .app[data-view=beside] .lyr{top:52%}}",
-    // the top bar sheds its words before it runs out of room, and wraps rather than cutting anything off
-    "html.native .top{flex-wrap:wrap;row-gap:8px}",
-    "@media (max-width:1680px){html.native .brand small,html.native #status span{display:none}html.native #status{padding:0 9px}}",
-    "@media (max-width:1460px){html.native #addBtn .t,html.native #folderBtn .t,html.native #styleBtn .t,html.native #setBtn .t{display:none}}",
-    "@media (max-width:1180px){html.native .top .tbtn .t{display:none!important}html.native .seg button .t{display:none!important}html.native .tbtn{padding:0 11px}}",
-    // wide window: an open panel on the left pushes the covers and words to the right of it
-    "@media (min-aspect-ratio:11/10){html.lp-open .stage{padding-left:min(424px,40vw)}}",
-    "@media (min-aspect-ratio:11/10) and (max-width:1320px){html.lp-open .app[data-view=beside] .stage{grid-template-columns:minmax(0,1fr)}html.lp-open .app[data-view=beside] .lyrics{display:none}}",
     // tall window: covers on top, words underneath; an open panel takes the top part and the music moves below it
     "@media (max-aspect-ratio:11/10){html.native .app[data-view=beside] .stage{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1.15fr) minmax(0,1fr);gap:8px}"
       + "html.native .app[data-view=beside] .flowWrap{-webkit-mask-image:none;mask-image:none}"
@@ -274,3 +248,20 @@ function homeSecs(d, list0){
   const body = $("homeBody");
   const secs = Array.isArray(d.shelves) ? d.shelves.filter(s => s && Array.isArray(s.items) && s.items.length).slice(0, 14) : [];
   if (d.error || !secs.length){ const m = document.createElement("div"); m.className = "msg"; m.textContent = d.error ? "couldn't open this: " + String(d.error).slice(0, 140) : "nothing here right now."; body.appendChild(m); return; }
+  const chev = p => '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round"><path d="' + p + '"/></svg>';
+  let lay = homeLay;
+  secs.forEach((s, si) => {
+    const sec = document.createElement("section"); sec.className = "hsec"; sec.style.animationDelay = Math.min(si, 6)*70 + "ms";
+    const hh = document.createElement("div"); hh.className = "hh"; const tt = document.createElement("div");
+    if (s.sub){ const sm = document.createElement("small"); sm.textContent = String(s.sub).slice(0, 80); tt.appendChild(sm); }
+    const hb = document.createElement("b"); hb.textContent = String(s.title || "for you").slice(0, 80); tt.appendChild(hb);
+    const sp = document.createElement("div"); sp.className = "sp";
+    const row = document.createElement("div"); row.className = s.kind === "list" ? "hlist" : "hrow";
+    const lf = document.createElement("button"); lf.innerHTML = chev("M15 6l-6 6 6 6"); lf.title = "Back along the row"; lf.onclick = () => { row.scrollLeft -= row.clientWidth*.8; };
+    const rt = document.createElement("button"); rt.innerHTML = chev("M9 6l6 6-6 6"); rt.title = "Further along the row"; rt.onclick = () => { row.scrollLeft += row.clientWidth*.8; };
+    if (s.kind === "list") hh.append(tt, sp); else hh.append(tt, sp, lf, rt);
+    s.items.slice(0, 24).forEach(x => {
+      if (!x || typeof x.title !== "string" || !x.title) return;
+      const id = typeof x.id === "string" && /^[\w-]{6,20}$/.test(x.id) ? x.id : "", br = typeof x.browse === "string" && /^[\w-]{2,80}$/.test(x.browse) ? x.browse : "";
+      const pl = typeof x.list === "string" && /^[\w-]{2,80}$/.test(x.list) ? x.list : (list0 || "");
+      if (!id && !br) return;

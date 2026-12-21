@@ -173,6 +173,51 @@ fn island_home(app: tauri::AppHandle, w: f64) {
     }
 }
 
+/// Where the island was before it was tucked away at the edge of the screen.
+static BEFORE_TUCK: std::sync::Mutex<Option<tauri::PhysicalPosition<i32>>> = std::sync::Mutex::new(None);
+
+/// Tuck the island away: shrink the window to a small tab at the top or bottom middle of the screen.
+#[tauri::command]
+fn island_tuck(app: tauri::AppHandle, w: f64, h: f64, bottom: bool) {
+    if let Some(win) = app.get_webview_window("main") {
+        let (tab_w, tab_h) = (w.clamp(80.0, 600.0), h.clamp(16.0, 120.0));
+        if let (Ok(p), Ok(mut before)) = (win.outer_position(), BEFORE_TUCK.lock()) {
+            *before = Some(p);
+        }
+        let _ = win.set_size(tauri::LogicalSize::new(tab_w, tab_h));
+        if let Ok(Some(m)) = win.current_monitor() {
+            let scale = m.scale_factor();
+            let x = m.position().x as f64 + (m.size().width as f64 - tab_w * scale) / 2.0;
+            let y = if bottom {
+                m.position().y as f64 + m.size().height as f64 - tab_h * scale
+            } else {
+                m.position().y as f64
+            };
+            let _ = win.set_position(tauri::PhysicalPosition::new(x as i32, y as i32));
+        }
+        // the tab has to stay reachable, so it is always above other windows
+        let _ = win.set_always_on_top(true);
+    }
+}
+
+/// Bring the island back from its tab, to where it was.
+#[tauri::command]
+fn island_untuck(app: tauri::AppHandle, w: f64, h: f64, top: bool) {
+    if let Some(win) = app.get_webview_window("main") {
+        let bar_w = w.clamp(240.0, 1600.0);
+        let _ = win.set_size(tauri::LogicalSize::new(bar_w, h.clamp(90.0, 600.0)));
+        let before = BEFORE_TUCK.lock().ok().and_then(|mut b| b.take());
+        match before {
+            Some(p) => {
+                let _ = win.set_position(p);
+            }
+            None => island_place(&win, bar_w),
+        }
+        let _ = win.set_always_on_top(top);
+        let _ = win.set_focus();
+    }
+}
+
 /// Keep the island bar above other windows, or let them cover it.
 #[tauri::command]
 fn island_top(app: tauri::AppHandle, top: bool) {
@@ -347,7 +392,7 @@ fn main() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![ytm_show, ytm_cmd, update_install, island, island_size, island_home, island_top, win_drag, ytm_restart, discord_set, discord_off])
+        .invoke_handler(tauri::generate_handler![ytm_show, ytm_cmd, update_install, island, island_size, island_home, island_top, island_tuck, island_untuck, win_drag, ytm_restart, discord_set, discord_off])
         .run(tauri::generate_context!())
         .expect("error while running midnite lamp");
 }

@@ -1,9 +1,9 @@
 {
-  "update": 40,
+  "update": 41,
   "notes": [
+    "Press the lamp logo for settings; the lamp button in the top bar is gone.",
     "The music video no longer shows its own subtitles.",
-    "lamp by midnite sits in the far left corner and glides beside the library when it opens.",
-    "Quiet mode: leave the mouse still and only the covers and the words stay.",
-    "lamp fills a big window, and the words sit lower and further right."
+    "lamp by midnite sits in the far left corner and glides beside the library.",
+    "Quiet mode: leave the mouse still and only the covers and the words stay."
   ]
 }

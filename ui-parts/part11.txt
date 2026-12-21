@@ -1,18 +1,3 @@
-const MV_STYLES = [
-  {id:"off", note:"no video, just lamp"}, {id:"backdrop", note:"behind everything, dimmed"}, {id:"stage", note:"where the covers are"},
-  {id:"cinema", note:"big, across the middle"}, {id:"corner", note:"a small screen in the corner"},
-  {id:"blur", note:"melted into the background"}, {id:"strip", note:"a wide band behind the covers"}, {id:"split", note:"filling the left half"},
-  {id:"tv", note:"an old television"}, {id:"porthole", note:"through a round window"}
-];
-const MV_CSS = `
-#mvLayer{position:fixed;z-index:0;left:0;top:0;width:100vw;height:100vh;overflow:hidden;opacity:0;pointer-events:none;background:#000;border-radius:0;transition:opacity .7s var(--ease,ease),left .6s cubic-bezier(.2,1,.3,1),top .6s cubic-bezier(.2,1,.3,1),width .6s cubic-bezier(.2,1,.3,1),height .6s cubic-bezier(.2,1,.3,1),border-radius .6s,box-shadow .6s,filter .6s}
-#mvLayer{container-type:size}
-#mvLayer iframe{position:absolute;left:50%;top:50%;width:100%;height:100%;border:0;transform:translate(-50%,-50%)}
-#mvLayer::after{content:'';position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity .6s}
-html[data-mv=blur] #mvLayer iframe,html[data-mv=strip] #mvLayer iframe,html[data-mv=split] #mvLayer iframe,html[data-mv=porthole] #mvLayer iframe{width:max(100cqw,177.800cqh);height:max(100cqh,56.300cqw)}
-html.mv-on[data-mv=blur] #mvLayer{filter:blur(30px) saturate(1.5) brightness(.72);scale:1.12}
-html.mv-on[data-mv=blur] #wall,html.mv-on[data-mv=blur] #bgx{opacity:0!important}
-html.mv-on[data-mv=strip] #mvLayer{filter:brightness(.62) saturate(1.2);-webkit-mask-image:linear-gradient(transparent,#000 22%,#000 78%,transparent);mask-image:linear-gradient(transparent,#000 22%,#000 78%,transparent)}
 html[data-mv=split] #mvLayer{z-index:1;border-radius:26px;box-shadow:0 30px 80px -30px rgba(0,0,0,.9)}
 html.mv-on[data-mv=split] #mvLayer{filter:brightness(.74)}
 html.mv-on[data-mv=split] #mvLayer::after{opacity:1;background:linear-gradient(transparent 45%,rgba(8,8,12,.85))}
@@ -180,6 +165,34 @@ if (NATIVE){
   ["mousedown", "keydown", "wheel", "touchstart"].forEach(ev => addEventListener(ev, wake, { passive: true }));
   addEventListener("resize", () => { if (root.classList.contains("calm")) wake(); });
   arm();
+}
+
+/* ---------- the lamp itself is the settings button: press it, it gives a little nod, and the settings open ---------- */
+if (NATIVE){
+  const st = document.createElement("style");
+  st.textContent = "html.native #setBtn{display:none!important}"
+    + "html.native .brand{cursor:pointer;border-radius:14px;outline-offset:6px}html.native .brand svg{transform-origin:50% 12%}"
+    + "html.native .brand:hover svg{filter:drop-shadow(0 0 12px var(--accent))}"
+    + "html.native .brand.nod svg{animation:lampNod .46s cubic-bezier(.3,1.4,.4,1)}html.native .brand.nod b{animation:lampPop .46s cubic-bezier(.3,1.4,.4,1)}"
+    + "@keyframes lampNod{0%{transform:none}28%{transform:scale(.8) rotate(-16deg)}62%{transform:scale(1.14) rotate(9deg);filter:drop-shadow(0 0 18px var(--accent)) brightness(1.4)}100%{transform:none}}"
+    + "@keyframes lampPop{0%{transform:none}30%{transform:scale(.94)}65%{transform:scale(1.05)}100%{transform:none}}"
+    + "@media (prefers-reduced-motion:reduce){html.native .brand.nod svg,html.native .brand.nod b{animation:none}}";
+  document.head.appendChild(st);
+  const b = $("brand"), dr = $("drawer"), sb = $("setBtn");
+  if (b && dr && sb){
+    dr.classList.add("left");
+    b.setAttribute("role", "button"); b.tabIndex = 0; b.title = "Lamp settings"; b.setAttribute("aria-label", "Lamp settings");
+    let wasOpen = false, nodT = null;
+    b.addEventListener("pointerdown", () => { wasOpen = !dr.hidden; }, true);
+    const go = () => {
+      b.classList.remove("nod"); void b.offsetWidth; b.classList.add("nod"); clearTimeout(nodT);
+      const open = !wasOpen; wasOpen = false;
+      nodT = setTimeout(() => { b.classList.remove("nod"); }, 520);
+      setTimeout(() => { if (dr.hidden === open) sb.click(); }, open ? 300 : 0);
+    };
+    b.addEventListener("click", e => { e.stopPropagation(); go(); });
+    b.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " "){ e.preventDefault(); wasOpen = !dr.hidden; go(); } });
+  }
 }
 
 /* ---------- desktop app: float over the desktop ---------- */

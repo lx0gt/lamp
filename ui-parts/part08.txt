@@ -1,0 +1,268 @@
+  wc.innerHTML = '<button id="winMin" title="Minimise">' + O('<path d="M5 12h14"/>') + '</button><button id="winMax" title="Make the window fill the screen, or shrink it back">' + O('<rect x="5" y="5" width="14" height="14" rx="3"/>') + '</button><button id="winX" title="Close lamp">' + O('<path d="M6 6l12 12M18 6L6 18"/>') + '</button>';
+  document.body.appendChild(wc);
+  const ctl = a => NATIVE.core.invoke("win_ctl", { action: a }).catch(() => {});
+  $("winMin").onclick = () => ctl("min"); $("winMax").onclick = () => ctl("max"); $("winX").onclick = () => ctl("close");
+  // the strip along the top is the handle: drag it to move the window, double-click it to fill the screen
+  const inBar = e => !islOn && e.clientY < 60 && !e.target.closest("button,input,a,select,textarea,.seg,.panel,#winctl,#newsCard,#isl");
+  document.addEventListener("mousedown", e => { if (e.button === 0 && e.detail < 2 && inBar(e)) NATIVE.core.invoke("win_drag").catch(() => {}); });
+  document.addEventListener("dblclick", e => { if (inBar(e)) ctl("max"); });
+}
+
+/* ---------- lamp fits its window: any size, wide or tall, and an open panel moves the music aside instead of covering it ---------- */
+if (NATIVE){
+  const st = document.createElement("style");
+  st.textContent = [
+    "html.native .stage{transition:padding .55s cubic-bezier(.2,1,.3,1)}",
+    // the top bar sheds its words before it runs out of room, and wraps rather than cutting anything off
+    "html.native .top{flex-wrap:wrap;row-gap:8px}",
+    "@media (max-width:1680px){html.native .brand small,html.native #status span{display:none}html.native #status{padding:0 9px}}",
+    "@media (max-width:1460px){html.native #addBtn .t,html.native #folderBtn .t,html.native #styleBtn .t,html.native #setBtn .t{display:none}}",
+    "@media (max-width:1180px){html.native .top .tbtn .t{display:none!important}html.native .seg button .t{display:none!important}html.native .tbtn{padding:0 11px}}",
+    // wide window: an open panel on the left pushes the covers and words to the right of it
+    "@media (min-aspect-ratio:11/10){html.lp-open .stage{padding-left:min(424px,40vw)}}",
+    "@media (min-aspect-ratio:11/10) and (max-width:1320px){html.lp-open .app[data-view=beside] .stage{grid-template-columns:minmax(0,1fr)}html.lp-open .app[data-view=beside] .lyrics{display:none}}",
+    // tall window: covers on top, words underneath; an open panel takes the top part and the music moves below it
+    "@media (max-aspect-ratio:11/10){html.native .app[data-view=beside] .stage{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1.15fr) minmax(0,1fr);gap:8px}"
+      + "html.native .app[data-view=beside] .flowWrap{-webkit-mask-image:none;mask-image:none}"
+      + "html.native .app[data-view=beside] .lyrics{text-align:center}"
+      + "html.lp-open .panel.left{max-height:42vh}html.lp-open .stage{padding-top:calc(42vh + 6px)}"
+      + "html.lp-open .app[data-view=beside] .stage{grid-template-rows:minmax(0,1fr)}html.lp-open .app[data-view=beside] .lyrics{display:none}}",
+    // short window: the covers shrink with it
+    "@media (max-height:720px){html.native .flow{--cw:min(30vh,240px)}}"
+  ].join("");
+  document.head.appendChild(st);
+  let fitT = 0;
+  const refit = () => { clearTimeout(fitT); fitT = setTimeout(() => { if (islOn) return; layoutFlow(); lyKey = null; updateTime(true); }, 600); };
+  const sync = () => { const open = ["ytmPanel", "queuePanel"].some(id => $(id) && !$(id).hidden); if (document.documentElement.classList.contains("lp-open") !== open){ document.documentElement.classList.toggle("lp-open", open); refit(); } };
+  ["ytmPanel", "queuePanel"].forEach(id => { const el = $(id); if (el) new MutationObserver(sync).observe(el, { attributes: true, attributeFilter: ["hidden"] }); });
+  addEventListener("resize", refit);
+  sync();
+}
+
+/* ---------- home: YouTube Music's front page inside lamp. Mood buttons along the top (Podcasts, Energize, Workout,
+   Relax...) and, under them, rows of covers to play, each row with its own heading. ---------- */
+const HOME_CSS = `
+#homeView{position:fixed;z-index:56;left:max(16px,env(safe-area-inset-left,0px));right:max(16px,env(safe-area-inset-right,0px));top:62px;bottom:118px;border-radius:26px;border:1px solid rgba(255,255,255,.13);background:rgba(20,20,28,.84);backdrop-filter:blur(50px) saturate(1.7);-webkit-backdrop-filter:blur(50px) saturate(1.7);box-shadow:0 40px 100px -30px rgba(0,0,0,.9);display:flex;flex-direction:column;overflow:hidden;animation:homeIn .5s cubic-bezier(.2,1.1,.3,1) both}
+#homeView[hidden]{display:none}
+@keyframes homeIn{from{opacity:0;transform:translateY(18px) scale(.985)}}
+html.island #homeView{display:none!important}
+#homeHead{display:flex;align-items:center;gap:14px;padding:18px 22px 6px}
+#homeHead h2{margin:0;font-family:var(--f-hand);font-weight:400;font-size:28px;flex:none}
+#homeHead .sp{flex:1}
+#homeClose{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;border:1px solid var(--line);color:var(--muted);transition:background .25s,color .25s,transform .35s cubic-bezier(.2,1.5,.4,1)}
+#homeClose:hover{background:rgba(255,255,255,.12);color:var(--fg);transform:rotate(90deg)}
+#homeChips{display:flex;gap:9px;overflow-x:auto;padding:8px 22px 12px;scrollbar-width:none;flex:none}
+#homeChips::-webkit-scrollbar{display:none}
+#homeChips button{flex:none;height:36px;padding:0 17px;border-radius:11px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.08);white-space:nowrap;font-size:16px;transition:background .25s,transform .35s cubic-bezier(.2,1.5,.4,1),color .25s,border-color .25s}
+#homeChips button:hover{background:rgba(255,255,255,.16);transform:translateY(-2px)}
+#homeChips button[aria-pressed=true]{background:var(--fg);color:#0b0b10;border-color:transparent}
+#homeBody{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:4px 0 22px;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.22) transparent}
+#homeBody .msg{padding:40px 22px;color:var(--muted);font-size:17px;text-align:center}
+.hsec{padding:14px 0 4px;animation:homeIn .55s cubic-bezier(.2,1.1,.3,1) both}
+.hsec .hh{display:flex;align-items:flex-end;gap:10px;padding:0 22px 10px}
+.hsec .hh small{display:block;color:var(--muted);font-size:13px;letter-spacing:.02em}
+.hsec .hh b{display:block;font-family:var(--f-hand);font-weight:400;font-size:24px;line-height:1.1}
+.hsec .hh .sp{flex:1}
+.hsec .hh button{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;border:1px solid var(--line);color:var(--muted);transition:background .25s,color .25s,transform .3s}
+.hsec .hh button:hover{background:rgba(255,255,255,.12);color:var(--fg)} .hsec .hh button:active{transform:scale(.88)}
+.hrow{display:flex;align-items:flex-start;gap:16px;overflow-x:auto;padding:6px 22px 12px;scroll-behavior:smooth;scrollbar-width:none;scroll-snap-type:x proximity}
+.hrow::-webkit-scrollbar{display:none}
+.hcard{flex:none;width:164px;text-align:left;scroll-snap-align:start;transition:transform .45s cubic-bezier(.2,1.5,.35,1)}
+.hcard:hover{transform:translateY(-8px)}
+.hcard:active{transform:translateY(-2px) scale(.98)}
+.hcard .im{position:relative;width:164px;height:164px;border-radius:14px;background:#15151c center/cover;box-shadow:0 14px 30px -14px rgba(0,0,0,.85);overflow:hidden;transition:box-shadow .4s}
+.hcard:hover .im{box-shadow:0 26px 44px -16px rgba(0,0,0,.95),0 0 0 1px rgba(255,255,255,.2),0 0 30px -8px var(--accent)}
+.hcard .im::after{content:'';position:absolute;right:10px;bottom:10px;width:40px;height:40px;border-radius:50%;background:var(--fg) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M9 6v12l10-6z' fill='%230b0b10'/%3E%3C/svg%3E") center/22px no-repeat;opacity:0;translate:0 8px;transition:opacity .3s,translate .4s cubic-bezier(.2,1.5,.4,1)}
+.hcard:hover .im::after{opacity:1;translate:0 0}
+.hcard.list .im::after{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230b0b10' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M9 6l6 6-6 6'/%3E%3C/svg%3E")}
+.hcard b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin-top:10px;font-weight:400;font-size:16px;line-height:1.2}
+.hcard span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin-top:3px;color:var(--muted);font-size:13.500px;line-height:1.25}
+@media (max-width:1100px){.hcard,.hcard .im{width:132px}.hcard .im{height:132px}}
+`;
+var homeReq = 0, homeMood = "", homeChipsDone = false;
+function setHome(on){
+  const v = $("homeView"); if (!v || v.hidden === !on) return;
+  v.hidden = !on;
+  const b = $("homeBtn"); if (b){ b.classList.toggle("lit", on); b.setAttribute("aria-expanded", on); }
+  if (on){ PANELS.forEach(([p, bt]) => { $(p).hidden = true; $(bt).setAttribute("aria-expanded", false); }); if (!$("homeBody").children.length || $("homeBody").querySelector(".msg")) homeLoad(homeMood, homeMoodName); }
+}
+var homeMoodName = "";
+function homeLoad(params, name){
+  homeMood = params || ""; homeMoodName = name || ""; homeReq = (Date.now() % 1e9) + 1;
+  const body = $("homeBody"); body.textContent = ""; const m = document.createElement("div"); m.className = "msg"; m.textContent = name ? "finding " + name.toLowerCase() + "\u2026" : "opening your home\u2026"; body.appendChild(m);
+  $("homeChips").querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", (b.dataset.p || "") === homeMood && !!homeMood));
+  ytmSend("home", homeReq, homeMood).catch(() => { m.textContent = "couldn't reach YouTube Music."; });
+  const r = homeReq; setTimeout(() => { if (r === homeReq && body.querySelector(".msg")) m.textContent = "YouTube Music didn't answer. it may still be starting, so try again in a moment."; }, 12000);
+}
+function homeShow(d){
+  if (!d || d.req !== homeReq) return;
+  const ok = s => typeof s === "string" && /^[\w%.~=-]{1,600}$/.test(s);
+  const cb = $("homeChips"), chips = Array.isArray(d.chips) ? d.chips.filter(c => c && typeof c.title === "string" && ok(c.params)).slice(0, 20) : [];
+  if (chips.length && !homeChipsDone){
+    homeChipsDone = true; cb.textContent = "";
+    chips.forEach(c => { const b = document.createElement("button"); b.textContent = c.title.slice(0, 40); b.dataset.p = c.params; b.setAttribute("aria-pressed", "false");
+      b.onclick = () => { if (homeMood === c.params) homeLoad("", ""); else homeLoad(c.params, b.textContent); }; cb.appendChild(b); });
+  }
+  cb.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", (b.dataset.p || "") === homeMood && !!homeMood));
+  const body = $("homeBody"); body.textContent = "";
+  const secs = Array.isArray(d.shelves) ? d.shelves.filter(s => s && Array.isArray(s.items) && s.items.length).slice(0, 14) : [];
+  if (d.error || !secs.length){ const m = document.createElement("div"); m.className = "msg"; m.textContent = d.error ? "couldn't open this: " + String(d.error).slice(0, 140) : "nothing here right now."; body.appendChild(m); return; }
+  const chev = p => '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round"><path d="' + p + '"/></svg>';
+  secs.forEach((s, si) => {
+    const sec = document.createElement("section"); sec.className = "hsec"; sec.style.animationDelay = Math.min(si, 6)*70 + "ms";
+    const hh = document.createElement("div"); hh.className = "hh"; const tt = document.createElement("div");
+    if (s.sub){ const sm = document.createElement("small"); sm.textContent = String(s.sub).slice(0, 80); tt.appendChild(sm); }
+    const hb = document.createElement("b"); hb.textContent = String(s.title || "for you").slice(0, 80); tt.appendChild(hb);
+    const sp = document.createElement("div"); sp.className = "sp";
+    const row = document.createElement("div"); row.className = "hrow";
+    const lf = document.createElement("button"); lf.innerHTML = chev("M15 6l-6 6 6 6"); lf.title = "Back along the row"; lf.onclick = () => { row.scrollLeft -= row.clientWidth*.8; };
+    const rt = document.createElement("button"); rt.innerHTML = chev("M9 6l6 6-6 6"); rt.title = "Further along the row"; rt.onclick = () => { row.scrollLeft += row.clientWidth*.8; };
+    hh.append(tt, sp, lf, rt);
+    s.items.slice(0, 24).forEach(x => {
+      if (!x || typeof x.title !== "string" || !x.title) return;
+      const id = typeof x.id === "string" && /^[\w-]{6,20}$/.test(x.id) ? x.id : "", br = typeof x.browse === "string" && /^[\w-]{2,80}$/.test(x.browse) ? x.browse : "";
+      const pl = typeof x.list === "string" && /^[\w-]{2,80}$/.test(x.list) ? x.list : "";
+      if (!id && !br) return;
+      const c = document.createElement("button"); c.className = "hcard" + (id ? "" : " list");
+      const im = document.createElement("div"); im.className = "im"; const u = ytmUrl(x.thumb); if (u) im.style.backgroundImage = `url("${u}")`;
+      const tb = document.createElement("b"); tb.textContent = x.title.slice(0, 120); const ts = document.createElement("span"); ts.textContent = String(x.sub || "").slice(0, 120);
+      c.append(im, tb, ts); c.title = tb.textContent;
+      c.onclick = () => {
+        if (id){ toast("starting " + tb.textContent.slice(0, 60) + "\u2026"); ytmCtx = null; ytmCtxDraw(); ytmSend("playId", null, id + "|" + pl).catch(() => {}); setHome(false); }
+        else { setHome(false); openPanel("ytmPanel"); if ($("ytmPanel").hidden) openPanel("ytmPanel"); ytmKind = /^MPRE/.test(br) ? "album" : /^VL|^PL|^RD|^OLAK/.test(br) ? "playlist" : ""; ytmAsk("browse", br, tb.textContent.slice(0, 60)); }
+      };
+      row.appendChild(c);
+    });
+    if (!row.children.length) return;
+    sec.append(hh, row); body.appendChild(sec);
+  });
+  body.scrollTop = 0;
+}
+if (NATIVE){
+  const st = document.createElement("style"); st.textContent = HOME_CSS; document.head.appendChild(st);
+  const v = document.createElement("section"); v.id = "homeView"; v.hidden = true; v.setAttribute("aria-label", "Home");
+  v.innerHTML = '<div id="homeHead"><h2>home</h2><div class="sp"></div><button id="homeClose" title="Close home (Esc)"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div><div id="homeChips"></div><div id="homeBody"></div>';
+  document.body.appendChild(v);
+  $("homeClose").onclick = () => setHome(false);
+  const hb = document.createElement("button"); hb.className = "tbtn"; hb.id = "homeBtn"; hb.title = "Home: moods and things to play, like YouTube Music's front page (H)"; hb.setAttribute("aria-expanded", "false");
+  hb.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6h-6v6H5a1 1 0 0 1-1-1z"/></svg><span class="t">home</span>';
+  ($("ytmBtn") || $("queueBtn")).before(hb);
+  hb.onclick = () => { if (ytmSigned === false){ $("ytmBtn").click(); return; } setHome($("homeView").hidden); };
+  NATIVE.event.listen("ytm-home", e => { try { homeShow(e.payload); } catch(err){ console.error(err); } });
+  document.addEventListener("keydown", e => {
+    if (e.ctrlKey || e.metaKey || e.altKey || e.target.matches("textarea,input")) return;
+    if (e.key === "Escape" && !$("homeView").hidden){ setHome(false); e.stopImmediatePropagation(); }
+    else if (e.key.toLowerCase() === "h" && !islOn) hb.click();
+  }, true);
+  // opening any panel closes home, so the two never sit on top of each other
+  PANELS.forEach(([p]) => new MutationObserver(() => { if (!$(p).hidden) setHome(false); }).observe($(p), { attributes: true, attributeFilter: ["hidden"] }));
+  $("homeChips").addEventListener("wheel", e => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX)){ e.currentTarget.scrollLeft += e.deltaY; e.preventDefault(); } }, { passive: false });
+}
+
+/* ---------- desktop app: float over the desktop ---------- */
+const OV = {frame:false, transparent:true, alwaysOnTop:true, hasShadow:false, resizable:false, dragHeight:0};
+let desk = null, deskState = "unavailable", overlayOn = false, ovB = null, ovPoll = null, ovHot = null, ovFail = 0, ovBusy = false;
+function appIcon(){
+  const c = document.createElement("canvas"); c.width = c.height = 256; const g = c.getContext("2d");
+  const bg = g.createLinearGradient(0,0,256,256); bg.addColorStop(0,"#1b1326"); bg.addColorStop(1,"#08080c");
+  g.fillStyle = bg; g.beginPath(); if (g.roundRect) g.roundRect(0,0,256,256,56); else g.rect(0,0,256,256); g.fill();
+  g.save(); g.clip(); const gl = g.createRadialGradient(128,96,10,128,110,150); gl.addColorStop(0,"rgba(255,95,184,.55)"); gl.addColorStop(1,"rgba(255,95,184,0)"); g.fillStyle = gl; g.fillRect(0,0,256,256); g.restore();
+  g.translate(32,30); g.scale(3,3); g.strokeStyle = "#f6f3ea"; g.lineCap = g.lineJoin = "round"; g.lineWidth = 4.2;
+  ["M22 9Q32 7 42 9L53 33Q32 37 11 33Z","M32 36V52","M20 56Q32 50 44 56Q32 59 20 56Z"].forEach(p => g.stroke(new Path2D(p)));
+  g.lineWidth = 3.4; g.stroke(new Path2D("M21 27L26 17L30 25L35 16L38 25Q42 23 45 19"));
+  return c.toDataURL("image/png");
+}
+async function applyOverlay(){
+  overlayOn = true; document.documentElement.classList.add("overlay");
+  $("ovBtn").classList.add("on"); $("ovBtn").setAttribute("aria-pressed", true); $("ovBtn").title = "Back to the window (Alt+Shift+L)";
+  try {
+    const [ds, wb] = await Promise.all([desk.screen.getAllDisplays(), desk.window.getBounds()]);
+    const mx = wb.x + wb.width/2, my = wb.y + wb.height/2;
+    const scr = ds.find(s => mx >= s.bounds.x && mx < s.bounds.x + s.bounds.width && my >= s.bounds.y && my < s.bounds.y + s.bounds.height) || ds[0];
+    await desk.window.setBounds(scr.bounds);
+    ovB = await desk.window.getBounds();
+    await desk.window.setIgnoreMouseEvents(true);
+  } catch(e){ toast("the overlay couldn't cover the screen: " + e.message); }
+  sizeEdge(); renderLyrics();
+  const pl = document.querySelector(".player");
+  clearInterval(ovPoll); ovHot = false; ovFail = 0;
+  // the window lets clicks through to the desktop; it only catches them while the pointer is over the player
+  ovPoll = setInterval(async () => {
+    if (ovBusy || !overlayOn || !ovB) return; ovBusy = true;
+    try {
+      const pt = await desk.screen.getCursorScreenPoint(), r = pl.getBoundingClientRect(), x = pt.x - ovB.x, y = pt.y - ovB.y, pad = 16;
+      const hot = x >= r.left - pad && x <= r.right + pad && y >= r.top - pad && y <= r.bottom + pad;
+      ovFail = 0;
+      if (hot !== ovHot){ ovHot = hot; pl.classList.toggle("hot", hot); await desk.window.setIgnoreMouseEvents(!hot); }
+    } catch(e){ if (++ovFail > 25){ ovBusy = false; exitOverlay(); return; } }
+    ovBusy = false;
+  }, 120);
+  toast("lamp is floating over your desktop. point at the player to use it.");
+}
+async function enterOverlay(fromClick){
+  if (!desk || !desk.window || overlayOn) return;
+  try {
+    const p = fromClick ? await desk.permissions.request(["overlay","shortcuts"]) : await desk.permissions.state();
+    if (p.overlay !== "granted"){ if (fromClick) toast(p.overlay === "denied" ? "floating is turned off for lamp. allow it in the app's permissions." : "floating over the desktop isn't available here."); return; }
+    S.overlay = true; S.ovTry = 1; save();
+    const r = await desk.window.setOptions(OV);
+    if (r.reloading) return;
+    if (r.applied === "now") applyOverlay(); else toast("quit lamp and open it again to start floating.");
+  } catch(e){ S.overlay = false; save(); toast("the overlay couldn't start: " + e.message); }
+}
+async function exitOverlay(){
+  clearInterval(ovPoll); ovPoll = null; S.overlay = false; S.ovTry = 0; save();
+  try { await desk.window.setIgnoreMouseEvents(false); } catch(e){}
+  try {
+    const r = await desk.window.setOptions({});
+    if (r.reloading) return;
+    if (r.applied !== "now") toast("quit lamp and open it again to get the window back.");
+  } catch(e){ toast("couldn't leave the overlay: " + e.message); }
+  overlayOn = false; document.documentElement.classList.remove("overlay");
+  $("ovBtn").classList.remove("on"); $("ovBtn").setAttribute("aria-pressed", false); $("ovBtn").title = "Float over the desktop";
+  sizeEdge(); layoutFlow(); renderLyrics();
+}
+async function initDesktop(){
+  let d = null;
+  try { d = window.claude && window.claude.use ? await window.claude.use("desktop") : null; } catch(e){}
+  desk = d; if (!d) return;
+  if (!d.window){ try { deskState = await d.install.state(); } catch(e){} return; }
+  d.app.dock.setIcon(appIcon()).catch(() => {});
+  let isOv = false, perm = "prompt";
+  try { const o = await d.window.getOptions(); isOv = !!(o.applied && o.applied.transparent); } catch(e){}
+  try { perm = await d.permissions.state("overlay"); } catch(e){}
+  try { if ((await d.permissions.state("shortcuts")) === "granted") await d.globalShortcut.register("Alt+Shift+L", () => { overlayOn ? exitOverlay() : enterOverlay(false); }); } catch(e){}
+  if (S.overlay && perm === "granted"){
+    if (isOv){ S.ovTry = 0; save(); applyOverlay(); }
+    else if ((S.ovTry|0) < 2){ S.ovTry = (S.ovTry|0) + 1; save(); try { await d.window.setOptions(OV); } catch(e){ S.overlay = false; save(); } }
+    else { S.overlay = false; S.ovTry = 0; save(); toast("the overlay couldn't start on this computer."); }
+  } else {
+    if (S.overlay){ S.overlay = false; save(); }
+    if (isOv){ try { await d.window.setOptions({}); } catch(e){} }
+  }
+}
+$("ovBtn").onclick = () => {
+  if (desk && desk.window) return overlayOn ? exitOverlay() : enterOverlay(true);
+  const ins = desk && desk.install;
+  if (ins && deskState === "installed" && ins.open) return ins.open().catch(() => {});
+  if (ins && deskState === "available") return ins.request().then(r => { if (r === "installed") toast("lamp is installing. open it from your apps, then press this button again."); }).catch(() => {});
+  toast("to float lamp over your desktop, open it in the Claude desktop app and choose Install as app.");
+};
+$("ovAdd").onclick = () => $("fileIn").click();
+initDesktop();
+
+/* ---------- boot ---------- */
+sizeEdge(); applyToggles(); setVol(S.vol); buildTiles(); renderFlow();
+$("app").dataset.view = S.view;
+document.querySelectorAll(".seg button").forEach(b => b.setAttribute("aria-pressed", b.dataset.view === S.view));
+$("lyrBtn").classList.toggle("on", S.view !== "cover");
+$("styleLbl").textContent = STYLES.find(s => s.id === S.style).name;
+document.querySelectorAll("#modeChips button").forEach(b => b.setAttribute("aria-pressed", b.dataset.mode === S.mode));
+renderTrack();
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { lyKey = null; updateTime(true); });
+energy = .55; setTimeout(() => { if (!playing){ energy = Math.max(energy, .85); wake(); } }, 1500); if (S.mode === "spectrum") for (let i=0;i<SPEC;i++) spec[i] = .25 + .5*Math.abs(Math.sin(i*.6));
+wake();
+})();
+</script>
+
+</body></html>

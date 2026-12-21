@@ -1,9 +1,9 @@
 {
-  "update": 27,
+  "update": 28,
   "notes": [
-    "Albums in the library, and an 'in the album' line above the covers that lists its songs.",
+    "Home: YouTube Music's front page in lamp, with mood buttons and rows of covers.",
+    "Albums in the library, and an 'in the album' line above the covers.",
     "lamp fits its window: panels move the music aside, tall windows stack.",
-    "Moods in the library: Podcasts, Energize, Workout, Relax and more.",
     "No more grey Windows title bar."
   ]
 }

@@ -10,7 +10,7 @@ members = [
     "tools/ytm-probe",
     "tools/apple-probe",
 ]
-exclude = ["src-tauri"]
+exclude = ["src-tauri", "vendor"]
 
 [workspace.package]
 edition = "2021"
@@ -34,7 +34,8 @@ opt-level = 3
 lto = "thin"
 strip = true
 
-# The crates.io release of rustypipe (0.11.4, Apr 2025) can't decode YouTube's current player
-# ("could not extract sig fn name"). Use its latest code from Codeberg until a new release ships.
+# The crates.io release of rustypipe (0.11.4, Apr 2025) can't decode YouTube's 2026 players
+# ("could not extract sig fn name"). vendor/rustypipe is 0.11.4 with its decoder replaced by
+# yt-dlp's solver (yt-dlp/ejs, public domain) running in QuickJS. See vendor/rustypipe/LAMP.md.
 [patch.crates-io]
-rustypipe = { git = "https://codeberg.org/ThetaDev/rustypipe", branch = "main" }
+rustypipe = { path = "vendor/rustypipe" }

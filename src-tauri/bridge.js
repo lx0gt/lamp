@@ -451,14 +451,19 @@
     try { window.onbeforeunload = null; } catch (e) {}
     location.assign("https://music.youtube.com/watch?v=" + id + (/^[\w-]{2,80}$/.test(list || "") ? "&list=" + list : ""));
   }
+  let jumpGen = 0;
   function jump(i, id) {
-    const items = queueEls(), el = items[qFrom + i]; if (!el) { if (id) playId(id, ""); return; }
+    const gen = ++jumpGen;
+    const items = queueEls(), el = items[qFrom + i]; if (!el) { if (id) playId(id, new URLSearchParams(location.search).get("list") || ""); return; }
     const b = el.querySelector("ytmusic-play-button-renderer") || el.querySelector(".thumbnail-overlay, .left-items");
     if (b) b.click(); else el.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
     // if the page ignored the click, start that song directly
     const want = text(el.querySelector(".song-title")) || runs((el.data || {}).title);
     setTimeout(() => {
       const md = navigator.mediaSession && navigator.mediaSession.metadata, now = (md && md.title) || "";
+      // only if this is still the last thing lamp asked for: after several quick skips the earlier ones are out of date,
+      // and acting on them would reload the page onto the wrong song and rebuild the whole queue
+      if (gen !== jumpGen) return;
       if (id && want && now && now !== want && !el.hasAttribute("selected")) playId(id, new URLSearchParams(location.search).get("list") || "");
     }, 3500);
   }
@@ -473,8 +478,8 @@
     else if (c.cmd === "retap") { try { localStorage.removeItem(NO_TAP); } catch (e) {} noTap = false; }
     else if (c.cmd === "ping") { /* the state that follows every command is the answer */ }
     else if (c.cmd === "pause") { if (v) v.pause(); }
-    else if (c.cmd === "next") click("ytmusic-player-bar .next-button");
-    else if (c.cmd === "prev") click("ytmusic-player-bar .previous-button");
+    else if (c.cmd === "next") { jumpGen++; click("ytmusic-player-bar .next-button"); }
+    else if (c.cmd === "prev") { jumpGen++; click("ytmusic-player-bar .previous-button"); }
     else if (c.cmd === "seek" && v && isFinite(+c.value)) v.currentTime = Math.max(0, +c.value);
     else if (c.cmd === "volume" && isFinite(+c.value)) setVolume(Math.max(0, Math.min(1, +c.value)));
     else if (c.cmd === "jump" && Number.isInteger(c.value)) jump(c.value, txt);

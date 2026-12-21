@@ -1,13 +1,3 @@
-}
-
-/* ---------- lamp fits its window: any size, wide or tall, and an open panel moves the music aside instead of covering it ---------- */
-if (NATIVE){
-  const st = document.createElement("style");
-  st.textContent = [
-    "html.native .stage{transition:padding .55s cubic-bezier(.2,1,.3,1)}",
-    // a bigger window gets bigger covers, bigger words and a wider stage, instead of the same small picture in the middle
-    "html.native .stage,html.native .top{max-width:calc(1440px*var(--fit,1))}html.native .app[data-view=words] .stage{max-width:calc(980px*var(--fit,1))}",
-    "html.native .cv{width:min(34vh,calc(290px*var(--fit,1)))}html.native .flow{height:min(44vh,calc(360px*var(--fit,1)))}",
     "html.native .meta{margin-top:calc(min(34vh,290px*var(--fit,1))*.3)}html.native .meta h1{font-size:calc(clamp(22px,2.5vw,32px)*var(--fit,1))}",
     "html.native .ln{font-size:calc(var(--lsz)*var(--fit,1)*1px)}html.native .lyr{gap:calc(16px*var(--fit,1))}",
     "html.native .player{max-width:calc(1120px*var(--fit2,1))}",
@@ -238,3 +228,21 @@ function homeShow(d){
     homeChipsDone = true; cb.textContent = "";
     chips.forEach(c => { const b = document.createElement("button"); b.textContent = c.title.slice(0, 40); b.dataset.p = c.params; b.setAttribute("aria-pressed", "false");
       b.onclick = () => { if (homeMood === c.params) homeLoad("", ""); else homeLoad(c.params, b.textContent); }; cb.appendChild(b); });
+  }
+  cb.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", (b.dataset.p || "") === homeMood && !!homeMood));
+  pageMode("home");
+  const body = $("homeBody"); body.textContent = "";
+  if (homeMix && Array.isArray(d.shelves)){
+    // after a refresh: every row dealt in a new order, and the rows themselves moved around
+    const mix = a => { for (let i = a.length - 1; i > 0; i--){ const j = Math.floor(Math.random()*(i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+    d.shelves.forEach(s => { if (s && Array.isArray(s.items) && s.kind !== "list") mix(s.items); }); mix(d.shelves); homeLay = Math.floor(Math.random()*3);
+  }
+  homeMix = false;
+  if (!homeMood && !d.error) homeDesk(d);
+  homeSecs(d, "");
+}
+// the top of lamp's home: a greeting in lamp's hand, and one pick sitting under the light
+function homeDesk(d){
+  const body = $("homeBody"), hr = new Date().getHours();
+  const hi = hr < 5 ? "still up?" : hr < 12 ? "good morning" : hr < 18 ? "good afternoon" : "good evening";
+  let pick = null; (Array.isArray(d.shelves) ? d.shelves : []).some(s => (s && Array.isArray(s.items) ? s.items : []).some(x => { if (x && typeof x.title === "string" && x.title && typeof x.id === "string" && /^[\w-]{6,20}$/.test(x.id) && ytmUrl(x.thumb)){ pick = x; return true; } return false; }));

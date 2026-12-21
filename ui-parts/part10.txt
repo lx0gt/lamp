@@ -1,21 +1,3 @@
-  }
-  cb.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", (b.dataset.p || "") === homeMood && !!homeMood));
-  pageMode("home");
-  const body = $("homeBody"); body.textContent = "";
-  if (homeMix && Array.isArray(d.shelves)){
-    // after a refresh: every row dealt in a new order, and the rows themselves moved around
-    const mix = a => { for (let i = a.length - 1; i > 0; i--){ const j = Math.floor(Math.random()*(i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
-    d.shelves.forEach(s => { if (s && Array.isArray(s.items) && s.kind !== "list") mix(s.items); }); mix(d.shelves); homeLay = Math.floor(Math.random()*3);
-  }
-  homeMix = false;
-  if (!homeMood && !d.error) homeDesk(d);
-  homeSecs(d, "");
-}
-// the top of lamp's home: a greeting in lamp's hand, and one pick sitting under the light
-function homeDesk(d){
-  const body = $("homeBody"), hr = new Date().getHours();
-  const hi = hr < 5 ? "still up?" : hr < 12 ? "good morning" : hr < 18 ? "good afternoon" : "good evening";
-  let pick = null; (Array.isArray(d.shelves) ? d.shelves : []).some(s => (s && Array.isArray(s.items) ? s.items : []).some(x => { if (x && typeof x.title === "string" && x.title && typeof x.id === "string" && /^[\w-]{6,20}$/.test(x.id) && ytmUrl(x.thumb)){ pick = x; return true; } return false; }));
   const desk = document.createElement("div"); desk.id = "lampDesk";
   const tx = document.createElement("div"); tx.className = "hi";
   const h1 = document.createElement("h1"); h1.textContent = hi; const sm = document.createElement("small"); sm.textContent = "here is what's under the lamp right now."; tx.append(h1, sm); desk.appendChild(tx);
@@ -274,3 +256,19 @@ html.mv-on[data-mv=backdrop] #mvLayer{filter:brightness(.5) saturate(1.15)}
 html[data-mv=backdrop] #mvLayer iframe{width:max(100vw,calc(100vh*var(--mva,1.778)));height:max(100vh,calc(100vw/var(--mva,1.778)))}
 html.mv-on[data-mv=backdrop] #wall,html.mv-on[data-mv=backdrop] #bgx{opacity:0!important}
 html[data-mv=stage] #mvLayer,html[data-mv=cinema] #mvLayer,html[data-mv=corner] #mvLayer{z-index:3;border-radius:22px;box-shadow:0 30px 80px -26px rgba(0,0,0,.9),0 0 0 1px rgba(255,255,255,.12),0 0 60px -18px var(--accent)}
+html.mv-on[data-mv=stage] #mvLayer,html.mv-on[data-mv=cinema] #mvLayer,html.mv-on[data-mv=corner] #mvLayer{pointer-events:auto}
+html[data-mv=corner] #mvLayer{z-index:58;border-radius:16px}
+html.mv-on[data-mv=stage] .flow,html.mv-on[data-mv=cinema] .flow,html.mv-on[data-mv=stage] #ctxBadge,html.mv-on[data-mv=cinema] #ctxBadge{opacity:0;pointer-events:none;transition:opacity .5s}
+html.mv-on[data-mv=cinema] .lyrics,html.mv-on[data-mv=cinema] .meta{opacity:0;pointer-events:none;transition:opacity .5s}
+html.lp-open #mvLayer{transition-duration:.7s,.55s,.55s,.55s,.55s,.6s,.6s,.6s}
+#mvBtn.none{opacity:.38}
+.tile .mvpv{position:relative;height:92px;background:linear-gradient(135deg,#15151d,#0c0c12);overflow:hidden}
+.tile .mvpv i{position:absolute;border-radius:5px;background:linear-gradient(135deg,var(--accent),var(--accent3));opacity:.85;box-shadow:0 6px 16px -8px #000}
+.tile .mvpv[data-mv=off] i{left:38%;top:24%;width:24%;height:52%;background:rgba(255,255,255,.14)}
+.tile .mvpv[data-mv=backdrop] i{inset:0;border-radius:0;opacity:.42}
+.tile .mvpv[data-mv=stage] i{left:10%;top:26%;width:38%;height:44%}
+.tile .mvpv[data-mv=cinema] i{left:9%;top:16%;width:82%;height:62%}
+.tile .mvpv[data-mv=corner] i{right:8%;bottom:12%;width:30%;height:36%}
+.tile .mvpv::after{content:'';position:absolute;left:10%;right:10%;bottom:6%;height:5px;border-radius:5px;background:rgba(255,255,255,.2)}
+`;
+var mvSong = "", mvLeft = "";

@@ -1,3 +1,12 @@
+  w.style.cssText = "position:fixed;inset:0;z-index:200;display:grid;place-items:center;background:rgba(4,4,8,.55);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);padding:24px;animation:inFade .5s both";
+  const c = document.createElement("div");
+  c.style.cssText = "width:min(480px,100%);max-height:80vh;overflow:auto;border-radius:24px;padding:26px 28px 22px;background:rgba(30,30,38,.9);border:1px solid rgba(255,255,255,.14);box-shadow:0 30px 90px -20px rgba(0,0,0,.85),0 0 60px -20px var(--accent)";
+  const h = document.createElement("h2"); h.textContent = title; h.style.cssText = "margin:0 0 14px;font-size:22px";
+  const ul = document.createElement("ul"); ul.style.cssText = "margin:0 0 18px;padding-left:20px;display:grid;gap:9px;line-height:1.45;font-size:14px";
+  lines.forEach(t => { const li = document.createElement("li"); li.textContent = String(t).slice(0, 300); ul.appendChild(li); });
+  const row = document.createElement("div"); row.style.cssText = "display:flex;justify-content:space-between;align-items:center;gap:12px";
+  const sm = document.createElement("span"); sm.textContent = foot || ""; sm.style.cssText = "font-size:12px;opacity:.55";
+  const ok = document.createElement("button"); ok.className = "pbtn"; ok.textContent = "nice"; ok.style.cssText = "padding:0 22px;height:36px";
   ok.onclick = () => w.remove(); w.addEventListener("click", e => { if (e.target === w) w.remove(); });
   row.append(sm, ok); c.append(h, ul, row); w.appendChild(c); document.body.appendChild(w); ok.focus();
 }
@@ -247,3 +256,11 @@ async function setIsland(on){
   if (!NATIVE || on === islOn || islBusy) return; islBusy = true;
   const root = document.documentElement, c = islCfg(), d = islDims();
   // fade everything out, change the window while nothing is showing, then let the new shape spring in
+  root.classList.add("morph"); await islWait(250);
+  islOn = on; root.classList.toggle("island", on); $("islSet").hidden = true; islLyK = null;
+  islTucked = false;
+  if (on){ islMoved = false; islFontKey = ""; islApply(); islKey = ""; islTick(); } else $("isl").classList.remove("tucked");
+  try { await NATIVE.core.invoke("island", { on, top: c.top, w: d.w, h: d.h }); } catch(e){ toast("couldn't change the window: " + String(e && e.message || e).slice(0,100)); }
+  await islWait(110);
+  clearInterval(islT);
+  if (on){ islT = setInterval(islTick, 250); islBeat(); const bx = $("islBox"); bx.style.animation = "none"; void bx.offsetWidth; bx.style.animation = ""; }

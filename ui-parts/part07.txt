@@ -2,8 +2,9 @@
 })();
 
 /* ---------- updates: lamp checks its own GitHub page, offers the new version, and says what changed ---------- */
-const LAMP_UPDATE = 46;
+const LAMP_UPDATE = 47;
 const LAMP_NEW = [
+  "Quiet mode has its own switches now. Press the lamp, find \u201cwhen the mouse is still\u201d, and turn either one off or choose how long lamp waits: 3, 5, 10 or 30 seconds.",
   "Fixed: in the halo cover style, the small covers shook when the mouse was near them.",
   "Fixed: a new song could keep showing the last song's video. The video now always belongs to the song that is playing.",
   "Older, squarer music videos now fill their place instead of leaving black bars at the sides.",
@@ -239,3 +240,7 @@ html.island #isl{display:block}
 #islSet .c:hover{background:color-mix(in srgb,var(--ink) 10%,transparent)}
 #islSet .c[aria-pressed=true]{background:var(--ink);color:#0b0b10;border-color:transparent}
 #isl.s-paper #islSet .c[aria-pressed=true]{color:#f4f1ea}
+#islVol{flex:1;min-width:60px;accent-color:var(--accent,#ff5fb8);height:4px}
+#islDone{margin-left:auto}
+/* tucked away: only a small tab stays at the edge of the screen, with an arrow that brings the island back */
+#islTuck{position:absolute!important;left:50%;bottom:9px;translate:-50% 50%;z-index:4!important;width:54px;height:15px;border-radius:99px;display:grid;place-items:center;background:var(--bgs,#0a0a0f);box-shadow:0 0 0 1px var(--line);opacity:.0;transition:opacity .3s,width .3s cubic-bezier(.2,1.4,.4,1)!important}

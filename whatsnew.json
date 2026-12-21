@@ -1,9 +1,9 @@
 {
-  "update": 37,
+  "update": 38,
   "notes": [
-    "lamp fills a big window: covers and words grow with it, and the words sit lower and further right.",
+    "Quiet mode: leave the mouse still and only the covers and the words stay.",
+    "lamp fills a big window, and the words sit lower and further right.",
     "A refresh button on home for different picks.",
-    "Home is lamp's own now, not a copy of YouTube Music.",
-    "Pressing an artist's name opens their page instead of home."
+    "Home is lamp's own now, and an artist's name opens their page."
   ]
 }

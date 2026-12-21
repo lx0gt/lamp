@@ -99,7 +99,12 @@ function ytmState(d){
   if (blk && !ytmNeed){ ytmNeed = true; NATIVE.core.invoke("ytm_show", { show: true }).catch(() => {}); toast("press play once in the YouTube Music window. it closes by itself."); }
   else if (ytmNeed && !blk && d.playing){ ytmNeed = false; NATIVE.core.invoke("ytm_show", { show: false }).catch(() => {}); }
   if (has){
-    if (!ytmSynced){ ytmSynced = true; ytmSend("volume", vol.value/100).catch(() => {}); applyMix(); }
+    if (!ytmSynced && ytmDiag && typeof ytmDiag.pvol === "number"){
+      // start from the volume YouTube Music is already at, so nothing jumps; from then on lamp's slider is in charge
+      ytmSynced = true; const pv = Math.max(0, Math.min(100, Math.round(ytmDiag.pvol)));
+      if (+vol.value !== pv){ vol.value = pv; vol.dispatchEvent(new Event("input", { bubbles: true })); }
+      applyMix();
+    }
     if (typeof d.tapped === "number" && d.tapped !== ytmTapN){ ytmTapN = d.tapped; applyMix(); }
     const lk = typeof d.liked === "boolean" ? d.liked : null; if (lk !== ytmLiked && Date.now() - ytmLikeAt > 2500){ ytmLiked = lk; ytmHeart(); }
     const rp = typeof d.repeat === "string" ? d.repeat : "";
@@ -253,7 +258,7 @@ if (NATIVE){
   yb.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M10 8.500v7l6-3.500z" fill="currentColor"/></svg><span class="t">library</span>';
   $("queueBtn").before(yb);
   const yp = document.createElement("aside"); yp.className = "panel left"; yp.id = "ytmPanel"; yp.hidden = true; yp.setAttribute("aria-label", "Your YouTube Music");
-  yp.innerHTML = '<h2>your YouTube Music</h2><input class="qsearch" id="ytmSearch" type="search" placeholder="search songs, artists, albums" aria-label="Search YouTube Music"><div class="btnrow"><button class="pbtn" id="ytmLiked">liked songs</button><button class="pbtn" id="ytmLists">playlists</button><button class="pbtn" id="ytmHome">for you</button><button class="pbtn" id="ytmSite" title="Open the full YouTube Music page, for anything lamp does not show yet">full site</button></div><div class="row" style="gap:8px;min-height:30px"><button class="pbtn" id="ytmBack" hidden title="Back to the list before">\u2039 back</button><b id="ytmCrumb" style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px"></b><button class="pbtn" id="ytmAll" hidden title="Play this whole list from the top">play all</button></div><p class="hint" id="ytmMsg">search above, or open your liked songs or playlists.</p><ul class="qlist" id="ytmRes"></ul><div class="btnrow"><button class="pbtn" id="ytmFix" title="Restart the hidden YouTube Music page if it gets stuck">restart YouTube Music</button><button class="pbtn" id="ytmStatBtn" title="Shows what lamp knows about YouTube Music right now, to send when something is wrong">status</button></div><p class="hint" id="ytmStat" hidden></p><p class="hint" style="opacity:.55">lamp update 5 \u00b7 press / to search</p>';
+  yp.innerHTML = '<h2>your YouTube Music</h2><input class="qsearch" id="ytmSearch" type="search" placeholder="search songs, artists, albums" aria-label="Search YouTube Music"><div class="btnrow"><button class="pbtn" id="ytmLiked">liked songs</button><button class="pbtn" id="ytmLists">playlists</button><button class="pbtn" id="ytmHome">for you</button><button class="pbtn" id="ytmSite" title="Open the full YouTube Music page, for anything lamp does not show yet">full site</button></div><div class="row" style="gap:8px;min-height:30px"><button class="pbtn" id="ytmBack" hidden title="Back to the list before">\u2039 back</button><b id="ytmCrumb" style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px"></b><button class="pbtn" id="ytmAll" hidden title="Play this whole list from the top">play all</button></div><p class="hint" id="ytmMsg">search above, or open your liked songs or playlists.</p><ul class="qlist" id="ytmRes"></ul><div class="btnrow"><button class="pbtn" id="ytmFix" title="Restart the hidden YouTube Music page if it gets stuck">restart YouTube Music</button><button class="pbtn" id="ytmStatBtn" title="Shows what lamp knows about YouTube Music right now, to send when something is wrong">status</button></div><p class="hint" id="ytmStat" hidden></p><p class="hint" style="opacity:.55">lamp update 6 \u00b7 press / to search</p>';
   document.body.appendChild(yp);
   PANELS.push(["ytmPanel", "ytmBtn"]);
   yb.onclick = () => {
@@ -269,8 +274,8 @@ if (NATIVE){
   $("ytmFix").onclick = () => { ytmSend("retap").catch(() => {}); ytmSend("reload").catch(() => {}); ytmSynced = false; toast("restarting YouTube Music. give it a few seconds, then pick a song."); };
   $("ytmStatBtn").onclick = () => {
     const el = $("ytmStat"), g = ytmDiag || {}, age = ytmStateAt ? Math.round((Date.now() - ytmStateAt)/1000) + "s ago" : "never";
-    const txt = "lamp update 5 | last word from YouTube Music: " + age + " | signed in: " + ytmSigned + " | song: " + (linkData ? "yes" : "no") + " playing: " + linkLive + " pos: " + Math.round(linkData ? linkData.pos : 0)
-      + " | queue: " + ytmKeys.length + " at " + ytmSel + " | sound engine: " + g.ctx + " taps: " + g.taps + " noTap: " + g.noTap + " | video paused: " + g.paused + " muted: " + g.muted + " vol: " + g.vol + " ready: " + g.rs
+    const txt = "lamp update 6 | last word from YouTube Music: " + age + " | signed in: " + ytmSigned + " | song: " + (linkData ? "yes" : "no") + " playing: " + linkLive + " pos: " + Math.round(linkData ? linkData.pos : 0)
+      + " | queue: " + ytmKeys.length + " at " + ytmSel + " | sound engine: " + g.ctx + " taps: " + g.taps + " noTap: " + g.noTap + " | video paused: " + g.paused + " muted: " + g.muted + " vol: " + g.vol + " player vol: " + g.pvol + " ready: " + g.rs
       + " | blocked: " + g.blocked + " | window: " + g.vis + " | page: " + g.path + " | last error: " + (g.err || "-") + " | rebuilds: " + ytmRebuilds + " | levels: " + (ytmLevelsAt ? Math.round((Date.now() - ytmLevelsAt)/100)/10 + "s ago, " + ytmLevelsN + " in all" : "never") + " | background: " + bgMode();
     el.textContent = txt; el.hidden = false;
     if (navigator.clipboard) navigator.clipboard.writeText(txt).then(() => toast("status copied. paste it into the chat."), () => {});
@@ -313,6 +318,3 @@ const BG_STYLES = [
   {id:"grid", note:"night drive"}, {id:"stars", note:"a clear sky"}, {id:"waves", note:"ripples on the beat"},
   {id:"rings", note:"rings on the beat"}, {id:"dusk", note:"evening fade"}, {id:"halo", note:"a glow behind the cover"},
   {id:"glass", note:"bright frosted glass"}, {id:"dots", note:"printed in dots"}, {id:"scan", note:"old screen lines"}, {id:"noir", note:"black and white"}
-];
-const BG_CSS = `
-.bgx{position:absolute;inset:0;overflow:hidden;pointer-events:none;background:#07070b;--bl:70px;--A:var(--accent,#ff5fb8);--B:var(--accent2,#5ee7ff);--C:var(--accent3,#9b6bff)}

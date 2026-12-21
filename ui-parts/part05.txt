@@ -1,3 +1,6 @@
+];
+const BG_CSS = `
+.bgx{position:absolute;inset:0;overflow:hidden;pointer-events:none;background:#07070b;--bl:70px;--A:var(--accent,#ff5fb8);--B:var(--accent2,#5ee7ff);--C:var(--accent3,#9b6bff)}
 #bgx{position:fixed;z-index:0;opacity:1;transition:opacity 1.2s var(--ease,ease)}
 #bgx[data-bg=blur]{display:none}
 #wall.off~#bgx{opacity:0}

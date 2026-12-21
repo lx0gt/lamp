@@ -1,0 +1,628 @@
+COVER_STYLES.push({id:"spiral", note:"winding outward"}, {id:"mosaic", note:"small tiles at the sides"}, {id:"layers", note:"stacked sheets, seen from above"}, {id:"rolodex", note:"flips top to bottom"}, {id:"scatter", note:"tossed around the room"});
+buildCoverTiles();
+
+/* ---------- mixer: bass, vocals, treble and balance, with a limiter so boosts don't distort ---------- */
+var mixMid = null, mixHi = null, mixPan = null, mixComp = null;
+const MIX = [["mxBass","b"],["mxVox","v"],["mxHi","t"],["mxPan","p"]];
+const MIXSETS = { flat:{b:0,v:0,t:0}, bass:{b:8,v:0,t:1}, vocal:{b:-3,v:7,t:2}, bright:{b:0,v:2,t:7}, night:{b:4,v:1,t:-5} };
+function mixVal(k){ const m = S.mix && typeof S.mix === "object" ? S.mix : {}; return +m[k] || 0; }
+function applyMix(){
+  if (!ac) return; const t = ac.currentTime;
+  if (shelf) shelf.gain.setTargetAtTime(clamp(mixVal("b") + (S.bass ? 6 : 0), -14, 18), t, .04);
+  if (mixMid) mixMid.gain.setTargetAtTime(mixVal("v"), t, .04);
+  if (mixHi) mixHi.gain.setTargetAtTime(mixVal("t"), t, .04);
+  if (mixPan && mixPan.pan) mixPan.pan.setTargetAtTime(clamp(mixVal("p")/100, -1, 1), t, .04);
+}
+function showMix(){
+  MIX.forEach(([id,k]) => {
+    const el = $(id), v = mixVal(k); el.value = v;
+    el.style.setProperty("--p", (v - el.min)/(el.max - el.min)*100 + "%");
+    $("v" + id).textContent = k === "p" ? (v === 0 ? "centre" : (v < 0 ? "left " : "right ") + Math.abs(v)) : (v > 0 ? "+" : "") + v + " dB";
+  });
+  document.querySelectorAll("#mixChips button").forEach(b => { const s = MIXSETS[b.dataset.mix]; b.setAttribute("aria-pressed", s.b === mixVal("b") && s.v === mixVal("v") && s.t === mixVal("t")); });
+  $("fxBtn").classList.toggle("on", !!(S.bass || S.room || S.slow || mixVal("b") || mixVal("v") || mixVal("t") || mixVal("p")));
+}
+MIX.forEach(([id,k]) => { $(id).oninput = e => { S.mix = Object.assign({}, S.mix, {[k]: +e.target.value}); save(); applyMix(); showMix(); }; });
+document.querySelectorAll("#mixChips button").forEach(b => { b.onclick = () => { S.mix = Object.assign({}, S.mix, MIXSETS[b.dataset.mix]); save(); applyMix(); showMix(); }; });
+["oBass","oRoom","oSlow"].forEach(id => $(id).addEventListener("change", () => { applyMix(); showMix(); }));
+showMix(); setTimeout(showMix, 0);
+
+/* ---------- smoother cover changes (this layoutFlow replaces the ones above) ----------
+   In orbit every cover keeps travelling the same way round the ring, so the one that swaps sides goes round the back.
+   In the other styles a cover that swaps sides fades out and back in at its new place instead of sliding across. */
+var flowLastIdx = null, flowLastMode = null;
+function layoutFlow(){
+  const flow = $("flow"), w = Math.min(innerHeight*.34, 290), n = queue.length, m = coverMode();
+  flow.dataset.cover = m;
+  const fade = m === "depth" ? .22 : m === "orbit" ? .2 : m === "stack" || m === "stairs" ? .16 : 0;
+  let step = 0;
+  if (flowLastIdx != null && flowLastMode === m && n > 1){ step = idx - flowLastIdx; if (step > n/2) step -= n; if (step < -n/2) step += n; }
+  const wrapped = [];
+  flow.querySelectorAll(".cv").forEach((el,i) => {
+    let d = i - idx; if (n > 2){ if (d > n/2) d -= n; if (d < -n/2) d += n; }
+    const ad = Math.abs(d), hide = coverHidden(m, d);
+    const jumped = step !== 0 && el._d != null && d !== el._d - step;
+    let t = coverXform(m, d, i, w);
+    if (m === "orbit"){
+      let a = d*36;
+      if (el._ang != null && flowLastMode === "orbit"){
+        if (step > 0){ while (a > el._ang) a -= 360; }
+        else if (step < 0){ while (a < el._ang) a += 360; }
+        else a += Math.round((el._ang - a)/360)*360;
+      }
+      el._ang = a;
+      t = `translateZ(${-w*1.75}px) rotateY(${a}deg) translateZ(${w*1.75}px) translate(-50%,-50%)`;
+    } else {
+      el._ang = null;
+      if (jumped && !hide){ el.classList.add("wrap"); wrapped.push(el); }
+    }
+    el._d = d;
+    el.classList.toggle("on", d === 0);
+    el.style.zIndex = 100 - ad;
+    el.style.opacity = hide ? 0 : Math.max(.2, 1 - ad*fade);
+    el.style.pointerEvents = hide ? "none" : ""; el.tabIndex = hide ? -1 : 0;
+    el.style.transform = t;
+  });
+  if (wrapped.length){ void flow.offsetWidth; requestAnimationFrame(() => requestAnimationFrame(() => wrapped.forEach(el => el.classList.remove("wrap")))); }
+  if (m === "shelf" || m === "row") flow.querySelectorAll(".cv").forEach(el => {
+    if (m === "shelf") el.style.zIndex = 100 - el._d;
+    else if (!coverHidden(m, el._d)) el.style.opacity = Math.max(.25, 1 - Math.abs(el._d)*.3);
+  });
+  flowLastIdx = idx; flowLastMode = m;
+}
+
+/* ---------- follow what's playing in other apps on this PC (installed app on Windows, with full access) ----------
+   A small PowerShell helper reads Windows' own now-playing feed, the one the volume popup uses, and prints one line of JSON
+   every second and a half. Lamp shows that song as a linked track. The sound stays in the other app, so the lamp glows in a
+   calm mode instead of following the beat. position, play, pause and seekTo below replace the earlier ones. */
+var linkOn = false, linkLive = false, linkProc = null, linkData = null, linkAt = 0, linkErr = "", linkTrack = null, linkKey = "";
+const PS_LINK = [
+  "$ErrorActionPreference = 'Stop'",
+  "[Console]::OutputEncoding = [Text.Encoding]::UTF8",
+  "Add-Type -AssemblyName System.Runtime.WindowsRuntime",
+  "$asTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]",
+  "function Await($op, $type) { $t = $asTask.MakeGenericMethod($type).Invoke($null, @($op)); $t.Wait(-1) | Out-Null; $t.Result }",
+  "$null = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager, Windows.Media.Control, ContentType = WindowsRuntime]",
+  "$null = [Windows.Storage.Streams.DataReader, Windows.Storage.Streams, ContentType = WindowsRuntime]",
+  "$mgr = Await ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager])",
+  "$last = ''",
+  "while ($true) {",
+  "  $o = @{}",
+  "  try {",
+  "    $s = $mgr.GetCurrentSession()",
+  "    if ($s) {",
+  "      $p = Await ($s.TryGetMediaPropertiesAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties])",
+  "      $tl = $s.GetTimelineProperties(); $pb = $s.GetPlaybackInfo()",
+  "      $playing = ($pb.PlaybackStatus.ToString() -eq 'Playing')",
+  "      $pos = $tl.Position.TotalSeconds",
+  "      if ($playing -and $tl.LastUpdatedTime.Year -gt 2000) { $pos += ([DateTimeOffset]::Now - $tl.LastUpdatedTime).TotalSeconds }",
+  "      $o = @{ app = [string]$s.SourceAppUserModelId; title = [string]$p.Title; artist = [string]$p.Artist; pos = [math]::Round($pos, 2); dur = [math]::Round($tl.EndTime.TotalSeconds, 2); playing = $playing }",
+  "      $key = $o.title + '|' + $o.artist",
+  "      if ($key -ne $last) {",
+  "        $last = $key",
+  "        try {",
+  "          if ($p.Thumbnail) {",
+  "            $st = Await ($p.Thumbnail.OpenReadAsync()) ([Windows.Storage.Streams.IRandomAccessStreamWithContentType])",
+  "            if ($st.Size -gt 0 -and $st.Size -lt 3000000) {",
+  "              $rd = [Windows.Storage.Streams.DataReader]::new($st.GetInputStreamAt(0))",
+  "              $null = Await ($rd.LoadAsync([uint32]$st.Size)) ([uint32])",
+  "              $bytes = New-Object byte[] ([int]$st.Size)",
+  "              $rd.ReadBytes($bytes)",
+  "              $o.art = [Convert]::ToBase64String($bytes)",
+  "              $o.mime = [string]$st.ContentType",
+  "            }",
+  "          }",
+  "        } catch { $o.art = '' }",
+  "      }",
+  "    }",
+  "  } catch { $o = @{ error = [string]$_.Exception.Message } }",
+  "  [Console]::Out.WriteLine(($o | ConvertTo-Json -Compress))",
+  "  Start-Sleep -Milliseconds 1500",
+  "}"
+].join("\n");
+function psB64(s){ let bin = ""; for (let i=0;i<s.length;i++){ const c = s.charCodeAt(i); bin += String.fromCharCode(c & 255, c >> 8); } return btoa(bin); }
+function linkPos(){
+  if (!linkData) return 0;
+  const p = (+linkData.pos || 0) + (linkData.playing ? (Date.now() - linkAt)/1000 : 0), d = +linkData.dur || 0;
+  return d ? Math.min(p, d) : p;
+}
+function linkApp(){
+  const a = String(linkData && linkData.app || "").toLowerCase();
+  return a.includes("spotify") ? "Spotify" : a.includes("opera") ? "Opera" : a.includes("chrome") ? "Chrome" : a.includes("msedge") ? "Edge" : a.includes("firefox") ? "Firefox" : a.includes("brave") ? "Brave" : "another app";
+}
+function position(){
+  const t = cur(); if (!t) return 0;
+  if (t.kind === "link") return linkPos();
+  if (t.kind === "file") return mediaEl ? mediaEl.currentTime : 0;
+  return playing ? ac.currentTime - synthT0 : pausedAt;
+}
+function play(){
+  const t = cur(); if (!t) return;
+  if (t.kind === "link"){ toast("this one is playing in " + linkApp() + ". use its own controls."); return; }
+  ensureAudio(); if (ac.state === "suspended") ac.resume();
+  stopSources();
+  if (t.kind === "synth"){ synth = new Synth(t.demo); synthT0 = synth.start(pausedAt); }
+  else { if (mediaEl.src !== t.url) { mediaEl.src = t.url; mediaEl.currentTime = pausedAt; } applyRate(); mediaEl.play().catch(()=>{}); }
+  playing = true; uiPlay(); wake();
+}
+function pause(){
+  if (!playing) return;
+  if (cur().kind === "link"){ toast("this one is playing in " + linkApp() + ". pause it there."); return; }
+  pausedAt = position(); stopSources(); playing = false; uiPlay();
+}
+function seekTo(sec){
+  const t = cur(); if (t.kind === "link") return;
+  sec = clamp(sec, 0, Math.max(0,(t.duration||0) - .1));
+  if (t.kind === "file"){ if (mediaEl) mediaEl.currentTime = sec; pausedAt = sec; }
+  else { pausedAt = sec; if (playing){ synth.stop(); synth = new Synth(t.demo); synthT0 = synth.start(sec); } }
+  pushPresence();
+  lyKey = null; updateTime(true);
+}
+function renderLink(){
+  const m = $("linkMsg"); $("oLink").checked = !!S.link;
+  m.textContent = !S.link ? "off. lamp only plays its own songs."
+    : linkErr ? "couldn't read what's playing: " + linkErr
+    : !linkProc ? "starting\u2026"
+    : linkData ? (linkLive ? "following " : "paused in ") + linkApp() + ": " + String(linkData.title).slice(0,80)
+    : "waiting for music from Spotify, YouTube Music or any other app\u2026";
+}
+function onLink(d){
+  if (d && d.error){ linkErr = String(d.error).slice(0,160); renderLink(); return; }
+  linkErr = "";
+  const has = !!(d && d.title);
+  linkAt = Date.now(); linkData = has ? d : null; linkLive = has && !!d.playing;
+  if (has){
+    const key = d.title + "|" + d.artist, gotArt = typeof d.art === "string" && d.art.length > 100 && /^[A-Za-z0-9+\/=]+$/.test(d.art);
+    if (!linkTrack) linkTrack = { kind:"link", title:"", artist:"", base:"", cover:"", palette:null, sets:[], set:0, offset:0, duration:0, tag:"" };
+    if (key !== linkKey || (gotArt && !linkTrack._art)){
+      const fresh = key !== linkKey; linkKey = key;
+      linkTrack.title = String(d.title).slice(0,120); linkTrack.artist = String(d.artist || "").slice(0,120) || linkApp();
+      linkTrack.base = linkTrack.title.toLowerCase();
+      if (fresh){ linkTrack.sets = []; linkTrack.set = 0; linkTrack.offset = 0; linkTrack._art = false; linkTrack.palette = null; linkTrack.cover = placeholderCover(linkTrack.title); }
+      if (gotArt){ linkTrack.cover = "data:" + (/^image\/(png|jpeg|webp|gif|bmp)$/.test(d.mime) ? d.mime : "image/jpeg") + ";base64," + d.art; linkTrack._art = true; linkTrack.palette = null; }
+      linkTrack.tag = "playing in " + linkApp();
+      attachLrc(linkTrack);
+      if (!queue.includes(linkTrack)) queue.push(linkTrack);
+      renderFlow(); if (cur() === linkTrack) renderTrack();
+    }
+    linkTrack.duration = +d.dur || 0;
+    if (!linkTrack.sets.length && attachLrc(linkTrack) && cur() === linkTrack){ renderLyrics(); renderLyMenu(); }
+    if (cur() !== linkTrack && linkLive && !playing){ stopSources(); idx = queue.indexOf(linkTrack); pausedAt = 0; renderTrack(); }
+  }
+  if (linkTrack && cur() === linkTrack){
+    $("tDur").textContent = fmt(linkTrack.duration || 0);
+    if (playing !== linkLive){ playing = linkLive; uiPlay(); if (linkLive) wake(); }
+  }
+  renderLink();
+}
+function startLink(){
+  if (linkProc || !desk || !desk.childProcess) return;
+  let buf = "";
+  try {
+    linkProc = desk.childProcess.spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", psB64(PS_LINK)]);
+    linkOn = true;
+    const proc = linkProc;
+    proc.stdout.on("data", chunk => {
+      buf += chunk; let i;
+      while ((i = buf.indexOf("\n")) >= 0){
+        const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+        if (line[0] === "{"){ try { onLink(JSON.parse(line)); } catch(e){} }
+      }
+      if (buf.length > 6e6) buf = "";
+    });
+    proc.stderr.on("data", chunk => { linkErr = String(chunk).trim().split("\n")[0].slice(0,160); renderLink(); });
+    proc.on("error", e => { linkErr = String(e && e.message || e).slice(0,160); if (linkProc === proc){ linkProc = null; linkOn = false; } renderLink(); });
+    proc.on("exit", () => { if (linkProc === proc){ linkProc = null; linkOn = false; linkLive = false; if (S.link && !linkErr) linkErr = "the helper stopped. turn the switch off and on again."; } renderLink(); });
+  } catch(e){ linkErr = String(e && e.message || e).slice(0,160); linkProc = null; linkOn = false; }
+}
+function stopLink(){
+  const p = linkProc; linkProc = null; linkOn = false; linkLive = false;
+  if (p){ try { p.kill(); } catch(e){} }
+}
+$("oLink").onchange = async e => {
+  const box = e.target;
+  if (!box.checked){
+    S.link = false; save(); stopLink(); linkData = null; linkErr = "";
+    if (linkTrack && cur() === linkTrack && playing){ playing = false; uiPlay(); }
+    renderLink(); return;
+  }
+  if (!desk || !desk.childProcess){ box.checked = false; toast("this needs lamp installed as an app. press the screen button in the player to install it."); return; }
+  try {
+    if ((await desk.os.platform()) !== "win32"){ box.checked = false; toast("this link only works on Windows for now."); return; }
+    const p = await desk.permissions.request(["full-access"]);
+    if (p["full-access"] !== "granted"){ box.checked = false; toast("lamp needs full access to read what's playing. you can allow it in the app's permissions."); return; }
+  } catch(err){ box.checked = false; toast("couldn't turn the link on: " + String(err && err.message || err).slice(0,120)); return; }
+  S.link = true; save(); linkErr = ""; startLink(); renderLink();
+};
+async function autoLink(n){
+  if (!S.link) return;
+  try { if (desk && desk.childProcess && (await desk.permissions.state("full-access")) === "granted"){ startLink(); renderLink(); return; } } catch(e){}
+  if (n < 20) setTimeout(() => autoLink(n + 1), 1500); else { S.link = false; save(); renderLink(); }
+}
+renderLink(); setTimeout(() => autoLink(0), 1200);
+
+/* ---------- linked songs, round two (these replace startLink, renderLink, play, pause, seekTo, next, prev and load above) ----------
+   The helper now keeps asking for the cover until the other app has published it (browsers set it a moment after the title),
+   and lamp's own buttons act as a remote for the other app through Windows' media controls. */
+var linkBusy = false, linkArtErr = "";
+const PS_HEAD = PS_LINK.split("\n").slice(0, 8).join("\n");
+const PS_LINK2 = PS_HEAD + "\n" + [
+  "$last = ''; $art = $false; $tries = 0",
+  "while ($true) {",
+  "  $o = @{}",
+  "  try {",
+  "    $s = $mgr.GetCurrentSession()",
+  "    if ($s) {",
+  "      $p = Await ($s.TryGetMediaPropertiesAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties])",
+  "      $tl = $s.GetTimelineProperties(); $pb = $s.GetPlaybackInfo()",
+  "      $playing = ($pb.PlaybackStatus.ToString() -eq 'Playing')",
+  "      $pos = $tl.Position.TotalSeconds",
+  "      if ($playing -and $tl.LastUpdatedTime.Year -gt 2000) { $pos += ([DateTimeOffset]::Now - $tl.LastUpdatedTime).TotalSeconds }",
+  "      $o = @{ app = [string]$s.SourceAppUserModelId; title = [string]$p.Title; artist = [string]$p.Artist; pos = [math]::Round($pos, 2); dur = [math]::Round($tl.EndTime.TotalSeconds, 2); playing = $playing }",
+  "      $key = $o.title + '|' + $o.artist",
+  "      if ($key -ne $last) { $last = $key; $art = $false; $tries = 0 }",
+  "      if (-not $art -and $tries -lt 12 -and $p.Thumbnail) {",
+  "        $tries++",
+  "        try {",
+  "          $st = Await ($p.Thumbnail.OpenReadAsync()) ([Windows.Storage.Streams.IRandomAccessStreamWithContentType])",
+  "          $ms = New-Object System.IO.MemoryStream",
+  "          try { $ns = [System.IO.WindowsRuntimeStreamExtensions]::AsStreamForRead($st.GetInputStreamAt(0)); $ns.CopyTo($ms) } catch {",
+  "            $ms = New-Object System.IO.MemoryStream",
+  "            $rd = [Windows.Storage.Streams.DataReader]::new($st.GetInputStreamAt(0))",
+  "            $null = Await ($rd.LoadAsync([uint32]$st.Size)) ([uint32])",
+  "            $bytes = New-Object byte[] ([int]$st.Size); $rd.ReadBytes($bytes); $ms.Write($bytes, 0, $bytes.Length)",
+  "          }",
+  "          if ($ms.Length -gt 200 -and $ms.Length -lt 3000000) { $o.art = [Convert]::ToBase64String($ms.ToArray()); $o.mime = [string]$st.ContentType; $art = $true } else { $o.arterr = 'empty picture' }",
+  "        } catch { $o.arterr = [string]$_.Exception.Message }",
+  "      }",
+  "    }",
+  "  } catch { $o = @{ error = [string]$_.Exception.Message } }",
+  "  [Console]::Out.WriteLine(($o | ConvertTo-Json -Compress))",
+  "  Start-Sleep -Milliseconds 1500",
+  "}"
+].join("\n");
+async function linkCmd(call){
+  if (!desk || !desk.childProcess || linkBusy) return;
+  linkBusy = true;
+  const script = PS_HEAD + "\n$s = $mgr.GetCurrentSession()\nif ($s) { $null = Await ($s." + call + ") ([bool]) }";
+  try { await desk.childProcess.exec("powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand " + psB64(script), {timeout: 12000}); }
+  catch(e){ toast("couldn't reach the other app."); }
+  linkBusy = false;
+}
+function renderLink(){
+  const m = $("linkMsg"); $("oLink").checked = !!S.link;
+  m.textContent = !S.link ? "off. lamp only plays its own songs."
+    : linkErr ? "couldn't read what's playing: " + linkErr
+    : !linkProc ? "starting\u2026"
+    : linkData ? (linkLive ? "following " : "paused in ") + linkApp() + ": " + String(linkData.title).slice(0,80) + (linkTrack && !linkTrack._art && linkArtErr ? " (no cover yet: " + linkArtErr.slice(0,80) + ")" : "")
+    : "waiting for music from Spotify, YouTube Music or any other app\u2026";
+}
+function startLink(){
+  if (linkProc || !desk || !desk.childProcess) return;
+  let buf = "";
+  try {
+    linkProc = desk.childProcess.spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", psB64(PS_LINK2)]);
+    linkOn = true;
+    const proc = linkProc;
+    proc.stdout.on("data", chunk => {
+      buf += chunk; let i;
+      while ((i = buf.indexOf("\n")) >= 0){
+        const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+        if (line[0] === "{"){ try { const o = JSON.parse(line); if (o.arterr) linkArtErr = String(o.arterr); else if (o.art) linkArtErr = ""; onLink(o); } catch(e){} }
+      }
+      if (buf.length > 6e6) buf = "";
+    });
+    proc.stderr.on("data", chunk => { linkErr = String(chunk).trim().split("\n")[0].slice(0,160); renderLink(); });
+    proc.on("error", e => { linkErr = String(e && e.message || e).slice(0,160); if (linkProc === proc){ linkProc = null; linkOn = false; } renderLink(); });
+    proc.on("exit", () => { if (linkProc === proc){ linkProc = null; linkOn = false; linkLive = false; if (S.link && !linkErr) linkErr = "the helper stopped. turn the switch off and on again."; } renderLink(); });
+  } catch(e){ linkErr = String(e && e.message || e).slice(0,160); linkProc = null; linkOn = false; }
+}
+function play(){
+  const t = cur(); if (!t) return;
+  if (t.kind === "link"){ if (linkProc) linkCmd("TryPlayAsync()"); else toast("turn the link back on to control this song."); return; }
+  ensureAudio(); if (ac.state === "suspended") ac.resume();
+  stopSources();
+  if (t.kind === "synth"){ synth = new Synth(t.demo); synthT0 = synth.start(pausedAt); }
+  else { if (mediaEl.src !== t.url) { mediaEl.src = t.url; mediaEl.currentTime = pausedAt; } applyRate(); mediaEl.play().catch(()=>{}); }
+  playing = true; uiPlay(); wake();
+}
+function pause(){
+  const t = cur();
+  if (t && t.kind === "link"){ if (linkProc) linkCmd("TryPauseAsync()"); return; }
+  if (!playing) return;
+  pausedAt = position(); stopSources(); playing = false; uiPlay();
+}
+function seekTo(sec){
+  const t = cur();
+  if (t.kind === "link"){
+    if (linkProc && linkData && t.duration > 2){
+      sec = clamp(sec, 0, t.duration - 1);
+      linkCmd("TryChangePlaybackPositionAsync([int64]" + Math.round(sec*1e7) + ")");
+      linkData.pos = sec; linkAt = Date.now(); lyKey = null; updateTime(true);
+    }
+    return;
+  }
+  sec = clamp(sec, 0, Math.max(0,(t.duration||0) - .1));
+  if (t.kind === "file"){ if (mediaEl) mediaEl.currentTime = sec; pausedAt = sec; }
+  else { pausedAt = sec; if (playing){ synth.stop(); synth = new Synth(t.demo); synthT0 = synth.start(sec); } }
+  pushPresence();
+  lyKey = null; updateTime(true);
+}
+function next(auto){
+  if (!auto && cur() && cur().kind === "link" && linkProc){ linkCmd("TrySkipNextAsync()"); return; }
+  if (auto && sleepEnd){ sleepEnd = false; setSleep(0); pause(); pausedAt = 0; toast("good night."); return; }
+  if (shuffle && queue.length > 1){ let n; do { n = Math.floor(Math.random()*queue.length); } while (n === idx); return load(n, true); }
+  if (auto && !repeat && idx === queue.length-1){ pause(); pausedAt = 0; return; }
+  load(idx+1, playing || auto);
+}
+function prev(){
+  if (cur() && cur().kind === "link" && linkProc){ linkCmd("TrySkipPreviousAsync()"); return; }
+  if (position() > 3){ seekTo(0); return; }
+  load(idx-1, playing);
+}
+function load(i, autoplay){
+  const was = cur();
+  stopSources();
+  idx = (i + queue.length) % queue.length; pausedAt = 0;
+  const t = cur();
+  if (t.kind === "link"){ renderTrack(); playing = linkLive; uiPlay(); if (autoplay && !linkLive && linkProc) linkCmd("TryPlayAsync()"); return; }
+  if (was && was.kind === "link" && linkLive && linkProc) linkCmd("TryPauseAsync()");
+  if (t.kind === "file" && mediaEl) mediaEl.src = t.url;
+  renderTrack(); if (autoplay) play(); else { playing = false; uiPlay(); }
+}
+
+/* ---------- up next, and plainer feedback from the link (linkCmd and autoLink here replace the ones above) ---------- */
+var linkQueued = null;
+async function linkCmd(call){
+  if (!desk || !desk.childProcess) return;
+  if (linkBusy){ linkQueued = call; return; }
+  linkBusy = true;
+  const script = PS_HEAD + "\n$s = $mgr.GetCurrentSession()\nif ($s) { $null = Await ($s." + call + ") ([bool]) } else { [Console]::Error.WriteLine('nothing is playing in another app') }";
+  try {
+    const r = await desk.childProcess.exec("powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand " + psB64(script), {timeout: 15000});
+    const err = String(r && r.stderr || "").replace(/#< CLIXML/g, "").replace(/<[^>]+>/g, " ").replace(/_x000D__x000A_/g, " ").replace(/\s+/g, " ").trim();
+    if (err) toast("the other app didn't take that: " + err.slice(0,120));
+  } catch(e){ toast("couldn't reach the other app: " + String(e && e.message || e).slice(0,120)); }
+  linkBusy = false;
+  if (linkQueued){ const c = linkQueued; linkQueued = null; linkCmd(c); }
+}
+async function autoLink(n){
+  if (!S.link) return;
+  try {
+    if (desk && desk.childProcess){
+      if ((await desk.permissions.state("full-access")) === "granted"){ startLink(); renderLink(); return; }
+      S.link = false; save(); renderLink();
+      const msg = "lamp was updated, so it needs your OK again. turn this switch back on.";
+      $("linkMsg").textContent = msg; toast("the link to other apps is off: lamp was updated and needs your OK again (queue, then the switch).");
+      return;
+    }
+  } catch(e){}
+  if (n < 20) setTimeout(() => autoLink(n + 1), 1500);
+}
+const nextEl = document.createElement("span"); nextEl.className = "tag"; nextEl.id = "mNext"; $("mTag").after(nextEl);
+function upNext(){
+  const t = cur(), n = queue.length; let s = "";
+  if (t && t.kind === "link") s = "next song is chosen in " + linkApp();
+  else if (shuffle && n > 1) s = "next: shuffle picks";
+  else if (n > 1 && (repeat || idx < n - 1)){ const q = queue[(idx + 1) % n]; s = "next: " + q.title + (q.artist ? " \u00b7 " + q.artist : ""); }
+  if (nextEl.textContent !== s){ nextEl.textContent = s; $("nextBtn").title = s ? s + " (\u2192)" : "Next (\u2192)"; }
+}
+setInterval(upNext, 700); upNext();
+
+/* ---------- link status report ----------
+   Lamp publishes a short status line about the link to other apps (switches and error text only, never the song), so the
+   problem can be read from outside when the link misbehaves. The window beside the chat also relays the installed app's line.
+   linkCmd here replaces the one above and records what each button press did. */
+var linkPerm = "?", linkCmdLog = "-", lastDbg = "";
+const clean = s => String(s).replace(/[^\x20-\x7e]/g, " ").replace(/\s+/g, " ").trim();
+async function linkCmd(call){
+  if (!desk || !desk.childProcess){ linkCmdLog = "no-app"; return; }
+  if (linkBusy){ linkQueued = call; return; }
+  linkBusy = true; linkCmdLog = call.slice(0,24) + ":sent";
+  const script = PS_HEAD + "\n$s = $mgr.GetCurrentSession()\nif ($s) { $r = Await ($s." + call + ") ([bool]); [Console]::Out.WriteLine('result=' + $r) } else { [Console]::Error.WriteLine('nothing is playing in another app') }";
+  try {
+    const r = await desk.childProcess.exec("powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand " + psB64(script), {timeout: 15000});
+    const err = clean(String(r && r.stderr || "").replace(/#< CLIXML/g, "").replace(/<[^>]+>/g, " ").replace(/_x000D__x000A_/g, " "));
+    linkCmdLog = call.slice(0,24) + ":" + clean(r && r.stdout || "").slice(0,30) + " code=" + (r && r.code) + (err ? " err=" + err.slice(0,150) : "");
+    if (err) toast("the other app didn't take that: " + err.slice(0,120));
+    else if (/result=False/i.test(String(r && r.stdout || ""))) toast("the other app said no to that button.");
+  } catch(e){ linkCmdLog = call.slice(0,24) + ":threw " + clean(e && e.message || e).slice(0,150); toast("couldn't reach the other app: " + clean(e && e.message || e).slice(0,120)); }
+  linkBusy = false;
+  if (linkQueued){ const c = linkQueued; linkQueued = null; linkCmd(c); }
+}
+setInterval(async () => {
+  if (!room) return;
+  try { if (desk && desk.permissions) linkPerm = await desk.permissions.state("full-access"); } catch(e){ linkPerm = "err"; }
+  const d = clean("v26 app=" + (desk && desk.childProcess ? 1 : 0) + " perm=" + linkPerm + " link=" + (S.link ? 1 : 0) + " proc=" + (linkProc ? 1 : 0) + " data=" + (linkData ? 1 : 0) + " live=" + (linkLive ? 1 : 0)
+    + " src=" + clean(linkData && linkData.app || "-").slice(0,60) + " art=" + (linkTrack && linkTrack._art ? 1 : 0) + " cur=" + (cur() ? cur().kind : "-")
+    + " err=" + (linkErr || "-").slice(0,160) + " arterr=" + (linkArtErr || "-").slice(0,100) + " cmd=" + linkCmdLog).slice(0, 900);
+  let sib = null;
+  try { sib = room.peers().filter(p => p.isMe && !p.sameTab).map(p => p.presence && p.presence.dbg).filter(x => typeof x === "string" && / app=1 /.test(x))[0] || null; } catch(e){}
+  const key = d + "|" + sib;
+  if (key !== lastDbg){ lastDbg = key; room.presence({dbg: d, sib: sib ? clean(sib).slice(0, 900) : null}).catch(() => {}); }
+}, 3000);
+
+/* ---------- one-click link button (installed app only): does the same as the switch in the queue panel ---------- */
+$("linkBtn").onclick = () => { const box = $("oLink"); box.checked = !S.link; box.dispatchEvent(new Event("change")); };
+setInterval(() => {
+  const b = $("linkBtn"), on = !!(S.link && linkProc);
+  b.hidden = !(desk && desk.childProcess);
+  b.classList.toggle("lit", on);
+  const label = on ? (linkData ? "linked: " + linkApp() : "linked, waiting for music") : "link Spotify / YouTube Music";
+  if ($("linkLbl").textContent !== label) $("linkLbl").textContent = label;
+}, 1000);
+
+/* ---------- native lamp: YouTube Music runs inside the app ----------
+   In the native build a hidden YouTube Music window plays the music. Its bridge script tells lamp the song, cover, position,
+   upcoming queue and live sound levels, and lamp's buttons are passed back to it.
+   linkApp, linkCmd, upNext, renderLink and autoLink here replace the ones above. */
+const NATIVE = window.__TAURI__ || null;
+var ytmNext = [], ytmFreq = new Uint8Array(512), ytmLevelsAt = 0, realAn = null, ytmSeen = false, ytmQKey = "";
+const fakeAn = { getByteFrequencyData(arr){
+  if (cur() && cur().kind === "link"){ if (Date.now() - ytmLevelsAt > 400) ytmFreq.fill(0); arr.set(ytmFreq.subarray(0, arr.length)); }
+  else if (realAn) realAn.getByteFrequencyData(arr); else arr.fill(0);
+} };
+function linkApp(){ return "YouTube Music"; }
+async function linkCmd(call){
+  if (!NATIVE) return;
+  const m = /^Try(Play|Pause|SkipNext|SkipPrevious|ChangePlaybackPosition)Async\((?:\[int64\](\d+))?/.exec(call); if (!m) return;
+  const cmd = {Play:"play", Pause:"pause", SkipNext:"next", SkipPrevious:"prev", ChangePlaybackPosition:"seek"}[m[1]];
+  try { await NATIVE.core.invoke("ytm_cmd", { cmd, value: m[2] ? +m[2]/1e7 : null }); }
+  catch(e){ toast("couldn't reach YouTube Music: " + String(e && e.message || e).slice(0,100)); }
+}
+function renderLink(){}
+async function autoLink(){}
+function upNext(){
+  const t = cur(), n = queue.length; let s = "";
+  if (t && t.kind === "link"){ if (ytmNext.length) s = "next: " + ytmNext[0].title + (ytmNext[0].artist ? " \u00b7 " + ytmNext[0].artist : ""); }
+  else if (shuffle && n > 1) s = "next: shuffle picks";
+  else if (n > 1 && (repeat || idx < n - 1)){ const q = queue[(idx + 1) % n]; s = "next: " + q.title + (q.artist ? " \u00b7 " + q.artist : ""); }
+  if (nextEl.textContent !== s){ nextEl.textContent = s; $("nextBtn").title = s ? s + " (\u2192)" : "Next (\u2192)"; }
+}
+function renderYtmQueue(){
+  const key = ytmNext.map(x => x.title + "|" + x.artist).join("\n"); if (key === ytmQKey) return; ytmQKey = key;
+  const box = $("ytmQ"), ul = $("ytmQList"); ul.textContent = ""; box.hidden = !ytmNext.length;
+  ytmNext.forEach((x, i) => {
+    const li = document.createElement("li"), d = document.createElement("div"), b = document.createElement("b"), sp = document.createElement("span");
+    li.className = "rp"; b.textContent = (i + 1) + ". " + x.title; sp.textContent = x.artist || ""; d.append(b, sp); li.appendChild(d); ul.appendChild(li);
+  });
+}
+if (NATIVE){
+  document.documentElement.classList.add("native");
+  linkProc = { native: true };
+  if (!freq) freq = new Uint8Array(512);
+  const og = $("oLink").closest(".grp"); if (og) og.hidden = true;
+  const yq = document.createElement("div"); yq.className = "grp"; yq.id = "ytmQ"; yq.hidden = true;
+  const yl = document.createElement("div"); yl.className = "lab"; yl.textContent = "coming up in YouTube Music";
+  const yu = document.createElement("ul"); yu.className = "qlist"; yu.id = "ytmQList"; yq.append(yl, yu); $("queuePanel").appendChild(yq);
+  const yb = document.createElement("button"); yb.className = "tbtn"; yb.id = "ytmBtn"; yb.title = "Open YouTube Music to sign in, browse and pick what plays";
+  yb.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M10 8.500v7l6-3.500z" fill="currentColor"/></svg><span class="t">YouTube Music</span>';
+  $("queueBtn").before(yb);
+  yb.onclick = () => { NATIVE.core.invoke("ytm_show", { show: true }).catch(e => toast("couldn't open YouTube Music: " + String(e).slice(0,100))); };
+  NATIVE.event.listen("ytm-levels", e => {
+    const a = e.payload; if (!Array.isArray(a)) return;
+    for (let i = 0; i < a.length && i < 512; i++) ytmFreq[i] = a[i];
+    ytmLevelsAt = Date.now();
+  });
+  NATIVE.event.listen("ytm-state", e => {
+    const d = e.payload || {}; ytmSeen = true;
+    ytmNext = Array.isArray(d.next) ? d.next.filter(x => x && typeof x.title === "string").slice(0, 12).map(x => ({ title: String(x.title).slice(0,120), artist: String(x.artist || "").slice(0,120) })) : [];
+    renderYtmQueue();
+    if (!d.title){ onLink({}); return; }
+    let art = "", mime = "";
+    const m = /^data:(image\/[a-z]+);base64,([A-Za-z0-9+\/=]+)$/.exec(d.art || ""); if (m){ mime = m[1]; art = m[2]; }
+    onLink({ app: "YouTube Music", title: d.title, artist: d.artist, pos: +d.pos || 0, dur: +d.dur || 0, playing: !!d.playing, art, mime });
+  });
+  // the lamp reads its sound levels through one meter: YouTube Music's while a linked song plays, lamp's own otherwise
+  setInterval(() => { if (analyser !== fakeAn){ if (analyser) realAn = analyser; analyser = fakeAn; } if (!freq) freq = new Uint8Array(512); }, 300);
+  vol.addEventListener("input", () => { if (cur() && cur().kind === "link") NATIVE.core.invoke("ytm_cmd", { cmd: "volume", value: vol.value/100 }).catch(() => {}); });
+  setTimeout(() => { if (!linkData) toast("press the YouTube Music button to sign in and start a song. lamp picks it up from there."); }, 7000);
+}
+
+/* ---------- desktop app: float over the desktop ---------- */
+const OV = {frame:false, transparent:true, alwaysOnTop:true, hasShadow:false, resizable:false, dragHeight:0};
+let desk = null, deskState = "unavailable", overlayOn = false, ovB = null, ovPoll = null, ovHot = null, ovFail = 0, ovBusy = false;
+function appIcon(){
+  const c = document.createElement("canvas"); c.width = c.height = 256; const g = c.getContext("2d");
+  const bg = g.createLinearGradient(0,0,256,256); bg.addColorStop(0,"#1b1326"); bg.addColorStop(1,"#08080c");
+  g.fillStyle = bg; g.beginPath(); if (g.roundRect) g.roundRect(0,0,256,256,56); else g.rect(0,0,256,256); g.fill();
+  g.save(); g.clip(); const gl = g.createRadialGradient(128,96,10,128,110,150); gl.addColorStop(0,"rgba(255,95,184,.55)"); gl.addColorStop(1,"rgba(255,95,184,0)"); g.fillStyle = gl; g.fillRect(0,0,256,256); g.restore();
+  g.translate(32,30); g.scale(3,3); g.strokeStyle = "#f6f3ea"; g.lineCap = g.lineJoin = "round"; g.lineWidth = 4.2;
+  ["M22 9Q32 7 42 9L53 33Q32 37 11 33Z","M32 36V52","M20 56Q32 50 44 56Q32 59 20 56Z"].forEach(p => g.stroke(new Path2D(p)));
+  g.lineWidth = 3.4; g.stroke(new Path2D("M21 27L26 17L30 25L35 16L38 25Q42 23 45 19"));
+  return c.toDataURL("image/png");
+}
+async function applyOverlay(){
+  overlayOn = true; document.documentElement.classList.add("overlay");
+  $("ovBtn").classList.add("on"); $("ovBtn").setAttribute("aria-pressed", true); $("ovBtn").title = "Back to the window (Alt+Shift+L)";
+  try {
+    const [ds, wb] = await Promise.all([desk.screen.getAllDisplays(), desk.window.getBounds()]);
+    const mx = wb.x + wb.width/2, my = wb.y + wb.height/2;
+    const scr = ds.find(s => mx >= s.bounds.x && mx < s.bounds.x + s.bounds.width && my >= s.bounds.y && my < s.bounds.y + s.bounds.height) || ds[0];
+    await desk.window.setBounds(scr.bounds);
+    ovB = await desk.window.getBounds();
+    await desk.window.setIgnoreMouseEvents(true);
+  } catch(e){ toast("the overlay couldn't cover the screen: " + e.message); }
+  sizeEdge(); renderLyrics();
+  const pl = document.querySelector(".player");
+  clearInterval(ovPoll); ovHot = false; ovFail = 0;
+  // the window lets clicks through to the desktop; it only catches them while the pointer is over the player
+  ovPoll = setInterval(async () => {
+    if (ovBusy || !overlayOn || !ovB) return; ovBusy = true;
+    try {
+      const pt = await desk.screen.getCursorScreenPoint(), r = pl.getBoundingClientRect(), x = pt.x - ovB.x, y = pt.y - ovB.y, pad = 16;
+      const hot = x >= r.left - pad && x <= r.right + pad && y >= r.top - pad && y <= r.bottom + pad;
+      ovFail = 0;
+      if (hot !== ovHot){ ovHot = hot; pl.classList.toggle("hot", hot); await desk.window.setIgnoreMouseEvents(!hot); }
+    } catch(e){ if (++ovFail > 25){ ovBusy = false; exitOverlay(); return; } }
+    ovBusy = false;
+  }, 120);
+  toast("lamp is floating over your desktop. point at the player to use it.");
+}
+async function enterOverlay(fromClick){
+  if (!desk || !desk.window || overlayOn) return;
+  try {
+    const p = fromClick ? await desk.permissions.request(["overlay","shortcuts"]) : await desk.permissions.state();
+    if (p.overlay !== "granted"){ if (fromClick) toast(p.overlay === "denied" ? "floating is turned off for lamp. allow it in the app's permissions." : "floating over the desktop isn't available here."); return; }
+    S.overlay = true; S.ovTry = 1; save();
+    const r = await desk.window.setOptions(OV);
+    if (r.reloading) return;
+    if (r.applied === "now") applyOverlay(); else toast("quit lamp and open it again to start floating.");
+  } catch(e){ S.overlay = false; save(); toast("the overlay couldn't start: " + e.message); }
+}
+async function exitOverlay(){
+  clearInterval(ovPoll); ovPoll = null; S.overlay = false; S.ovTry = 0; save();
+  try { await desk.window.setIgnoreMouseEvents(false); } catch(e){}
+  try {
+    const r = await desk.window.setOptions({});
+    if (r.reloading) return;
+    if (r.applied !== "now") toast("quit lamp and open it again to get the window back.");
+  } catch(e){ toast("couldn't leave the overlay: " + e.message); }
+  overlayOn = false; document.documentElement.classList.remove("overlay");
+  $("ovBtn").classList.remove("on"); $("ovBtn").setAttribute("aria-pressed", false); $("ovBtn").title = "Float over the desktop";
+  sizeEdge(); layoutFlow(); renderLyrics();
+}
+async function initDesktop(){
+  let d = null;
+  try { d = window.claude && window.claude.use ? await window.claude.use("desktop") : null; } catch(e){}
+  desk = d; if (!d) return;
+  if (!d.window){ try { deskState = await d.install.state(); } catch(e){} return; }
+  d.app.dock.setIcon(appIcon()).catch(() => {});
+  let isOv = false, perm = "prompt";
+  try { const o = await d.window.getOptions(); isOv = !!(o.applied && o.applied.transparent); } catch(e){}
+  try { perm = await d.permissions.state("overlay"); } catch(e){}
+  try { if ((await d.permissions.state("shortcuts")) === "granted") await d.globalShortcut.register("Alt+Shift+L", () => { overlayOn ? exitOverlay() : enterOverlay(false); }); } catch(e){}
+  if (S.overlay && perm === "granted"){
+    if (isOv){ S.ovTry = 0; save(); applyOverlay(); }
+    else if ((S.ovTry|0) < 2){ S.ovTry = (S.ovTry|0) + 1; save(); try { await d.window.setOptions(OV); } catch(e){ S.overlay = false; save(); } }
+    else { S.overlay = false; S.ovTry = 0; save(); toast("the overlay couldn't start on this computer."); }
+  } else {
+    if (S.overlay){ S.overlay = false; save(); }
+    if (isOv){ try { await d.window.setOptions({}); } catch(e){} }
+  }
+}
+$("ovBtn").onclick = () => {
+  if (desk && desk.window) return overlayOn ? exitOverlay() : enterOverlay(true);
+  const ins = desk && desk.install;
+  if (ins && deskState === "installed" && ins.open) return ins.open().catch(() => {});
+  if (ins && deskState === "available") return ins.request().then(r => { if (r === "installed") toast("lamp is installing. open it from your apps, then press this button again."); }).catch(() => {});
+  toast("to float lamp over your desktop, open it in the Claude desktop app and choose Install as app.");
+};
+$("ovAdd").onclick = () => $("fileIn").click();
+initDesktop();
+
+/* ---------- boot ---------- */
+sizeEdge(); applyToggles(); setVol(S.vol); buildTiles(); renderFlow();
+$("app").dataset.view = S.view;
+document.querySelectorAll(".seg button").forEach(b => b.setAttribute("aria-pressed", b.dataset.view === S.view));
+$("lyrBtn").classList.toggle("on", S.view !== "cover");
+$("styleLbl").textContent = STYLES.find(s => s.id === S.style).name;
+document.querySelectorAll("#modeChips button").forEach(b => b.setAttribute("aria-pressed", b.dataset.mode === S.mode));
+renderTrack();
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { lyKey = null; updateTime(true); });
+energy = .55; setTimeout(() => { if (!playing){ energy = Math.max(energy, .85); wake(); } }, 1500); if (S.mode === "spectrum") for (let i=0;i<SPEC;i++) spec[i] = .25 + .5*Math.abs(Math.sin(i*.6));
+wake();
+})();
+</script>
+
+</body></html>

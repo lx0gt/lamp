@@ -107,6 +107,8 @@ fn island_place(win: &tauri::WebviewWindow, bar_w: f64) {
 }
 
 /// Move and resize the window in small steps, so it glides from one shape to the other instead of jumping.
+/// (Kept for later: resizing a web window many times a second proved choppy, so the switch is drawn inside the window.)
+#[allow(dead_code)]
 fn glide(win: &tauri::WebviewWindow, to_pos: tauri::PhysicalPosition<i32>, to_size: tauri::PhysicalSize<u32>) {
     if let (Ok(p0), Ok(s0)) = (win.outer_position(), win.inner_size()) {
         let steps = 18;
@@ -169,7 +171,8 @@ async fn island(app: tauri::AppHandle, on: bool, top: bool, w: f64, h: f64) {
                 (tauri::PhysicalPosition::new(x as i32, y as i32), size)
             });
             if let Some((p, s)) = target {
-                glide(&win, p, s);
+                let _ = win.set_size(s);
+                let _ = win.set_position(p);
             }
             let _ = win.set_size(tauri::LogicalSize::new(bar_w, bar_h));
             island_place(&win, bar_w);
@@ -185,13 +188,15 @@ async fn island(app: tauri::AppHandle, on: bool, top: bool, w: f64, h: f64) {
                         // glide out to the whole screen, then let Windows maximise it properly
                         let screen = win.current_monitor().ok().flatten().map(|m| (*m.position(), *m.size()));
                         if let Some((mp, ms)) = screen {
-                            glide(&win, mp, ms);
+                            let _ = win.set_size(ms);
+                            let _ = win.set_position(mp);
                         }
                         let _ = win.set_size(s);
                         let _ = win.set_position(p);
                         let _ = win.maximize();
                     } else {
-                        glide(&win, p, s);
+                        let _ = win.set_size(s);
+                        let _ = win.set_position(p);
                     }
                 }
                 None => {

@@ -1,3 +1,8 @@
+  if (r && r[2] > 80){ L.style.left = r[0] + "px"; L.style.top = r[1] + "px"; L.style.width = r[2] + "px"; L.style.height = r[3] + "px"; }
+  else { L.style.left = L.style.top = "0px"; L.style.width = "100vw"; L.style.height = "100vh"; }
+}
+function mvSync(){
+  const t = cur(), m = mvMode(), btn = $("mvBtn"), root = document.documentElement;
   root.dataset.mv = m;
   const want = NATIVE && t && t.kind === "link" && m !== "off" && mvId && !mvBad[mvId] && mvDone !== mvId ? mvId : "";
   if (btn){ btn.hidden = !(t && t.kind === "link"); btn.classList.toggle("on", m !== "off" && !!want); btn.classList.toggle("none", !mvId || !!mvBad[mvId]); btn.title = !mvId ? "This song has no video" : mvBad[mvId] ? "This video can't be shown outside YouTube" : m === "off" ? "Show the music video" : "Hide the music video"; }
@@ -98,7 +103,7 @@ if (NATIVE){
     "html.rest .cv.on{animation:restBreath 7s ease-in-out 2.2s infinite}@keyframes restBreath{0%,100%{scale:1}50%{scale:1.035}}@media (prefers-reduced-motion:reduce){html.rest .cv.on{animation:none}}",
     "html.calm-out .flow{transition:transform .8s var(--ease-out),translate 1.1s cubic-bezier(.2,1.05,.3,1),scale 1.1s cubic-bezier(.2,1.05,.3,1)!important}",
     "html.calm-out .lyrics,html.calm-out .meta,html.calm-out .lyTools,html.calm-out .top>.brand{transition:opacity .7s ease,transform 1s cubic-bezier(.2,1.1,.3,1)!important}",
-    "html.native .brand,html.native #status{transform:translateX(var(--brandx,0px));transition:transform 1.1s cubic-bezier(.3,.9,.2,1),opacity .6s ease}",
+    "html.native .brand,html.native #status{transform:translateX(var(--brandx,0px));transition:transform .6s cubic-bezier(.2,1,.3,1),opacity .6s ease}",
     "html.calm-out .top>:not(.brand),html.calm-out #winctl,html.calm-out #lyMenuBtn,html.calm-out #ctxBadge{transition:opacity .6s ease!important}",
     "html.calm-out .player{transition:opacity .6s ease,transform .8s cubic-bezier(.2,1.2,.3,1)!important}",
     "html.calm-out .brand{transition:transform 1s cubic-bezier(.2,1.1,.3,1)!important}",

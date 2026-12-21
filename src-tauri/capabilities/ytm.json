@@ -1,0 +1,16 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "ytm-bridge",
+  "description": "lets the YouTube Music window tell lamp what is playing, and nothing else",
+  "windows": [
+    "ytm"
+  ],
+  "remote": {
+    "urls": [
+      "https://music.youtube.com/*"
+    ]
+  },
+  "permissions": [
+    "core:event:default"
+  ]
+}

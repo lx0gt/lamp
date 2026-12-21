@@ -1,0 +1,18 @@
+[package]
+name = "lamp"
+version = "0.1.0"
+description = "midnite lamp: a desktop music player with YouTube Music inside"
+edition = "2021"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true

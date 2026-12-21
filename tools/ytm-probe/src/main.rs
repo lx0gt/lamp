@@ -1,6 +1,7 @@
 //! Phase 0 test: YouTube Music in pure Rust, no browser.
 //!
 //!     ytm-probe "song name"           search, then play the first result through your speakers
+//!     ytm-probe --diag "song name"    search, then try every YouTube client and say which can play it
 //!     ytm-probe --check "song name"   search, then download and decode it without playing (no sound card needed)
 
 use lamp_core::{Source, Stream};
@@ -13,6 +14,10 @@ async fn main() -> anyhow::Result<()> {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     let check = args.first().is_some_and(|a| a == "--check");
     if check {
+        args.remove(0);
+    }
+    let diag = args.first().is_some_and(|a| a == "--diag");
+    if diag {
         args.remove(0);
     }
     let query = if args.is_empty() { "midnight city m83".to_string() } else { args.join(" ") };
@@ -41,6 +46,14 @@ async fn main() -> anyhow::Result<()> {
         println!("  {}. {} - {} ({})", i + 1, t.title, t.artist_line(), t.id);
     }
     let track = results.first().ok_or_else(|| anyhow::anyhow!("nothing found"))?.clone();
+
+    if diag {
+        println!("\ntrying every YouTube client for {} ({}):", track.title, track.id);
+        for line in ytm.diagnose(&track.id).await {
+            println!("  {line}");
+        }
+        return Ok(());
+    }
 
     let t0 = std::time::Instant::now();
     let Stream::Url { url, mime, loudness_db } = ytm.stream(&track).await? else { unreachable!() };

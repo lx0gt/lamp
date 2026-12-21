@@ -6,7 +6,7 @@
 use anyhow::{anyhow, Context};
 use async_trait::async_trait;
 use lamp_core::{Service, Source, Stream, Track};
-use rustypipe::client::RustyPipe;
+use rustypipe::client::{ClientType, RustyPipe};
 use rustypipe::model::{AudioCodec, AudioFormat, TrackItem};
 use rustypipe::param::StreamFilter;
 
@@ -65,6 +65,54 @@ impl YouTubeMusic {
     }
 }
 
+impl YouTubeMusic {
+    /// Get a song's streams. With a signed-in account, ask as that account first (the TV client carries the
+    /// sign-in), because YouTube now refuses many songs to signed-out clients with "Please sign in" and
+    /// rustypipe only retries signed-in for age limits and IP bans.
+    async fn player(&self, id: &str) -> anyhow::Result<rustypipe::model::VideoPlayer> {
+        let signed = self.rp.query().authenticated();
+        let mut first_err = None;
+        if signed.auth_enabled(ClientType::Tv) {
+            match signed.player_from_client(id, ClientType::Tv).await {
+                Ok(p) => return Ok(p),
+                Err(e) => {
+                    tracing::warn!("signed-in player failed for {id}: {e}");
+                    first_err = Some(e);
+                }
+            }
+        }
+        match self.rp.query().player(id).await {
+            Ok(p) => Ok(p),
+            Err(e) => Err(match first_err {
+                Some(f) => anyhow!("signed in: {f}; signed out: {e}"),
+                None => e.into(),
+            }),
+        }
+    }
+
+    /// For the test tool: try every YouTube client, signed in and out, and report what each says.
+    pub async fn diagnose(&self, id: &str) -> Vec<String> {
+        let mut out = Vec::new();
+        for c in [ClientType::Tv, ClientType::Desktop, ClientType::DesktopMusic, ClientType::Mobile, ClientType::Android, ClientType::Ios] {
+            for signed in [true, false] {
+                let q = if signed { self.rp.query().authenticated() } else { self.rp.query().unauthenticated() };
+                if signed && !q.auth_enabled(c) {
+                    continue;
+                }
+                let r = match q.player_from_client(id, c).await {
+                    Ok(p) => {
+                        let m4a = p.audio_streams.iter().filter(|a| a.format == AudioFormat::M4a).count();
+                        format!("OK ({} audio streams, {m4a} m4a)", p.audio_streams.len())
+                    }
+                    Err(e) => format!("fail: {e}"),
+                };
+                out.push(format!("{:<13} {:<10} {r}", format!("{c:?}"), if signed { "signed in" } else { "signed out" }));
+            }
+        }
+        out
+    }
+}
+
 /// A pending Google sign-in.
 pub struct SignInCode {
     pub url: String,
@@ -96,7 +144,7 @@ impl Source for YouTubeMusic {
     }
 
     async fn stream(&self, track: &Track) -> anyhow::Result<Stream> {
-        let player = self.rp.query().player(&track.id).await?;
+        let player = self.player(&track.id).await?;
         // m4a/AAC: symphonia decodes it natively. (Opus/webm can come later with an opus decoder.)
         let filter = StreamFilter::new()
             .no_video()

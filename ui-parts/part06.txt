@@ -1,10 +1,3 @@
-#islC button,.islTop button{width:34px;height:34px;border-radius:50%;display:grid;place-items:center}
-#islC button:hover,.islTop button:hover{background:color-mix(in srgb,var(--ink) 12%,transparent)} #isl button:active{transform:scale(.88)}
-#islC svg{width:20px;height:20px} .islTop svg{width:17px;height:17px}
-#islC .x{opacity:.5} #islC .x.on{opacity:1;color:var(--accent,#ff5fb8)} #isl.noextra #islC .x{display:none}
-#islPlay{width:40px!important;height:40px!important;background:var(--ink);color:#0b0b10!important}
-#islLike.on{color:var(--accent,#ff5fb8)}
-#islR{display:grid;align-content:center;gap:7px;padding:30px 20px 14px 16px;border-left:1px solid var(--line);min-width:0}
 #islR p{margin:0;font-size:13.5px;line-height:1.3;opacity:.38;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:opacity .4s}
 #islR p.on{opacity:1;font-weight:700;font-size:16px;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;text-shadow:0 0 18px color-mix(in srgb,var(--accent,#ff5fb8) 70%,transparent)}
 .islTop{position:absolute!important;top:9px;right:12px;z-index:3!important;display:flex;align-items:center;gap:0}
@@ -38,8 +31,27 @@ function islLine(){
   for (let i = 0; i < L.length; i++){ if (L[i].t <= lp + .1) k = i; else break; }
   return { L, k };
 }
+/* the island's words wear the lyric style picked in the big window: same typeface, weight, slant, capitals and spacing */
+var islFontKey = "";
+function islFont(){
+  if (islFontKey === S.style) return; islFontKey = S.style;
+  const host = $("lyrics"), el = $("isl"); if (!host || !el) return;
+  const probe = document.createElement("div"); probe.className = "ln"; probe.style.display = "none"; probe.textContent = "x";
+  (host.querySelector(".lyr") || host).appendChild(probe);
+  const c = getComputedStyle(probe), fs = parseFloat(c.fontSize) || 30, ls = parseFloat(c.letterSpacing);
+  const base = (parseFloat(getComputedStyle(host).getPropertyValue("--lsz")) || S.lsz || 30);
+  el.style.setProperty("--il-font", c.fontFamily || "inherit");
+  el.style.setProperty("--il-style", c.fontStyle || "normal");
+  el.style.setProperty("--il-case", c.textTransform || "none");
+  el.style.setProperty("--il-weight", c.fontWeight || "700");
+  el.style.setProperty("--il-space", isFinite(ls) && fs ? (ls/fs).toFixed(3) + "em" : "0");
+  // styles that set their letters smaller or larger than usual keep that proportion, within reason
+  el.style.setProperty("--il-scale", Math.max(.8, Math.min(1.15, fs/base)).toFixed(3));
+  probe.remove(); islLyK = null;
+}
 function islTick(){
   const t = cur(); if (!t) return;
+  islFont();
   const key = t.title + "|" + t.artist + "|" + t.cover.length;
   if (key !== islKey){ islKey = key; $("islT").textContent = t.title; $("islA").textContent = t.artist; $("islArt").style.backgroundImage = `url("${t.cover}")`; }
   const pos = position(), dur = t.duration || 0;
@@ -81,7 +93,7 @@ async function setIsland(on){
   // fade everything out, change the window while nothing is showing, then let the new shape spring in
   root.classList.add("morph"); await islWait(250);
   islOn = on; root.classList.toggle("island", on); $("islSet").hidden = true; islLyK = null;
-  if (on){ islMoved = false; islApply(); islKey = ""; islTick(); }
+  if (on){ islMoved = false; islFontKey = ""; islApply(); islKey = ""; islTick(); }
   try { await NATIVE.core.invoke("island", { on, top: c.top, w: d.w, h: d.h }); } catch(e){ toast("couldn't change the window: " + String(e && e.message || e).slice(0,100)); }
   await islWait(110);
   clearInterval(islT);

@@ -2,7 +2,7 @@
 })();
 
 /* ---------- updates: lamp checks its own GitHub page, offers the new version, and says what changed ---------- */
-const LAMP_UPDATE = 66;
+const LAMP_UPDATE = 67;
 // what someone sees the very first time lamp opens
 const LAMP_WELCOME = [
   "lamp plays your YouTube Music. Open the library, sign in once, and your liked songs, playlists and albums are here.",
@@ -13,6 +13,7 @@ const LAMP_WELCOME = [
   "Press the lamp in the corner for settings. When there is an update, an update button appears at the top."
 ];
 const LAMP_NEW = [
+  "The music video keeps much closer step with the song: lamp checks three times a second and closes small slips by running the video a touch faster or slower. For a video cut differently from the song, a new Video timing slider under the video looks slides the picture earlier or later for that song.",
   "Fixed: when a song ended by itself, the words could stop on the last line and lamp could go on showing the old song. lamp now hears the moment the next song starts.",
   "Scroll bars sit inside their panels now: a slim rounded handle, set in from the edge and clear of the rounded corners.",
   "Opening the library or the queue is one smooth move: the covers, the words and the music video slide aside together instead of the video and words catching up afterwards. The porthole video is the size of the covers again, so it no longer runs under the library.",
@@ -271,3 +272,4 @@ html.island #isl{display:block}
 #isl.s-neon{--bg:rgba(3,3,6,.97)} #isl.s-neon #islBox::after{padding:2.5px;opacity:1;filter:saturate(1.4)} #isl.s-neon #islBox{box-shadow:0 0 calc(8px + var(--b)*8px) 0 var(--accent,#ff5fb8),inset 0 0 26px -8px var(--accent2,#5ee7ff)} #isl.s-neon #islBox::before{opacity:.1}
 #isl.s-glass{--bgs:#23232d} #isl.s-mono{--bgs:#000}
 #isl.s-aurora{--bg:#06060b;--bgs:#06060b} #isl.s-aurora #islBox::before{inset:-60%;filter:blur(22px) saturate(1.9);opacity:calc(.62 + var(--b)*.3);animation-duration:9s} #isl.s-aurora #islBox{box-shadow:0 0 0 1px rgba(255,255,255,.16),0 0 calc(14px + var(--b)*18px) -4px var(--accent,#ff5fb8)}
+#isl.s-candle{--ink:#ffe9c9;--bg:#150d07;--bgs:#150d07;--line:rgba(255,190,120,.24)} #isl.s-candle #islBox::before{background:radial-gradient(46% 70% at 50% 118%,#ffb054,transparent 70%);inset:0;filter:blur(16px);opacity:calc(.5 + var(--b)*.45);animation:none} #isl.s-candle #islBox{box-shadow:0 0 calc(12px + var(--b)*16px) -3px #ff9d42,inset 0 0 0 1px rgba(255,190,120,.22)} #isl.s-candle #islSeek b{background:#ffb054} #isl.s-candle #islLogo{color:#ffcf8f}

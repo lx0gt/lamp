@@ -1,17 +1,3 @@
-.stWeek.none{opacity:.45;cursor:default}
-.stWeek[aria-pressed=true]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent)}
-.stWeek .th{width:64px;height:64px;border-radius:11px;background:#17171f center/cover;display:grid;place-items:center;color:rgba(255,255,255,.3)}
-.stWeek .th svg{width:40%;height:40%}
-.stWeek b{display:block;font-family:var(--f-hand);font-weight:400;font-size:21px}
-.stWeek span{display:block;color:var(--muted);font-size:14.500px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.stWeek em{font-style:normal;font-size:17px;color:var(--accent)}
-`;
-const NOTE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4v11.500"/><circle cx="10.500" cy="16" r="3.500"/></svg>';
-function statsWeekKey(d){ const x = new Date(d); x.setHours(0, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x.getFullYear() + "-" + String(x.getMonth() + 1).padStart(2, "0") + "-" + String(x.getDate()).padStart(2, "0"); }
-function statsRange(key){
-  const a = new Date(key + "T00:00:00"), b = new Date(a); b.setDate(a.getDate() + 6);
-  const m = d => d.toLocaleDateString(undefined, { month: "short" });
-  return m(a) + " " + a.getDate() + " \u2013 " + (a.getMonth() === b.getMonth() ? "" : m(b) + " ") + b.getDate();
 }
 function statsLoad(){ try { const o = JSON.parse(localStorage.getItem("midnite.lamp.stats") || "{}"); return o && typeof o === "object" && !Array.isArray(o) ? o : {}; } catch(e){ return {}; } }
 var statsData = statsLoad(), statsDirty = 0, statsAt = 0;
@@ -102,11 +88,34 @@ if (NATIVE){
    it sits in the window. Songs without a video simply look the way they always do. ---------- */
 const MV_STYLES = [
   {id:"off", note:"no video, just lamp"}, {id:"backdrop", note:"behind everything, dimmed"}, {id:"stage", note:"where the covers are"},
-  {id:"cinema", note:"big, across the middle"}, {id:"corner", note:"a small screen in the corner"}
+  {id:"cinema", note:"big, across the middle"}, {id:"corner", note:"a small screen in the corner"},
+  {id:"blur", note:"melted into the background"}, {id:"strip", note:"a wide band behind the covers"}, {id:"split", note:"filling the left half"},
+  {id:"tv", note:"an old television"}, {id:"porthole", note:"through a round window"}
 ];
 const MV_CSS = `
 #mvLayer{position:fixed;z-index:0;left:0;top:0;width:100vw;height:100vh;overflow:hidden;opacity:0;pointer-events:none;background:#000;border-radius:0;transition:opacity .7s var(--ease,ease),left .6s cubic-bezier(.2,1,.3,1),top .6s cubic-bezier(.2,1,.3,1),width .6s cubic-bezier(.2,1,.3,1),height .6s cubic-bezier(.2,1,.3,1),border-radius .6s,box-shadow .6s,filter .6s}
+#mvLayer{container-type:size}
 #mvLayer iframe{position:absolute;left:50%;top:50%;width:100%;height:100%;border:0;transform:translate(-50%,-50%)}
+#mvLayer::after{content:'';position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity .6s}
+html[data-mv=blur] #mvLayer iframe,html[data-mv=strip] #mvLayer iframe,html[data-mv=split] #mvLayer iframe,html[data-mv=porthole] #mvLayer iframe{width:max(100cqw,177.800cqh);height:max(100cqh,56.300cqw)}
+html.mv-on[data-mv=blur] #mvLayer{filter:blur(30px) saturate(1.5) brightness(.72);scale:1.12}
+html.mv-on[data-mv=blur] #wall,html.mv-on[data-mv=blur] #bgx{opacity:0!important}
+html.mv-on[data-mv=strip] #mvLayer{filter:brightness(.62) saturate(1.2);-webkit-mask-image:linear-gradient(transparent,#000 22%,#000 78%,transparent);mask-image:linear-gradient(transparent,#000 22%,#000 78%,transparent)}
+html[data-mv=split] #mvLayer{z-index:1;border-radius:26px;box-shadow:0 30px 80px -30px rgba(0,0,0,.9)}
+html.mv-on[data-mv=split] #mvLayer{filter:brightness(.74)}
+html.mv-on[data-mv=split] #mvLayer::after{opacity:1;background:linear-gradient(transparent 45%,rgba(8,8,12,.85))}
+html[data-mv=tv] #mvLayer{z-index:3;border-radius:38px/34px;border:12px solid #17171d;box-shadow:0 34px 80px -26px rgba(0,0,0,.95),0 0 0 2px #2a2a33,inset 0 0 60px rgba(0,0,0,.7),0 0 60px -14px var(--accent);box-sizing:border-box}
+html.mv-on[data-mv=tv] #mvLayer{pointer-events:auto;filter:saturate(1.25) contrast(1.08)}
+html.mv-on[data-mv=tv] #mvLayer::after{opacity:1;background:repeating-linear-gradient(0deg,rgba(0,0,0,.26) 0 2px,transparent 2px 4px),radial-gradient(120% 120% at 50% 50%,transparent 55%,rgba(0,0,0,.6))}
+html[data-mv=porthole] #mvLayer{z-index:3;border-radius:50%;box-shadow:0 0 0 10px #15151b,0 0 0 12px rgba(255,255,255,.14),0 30px 70px -20px rgba(0,0,0,.9),0 0 70px -10px var(--accent)}
+html.mv-on[data-mv=porthole] #mvLayer{pointer-events:auto}
+html.mv-on[data-mv=porthole] #mvLayer::after{opacity:1;background:radial-gradient(circle,transparent 58%,rgba(0,0,0,.5))}
+html.mv-on[data-mv=tv] .flow,html.mv-on[data-mv=porthole] .flow,html.mv-on[data-mv=split] .flow,html.mv-on[data-mv=tv] #ctxBadge,html.mv-on[data-mv=porthole] #ctxBadge,html.mv-on[data-mv=split] #ctxBadge{opacity:0;pointer-events:none;transition:opacity .5s}
+.tile .mvpv[data-mv=blur] i{inset:-10%;border-radius:0;opacity:.5;filter:blur(8px)}
+.tile .mvpv[data-mv=strip] i{left:0;right:0;top:30%;height:40%;border-radius:0;opacity:.55}
+.tile .mvpv[data-mv=split] i{left:5%;top:10%;width:42%;height:72%}
+.tile .mvpv[data-mv=tv] i{left:12%;top:20%;width:40%;height:52%;border-radius:9px;border:3px solid #24242c}
+.tile .mvpv[data-mv=porthole] i{left:14%;top:14%;width:auto;height:64%;aspect-ratio:1;border-radius:50%}
 html.mv-on #mvLayer{opacity:1}
 html.island #mvLayer,html.morph #mvLayer{display:none}
 html.mv-on[data-mv=backdrop] #mvLayer{filter:brightness(.5) saturate(1.15)}
@@ -135,7 +144,10 @@ function mvClose(){ if (mvFrame){ const f = mvFrame; mvFrame = null; setTimeout(
 function mvPlace(){
   const L = $("mvLayer"), m = mvMode(); if (!L) return;
   let r = null;
-  if (m === "stage"){ const f = document.querySelector(".flowWrap"); if (f){ const b = f.getBoundingClientRect(), w = Math.min(b.width - 24, (b.height - 150)*16/9), h = w*9/16; r = [b.left + (b.width - w)/2, b.top + Math.max(8, (b.height - 150 - h)/2), w, h]; } }
+  if (m === "strip"){ const f = document.querySelector(".stage"); if (f){ const b = f.getBoundingClientRect(); r = [0, b.top + b.height*.12, innerWidth, b.height*.7]; } }
+  else if (m === "split"){ const f = document.querySelector(".flowWrap"); if (f){ const b = f.getBoundingClientRect(); r = [b.left, b.top, b.width, b.height]; } }
+  else if (m === "porthole"){ const f = document.querySelector(".flow"); if (f){ const b = f.getBoundingClientRect(), z = Math.min(b.width - 30, b.height + 60); r = [b.left + (b.width - z)/2, b.top + (b.height - z)/2, z, z]; } }
+  else if (m === "stage" || m === "tv"){ const f = document.querySelector(".flowWrap"); if (f){ const b = f.getBoundingClientRect(), w = Math.min(b.width - 24, (b.height - 150)*16/9), h = w*9/16; r = [b.left + (b.width - w)/2, b.top + Math.max(8, (b.height - 150 - h)/2), w, h]; } }
   else if (m === "cinema"){ const f = document.querySelector(".stage"); if (f){ const b = f.getBoundingClientRect(), pl = parseFloat(getComputedStyle(f).paddingLeft) || 0, pt = parseFloat(getComputedStyle(f).paddingTop) || 0, aw = b.width - pl, ah = b.height - pt, w = Math.min(aw, ah*16/9), h = w*9/16; r = [b.left + pl + (aw - w)/2, b.top + pt + (ah - h)/2, w, h]; } }
   else if (m === "corner"){ const w = Math.min(380, innerWidth*.3), h = w*9/16; r = [innerWidth - w - 22, innerHeight - h - 132, w, h]; }
   if (r && r[2] > 80){ L.style.left = r[0] + "px"; L.style.top = r[1] + "px"; L.style.width = r[2] + "px"; L.style.height = r[3] + "px"; }

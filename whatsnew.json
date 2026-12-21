@@ -1,9 +1,9 @@
 {
-  "update": 32,
+  "update": 33,
   "notes": [
-    "Music videos, in four looks, for songs that have one.",
-    "Listening stats: minutes, top artist, top song, and past weeks.",
-    "Click the artist's name for their page; click the song's name for songs that go with it.",
-    "Smoother all round."
+    "Five more video looks, six new cover styles, six new lyric styles.",
+    "Music videos for songs that have one.",
+    "Listening stats.",
+    "Artist pages and related songs."
   ]
 }

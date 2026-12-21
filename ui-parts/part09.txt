@@ -234,3 +234,9 @@ function homeLoad(params, name){
   homeMood = params || ""; homeMoodName = name || ""; homeReq = (Date.now() % 1e9) + 1; pageReq = 0; pageMode("home");
   const body = $("homeBody"); body.textContent = ""; const m = document.createElement("div"); m.className = "msg"; m.textContent = name ? "finding " + name.toLowerCase() + "\u2026" : "opening your home\u2026"; body.appendChild(m);
   $("homeChips").querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", (b.dataset.p || "") === homeMood && !!homeMood));
+  ytmSend("home", homeReq, homeMood).catch(() => { m.textContent = "couldn't reach YouTube Music."; });
+  const r = homeReq; setTimeout(() => { if (r === homeReq && body.querySelector(".msg")) m.textContent = "YouTube Music didn't answer. it may still be starting, so try again in a moment."; }, 12000);
+}
+function homeShow(d){
+  if (!d || d.req !== homeReq) return;
+  const ok = s => typeof s === "string" && /^[\w%.~=-]{1,600}$/.test(s);

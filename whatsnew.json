@@ -1,9 +1,9 @@
 {
-  "update": 64,
+  "update": 65,
   "notes": [
+    "Scroll bars sit inside their panels: slim, rounded and clear of the corners.",
     "Opening the library or queue is one smooth move, and the island folds down and opens out smoothly.",
     "Tidied for sharing: long song names, the version line, a shorter what's-new card and a first-time welcome.",
-    "The update button shows up sooner after a new update is ready.",
-    "Fixed: when a song ended by itself, the video could restart over and over."
+    "The update button shows up sooner after a new update is ready."
   ]
 }

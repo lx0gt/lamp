@@ -1,3 +1,5 @@
+  $("islTuck").innerHTML = O2(c.hide === "top" ? up : down); $("islTuck").title = "Hide the island at the " + c.hide + " of the screen";
+  $("islTabArrow").innerHTML = O2(c.hide === "top" ? down : up);
   el.querySelectorAll("#islSet [data-style]").forEach(b => b.setAttribute("aria-pressed", b.dataset.style === c.style));
   el.querySelectorAll("#islSet [data-size]").forEach(b => b.setAttribute("aria-pressed", b.dataset.size === c.size));
   [["islWords", c.words], ["islTopT", c.top], ["islExtra", c.extra]].forEach(([id, v]) => $(id).setAttribute("aria-pressed", !!v));

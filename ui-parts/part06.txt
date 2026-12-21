@@ -1,3 +1,8 @@
+  const REPO = "lx0gt/lamp", IS_MAC = /Macintosh|Mac OS X/.test(navigator.userAgent);
+  let upd = null, updBusy = false;
+  const ub = document.createElement("button"); ub.className = "tbtn lit"; ub.id = "updBtn"; ub.hidden = true;
+  ub.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg><span class="t">update</span>';
+  ub.style.cssText = "border-color:var(--accent);box-shadow:0 0 18px -4px var(--accent)";
   const anchor = $("ytmBtn") || $("queueBtn"); anchor.before(ub);
   const label = t => { ub.querySelector(".t").textContent = t; };
   async function checkUpdate(){
@@ -225,5 +230,3 @@ function islApply(){
   el.className = "s-" + c.style + (c.words ? "" : " nowords") + (c.extra ? "" : " noextra") + " hide-" + c.hide + (islTucked ? " tucked" : ""); el.style.setProperty("--z", d.z);
   el.querySelectorAll("#islSet [data-hide]").forEach(b => b.setAttribute("aria-pressed", b.dataset.hide === c.hide));
   const up = '<path d="M6 14l6-6 6 6"/>', down = '<path d="M6 10l6 6 6-6"/>', O2 = d => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg>';
-  $("islTuck").innerHTML = O2(c.hide === "top" ? up : down); $("islTuck").title = "Hide the island at the " + c.hide + " of the screen";
-  $("islTabArrow").innerHTML = O2(c.hide === "top" ? down : up);

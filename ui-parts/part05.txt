@@ -153,7 +153,7 @@ function lampNews(title, lines, foot){
   row.append(sm, ok); c.append(h, ul, row); w.appendChild(c); document.body.appendChild(w); ok.focus();
 }
 if (NATIVE){
-  const REPO = "lx0gt/lamp";
+  const REPO = "lx0gt/lamp", IS_MAC = /Macintosh|Mac OS X/.test(navigator.userAgent);
   let upd = null, updBusy = false;
   const ub = document.createElement("button"); ub.className = "tbtn lit"; ub.id = "updBtn"; ub.hidden = true;
   ub.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg><span class="t">update</span>';
@@ -170,9 +170,9 @@ if (NATIVE){
       if (!news || !(+news.update > LAMP_UPDATE)){ upd = null; ub.hidden = true; return; }
       // only offer it once the installer for exactly that version has finished building
       const rels = await j("https://api.github.com/repos/" + REPO + "/releases?per_page=12");
-      const rel = Array.isArray(rels) && rels.find(r => r && typeof r.body === "string" && r.body.includes(sha) && /^build-\d+$/.test(r.tag_name || ""));
+      const rel = Array.isArray(rels) && rels.find(r => r && typeof r.body === "string" && r.body.includes(sha) && (IS_MAC ? /^mac-\d+$/ : /^build-\d+$/).test(r.tag_name || ""));
       if (!rel){ upd = null; ub.hidden = true; return; }
-      upd = { build: +rel.tag_name.slice(6), update: +news.update, notes: Array.isArray(news.notes) ? news.notes.slice(0, 12).map(String) : [] };
+      upd = { build: +rel.tag_name.replace(/^\D+/, ""), update: +news.update, notes: Array.isArray(news.notes) ? news.notes.slice(0, 12).map(String) : [] };
       ub.hidden = false; label("update"); ub.title = "lamp update " + upd.update + " is ready. Press to install it.";
     } catch(e){}
   }
@@ -183,7 +183,7 @@ if (NATIVE){
   };
   NATIVE.event.listen("update-state", e => {
     const s = String(e.payload || "");
-    if (s === "installing"){ label("installing\u2026"); toast("installing the update. lamp closes and opens again by itself."); }
+    if (s === "installing"){ label("installing\u2026"); toast(IS_MAC ? "the new lamp is opening in Finder. drag it onto Applications, then open it." : "installing the update. lamp closes and opens again by itself."); }
     else if (s === "failed"){ updBusy = false; label("update"); toast("the update didn't download. check your internet and press update again."); }
   });
   setTimeout(checkUpdate, 6000); setInterval(checkUpdate, 20*60*1000);
@@ -277,4 +277,3 @@ html.island #isl{display:block}
 #islSeek b{display:block;height:100%;width:0;border-radius:4px;background:linear-gradient(90deg,var(--accent,#ff5fb8),var(--accent2,#5ee7ff))}
 #islC{display:flex;align-items:center;gap:4px;margin-top:8px}
 #isl button{color:inherit;cursor:pointer;transition:background .25s,transform .3s cubic-bezier(.2,1.4,.4,1),opacity .25s,color .25s}
-#islC button,.islTop button{width:34px;height:34px;border-radius:50%;display:grid;place-items:center}

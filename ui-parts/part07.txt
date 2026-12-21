@@ -2,8 +2,9 @@
 })();
 
 /* ---------- updates: lamp checks its own GitHub page, offers the new version, and says what changed ---------- */
-const LAMP_UPDATE = 61;
+const LAMP_UPDATE = 62;
 const LAMP_NEW = [
+  "The update button shows up sooner: lamp now looks for a new update every 40 seconds instead of every 3 minutes, and a couple of seconds after it opens.",
   "Going between the island and the full window is one smooth move now: the window glides and reshapes itself, with the lamp glowing on it, instead of vanishing and reappearing.",
   "No more ring drawn round a button after you press a key, on the island or the player bar.",
   "Fixed: when a song ended by itself, the video could restart over and over. A video that reaches its end now steps aside until the next song, and lamp checks in with YouTube Music if a song seems stuck at its end.",
@@ -90,27 +91,37 @@ if (NATIVE){
   ub.style.cssText = "border-color:var(--accent);box-shadow:0 0 18px -4px var(--accent)";
   const anchor = $("ytmBtn") || $("queueBtn"); anchor.before(ub);
   const label = t => { ub.querySelector(".t").textContent = t; };
-  let updAt = 0;
+  let updAt = 0, updSha = null, updHold = 0;
   async function checkUpdate(){
     if (updBusy) return;
     updAt = Date.now();
     try {
-      const j = async u => { const r = await fetch(u, { cache: "no-store" }); if (!r.ok) throw new Error(r.status); return r.json(); };
-      // a light look first, so lamp can look often without bothering GitHub
-      const peek = await j("https://raw.githubusercontent.com/" + REPO + "/main/whatsnew.json");
-      if (!peek || !(+peek.update > LAMP_UPDATE)){ upd = null; ub.hidden = true; return; }
-      const commits = await j("https://api.github.com/repos/" + REPO + "/commits?path=whatsnew.json&per_page=1");
-      const sha = commits && commits[0] && commits[0].sha; if (!/^[0-9a-f]{40}$/.test(sha || "")) return;
+      const j = async u => { const r = await fetch(u, { cache: "no-store" }); if (!r.ok){ const e = new Error(r.status); e.status = r.status; throw e; } return r.json(); };
+      // a light look first, asked for fresh every time, so lamp can look often without bothering GitHub
+      const peek = await j("https://raw.githubusercontent.com/" + REPO + "/main/whatsnew.json?t=" + Date.now());
+      const n = peek ? +peek.update : 0;
+      if (!(n > LAMP_UPDATE)){ upd = null; ub.hidden = true; return; }
+      if (upd && upd.update >= n) return;             // already offering this one
+      if (Date.now() < updHold) return;               // GitHub asked lamp to slow down: wait it out
+      // which exact version of the project is that update? asked once per update, then remembered
+      const key = n + "|" + JSON.stringify(peek.notes || "");
+      let sha = updSha && updSha.key === key ? updSha.sha : "";
+      if (!sha){
+        const commits = await j("https://api.github.com/repos/" + REPO + "/commits?path=whatsnew.json&per_page=1");
+        sha = commits && commits[0] && commits[0].sha; if (!/^[0-9a-f]{40}$/.test(sha || "")) return;
+      }
       const news = await j("https://raw.githubusercontent.com/" + REPO + "/" + sha + "/whatsnew.json");
-      if (!news || !(+news.update > LAMP_UPDATE)){ upd = null; ub.hidden = true; return; }
+      if (!news || +news.update !== n){ updSha = null; return; }   // GitHub's list is a moment behind: look again shortly
+      updSha = { key, sha };
       // only offer it once the installer for exactly that version has finished building
       const rels = await j("https://api.github.com/repos/" + REPO + "/releases?per_page=12");
       const rel = Array.isArray(rels) && rels.find(r => r && typeof r.body === "string" && r.body.includes(sha) && (IS_MAC ? /^mac-\d+$/ : /^build-\d+$/).test(r.tag_name || ""));
-      if (!rel){ upd = null; ub.hidden = true; return; }
-      upd = { build: +rel.tag_name.replace(/^\D+/, ""), update: +news.update, notes: Array.isArray(news.notes) ? news.notes.slice(0, 12).map(String) : [] };
-      if (ub.hidden) toast("lamp update " + upd.update + " is ready. press update when you like.");
+      if (!rel){ if (upd && upd.update < n){ /* keep offering the older finished one meanwhile */ } return; }
+      const first = ub.hidden || !upd || upd.update !== n;
+      upd = { build: +rel.tag_name.replace(/^\D+/, ""), update: n, notes: Array.isArray(news.notes) ? news.notes.slice(0, 12).map(String) : [] };
+      if (first) toast("lamp update " + upd.update + " is ready. press update when you like.");
       ub.hidden = false; label("update"); ub.title = "lamp update " + upd.update + " is ready. Press to install it.";
-    } catch(e){}
+    } catch(e){ if (e && (e.status === 403 || e.status === 429)) updHold = Date.now() + 8*60*1000; }
   }
   ub.onclick = () => {
     if (!upd || updBusy) return;
@@ -124,10 +135,10 @@ if (NATIVE){
   });
   // keep looking while lamp is open, so a new update shows up without closing and reopening
   const updLook = gap => { if (Date.now() - updAt > gap) checkUpdate(); };
-  setTimeout(checkUpdate, 6000);
-  setInterval(() => updLook(upd ? 20*60*1000 : 3*60*1000), 30*1000);
-  addEventListener("focus", () => updLook(upd ? 20*60*1000 : 90*1000));
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) updLook(upd ? 20*60*1000 : 90*1000); });
+  setTimeout(checkUpdate, 2500);
+  setInterval(() => updLook(40*1000), 10*1000);
+  addEventListener("focus", () => updLook(15*1000));
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) updLook(15*1000); });
   // after an update (or a first install), say what's new once
   let seen = 0; try { seen = +localStorage.getItem("midnite.lamp.seenUpdate") || 0; } catch(e){}
   if (seen !== LAMP_UPDATE){
@@ -246,8 +257,3 @@ html.island #isl{display:block}
 #islR p{margin:0;font-size:13.5px;line-height:1.3;opacity:.38;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:opacity .4s}
 #islR p.on{opacity:1;font-weight:700;font-size:16px;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;text-shadow:0 0 18px color-mix(in srgb,var(--accent,#ff5fb8) 70%,transparent)}
 .islTop{position:absolute!important;top:9px;right:12px;z-index:3!important;display:flex;align-items:center;gap:0}
-.islTop button{width:28px;height:28px;opacity:.55} .islTop button:hover{opacity:1}
-#islLogo{display:flex;align-items:center;gap:5px;margin-right:6px;font:600 11px/1 var(--f-ui,system-ui);letter-spacing:.04em;opacity:.7;color:var(--accent,#ff5fb8);filter:drop-shadow(0 0 calc(3px + var(--b)*7px) var(--accent,#ff5fb8));pointer-events:none}
-#islLogo svg{width:17px;height:17px}
-#islHome{color:var(--accent,#ff5fb8)!important;opacity:1!important}
-#islSet{position:absolute!important;inset:0;z-index:5!important;background:var(--bgs,#0a0a0f);border-radius:inherit;padding:14px 18px;display:grid;gap:9px;align-content:center;cursor:default;animation:islIn .35s cubic-bezier(.2,1.2,.3,1) both}

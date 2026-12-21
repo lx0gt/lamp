@@ -1,3 +1,11 @@
+  });
+  NATIVE.event.listen("ytm-state", e => { try { ytmState(e.payload || {}); } catch(err){ console.error(err); } });
+  // if YouTube Music stops answering while a song should be playing, open a fresh one and carry on with the same song
+  let ytmFixAt = 0, ytmResume = null;
+  setInterval(() => {
+    if (!ytmSeen || !ytmStateAt || ytmSigned !== true || ytmNeed || ytmShown) return;
+    const quiet = Date.now() - ytmStateAt;
+    if (quiet > 5000 && Date.now() - ytmPingAt > 5000){ ytmPingAt = Date.now(); ytmSend("ping").catch(() => {}); }
     if (!(linkLive && quiet > 14000) || Date.now() - ytmFixAt < 60000) return;
     ytmFixAt = Date.now(); const last = ytmRecents()[0];
     ytmResume = last && linkTrack && last.title === linkTrack.title ? last.id : null; ytmSynced = false;
@@ -114,27 +122,14 @@ function setBg(id){ S.bg = id; save(); applyBg(); const b = BG_STYLES.find(x => 
 })();
 
 /* ---------- updates: lamp checks its own GitHub page, offers the new version, and says what changed ---------- */
-const LAMP_UPDATE = 20;
+const LAMP_UPDATE = 21;
 const LAMP_NEW = [
-  "Covers feel like separate things now: point at one and it lifts off the row, grows a little and glows in the song's colour. Press it and it dips before jumping to that song.",
-  "lamp opens on your music now: when nothing is playing, the library opens by itself on the songs you played last (or your liked songs).",
-  "Fixed: no more \u201cLeave or stay?\u201d question when you pick a song. It just plays.",
-  "The island's words now use the lyric style you picked in the big window: same typeface, weight, slant and spacing. Change the style there and the island follows.",
-  "The view switch in the top bar now says what each view is: both, lyrics, cover. The old small-player view is gone, because the island does that job.",
-  "Vinyl now shows the songs before and after as smaller records beside the one that is spinning. Click one to jump to it.",
-  "Discord: lamp can show the song you are playing on your Discord profile. Switch it on in the lamp settings panel (the lamp button, top right), under Discord. It has an off switch, and nothing shows while the music is paused.",
-  "Fixed the queue and library panels: long song names no longer push the list sideways and cut off the edges.",
-  "Fixed: music going silent and the buttons doing nothing after closing a game. lamp now notices when the sound path breaks or YouTube Music stops answering, and restarts the same song by itself.",
-  "The buttons answer straight away, even after the music has been paused for a long time.",
-  "Fixed: turning the words off on the island no longer breaks its options. The bar widens while the options are open and narrows again after.",
-  "The island's words glide in line by line now, and they are back in a clean reading font. The handwriting is for lamp's own buttons and labels.",
-  "Library: a \u201crecent\u201d list of the songs you played, and search starts by itself as you type.",
-  "Everything in lamp is now written in lamp's own handwriting, like the \u201cby midnite\u201d next to the logo. Your lyric fonts stay as you picked them.",
-  "The island has options now: press the small gear on it. Six looks (glow, mono, cover, glass, neon, paper), three sizes, with or without the words, with or without shuffle and repeat, and a volume slider.",
-  "Stay on top is a choice: turn it off and the island behaves like a normal window that other windows can cover.",
-  "Moved the island? An arrow appears on it. Press it (or \u201cback to its place\u201d in the options) and it returns to the top of the screen.",
-  "Going between the island and the full window is smoother: lamp fades out, changes shape, and springs back in. The full window also comes back where and how big it was.",
-  "A small lamp logo on the island, glowing with the beat.",
+  "Picking a song feels alive: while it loads, a light runs along the progress bar and the play button breathes, so you can tell lamp is working.",
+  "Covers lift and glow when you point at them, and vinyl shows the songs before and after as records.",
+  "lamp opens on your music, with recent songs, search as you type, liked songs and playlists in the library.",
+  "The island: six looks, three sizes, your lyric style, options under its gear, and an arrow to send it back to its place.",
+  "lamp looks after itself: it updates from the button up here, and restarts the music by itself if the sound breaks.",
+  "Discord: show your song on your profile, with an off switch, in the lamp settings panel.",
   "Missed this card? \u201cwhat\u2019s new\u201d at the bottom of the library panel opens it again."
 ];
 function lampNews(title, lines, foot){
@@ -231,6 +226,12 @@ html.native #islSet .k{font-family:var(--f-hand);font-size:14px;text-transform:n
 html.native #islSet .c{font-size:14.500px}
 html.native #islLogo{font:400 15px/1 var(--f-hand);letter-spacing:0}
 html.native #ytmStat{font-family:ui-monospace,Consolas,monospace}
+/* while a picked song is loading, a soft light runs along the progress bar and the play button breathes */
+@keyframes ytmRun{from{background-position:-40% 0}to{background-position:140% 0}}
+@keyframes ytmBreathe{50%{box-shadow:0 0 0 7px color-mix(in srgb,var(--accent) 28%,transparent),0 0 26px -2px var(--accent)}}
+html.ytmwait #seek{background-image:linear-gradient(90deg,transparent 0,color-mix(in srgb,var(--accent) 85%,#fff) 50%,transparent 100%);background-size:36% 100%;background-repeat:no-repeat;animation:ytmRun 1.1s linear infinite;border-radius:99px}
+html.ytmwait #playBtn{animation:ytmBreathe 1.2s ease-in-out infinite}
+html.ytmwait #islSeek i{background-image:linear-gradient(90deg,transparent 0,var(--accent,#ff5fb8) 50%,transparent 100%);background-size:36% 100%;background-repeat:no-repeat;animation:ytmRun 1.1s linear infinite}
 /* each cover is its own object: the one under the pointer lifts off the row, grows a little and catches the light */
 .flow .cv:not(.on){transition:transform 1.2s cubic-bezier(.16,1,.3,1),translate .55s cubic-bezier(.2,1.5,.35,1),scale .55s cubic-bezier(.2,1.5,.35,1),opacity .8s var(--ease),filter .45s var(--ease),box-shadow .45s var(--ease),border-radius .7s var(--ease)}
 .flow .cv:not(.on):hover{translate:0 -18px;scale:1.08;z-index:300!important;filter:brightness(1.1) saturate(1.1)!important;box-shadow:0 46px 70px -24px rgba(0,0,0,.9),0 0 0 1px rgba(255,255,255,.22),0 0 38px -6px var(--accent)}
@@ -277,3 +278,6 @@ html.island #isl{display:block}
 #islSeek b{display:block;height:100%;width:0;border-radius:4px;background:linear-gradient(90deg,var(--accent,#ff5fb8),var(--accent2,#5ee7ff))}
 #islC{display:flex;align-items:center;gap:4px;margin-top:8px}
 #isl button{color:inherit;cursor:pointer;transition:background .25s,transform .3s cubic-bezier(.2,1.4,.4,1),opacity .25s,color .25s}
+#islC button,.islTop button{width:34px;height:34px;border-radius:50%;display:grid;place-items:center}
+#islC button:hover,.islTop button:hover{background:color-mix(in srgb,var(--ink) 12%,transparent)} #isl button:active{transform:scale(.88)}
+#islC svg{width:20px;height:20px} .islTop svg{width:17px;height:17px}

@@ -59,7 +59,12 @@ function ytmStub(it){
   const title = String(it.title).slice(0,120), artist = String(it.artist || "").slice(0,120);
   return { kind:"ytq", title, artist, base:title.toLowerCase(), cover: ytmUrl(it.thumb) || placeholderCover(title), palette:null, sets:[], set:0, offset:0, duration:0, tag:"in your YouTube Music queue", vid: typeof it.id === "string" ? it.id : "" };
 }
-function ytmSend(cmd, value, text){ return NATIVE.core.invoke("ytm_cmd", { cmd, value: value == null ? null : value, text: text == null ? null : String(text) }); }
+var ytmWaitT = 0;
+function ytmWait(on){
+  clearTimeout(ytmWaitT); document.documentElement.classList.toggle("ytmwait", !!on);
+  if (on) ytmWaitT = setTimeout(() => document.documentElement.classList.remove("ytmwait"), 12000);
+}
+function ytmSend(cmd, value, text){ if (cmd === "playId" || cmd === "jump") ytmWait(true); return NATIVE.core.invoke("ytm_cmd", { cmd, value: value == null ? null : value, text: text == null ? null : String(text) }); }
 function load(i, autoplay){
   const n = queue.length, j = ((i % n) + n) % n;
   if (NATIVE && queue[j] && queue[j].kind === "ytq"){ ytmSend("jump", j, queue[j].vid).catch(() => {}); return; }
@@ -187,7 +192,7 @@ function ytmState(d){
     if (cvs[idx] && cvs[idx].style.backgroundImage !== `url("${linkTrack.cover}")`) cvs[idx].style.backgroundImage = `url("${linkTrack.cover}")`;
     cvs.forEach((el, i) => { const t = queue[i]; if (t){ const tip = t.title + (t.artist ? " \u00b7 " + t.artist : ""); if (el.title !== tip) el.title = tip; } });
     renderTrack(); ytmNote();
-    if (fresh){ energy = Math.max(energy, .9); wake(); ytmMark(); }
+    if (fresh){ energy = Math.max(energy, .9); wake(); ytmMark(); ytmWait(false); }
   } else {
     if (moved){ layoutFlow(); renderQueue(); }
     $("tDur").textContent = fmt(linkTrack.duration || 0);
@@ -271,7 +276,7 @@ if (NATIVE){
   yb.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M10 8.500v7l6-3.500z" fill="currentColor"/></svg><span class="t">library</span>';
   $("queueBtn").before(yb);
   const yp = document.createElement("aside"); yp.className = "panel left"; yp.id = "ytmPanel"; yp.hidden = true; yp.setAttribute("aria-label", "Your YouTube Music");
-  yp.innerHTML = '<h2>your YouTube Music</h2><input class="qsearch" id="ytmSearch" type="search" placeholder="search songs, artists, albums" aria-label="Search YouTube Music"><div class="btnrow"><button class="pbtn" id="ytmLiked">liked songs</button><button class="pbtn" id="ytmLists">playlists</button><button class="pbtn" id="ytmRecent" title="The songs lamp played lately">recent</button><button class="pbtn" id="ytmHome">for you</button><button class="pbtn" id="ytmSite" title="Open the full YouTube Music page, for anything lamp does not show yet">full site</button></div><div class="row" style="gap:8px;min-height:30px"><button class="pbtn" id="ytmBack" hidden title="Back to the list before">\u2039 back</button><b id="ytmCrumb" style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px"></b><button class="pbtn" id="ytmAll" hidden title="Play this whole list from the top">play all</button></div><p class="hint" id="ytmMsg">search above, or open your liked songs or playlists.</p><ul class="qlist" id="ytmRes"></ul><div class="btnrow"><button class="pbtn" id="ytmFix" title="Restart the hidden YouTube Music page if it gets stuck">restart YouTube Music</button><button class="pbtn" id="ytmStatBtn" title="Shows what lamp knows about YouTube Music right now, to send when something is wrong">status</button><button class="pbtn" id="ytmNewsBtn" title="What changed in this version">what\u2019s new</button></div><p class="hint" id="ytmStat" hidden></p><p class="hint" style="opacity:.55">lamp update 20 \u00b7 press / to search</p>';
+  yp.innerHTML = '<h2>your YouTube Music</h2><input class="qsearch" id="ytmSearch" type="search" placeholder="search songs, artists, albums" aria-label="Search YouTube Music"><div class="btnrow"><button class="pbtn" id="ytmLiked">liked songs</button><button class="pbtn" id="ytmLists">playlists</button><button class="pbtn" id="ytmRecent" title="The songs lamp played lately">recent</button><button class="pbtn" id="ytmHome">for you</button><button class="pbtn" id="ytmSite" title="Open the full YouTube Music page, for anything lamp does not show yet">full site</button></div><div class="row" style="gap:8px;min-height:30px"><button class="pbtn" id="ytmBack" hidden title="Back to the list before">\u2039 back</button><b id="ytmCrumb" style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px"></b><button class="pbtn" id="ytmAll" hidden title="Play this whole list from the top">play all</button></div><p class="hint" id="ytmMsg">search above, or open your liked songs or playlists.</p><ul class="qlist" id="ytmRes"></ul><div class="btnrow"><button class="pbtn" id="ytmFix" title="Restart the hidden YouTube Music page if it gets stuck">restart YouTube Music</button><button class="pbtn" id="ytmStatBtn" title="Shows what lamp knows about YouTube Music right now, to send when something is wrong">status</button><button class="pbtn" id="ytmNewsBtn" title="What changed in this version">what\u2019s new</button></div><p class="hint" id="ytmStat" hidden></p><p class="hint" style="opacity:.55">lamp update 21 \u00b7 press / to search</p>';
   document.body.appendChild(yp);
   PANELS.push(["ytmPanel", "ytmBtn"]);
   yb.onclick = () => {
@@ -320,11 +325,3 @@ if (NATIVE){
     const a = e.payload; if (!Array.isArray(a)) return;
     for (let i = 0; i < a.length && i < 512; i++) ytmFreq[i] = a[i];
     ytmLevelsAt = Date.now(); ytmLevelsN++;
-  });
-  NATIVE.event.listen("ytm-state", e => { try { ytmState(e.payload || {}); } catch(err){ console.error(err); } });
-  // if YouTube Music stops answering while a song should be playing, open a fresh one and carry on with the same song
-  let ytmFixAt = 0, ytmResume = null;
-  setInterval(() => {
-    if (!ytmSeen || !ytmStateAt || ytmSigned !== true || ytmNeed || ytmShown) return;
-    const quiet = Date.now() - ytmStateAt;
-    if (quiet > 5000 && Date.now() - ytmPingAt > 5000){ ytmPingAt = Date.now(); ytmSend("ping").catch(() => {}); }

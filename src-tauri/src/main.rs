@@ -74,37 +74,92 @@ fn update_install(app: tauri::AppHandle, build: u32) {
     });
 }
 
-/// Island mode: turn lamp's window into a small borderless bar at the top of the screen that stays above other
-/// windows, or back into the normal window.
+/// Where and how big lamp's window was before it became the island, so it can come back the same.
+static BEFORE_ISLAND: std::sync::Mutex<Option<(tauri::PhysicalPosition<i32>, tauri::PhysicalSize<u32>, bool)>> =
+    std::sync::Mutex::new(None);
+
+/// Put the island bar at the top middle of the screen it is on.
+fn island_place(win: &tauri::WebviewWindow, bar_w: f64) {
+    if let Ok(Some(m)) = win.current_monitor() {
+        let scale = m.scale_factor();
+        let x = m.position().x as f64 + (m.size().width as f64 - bar_w * scale) / 2.0;
+        let y = m.position().y as f64 + 6.0 * scale;
+        let _ = win.set_position(tauri::PhysicalPosition::new(x as i32, y as i32));
+    }
+}
+
+/// Island mode: turn lamp's window into a small borderless bar at the top of the screen, or back into the normal window.
 #[tauri::command]
-fn island(app: tauri::AppHandle, on: bool) {
-    if let Some(w) = app.get_webview_window("main") {
+fn island(app: tauri::AppHandle, on: bool, top: bool, w: f64, h: f64) {
+    if let Some(win) = app.get_webview_window("main") {
+        let (bar_w, bar_h) = (w.clamp(240.0, 1600.0), h.clamp(90.0, 600.0));
         if on {
-            let _ = w.unmaximize();
-            let _ = w.set_fullscreen(false);
-            let _ = w.set_decorations(false);
-            let _ = w.set_shadow(false);
-            let _ = w.set_resizable(false);
-            let _ = w.set_min_size(None::<tauri::LogicalSize<f64>>);
-            let (bar_w, bar_h) = (820.0_f64, 196.0_f64);
-            let _ = w.set_size(tauri::LogicalSize::new(bar_w, bar_h));
-            if let Ok(Some(m)) = w.current_monitor() {
-                let scale = m.scale_factor();
-                let x = m.position().x as f64 + (m.size().width as f64 - bar_w * scale) / 2.0;
-                let y = m.position().y as f64 + 6.0 * scale;
-                let _ = w.set_position(tauri::PhysicalPosition::new(x as i32, y as i32));
+            let was_max = win.is_maximized().unwrap_or(false);
+            if let Ok(mut before) = BEFORE_ISLAND.lock() {
+                if before.is_none() {
+                    if was_max {
+                        let _ = win.unmaximize();
+                    }
+                    if let (Ok(p), Ok(s)) = (win.outer_position(), win.inner_size()) {
+                        *before = Some((p, s, was_max));
+                    }
+                }
             }
-            let _ = w.set_always_on_top(true);
+            let _ = win.unmaximize();
+            let _ = win.set_fullscreen(false);
+            let _ = win.set_decorations(false);
+            let _ = win.set_shadow(false);
+            let _ = win.set_resizable(false);
+            let _ = win.set_min_size(None::<tauri::LogicalSize<f64>>);
+            let _ = win.set_size(tauri::LogicalSize::new(bar_w, bar_h));
+            island_place(&win, bar_w);
+            let _ = win.set_always_on_top(top);
         } else {
-            let _ = w.set_always_on_top(false);
-            let _ = w.set_decorations(true);
-            let _ = w.set_shadow(true);
-            let _ = w.set_resizable(true);
-            let _ = w.set_min_size(Some(tauri::LogicalSize::new(900.0_f64, 600.0_f64)));
-            let _ = w.set_size(tauri::LogicalSize::new(1360.0_f64, 820.0_f64));
-            let _ = w.center();
+            let _ = win.set_always_on_top(false);
+            let _ = win.set_decorations(true);
+            let _ = win.set_shadow(true);
+            let _ = win.set_resizable(true);
+            let _ = win.set_min_size(Some(tauri::LogicalSize::new(900.0_f64, 600.0_f64)));
+            let before = BEFORE_ISLAND.lock().ok().and_then(|mut b| b.take());
+            match before {
+                Some((p, s, was_max)) => {
+                    let _ = win.set_size(s);
+                    let _ = win.set_position(p);
+                    if was_max {
+                        let _ = win.maximize();
+                    }
+                }
+                None => {
+                    let _ = win.set_size(tauri::LogicalSize::new(1360.0_f64, 820.0_f64));
+                    let _ = win.center();
+                }
+            }
         }
-        let _ = w.set_focus();
+        let _ = win.set_focus();
+    }
+}
+
+/// Change the island bar's size (its look or its options changed).
+#[tauri::command]
+fn island_size(app: tauri::AppHandle, w: f64, h: f64) {
+    if let Some(win) = app.get_webview_window("main") {
+        let _ = win.set_size(tauri::LogicalSize::new(w.clamp(240.0, 1600.0), h.clamp(90.0, 600.0)));
+    }
+}
+
+/// Put the island bar back in its place at the top of the screen.
+#[tauri::command]
+fn island_home(app: tauri::AppHandle, w: f64) {
+    if let Some(win) = app.get_webview_window("main") {
+        island_place(&win, w.clamp(240.0, 1600.0));
+    }
+}
+
+/// Keep the island bar above other windows, or let them cover it.
+#[tauri::command]
+fn island_top(app: tauri::AppHandle, top: bool) {
+    if let Some(win) = app.get_webview_window("main") {
+        let _ = win.set_always_on_top(top);
     }
 }
 
@@ -141,7 +196,7 @@ fn main() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![ytm_show, ytm_cmd, update_install, island, win_drag])
+        .invoke_handler(tauri::generate_handler![ytm_show, ytm_cmd, update_install, island, island_size, island_home, island_top, win_drag])
         .run(tauri::generate_context!())
         .expect("error while running midnite lamp");
 }

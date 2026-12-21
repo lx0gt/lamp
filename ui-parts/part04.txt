@@ -292,6 +292,7 @@ function ytmShowList(d){
       if (id){ toast("starting " + tb.textContent.slice(0,60) + "\u2026"); ytmCtxSet(pl, tb.textContent); ytmSend("playId", null, id + "|" + pl).catch(() => {}); }
       else if (br){ ytmKind = /^MPRE/.test(br) ? "album" : /^VL|^PL|^RD|^OLAK/.test(br) ? "playlist" : ""; ytmAsk("browse", br, tb.textContent.slice(0,60)); }
     };
+    li.style.animation = "rowIn .45s cubic-bezier(.2,1,.3,1) both"; li.style.animationDelay = Math.min(ul.children.length, 14)*28 + "ms";
     li.appendChild(b); ul.appendChild(li);
   });
 }

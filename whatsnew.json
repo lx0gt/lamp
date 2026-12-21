@@ -1,8 +1,8 @@
 {
-  "update": 58,
+  "update": 59,
   "notes": [
+    "Fixed: when a song ended by itself, the video could restart over and over.",
     "YouTube's title and pause button no longer appear on the music video.",
-    "The porthole video no longer shows black bands at the top and bottom.",
     "Fixed: skipping songs quickly could reset the queue and start a different song.",
     "A narrow background video now fills the window, or its sides fade softly."
   ]

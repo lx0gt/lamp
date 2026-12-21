@@ -37,7 +37,14 @@
     } catch (e) {}
   };
   const text = (el) => (el && (el.textContent || "").trim()) || "";
-  const video = () => document.querySelector("video");
+  // the player that is really making the sound: if the page ever holds more than one, the one that is playing wins,
+  // so lamp never reads the clock of a finished song while the next one plays
+  const video = () => {
+    const all = document.querySelectorAll("video");
+    if (all.length < 2) return all[0] || null;
+    for (const m of all) if (!m.paused && !m.ended && m.readyState >= 2) return m;
+    return document.querySelector("#movie_player video") || all[0];
+  };
 
   // ---------- sound levels, so the lamp can follow the real beat ----------
   // YouTube Music plays through a same-origin media stream, so its sound can be measured here.

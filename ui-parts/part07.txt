@@ -1,11 +1,3 @@
-  root.classList.add("morph"); await islWait(250);
-  islOn = on; root.classList.toggle("island", on); $("islSet").hidden = true; islLyK = null;
-  islTucked = false;
-  if (on){ islMoved = false; islFontKey = ""; islApply(); islKey = ""; islTick(); } else $("isl").classList.remove("tucked");
-  try { await NATIVE.core.invoke("island", { on, top: c.top, w: d.w, h: d.h }); } catch(e){ toast("couldn't change the window: " + String(e && e.message || e).slice(0,100)); }
-  await islWait(110);
-  clearInterval(islT);
-  if (on){ islT = setInterval(islTick, 250); islBeat(); const bx = $("islBox"); bx.style.animation = "none"; void bx.offsetWidth; bx.style.animation = ""; }
   else { sizeEdge(); layoutFlow(); renderLyrics(); lyKey = null; updateTime(true); }
   root.classList.remove("morph"); islBusy = false;
 }
@@ -162,6 +154,37 @@ if (NATIVE){
   const inBar = e => !islOn && e.clientY < 60 && !e.target.closest("button,input,a,select,textarea,.seg,.panel,#winctl,#newsCard,#isl");
   document.addEventListener("mousedown", e => { if (e.button === 0 && e.detail < 2 && inBar(e)) NATIVE.core.invoke("win_drag").catch(() => {}); });
   document.addEventListener("dblclick", e => { if (inBar(e)) ctl("max"); });
+}
+
+/* ---------- lamp fits its window: any size, wide or tall, and an open panel moves the music aside instead of covering it ---------- */
+if (NATIVE){
+  const st = document.createElement("style");
+  st.textContent = [
+    "html.native .stage{transition:padding .55s cubic-bezier(.2,1,.3,1)}",
+    // the top bar sheds its words before it runs out of room, and wraps rather than cutting anything off
+    "html.native .top{flex-wrap:wrap;row-gap:8px}",
+    "@media (max-width:1680px){html.native .brand small,html.native #status span{display:none}html.native #status{padding:0 9px}}",
+    "@media (max-width:1460px){html.native #addBtn .t,html.native #folderBtn .t,html.native #styleBtn .t,html.native #setBtn .t{display:none}}",
+    "@media (max-width:1180px){html.native .top .tbtn .t{display:none!important}html.native .seg button .t{display:none!important}html.native .tbtn{padding:0 11px}}",
+    // wide window: an open panel on the left pushes the covers and words to the right of it
+    "@media (min-aspect-ratio:11/10){html.lp-open .stage{padding-left:min(424px,40vw)}}",
+    "@media (min-aspect-ratio:11/10) and (max-width:1320px){html.lp-open .app[data-view=beside] .stage{grid-template-columns:minmax(0,1fr)}html.lp-open .app[data-view=beside] .lyrics{display:none}}",
+    // tall window: covers on top, words underneath; an open panel takes the top part and the music moves below it
+    "@media (max-aspect-ratio:11/10){html.native .app[data-view=beside] .stage{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1.15fr) minmax(0,1fr);gap:8px}"
+      + "html.native .app[data-view=beside] .flowWrap{-webkit-mask-image:none;mask-image:none}"
+      + "html.native .app[data-view=beside] .lyrics{text-align:center}"
+      + "html.lp-open .panel.left{max-height:42vh}html.lp-open .stage{padding-top:calc(42vh + 6px)}"
+      + "html.lp-open .app[data-view=beside] .stage{grid-template-rows:minmax(0,1fr)}html.lp-open .app[data-view=beside] .lyrics{display:none}}",
+    // short window: the covers shrink with it
+    "@media (max-height:720px){html.native .flow{--cw:min(30vh,240px)}}"
+  ].join("");
+  document.head.appendChild(st);
+  let fitT = 0;
+  const refit = () => { clearTimeout(fitT); fitT = setTimeout(() => { if (islOn) return; layoutFlow(); lyKey = null; updateTime(true); }, 600); };
+  const sync = () => { const open = ["ytmPanel", "queuePanel"].some(id => $(id) && !$(id).hidden); if (document.documentElement.classList.contains("lp-open") !== open){ document.documentElement.classList.toggle("lp-open", open); refit(); } };
+  ["ytmPanel", "queuePanel"].forEach(id => { const el = $(id); if (el) new MutationObserver(sync).observe(el, { attributes: true, attributeFilter: ["hidden"] }); });
+  addEventListener("resize", refit);
+  sync();
 }
 
 /* ---------- desktop app: float over the desktop ---------- */

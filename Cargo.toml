@@ -33,3 +33,8 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 opt-level = 3
 lto = "thin"
 strip = true
+
+# The crates.io release of rustypipe (0.11.4, Apr 2025) can't decode YouTube's current player
+# ("could not extract sig fn name"). Use its latest code from Codeberg until a new release ships.
+[patch.crates-io]
+rustypipe = { git = "https://codeberg.org/ThetaDev/rustypipe", branch = "main" }

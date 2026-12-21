@@ -18,7 +18,8 @@ jobs:
       - name: Test
         run: cargo test -p lamp-core
       - name: Build lamp and the Phase 0 test tools
-        run: cargo build --release -p lamp-app -p ytm-probe -p apple-probe
+        run: cargo build --release -p lamp-app -p ytm-probe -p apple-probe 2>&1 | Tee-Object build.log; if ($LASTEXITCODE -ne 0) { exit 1 }
+        shell: pwsh
       - uses: actions/upload-artifact@v4
         with:
           name: lamp-rust-windows

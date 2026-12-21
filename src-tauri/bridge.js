@@ -32,7 +32,7 @@
     try { fx.lo.gain.setTargetAtTime(mixNow[0], t, 0.04); fx.mid.gain.setTargetAtTime(mixNow[1], t, 0.04); fx.hi.gain.setTargetAtTime(mixNow[2], t, 0.04); if (fx.pan) fx.pan.pan.setTargetAtTime(mixNow[3], t, 0.04); } catch (e) {}
   }
   const NO_TAP = "lamp.noTap2";
-  let lastErr = "", noTap = false;
+  let lastErr = "", noTap = false, spAt = 0; const keep = [];
   const note = (where, e) => { lastErr = (where + ": " + String((e && (e.name || e.message)) || e)).slice(0, 120); };
   try { noTap = localStorage.getItem(NO_TAP) === "1"; } catch (e) {}
   function tap(v) {
@@ -56,6 +56,14 @@
       fx = { lo, mid, hi, pan }; taps++; setMix(mixNow);
       bins = new Uint8Array(analyser.frequencyBinCount);
       tapped = v; silentSince = 0;
+      // The window is hidden, and a hidden page's timers only tick about once a second, far too slow for a beat.
+      // This node is driven by the sound itself, so the levels keep flowing at full speed.
+      try {
+        const sp = ctx.createScriptProcessor(1024, 1, 1), hush = ctx.createGain(); hush.gain.value = 0;
+        analyser.connect(sp); sp.connect(hush); hush.connect(ctx.destination);
+        sp.onaudioprocess = () => { const now = Date.now(); if (now - spAt < 30 || !analyser || !bins) return; spAt = now; analyser.getByteFrequencyData(bins); emit("ytm-levels", Array.from(bins.subarray(0, 192))); };
+        keep.push(sp, hush);
+      } catch (e) { note("levels", e); }
     } catch (e) {
       // whatever went wrong, never leave the song silent: send its sound straight to the speakers
       note("chain", e); tapped = v; analyser = null; fx = null;
@@ -72,7 +80,7 @@
     // six seconds of pure silence while a song is playing: the tap has muted the sound, so undo it for good
     if (sum === 0) { if (!silentSince) silentSince = Date.now(); else if (Date.now() - silentSince > 6000) { try { localStorage.setItem(NO_TAP, "1"); sessionStorage.setItem(WANT, String(Date.now())); } catch (e) {} location.reload(); } }
     else silentSince = 0;
-    emit("ytm-levels", Array.from(bins.subarray(0, 192)));
+    if (Date.now() - spAt > 300) emit("ytm-levels", Array.from(bins.subarray(0, 192)));
   }, 50);
 
   // ---------- what is playing, and what comes next ----------

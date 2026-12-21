@@ -1,9 +1,9 @@
 {
-  "update": 44,
+  "update": 45,
   "notes": [
-    "Squarer music videos fill their place, with no black bars at the sides, and no subtitles.",
+    "Fixed: a new song could keep showing the last song's video.",
+    "Squarer music videos fill their place, with no black bars and no subtitles.",
     "Paused and left alone: the room dims and the cover drifts to the middle.",
-    "lamp fits every window shape: very wide, normal, square, tall and small.",
-    "Press the lamp logo for settings."
+    "lamp fits every window shape, and the lamp logo opens settings."
   ]
 }

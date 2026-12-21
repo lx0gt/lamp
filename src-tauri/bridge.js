@@ -374,11 +374,20 @@
   // keeps the video version right beside it in the queue.
   function videoNow() {
     try {
+      const ok = (x) => /^[\w-]{6,20}$/.test(x || ""), now = currentId();
+      if (!ok(now)) return "";
+      // only ever answer for the song that is playing right now: anything left over from the last song is ignored
       const p = player(), r = p && p.getPlayerResponse && p.getPlayerResponse(), vd = (r && r.videoDetails) || {}, t = String(vd.musicVideoType || "");
-      if (t && !/ATV/.test(t) && /^[\w-]{6,20}$/.test(vd.videoId || "")) return vd.videoId;
-      const sel = document.querySelector("ytmusic-player-queue ytmusic-player-queue-item[selected]"), wrap = sel && sel.closest("ytmusic-playlist-panel-video-wrapper-renderer"), d = wrap && wrap.data;
-      const c = d && d.counterpart && d.counterpart[0] && d.counterpart[0].counterpartRenderer && d.counterpart[0].counterpartRenderer.playlistPanelVideoRenderer;
-      return c && /^[\w-]{6,20}$/.test(c.videoId || "") ? c.videoId : "";
+      if (vd.videoId === now && t && !/ATV/.test(t)) return now;
+      for (const wrap of document.querySelectorAll("ytmusic-player-queue ytmusic-playlist-panel-video-wrapper-renderer")) {
+        const d = wrap.data; if (!d) continue;
+        const a = d.primaryRenderer && d.primaryRenderer.playlistPanelVideoRenderer;
+        const c = d.counterpart && d.counterpart[0] && d.counterpart[0].counterpartRenderer && d.counterpart[0].counterpartRenderer.playlistPanelVideoRenderer;
+        if (!a || !c) continue;
+        if (a.videoId === now) return ok(c.videoId) ? c.videoId : "";
+        if (c.videoId === now) return vd.videoId === now && /ATV/.test(t) && ok(a.videoId) ? a.videoId : "";
+      }
+      return "";
     } catch (e) { return ""; }
   }
   function artistNow() {

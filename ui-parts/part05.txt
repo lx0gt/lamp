@@ -1,5 +1,3 @@
-      + " | queue: " + ytmKeys.length + " at " + ytmSel + " | sound engine: " + g.ctx + " taps: " + g.taps + " noTap: " + g.noTap + " | video paused: " + g.paused + " muted: " + g.muted + " vol: " + g.vol + " player vol: " + g.pvol + " ready: " + g.rs
-      + " | blocked: " + g.blocked + " | window: " + g.vis + " | page: " + g.path + " | last error: " + (g.err || "-") + " | rebuilds: " + ytmRebuilds + " | levels: " + (ytmLevelsAt ? Math.round((Date.now() - ytmLevelsAt)/100)/10 + "s ago, " + ytmLevelsN + " in all" : "never") + " | background: " + bgMode();
     el.textContent = txt; el.hidden = false;
     if (navigator.clipboard) navigator.clipboard.writeText(txt).then(() => toast("status copied. paste it into the chat."), () => {});
   };
@@ -24,6 +22,19 @@
     ytmLevelsAt = Date.now(); ytmLevelsN++;
   });
   NATIVE.event.listen("ytm-state", e => { try { ytmState(e.payload || {}); } catch(err){ console.error(err); } });
+  // if YouTube Music stops answering while a song should be playing, open a fresh one and carry on with the same song
+  let ytmFixAt = 0, ytmResume = null;
+  setInterval(() => {
+    if (!ytmSeen || !ytmStateAt || ytmSigned !== true || ytmNeed || ytmShown) return;
+    const quiet = Date.now() - ytmStateAt;
+    if (quiet > 5000 && Date.now() - ytmPingAt > 5000){ ytmPingAt = Date.now(); ytmSend("ping").catch(() => {}); }
+    if (!(linkLive && quiet > 14000) || Date.now() - ytmFixAt < 60000) return;
+    ytmFixAt = Date.now(); const last = ytmRecents()[0];
+    ytmResume = last && linkTrack && last.title === linkTrack.title ? last.id : null; ytmSynced = false;
+    toast("YouTube Music stopped answering. starting it again\u2026");
+    NATIVE.core.invoke("ytm_restart").catch(() => { ytmSend("reload").catch(() => {}); });
+  }, 3000);
+  NATIVE.event.listen("ytm-state", e => { const d = e.payload || {}; if (ytmResume && d.ready && Date.now() - ytmFixAt > 2500){ const id = ytmResume; ytmResume = null; ytmSend("playId", null, id + "|").catch(() => {}); } });
   NATIVE.event.listen("ytm-list", e => { try { ytmShowList(e.payload); } catch(err){ console.error(err); } });
   // the lamp reads its sound levels through one meter: YouTube Music's while a linked song plays, lamp's own otherwise
   setInterval(() => { if (analyser !== fakeAn){ if (analyser) realAn = analyser; analyser = fakeAn; } if (!freq) freq = new Uint8Array(512); }, 300);
@@ -123,8 +134,10 @@ function setBg(id){ S.bg = id; save(); applyBg(); const b = BG_STYLES.find(x => 
 })();
 
 /* ---------- updates: lamp checks its own GitHub page, offers the new version, and says what changed ---------- */
-const LAMP_UPDATE = 11;
+const LAMP_UPDATE = 12;
 const LAMP_NEW = [
+  "Fixed: music going silent and the buttons doing nothing after closing a game. lamp now notices when the sound path breaks or YouTube Music stops answering, and restarts the same song by itself.",
+  "The buttons answer straight away, even after the music has been paused for a long time.",
   "Fixed: turning the words off on the island no longer breaks its options. The bar widens while the options are open and narrows again after.",
   "The island's words glide in line by line now, and they are back in a clean reading font. The handwriting is for lamp's own buttons and labels.",
   "Library: a \u201crecent\u201d list of the songs you played, and search starts by itself as you type.",
@@ -236,6 +249,3 @@ html.native body{transition:opacity .24s ease,transform .34s cubic-bezier(.2,1,.
 html.morph body{opacity:0!important;transform:scale(.965)}
 html.island,html.island body{background:transparent!important;overflow:hidden!important}
 html.island body{position:fixed;inset:0;width:100%;height:100%}
-html.island .app,html.island #wall,html.island #bgx,html.island #shade,html.island #edge,html.island #glow,html.island .panel,html.island #splash,html.island #toast{display:none!important}
-#isl{position:fixed;inset:0;z-index:300;display:none;zoom:var(--z,1);padding:9px;--b:0;cursor:grab;user-select:none;-webkit-user-select:none;
-  --ink:#f4f1ea;--bg:rgba(7,7,11,.95);--line:rgba(255,255,255,.08);color:var(--ink)}

@@ -1,9 +1,9 @@
 {
-  "update": 11,
+  "update": 12,
   "notes": [
-    "Fixed the island options when words are off.",
-    "Island words glide in and use a clean font.",
-    "Library: recent songs, search as you type.",
-    "Handwriting for lamp's interface; island looks, sizes and options."
+    "Fixed: silence and dead buttons after closing a game. lamp recovers by itself now.",
+    "Buttons answer straight away after a long pause.",
+    "Island options fixed with words off; island words glide in.",
+    "Library: recent songs, search as you type."
   ]
 }

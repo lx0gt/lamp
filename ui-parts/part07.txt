@@ -1,24 +1,3 @@
-  $("islTuck").innerHTML = O2(c.hide === "top" ? up : down); $("islTuck").title = "Hide the island at the " + c.hide + " of the screen";
-  $("islTabArrow").innerHTML = O2(c.hide === "top" ? down : up);
-  el.querySelectorAll("#islSet [data-style]").forEach(b => b.setAttribute("aria-pressed", b.dataset.style === c.style));
-  el.querySelectorAll("#islSet [data-size]").forEach(b => b.setAttribute("aria-pressed", b.dataset.size === c.size));
-  [["islWords", c.words], ["islTopT", c.top], ["islExtra", c.extra]].forEach(([id, v]) => $(id).setAttribute("aria-pressed", !!v));
-  $("islHome").hidden = !islMoved;
-}
-function islSet(k, v){ S.isl = Object.assign({}, islCfg(), { [k]: v }); save(); islApply(); }
-const islWait = ms => new Promise(r => setTimeout(r, ms));
-async function setIsland(on){
-  if (!NATIVE || on === islOn || islBusy) return; islBusy = true;
-  const root = document.documentElement, c = islCfg(), d = islDims();
-  // fade everything out, change the window while nothing is showing, then let the new shape spring in
-  root.classList.add("morph"); await islWait(250);
-  islOn = on; root.classList.toggle("island", on); $("islSet").hidden = true; islLyK = null;
-  islTucked = false;
-  if (on){ islMoved = false; islFontKey = ""; islApply(); islKey = ""; islTick(); } else $("isl").classList.remove("tucked");
-  try { await NATIVE.core.invoke("island", { on, top: c.top, w: d.w, h: d.h }); } catch(e){ toast("couldn't change the window: " + String(e && e.message || e).slice(0,100)); }
-  await islWait(110);
-  clearInterval(islT);
-  if (on){ islT = setInterval(islTick, 250); islBeat(); const bx = $("islBox"); bx.style.animation = "none"; void bx.offsetWidth; bx.style.animation = ""; }
   else { sizeEdge(); layoutFlow(); renderLyrics(); lyKey = null; updateTime(true); }
   root.classList.remove("morph"); islBusy = false;
 }
@@ -154,6 +133,27 @@ if (NATIVE){
       e.stopImmediatePropagation(); const order = ["beside", "words", "cover"]; setView(order[(order.indexOf(S.view) + 1) % 3]);
     }, true);
   }
+}
+
+/* ---------- lamp's own window frame: no grey Windows title bar; lamp's top strip drags the window and holds its buttons ---------- */
+if (NATIVE){
+  const st = document.createElement("style");
+  st.textContent = "#winctl{position:fixed;top:11px;right:13px;z-index:70;display:flex;gap:6px}"
+    + "#winctl button{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;color:var(--muted);border:1px solid var(--line);background:rgba(255,255,255,.06);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);transition:background .25s,color .25s,transform .35s cubic-bezier(.2,1.5,.4,1),border-color .25s}"
+    + "#winctl button:hover{color:var(--fg);background:rgba(255,255,255,.14);transform:scale(1.1)}#winctl button:active{transform:scale(.9)}"
+    + "#winctl svg{width:13px;height:13px}#winX:hover{background:#e5484d!important;border-color:#e5484d!important;color:#fff!important}"
+    + "@media (max-width:1720px){html.native .top{padding-right:118px}}html.island #winctl{display:none}";
+  document.head.appendChild(st);
+  const O = d => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg>';
+  const wc = document.createElement("div"); wc.id = "winctl";
+  wc.innerHTML = '<button id="winMin" title="Minimise">' + O('<path d="M5 12h14"/>') + '</button><button id="winMax" title="Make the window fill the screen, or shrink it back">' + O('<rect x="5" y="5" width="14" height="14" rx="3"/>') + '</button><button id="winX" title="Close lamp">' + O('<path d="M6 6l12 12M18 6L6 18"/>') + '</button>';
+  document.body.appendChild(wc);
+  const ctl = a => NATIVE.core.invoke("win_ctl", { action: a }).catch(() => {});
+  $("winMin").onclick = () => ctl("min"); $("winMax").onclick = () => ctl("max"); $("winX").onclick = () => ctl("close");
+  // the strip along the top is the handle: drag it to move the window, double-click it to fill the screen
+  const inBar = e => !islOn && e.clientY < 60 && !e.target.closest("button,input,a,select,textarea,.seg,.panel,#winctl,#newsCard,#isl");
+  document.addEventListener("mousedown", e => { if (e.button === 0 && e.detail < 2 && inBar(e)) NATIVE.core.invoke("win_drag").catch(() => {}); });
+  document.addEventListener("dblclick", e => { if (inBar(e)) ctl("max"); });
 }
 
 /* ---------- desktop app: float over the desktop ---------- */

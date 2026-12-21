@@ -1,9 +1,9 @@
 {
-  "update": 23,
+  "update": 24,
   "notes": [
+    "No more grey Windows title bar: lamp has its own window buttons.",
     "Lights hit with the bass.",
     "Fixed: hearing the previous song while lamp showed another.",
-    "The island can hide at the top or bottom of the screen.",
-    "A light runs along the progress bar while a picked song loads."
+    "The island can hide at the top or bottom of the screen."
   ]
 }

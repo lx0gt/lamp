@@ -1,9 +1,9 @@
 {
-  "update": 52,
+  "update": 53,
   "notes": [
+    "The library and queue start level with the top buttons, with no gap above.",
     "Fixed: one press on the lamp opens lamp settings.",
     "The from YouTube Music line is gone, and the highlighter lyric style is readable.",
-    "Search puts the real song first, before live uploads and slowed versions.",
-    "A lights timing slider, two new island looks, and a song-name animation."
+    "Search puts the real song first, before live uploads and slowed versions."
   ]
 }

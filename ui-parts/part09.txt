@@ -1,9 +1,3 @@
-  const ctl = a => NATIVE.core.invoke("win_ctl", { action: a }).catch(() => {});
-  $("winMin").onclick = () => ctl("min"); $("winMax").onclick = () => ctl("max"); $("winX").onclick = () => ctl("close");
-  // the strip along the top is the handle: drag it to move the window, double-click it to fill the screen
-  const inBar = e => !islOn && e.clientY < 60 && !e.target.closest("button,input,a,select,textarea,.seg,.panel,#winctl,#newsCard,#isl");
-  document.addEventListener("mousedown", e => { if (e.button === 0 && e.detail < 2 && inBar(e)) NATIVE.core.invoke("win_drag").catch(() => {}); });
-  document.addEventListener("dblclick", e => { if (inBar(e)) ctl("max"); });
 }
 
 /* ---------- lamp fits its window: any size, wide or tall, and an open panel moves the music aside instead of covering it ---------- */
@@ -240,3 +234,7 @@ function homeShow(d){
   if (!d || d.req !== homeReq) return;
   const ok = s => typeof s === "string" && /^[\w%.~=-]{1,600}$/.test(s);
   const cb = $("homeChips"), chips = Array.isArray(d.chips) ? d.chips.filter(c => c && typeof c.title === "string" && ok(c.params)).slice(0, 20) : [];
+  if (chips.length && !homeChipsDone){
+    homeChipsDone = true; cb.textContent = "";
+    chips.forEach(c => { const b = document.createElement("button"); b.textContent = c.title.slice(0, 40); b.dataset.p = c.params; b.setAttribute("aria-pressed", "false");
+      b.onclick = () => { if (homeMood === c.params) homeLoad("", ""); else homeLoad(c.params, b.textContent); }; cb.appendChild(b); });

@@ -1,11 +1,3 @@
-#islSet[hidden]{display:none}
-#islSet .r{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;min-width:0}
-#islSet{overflow:hidden}
-#islSet .k{font:600 10.5px/1 var(--f-ui,system-ui);letter-spacing:.06em;text-transform:uppercase;opacity:.5;width:46px;flex:none}
-#islSet .c{height:27px;padding:0 11px;border-radius:999px;border:1px solid color-mix(in srgb,var(--ink) 18%,transparent);font-size:12px;white-space:nowrap}
-#islSet .c:hover{background:color-mix(in srgb,var(--ink) 10%,transparent)}
-#islSet .c[aria-pressed=true]{background:var(--ink);color:#0b0b10;border-color:transparent}
-#isl.s-paper #islSet .c[aria-pressed=true]{color:#f4f1ea}
 #islVol{flex:1;min-width:60px;accent-color:var(--accent,#ff5fb8);height:4px}
 #islDone{margin-left:auto}
 /* tucked away: only a small tab stays at the edge of the screen, with an arrow that brings the island back */
@@ -260,3 +252,9 @@ if (NATIVE){
   const wc = document.createElement("div"); wc.id = "winctl";
   wc.innerHTML = '<button id="winMin" title="Minimise">' + O('<path d="M5 12h14"/>') + '</button><button id="winMax" title="Make the window fill the screen, or shrink it back">' + O('<rect x="5" y="5" width="14" height="14" rx="3"/>') + '</button><button id="winX" title="Close lamp">' + O('<path d="M6 6l12 12M18 6L6 18"/>') + '</button>';
   document.body.appendChild(wc);
+  const ctl = a => NATIVE.core.invoke("win_ctl", { action: a }).catch(() => {});
+  $("winMin").onclick = () => ctl("min"); $("winMax").onclick = () => ctl("max"); $("winX").onclick = () => ctl("close");
+  // the strip along the top is the handle: drag it to move the window, double-click it to fill the screen
+  const inBar = e => !islOn && e.clientY < 60 && !e.target.closest("button,input,a,select,textarea,.seg,.panel,#winctl,#newsCard,#isl");
+  document.addEventListener("mousedown", e => { if (e.button === 0 && e.detail < 2 && inBar(e)) NATIVE.core.invoke("win_drag").catch(() => {}); });
+  document.addEventListener("dblclick", e => { if (inBar(e)) ctl("max"); });

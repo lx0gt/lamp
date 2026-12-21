@@ -1,9 +1,9 @@
 {
-  "update": 21,
+  "update": 22,
   "notes": [
+    "The island can hide at the top or bottom of the screen, leaving a small tab.",
     "A light runs along the progress bar while a picked song loads.",
     "Covers lift and glow; vinyl shows neighbours.",
-    "lamp opens on your music; recent songs; search as you type.",
-    "Island looks, sizes and your lyric style."
+    "lamp opens on your music; recent songs; search as you type."
   ]
 }

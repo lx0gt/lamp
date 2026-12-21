@@ -1,3 +1,4 @@
+    const b = document.createElement("b"); b.textContent = pick.title.slice(0, 90); const a = document.createElement("span"); a.textContent = String(pick.sub || "").slice(0, 90);
     const go = document.createElement("em"); go.textContent = "play it";
     t.append(k, b, a, go); sp.append(im, t);
     const pl = typeof pick.list === "string" && /^[\w-]{2,80}$/.test(pick.list) ? pick.list : "";

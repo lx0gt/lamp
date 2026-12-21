@@ -1,9 +1,9 @@
 {
-  "update": 51,
+  "update": 52,
   "notes": [
+    "Fixed: one press on the lamp opens lamp settings.",
     "The from YouTube Music line is gone, and the highlighter lyric style is readable.",
     "Search puts the real song first, before live uploads and slowed versions.",
-    "A lights timing slider, two new island looks, and a song-name animation.",
-    "Covers hold steady under the mouse; quiet mode has its own settings."
+    "A lights timing slider, two new island looks, and a song-name animation."
   ]
 }

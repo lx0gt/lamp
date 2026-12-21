@@ -1,10 +1,3 @@
-    if (s.kind === "list") hh.append(tt, sp); else hh.append(tt, sp, lf, rt);
-    s.items.slice(0, 24).forEach(x => {
-      if (!x || typeof x.title !== "string" || !x.title) return;
-      const id = typeof x.id === "string" && /^[\w-]{6,20}$/.test(x.id) ? x.id : "", br = typeof x.browse === "string" && /^[\w-]{2,80}$/.test(x.browse) ? x.browse : "";
-      const pl = typeof x.list === "string" && /^[\w-]{2,80}$/.test(x.list) ? x.list : (list0 || "");
-      if (!id && !br) return;
-      const c = document.createElement("button"); c.className = "hcard" + (id ? "" : " list");
       const im = document.createElement("div"); im.className = "im"; const u = ytmUrl(x.thumb); if (u) im.style.backgroundImage = `url("${u}")`;
       const tb = document.createElement("b"); tb.textContent = x.title.slice(0, 120); const ts = document.createElement("span"); ts.textContent = String(x.sub || "").slice(0, 120);
       c.append(im, tb, ts); c.title = tb.textContent;
@@ -287,3 +280,11 @@ function mvPlace(){
   else if (m === "stage" || m === "tv"){ const f = document.querySelector(".flowWrap"); if (f){ const b = f.getBoundingClientRect(), w = Math.min(b.width - 24, (b.height - 150)*mvA), h = w*(1/mvA); r = [b.left + (b.width - w)/2, b.top + Math.max(8, (b.height - 150 - h)/2), w, h]; } }
   else if (m === "cinema"){ const f = document.querySelector(".stage"); if (f){ const b = f.getBoundingClientRect(), pl = parseFloat(getComputedStyle(f).paddingLeft) || 0, pt = parseFloat(getComputedStyle(f).paddingTop) || 0, aw = b.width - pl, ah = b.height - pt, w = Math.min(aw, ah*mvA), h = w*(1/mvA); r = [b.left + pl + (aw - w)/2, b.top + pt + (ah - h)/2, w, h]; } }
   else if (m === "corner"){ const w = Math.min(380, innerWidth*.3), h = w*(1/mvA); r = [innerWidth - w - 22, innerHeight - h - 132, w, h]; }
+  if (r && r[2] > 80){ L.style.left = r[0] + "px"; L.style.top = r[1] + "px"; L.style.width = r[2] + "px"; L.style.height = r[3] + "px"; }
+  else { L.style.left = L.style.top = "0px"; L.style.width = "100vw"; L.style.height = "100vh"; }
+}
+function mvSync(){
+  const t = cur(), m = mvMode(), btn = $("mvBtn"), root = document.documentElement;
+  root.dataset.mv = m;
+  const want = NATIVE && t && t.kind === "link" && m !== "off" && mvId && !mvBad[mvId] && mvDone !== mvId ? mvId : "";
+  if (btn){ btn.hidden = !(t && t.kind === "link"); btn.classList.toggle("on", m !== "off" && !!want); btn.classList.toggle("none", !mvId || !!mvBad[mvId]); btn.title = !mvId ? "This song has no video" : mvBad[mvId] ? "This video can't be shown outside YouTube" : m === "off" ? "Show the music video" : "Hide the music video"; }

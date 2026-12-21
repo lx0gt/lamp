@@ -1,12 +1,3 @@
-    const pl = typeof pick.list === "string" && /^[\w-]{2,80}$/.test(pick.list) ? pick.list : "";
-    sp.onclick = () => { toast("starting " + b.textContent.slice(0, 60) + "\u2026"); ytmCtx = null; ytmCtxDraw(); ytmSend("playId", null, pick.id + "|" + pl).catch(() => {}); setHome(false); };
-    desk.appendChild(sp);
-  }
-  body.appendChild(desk);
-}
-function homeSecs(d, list0){
-  const body = $("homeBody");
-  const secs = Array.isArray(d.shelves) ? d.shelves.filter(s => s && Array.isArray(s.items) && s.items.length).slice(0, 14) : [];
   if (d.error || !secs.length){ const m = document.createElement("div"); m.className = "msg"; m.textContent = d.error ? "couldn't open this: " + String(d.error).slice(0, 140) : "nothing here right now."; body.appendChild(m); return; }
   const chev = p => '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round"><path d="' + p + '"/></svg>';
   let lay = homeLay;
@@ -48,6 +39,16 @@ if (NATIVE){
   v.innerHTML = '<div id="homeHead"><button id="homeBack" hidden title="Back to home"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg></button><h2 id="homeTitle">home</h2><div class="sp"></div><button id="homeClose" title="Close home (Esc)"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div><div id="homeChips"></div><div id="homeBody"></div>';
   document.body.appendChild(v);
   $("homeClose").onclick = () => setHome(false);
+  // the mouse wheel over a row of covers moves along that row; at either end of the row it goes back to moving the page
+  $("homeBody").addEventListener("wheel", e => {
+    if (e.ctrlKey || e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+    const row = e.target && e.target.closest ? e.target.closest(".hrow") : null; if (!row) return;
+    const max = row.scrollWidth - row.clientWidth; if (max < 8) return;
+    const now = performance.now(), from = row._wt != null && now - (row._wa || 0) < 450 ? row._wt : row.scrollLeft;
+    const d = (e.deltaMode === 1 ? e.deltaY*40 : e.deltaY)*1.7, to = Math.max(0, Math.min(max, from + d));
+    if (Math.abs(to - from) < 1) return;   // already at this end: let the page scroll
+    e.preventDefault(); row._wt = to; row._wa = now; row.scrollTo({ left: to, behavior: "smooth" });
+  }, { passive: false });
   // refresh: ask YouTube Music again and deal the picks out in a new order
   const hr = document.createElement("button"); hr.id = "homeFresh"; hr.title = "Refresh: different picks, in a new order (R)";
   hr.innerHTML = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.600-5.900M20 4v5h-5"/></svg>';
@@ -284,4 +285,3 @@ function mvPlace(){
   if (m === "strip"){ const f = document.querySelector(".stage"); if (f){ const b = f.getBoundingClientRect(); r = [0, b.top + b.height*.12, innerWidth, b.height*.7]; } }
   else if (m === "split"){ const f = document.querySelector(".flowWrap"); if (f){ const b = f.getBoundingClientRect(); r = [b.left, b.top, b.width, b.height]; } }
   else if (m === "porthole"){ const f = document.querySelector(".flow"); if (f){ const b = f.getBoundingClientRect(), z = Math.min(b.width - 30, b.height + 60); r = [b.left + (b.width - z)/2, b.top + (b.height - z)/2, z, z]; } }
-  else if (m === "stage" || m === "tv"){ const f = document.querySelector(".flowWrap"); if (f){ const b = f.getBoundingClientRect(), w = Math.min(b.width - 24, (b.height - 150)*mvA), h = w*(1/mvA); r = [b.left + (b.width - w)/2, b.top + Math.max(8, (b.height - 150 - h)/2), w, h]; } }

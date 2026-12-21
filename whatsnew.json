@@ -1,9 +1,9 @@
 {
-  "update": 17,
+  "update": 18,
   "notes": [
+    "No more Leave or stay question when you pick a song.",
     "The island's words use the lyric style you picked.",
     "The view switch is labelled: both, lyrics, cover.",
-    "Vinyl shows the songs before and after as smaller records.",
-    "Discord: show your song on your profile, with an off switch."
+    "Vinyl shows the songs before and after; Discord status."
   ]
 }

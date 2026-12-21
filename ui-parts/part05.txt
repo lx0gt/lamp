@@ -1,4 +1,3 @@
-    for (let i = 0; i < a.length && i < 512; i++) ytmFreq[i] = a[i];
     ytmLevelsAt = Date.now(); ytmLevelsN++;
   });
   NATIVE.event.listen("ytm-state", e => { try { ytmState(e.payload || {}); } catch(err){ console.error(err); } });
@@ -114,8 +113,9 @@ function setBg(id){ S.bg = id; save(); applyBg(); const b = BG_STYLES.find(x => 
 })();
 
 /* ---------- updates: lamp checks its own GitHub page, offers the new version, and says what changed ---------- */
-const LAMP_UPDATE = 17;
+const LAMP_UPDATE = 18;
 const LAMP_NEW = [
+  "Fixed: no more \u201cLeave or stay?\u201d question when you pick a song. It just plays.",
   "The island's words now use the lyric style you picked in the big window: same typeface, weight, slant and spacing. Change the style there and the island follows.",
   "The view switch in the top bar now says what each view is: both, lyrics, cover. The old small-player view is gone, because the island does that job.",
   "Vinyl now shows the songs before and after as smaller records beside the one that is spinning. Click one to jump to it.",

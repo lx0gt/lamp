@@ -1,6 +1,3 @@
-    const txt = "lamp update " + LAMP_UPDATE + " | last word from YouTube Music: " + age + " | signed in: " + ytmSigned + " | song: " + (linkData ? "yes" : "no") + " playing: " + linkLive + " pos: " + Math.round(linkData ? linkData.pos : 0)
-      + " | queue: " + ytmKeys.length + " at " + ytmSel + " | sound engine: " + g.ctx + " taps: " + g.taps + " noTap: " + g.noTap + " | video paused: " + g.paused + " muted: " + g.muted + " vol: " + g.vol + " player vol: " + g.pvol + " ready: " + g.rs
-      + " | blocked: " + g.blocked + " | window: " + g.vis + " | page: " + g.path + " | last error: " + (g.err || "-") + " | rebuilds: " + ytmRebuilds + " | levels: " + (ytmLevelsAt ? Math.round((Date.now() - ytmLevelsAt)/100)/10 + "s ago, " + ytmLevelsN + " in all" : "never") + " | background: " + bgMode();
     el.textContent = txt; el.hidden = false;
     if (navigator.clipboard) navigator.clipboard.writeText(txt).then(() => toast("status copied. paste it into the chat."), () => {});
   };
@@ -124,8 +121,9 @@ function setBg(id){ S.bg = id; save(); applyBg(); const b = BG_STYLES.find(x => 
 })();
 
 /* ---------- updates: lamp checks its own GitHub page, offers the new version, and says what changed ---------- */
-const LAMP_UPDATE = 9;
+const LAMP_UPDATE = 10;
 const LAMP_NEW = [
+  "Everything in lamp is now written in lamp's own handwriting, like the \u201cby midnite\u201d next to the logo. Your lyric fonts stay as you picked them.",
   "The island has options now: press the small gear on it. Six looks (glow, mono, cover, glass, neon, paper), three sizes, with or without the words, with or without shuffle and repeat, and a volume slider.",
   "Stay on top is a choice: turn it off and the island behaves like a normal window that other windows can cover.",
   "Moved the island? An arrow appears on it. Press it (or \u201cback to its place\u201d in the options) and it returns to the top of the screen.",
@@ -200,6 +198,34 @@ const ISL_SIZES = { s:.74, m:1, l:1.22 };
 const LAMP_SVG = '<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 9Q32 7 42 9L53 33Q32 37 11 33Z"/><path d="M32 36V52"/><path d="M20 56Q32 50 44 56Q32 59 20 56Z"/><path d="M21 27L26 17L30 25L35 16L38 25Q42 23 45 19" stroke-width="3.400"/></svg>';
 function islCfg(){ const c = S.isl && typeof S.isl === "object" ? S.isl : {}; return { style: ISL_STYLES.some(s => s[0] === c.style) ? c.style : "glow", size: ISL_SIZES[c.size] ? c.size : "m", words: c.words !== false, top: c.top !== false, extra: c.extra !== false }; }
 function islDims(){ const c = islCfg(), z = ISL_SIZES[c.size]; return { z, w: Math.round((c.words ? 820 : 452)*z), h: Math.round(196*z) }; }
+const HAND_CSS = `
+/* everything written in lamp's own hand, like the "by midnite" on the top bar. The lyric fonts stay as you picked them. */
+html.native{--f-ui:var(--f-hand);--f-body:var(--f-hand)}
+html.native body{font-family:var(--f-hand);font-size:16.500px;letter-spacing:.01em}
+html.native button,html.native input,html.native select,html.native textarea{font-family:var(--f-hand)}
+html.native .meta h1,html.native .panel h2,html.native .sheet h2,html.native .drop b,html.native #newsCard h2{font-family:var(--f-hand);font-weight:400;letter-spacing:0}
+html.native .meta h1{font-size:clamp(28px,3vw,40px);line-height:1.02}
+html.native .panel h2,html.native .sheet h2{font-size:25px}
+html.native .tbtn{font-size:16.500px;font-weight:400}
+html.native .pbtn{font-size:16px;font-weight:400}
+html.native .lab{font-family:var(--f-hand);font-size:16.500px;font-weight:400;letter-spacing:0;text-transform:none}
+html.native .qi b,html.native .rp b{font-size:16px;font-weight:400}
+html.native .qi span,html.native .rp span{font-size:14px}
+html.native .hint{font-size:14.500px}
+html.native .tile .cap b{font-family:var(--f-hand);font-size:18px;font-weight:400}
+html.native .tile .cap span{font-size:13px}
+html.native .meta p,html.native #mArtist{font-size:17px}
+html.native .np b,html.native #npTitle{font-size:16.500px;font-weight:400}
+html.native #toast{font-family:var(--f-hand);font-size:16px}
+html.native #newsCard ul{font-size:16.500px!important}
+html.native #isl{font-family:var(--f-hand)}
+html.native #islT{font-size:21px;font-weight:400} html.native #islA{font-size:15.500px} html.native #islBar{font-size:13px}
+html.native #islR p{font-size:15.500px} html.native #islR p.on{font-size:19px;font-weight:400}
+html.native #islSet .k{font-family:var(--f-hand);font-size:14px;text-transform:none;letter-spacing:0;font-weight:400;width:52px}
+html.native #islSet .c{font-size:14.500px}
+html.native #islLogo{font:400 15px/1 var(--f-hand);letter-spacing:0}
+html.native #ytmStat{font-family:ui-monospace,Consolas,monospace}
+`;
 const ISL_CSS = `
 html.native body{transition:opacity .24s ease,transform .34s cubic-bezier(.2,1,.3,1)}
 html.morph body{opacity:0!important;transform:scale(.965)}
@@ -208,9 +234,3 @@ html.island body{position:fixed;inset:0;width:100%;height:100%}
 html.island .app,html.island #wall,html.island #bgx,html.island #shade,html.island #edge,html.island #glow,html.island .panel,html.island #splash,html.island #toast{display:none!important}
 #isl{position:fixed;inset:0;z-index:300;display:none;zoom:var(--z,1);padding:9px;--b:0;cursor:grab;user-select:none;-webkit-user-select:none;
   --ink:#f4f1ea;--bg:rgba(7,7,11,.95);--line:rgba(255,255,255,.08);color:var(--ink)}
-html.island #isl{display:block}
-#islBox{position:relative;height:100%;border-radius:30px;background:var(--bg);overflow:hidden;display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);
-  box-shadow:0 0 0 1px var(--line),0 0 calc(10px + var(--b)*10px) -2px var(--accent,#ff5fb8);animation:islIn .6s cubic-bezier(.2,1.25,.3,1) both}
-#isl.nowords #islBox{grid-template-columns:minmax(0,1fr)} #isl.nowords #islR{display:none}
-@keyframes islIn{from{opacity:0;transform:scale(.9) translateY(-10px)}}
-#islBox::before{content:"";position:absolute;inset:-40%;background:radial-gradient(40% 50% at 18% 40%,var(--accent,#ff5fb8),transparent 70%),radial-gradient(40% 50% at 82% 60%,var(--accent2,#5ee7ff),transparent 70%);filter:blur(46px);opacity:calc(.2 + var(--b)*.16);animation:bgSpin 40s linear infinite;pointer-events:none}

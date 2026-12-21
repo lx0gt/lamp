@@ -25,7 +25,7 @@ impl MediaKeys {
             #[cfg(windows)]
             let hwnd = {
                 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-                match window.window_handle().ok()?.as_raw() {
+                match HasWindowHandle::window_handle(window).ok()?.as_raw() {
                     RawWindowHandle::Win32(h) => Some(h.hwnd.get() as *mut std::ffi::c_void),
                     _ => None,
                 }

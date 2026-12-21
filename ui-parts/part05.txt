@@ -2,7 +2,7 @@
   yb.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M10 8.500v7l6-3.500z" fill="currentColor"/></svg><span class="t">library</span>';
   $("queueBtn").before(yb);
   const yp = document.createElement("aside"); yp.className = "panel left"; yp.id = "ytmPanel"; yp.hidden = true; yp.setAttribute("aria-label", "Your YouTube Music");
-  yp.innerHTML = '<h2>your YouTube Music</h2><input class="qsearch" id="ytmSearch" type="search" placeholder="search songs, artists, albums" aria-label="Search YouTube Music"><div class="btnrow"><button class="pbtn" id="ytmLiked">liked songs</button><button class="pbtn" id="ytmLists">playlists</button><button class="pbtn" id="ytmAlbums" title="The albums you saved">albums</button><button class="pbtn" id="ytmRecent" title="The songs lamp played lately">recent</button><button class="pbtn" id="ytmHome">for you</button><button class="pbtn" id="ytmSite" title="Open the full YouTube Music page, for anything lamp does not show yet">full site</button></div><div id="ytmMoods" hidden></div><div class="row" style="gap:8px;min-height:30px"><button class="pbtn" id="ytmBack" hidden title="Back to the list before">\u2039 back</button><b id="ytmCrumb" style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px"></b><button class="pbtn" id="ytmAll" hidden title="Play this whole list from the top">play all</button></div><p class="hint" id="ytmMsg">search above, or open your liked songs or playlists.</p><ul class="qlist" id="ytmRes"></ul><div class="btnrow"><button class="pbtn" id="ytmFix" title="Restart the hidden YouTube Music page if it gets stuck">restart YouTube Music</button><button class="pbtn" id="ytmStatBtn" title="Shows what lamp knows about YouTube Music right now, to send when something is wrong">status</button><button class="pbtn" id="ytmNewsBtn" title="What changed in this version">what\u2019s new</button></div><p class="hint" id="ytmStat" hidden></p><p class="hint" style="opacity:.55">lamp update 32 \u00b7 press / to search</p>';
+  yp.innerHTML = '<h2>your YouTube Music</h2><input class="qsearch" id="ytmSearch" type="search" placeholder="search songs, artists, albums" aria-label="Search YouTube Music"><div class="btnrow"><button class="pbtn" id="ytmLiked">liked songs</button><button class="pbtn" id="ytmLists">playlists</button><button class="pbtn" id="ytmAlbums" title="The albums you saved">albums</button><button class="pbtn" id="ytmRecent" title="The songs lamp played lately">recent</button><button class="pbtn" id="ytmHome">for you</button><button class="pbtn" id="ytmSite" title="Open the full YouTube Music page, for anything lamp does not show yet">full site</button></div><div id="ytmMoods" hidden></div><div class="row" style="gap:8px;min-height:30px"><button class="pbtn" id="ytmBack" hidden title="Back to the list before">\u2039 back</button><b id="ytmCrumb" style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px"></b><button class="pbtn" id="ytmAll" hidden title="Play this whole list from the top">play all</button></div><p class="hint" id="ytmMsg">search above, or open your liked songs or playlists.</p><ul class="qlist" id="ytmRes"></ul><div class="btnrow"><button class="pbtn" id="ytmFix" title="Restart the hidden YouTube Music page if it gets stuck">restart YouTube Music</button><button class="pbtn" id="ytmStatBtn" title="Shows what lamp knows about YouTube Music right now, to send when something is wrong">status</button><button class="pbtn" id="ytmNewsBtn" title="What changed in this version">what\u2019s new</button></div><p class="hint" id="ytmStat" hidden></p><p class="hint" style="opacity:.55">lamp update 33 \u00b7 press / to search</p>';
   document.body.appendChild(yp);
   PANELS.push(["ytmPanel", "ytmBtn"]);
   yb.onclick = () => {
@@ -113,6 +113,69 @@
   }, 1500);
 }
 
+/* ---------- more of everything to choose from: six new cover styles, six new lyric styles ---------- */
+const X_COVERS = {
+  ferris:  { note: "a wheel turning toward you", hide: ad => ad > 2, x: (d, i, w, ad) => `translateY(${d*w*.6}px) translateZ(${-ad*w*.42}px) rotateX(${-d*34}deg)` },
+  domino:  { note: "standing in a line", hide: ad => ad > 4, x: (d, i, w, ad) => d === 0 ? `translateZ(${w*.12}px)` : `translateX(${Math.sign(d)*(w*.5 + (ad - 1)*w*.2)}px) translateZ(${-ad*w*.16}px) rotateY(${-Math.sign(d)*64}deg)` },
+  wave:    { note: "riding a wave", hide: ad => ad > 3, x: (d, i, w, ad) => `translateX(${d*w*.7}px) translateY(${Math.sin(d*1.15)*w*.2}px) rotate(${d*7}deg) scale(${Math.max(.5, 1 - ad*.1)})` },
+  tunnel:  { note: "falling into the next one", hide: (ad, d) => d < 0 || ad > 5, x: (d, i, w, ad) => `translate(${d*w*.2}px,${-d*w*.17}px) translateZ(${-ad*w*.45}px) rotate(${d*5}deg)` },
+  cascade: { note: "tumbling down the page", hide: ad => ad > 3, x: (d, i, w, ad) => `translate(${d*w*.44}px,${d*w*.17}px) rotate(${d*-7}deg) rotateY(${d === 0 ? 0 : -18}deg) scale(${Math.max(.55, 1 - ad*.09)})` },
+  halo:    { note: "in a ring around the song", hide: ad => ad > 4, x: (d, i, w, ad) => { if (d === 0) return "scale(.86)"; const a = (d > 0 ? -90 + (d - .5)*36 : -90 + (d + .5)*36)*Math.PI/180; return `translate(${Math.cos(a)*w*1.02}px,${Math.sin(a)*w*.94 + w*.34}px) scale(.3)`; } }
+};
+const X_STYLES = [
+  {id:"chrome",  name:"chrome",  note:"polished metal", font:"Audiowide"},
+  {id:"marker",  name:"marker",  note:"a highlighter on the line", font:"Permanent+Marker"},
+  {id:"pixel",   name:"pixel",   note:"an old arcade screen", font:"Press+Start+2P"},
+  {id:"royal",   name:"royal",   note:"gold on velvet", font:"Cinzel+Decorative:wght@700"},
+  {id:"sticker", name:"sticker", note:"peeled and stuck on", font:"Bagel+Fat+One"},
+  {id:"script",  name:"script",  note:"written by hand", font:"Caveat:wght@700"}
+];
+const X_CSS = `
+.flow[data-cover=halo] .cv:not(.on){border-radius:50%;box-shadow:0 10px 26px -10px rgba(0,0,0,.8),0 0 0 2px rgba(255,255,255,.14)}
+.flow[data-cover=halo] .cv{-webkit-box-reflect:unset}
+.flow[data-cover=ferris] .cv,.flow[data-cover=tunnel] .cv,.flow[data-cover=cascade] .cv{-webkit-box-reflect:unset}
+.flow[data-cover=tunnel] .cv:not(.on){box-shadow:0 0 0 1px rgba(255,255,255,.14),0 0 40px -6px var(--accent)}
+.st-chrome .ln{font-family:"Audiowide",var(--f-display);font-size:calc(var(--lsz)*.86px);letter-spacing:.03em;color:rgba(255,255,255,.18)}
+.st-chrome .ln.past{color:rgba(255,255,255,.1)}
+.st-chrome .ln.on{background:linear-gradient(180deg,#fff 0,#d8dde6 38%,#7d8796 52%,#f4f6fa 60%,color-mix(in srgb,var(--accent) 55%,#fff) 100%);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 2px 0 rgba(0,0,0,.55)) drop-shadow(0 0 16px color-mix(in srgb,var(--accent) 50%,transparent))}
+.st-marker .ln{font-family:"Permanent Marker",var(--f-hand);font-size:calc(var(--lsz)*.95px);color:rgba(255,255,255,.22);transform:rotate(-.6deg)}
+.st-marker .ln.past{color:rgba(255,255,255,.12)}
+.st-marker .ln.on{color:#0c0c10;transform:rotate(-1.4deg) scale(1.03);background:linear-gradient(100deg,transparent .4em,var(--accent) .4em,color-mix(in srgb,var(--accent) 80%,#fff) calc(100% - .5em),transparent calc(100% - .5em)) 0 55%/100% 78% no-repeat;-webkit-box-decoration-break:clone;box-decoration-break:clone;padding:.05em .55em}
+.st-pixel .ln{font-family:"Press Start 2P",monospace;font-size:calc(var(--lsz)*.5px);line-height:1.9;color:rgba(255,255,255,.2);image-rendering:pixelated}
+.st-pixel .ln.past{color:rgba(255,255,255,.1)}
+.st-pixel .ln.on{color:var(--accent);text-shadow:.12em .12em 0 #000,.24em .24em 0 color-mix(in srgb,var(--accent3) 70%,#000);animation:blink 1.6s steps(2) infinite reverse}
+.st-royal .ln{font-family:"Cinzel Decorative",serif;font-weight:700;font-size:calc(var(--lsz)*.82px);letter-spacing:.04em;color:rgba(255,255,255,.16)}
+.st-royal .ln.past{color:rgba(255,255,255,.09)}
+.st-royal .ln.on{background:linear-gradient(100deg,#8a6a1f,#f6e27a 28%,#fffbe0 45%,#d4a63a 62%,#8a6a1f);background-size:220% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:royalShine 3.600s linear infinite;filter:drop-shadow(0 0 14px rgba(246,214,110,.35))}
+@keyframes royalShine{to{background-position:-220% 0}}
+.st-sticker .ln{font-family:"Bagel Fat One",var(--f-display);font-size:calc(var(--lsz)*1.02px);color:rgba(255,255,255,.2)}
+.st-sticker .ln.past{color:rgba(255,255,255,.1)}
+.st-sticker .ln.on{color:var(--accent);-webkit-text-stroke:.14em #fff;paint-order:stroke fill;transform:rotate(-2.200deg) scale(1.05);filter:drop-shadow(0 .16em 0 rgba(0,0,0,.5)) drop-shadow(0 .5em .7em rgba(0,0,0,.4))}
+.st-script .ln{font-family:"Caveat",var(--f-hand);font-weight:700;font-size:calc(var(--lsz)*1.22px);line-height:1.05;color:rgba(255,255,255,.2)}
+.st-script .ln.past{color:rgba(255,255,255,.1);filter:blur(.6px)}
+.st-script .ln.on{color:var(--fg);transform:rotate(-1.200deg) translateX(.2em);text-shadow:0 0 22px color-mix(in srgb,var(--accent) 70%,transparent)}
+`;
+(function addMore(){
+  const st = document.createElement("style"); st.textContent = X_CSS; document.head.appendChild(st);
+  const lk = document.createElement("link"); lk.rel = "stylesheet"; lk.href = "https://fonts.googleapis.com/css2?" + X_STYLES.map(s => "family=" + s.font).join("&") + "&display=swap"; document.head.appendChild(lk);
+  X_STYLES.forEach(s => { if (!STYLES.some(x => x.id === s.id)) STYLES.push({ id: s.id, name: s.name, note: s.note }); });
+  // the new cover styles join the old ones: same list, same tiles, same hover and click
+  Object.keys(X_COVERS).forEach(id => { if (!COVER_STYLES.some(c => c.id === id)) COVER_STYLES.push({ id, note: X_COVERS[id].note }); });
+  const cx0 = coverXform, ch0 = coverHidden;
+  coverXform = function(m, d, i, w){ const x = X_COVERS[m]; return x ? x.x(d, i, w, Math.abs(d)) + " translate(-50%,-50%)" : cx0(m, d, i, w); };
+  coverHidden = function(m, d){ const x = X_COVERS[m]; return x ? x.hide(Math.abs(d), d) : ch0(m, d); };
+  try { buildCoverTiles(); } catch(e){}
+  // picking a lyric style used to un-tick the cover, background and video choices on screen: keep each group's own tick
+  const ss0 = setStyle;
+  setStyle = function(id){
+    ss0(id);
+    document.querySelectorAll("#tiles .tile").forEach(b => b.setAttribute("aria-pressed", b.dataset.style === id));
+    const cm = coverMode(); document.querySelectorAll("#coverTiles .tile").forEach(b => b.setAttribute("aria-pressed", b.dataset.cover === cm));
+    try { applyBg(); } catch(e){}
+    const mm = typeof mvMode === "function" ? mvMode() : ""; document.querySelectorAll("#mvTiles .tile").forEach(b => b.setAttribute("aria-pressed", b.dataset.mv === mm));
+  };
+})();
+
 /* ---------- backgrounds: nineteen rooms for the music, picked like the cover styles ----------
    Each one is plain CSS painted from the cover (--cv) and its three colours, so it changes with every song.
    A few of them breathe with the beat through --b. */
@@ -164,51 +227,3 @@ html[data-bg]:not([data-bg=blur]) #wall{opacity:0!important}
 .bgx[data-bg=rings]::after{background:radial-gradient(34% 34% at 50% 46%,color-mix(in srgb,var(--A) 26%,transparent),transparent 70%)}
 .bgx[data-bg=dusk]::before{background:linear-gradient(180deg,color-mix(in srgb,var(--A) 52%,#000) 0,color-mix(in srgb,var(--C) 34%,#000) 55%,#050508)}
 .bgx[data-bg=halo]::before{inset:-10%;background:radial-gradient(circle at 50% 44%,transparent 0 17%,color-mix(in srgb,var(--A) 70%,transparent) 22%,color-mix(in srgb,var(--B) 40%,transparent) 30%,transparent 44%);filter:blur(calc(var(--bl)*.42));opacity:calc(.5 + var(--b,0)*.45)}
-.bgx[data-bg=glass]::before{inset:-20%;background:var(--cv) center/cover;filter:blur(var(--bl)) saturate(2.1) brightness(1.2);opacity:.9}
-.bgx[data-bg=glass]::after{background:linear-gradient(160deg,rgba(255,255,255,.1),rgba(255,255,255,0) 40%,rgba(0,0,0,.25))}
-.bgx[data-bg=dots]::before{inset:-20%;background:var(--cv) center/cover;filter:blur(calc(var(--bl)*.5)) saturate(1.8) brightness(.8)}
-.bgx[data-bg=dots]::after{background:radial-gradient(circle,transparent 1.3px,rgba(4,4,8,.86) 1.9px) 0 0/7px 7px}
-.bgx[data-bg=scan]::before{inset:-20%;background:var(--cv) center/cover;filter:blur(calc(var(--bl)*.6)) saturate(1.6) brightness(.6)}
-.bgx[data-bg=scan]::after{background:repeating-linear-gradient(0deg,rgba(0,0,0,.42) 0 2px,transparent 2px 4px);animation:bgTwinkle 7s ease-in-out infinite}
-.bgx[data-bg=noir]::before{inset:-20%;background:var(--cv) center/cover;filter:blur(calc(var(--bl)*.5)) grayscale(1) contrast(1.25) brightness(.62)}
-.bgx[data-bg=noir]::after{background:radial-gradient(70% 70% at 50% 45%,transparent,rgba(0,0,0,.78))}
-`;
-function bgMode(){ return BG_STYLES.some(b => b.id === S.bg) ? S.bg : "blur"; }
-function applyBg(){
-  const m = bgMode(); document.documentElement.dataset.bg = m; const el = $("bgx"); if (el) el.dataset.bg = m;
-  document.querySelectorAll("#bgTiles .tile").forEach(b => b.setAttribute("aria-pressed", b.dataset.bg === m));
-}
-function setBg(id){ S.bg = id; save(); applyBg(); const b = BG_STYLES.find(x => x.id === bgMode()); toast("background: " + b.id + ". " + b.note + "."); }
-(function initBg(){
-  const st = document.createElement("style"); st.textContent = BG_CSS; document.head.appendChild(st);
-  const el = document.createElement("div"); el.id = "bgx"; el.className = "bgx"; el.setAttribute("aria-hidden", "true"); $("wall").after(el);
-  const grp = document.createElement("div"); grp.className = "grp";
-  const lab = document.createElement("div"); lab.className = "lab"; lab.textContent = "the background";
-  const box = document.createElement("div"); box.className = "tiles"; box.id = "bgTiles"; grp.append(lab, box);
-  const cg = $("coverTiles").closest(".grp"); if (cg) cg.after(grp); else $("stylePanel").appendChild(grp);
-  BG_STYLES.forEach(b => {
-    const t = document.createElement("button"); t.className = "tile"; t.dataset.bg = b.id;
-    const pv = document.createElement("div"); pv.className = "bgx"; pv.dataset.bg = b.id;
-    const cap = document.createElement("div"); cap.className = "cap";
-    const nb = document.createElement("b"); nb.textContent = b.id; const ns = document.createElement("span"); ns.textContent = b.note; cap.append(nb, ns);
-    t.append(pv, cap); t.onclick = () => setBg(b.id); box.appendChild(t);
-  });
-  applyBg();
-  // keep the cover and the beat flowing into the background
-  let lastCv = null, lastB = -1;
-  (function tick(){
-    requestAnimationFrame(tick);
-    const t = cur(); if (t && t.cover !== lastCv){ lastCv = t.cover; document.documentElement.style.setProperty("--cv", `url("${t.cover}")`); }
-    const m = el.dataset.bg;
-    if (m === "spot" || m === "grid" || m === "waves" || m === "rings" || m === "halo"){ const b = Math.round(pulse*40)/40; if (b !== lastB){ lastB = b; el.style.setProperty("--b", b); } }
-  })();
-})();
-
-/* ---------- updates: lamp checks its own GitHub page, offers the new version, and says what changed ---------- */
-const LAMP_UPDATE = 32;
-const LAMP_NEW = [
-  "Music videos: when a song has a video, lamp can show it, silent and in step with the music. Press the small camera button in the player bar, and pick how it sits in the styles panel under \u201cthe music video\u201d: behind everything, where the covers are, big across the middle, or a small screen in the corner. Songs without a video look the way they always do.",
-  "Listening stats: minutes listened, your top artist and your top song for this week, your most played songs, and the weeks before. Open it from the stats button in the library or on the home page. lamp counts this on your PC only, starting now.",
-  "Click the artist's name and lamp opens their page: their picture, a few words about them, shuffle and mix buttons, their top songs, albums and more. Click the song's name and lamp finds songs that go well with it.",
-  "Smoother all round: things that close now fade and settle instead of vanishing (this card, home, the island's options), lists arrive row by row, and buttons and rows respond when you point at them. Opening \u201cwhat\u2019s new\u201d no longer closes the library behind it.",
-  "Home: a new home button opens YouTube Music's front page inside lamp. The mood buttons run along the top (Podcasts, Energize, Workout, Relax and the rest) and under them are rows of covers to play, each with its own heading, just like on YouTube Music. Press a mood and the whole page changes to match. lamp now opens here.",

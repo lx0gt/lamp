@@ -11,5 +11,18 @@ path = "src/main.rs"
 
 [dependencies]
 lamp-core.workspace = true
+lamp-ytm.workspace = true
+lamp-webplay.workspace = true
+anyhow.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
 gpui = "0.3"
 gpui_platform = "0.3"
+async-channel = "2"
+ureq = "3"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+souvlaki = "0.8"
+raw-window-handle = "0.6"

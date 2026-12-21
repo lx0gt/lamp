@@ -47,11 +47,32 @@ pub struct Options {
 }
 
 impl YtmWebPlayer {
-    /// Build the player inside `window`, which should be hidden (or shown, to sign in to YouTube Music).
+    /// Build the player as a whole window of its own (test tools): hide the window, or show it to sign in.
     pub fn new<W: HasWindowHandle>(
         window: &W,
         opts: Options,
         on_event: impl Fn(Event) + 'static,
+    ) -> anyhow::Result<(Self, wry::WebContext)> {
+        Self::build(window, opts, on_event, false)
+    }
+
+    /// Build the player as a hidden child of an app window (lamp's GPUI window). It plays while hidden;
+    /// [`show_at`](Self::show_at) puts it on screen over part of the window, to sign in.
+    pub fn new_child<W: HasWindowHandle>(
+        window: &W,
+        opts: Options,
+        on_event: impl Fn(Event) + 'static,
+    ) -> anyhow::Result<(Self, wry::WebContext)> {
+        let (me, ctx) = Self::build(window, opts, on_event, true)?;
+        me.hide()?;
+        Ok((me, ctx))
+    }
+
+    fn build<W: HasWindowHandle>(
+        window: &W,
+        opts: Options,
+        on_event: impl Fn(Event) + 'static,
+        child: bool,
     ) -> anyhow::Result<(Self, wry::WebContext)> {
         let _ = std::fs::create_dir_all(&opts.data_dir);
         let mut context = wry::WebContext::new(Some(opts.data_dir));
@@ -72,7 +93,11 @@ impl YtmWebPlayer {
                 "--autoplay-policy=no-user-gesture-required --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection",
             )
         };
-        let webview = builder.build(window)?;
+        let builder = builder.with_bounds(wry::Rect {
+            position: wry::dpi::LogicalPosition::new(0.0, 0.0).into(),
+            size: wry::dpi::LogicalSize::new(1.0, 1.0).into(),
+        });
+        let webview = if child { builder.build_as_child(window)? } else { builder.build(window)? };
         Ok((Self { webview }, context))
     }
 
@@ -80,6 +105,28 @@ impl YtmWebPlayer {
     pub fn load(&self, video_id: &str) -> anyhow::Result<()> {
         let id: String = video_id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').collect();
         self.webview.load_url(&format!("https://music.youtube.com/watch?v={id}"))?;
+        Ok(())
+    }
+
+    /// Hide the page (it keeps playing).
+    pub fn hide(&self) -> anyhow::Result<()> {
+        self.webview.set_visible(false)?;
+        Ok(())
+    }
+
+    /// Show the page over this part of the parent window (logical pixels), e.g. to sign in to YouTube Music.
+    pub fn show_at(&self, x: f64, y: f64, w: f64, h: f64) -> anyhow::Result<()> {
+        self.webview.set_bounds(wry::Rect {
+            position: wry::dpi::LogicalPosition::new(x, y).into(),
+            size: wry::dpi::LogicalSize::new(w, h).into(),
+        })?;
+        self.webview.set_visible(true)?;
+        Ok(())
+    }
+
+    /// Open YouTube Music's sign-in page (show the player first).
+    pub fn open_sign_in(&self) -> anyhow::Result<()> {
+        self.webview.load_url("https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fmusic.youtube.com%2F")?;
         Ok(())
     }
 
@@ -102,3 +149,6 @@ impl YtmWebPlayer {
         Ok(())
     }
 }
+
+/// Keeps the page's browser profile alive for as long as the player lives. Hold it next to the player.
+pub struct WebContextHolder(pub wry::WebContext);

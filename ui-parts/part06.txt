@@ -1,3 +1,34 @@
+  "Albums: a new albums button in the library shows the albums you saved. Play a song from an album or a playlist and a line above the covers says where you are (\u201cin the album \u2026\u201d). Point at that line and every song in it drops down, ready to click.",
+  "lamp fits its window now. Open the library or the queue and the covers and words move aside instead of hiding behind it. In a tall window the covers sit on top with the words underneath, and the top bar drops its labels before it runs out of room.",
+  "Moods in the library: the same buttons YouTube Music has on its home page, like Podcasts, Energize, Workout and Relax. Press one and lamp lists what YouTube Music suggests for it.",
+  "The grey Windows title bar is gone. lamp has its own minimise, maximise and close buttons in the top right corner, and you move the window by dragging the strip along the top (double-click it to fill the screen).",
+  "The lights hit with the bass now. The kick is caught inside YouTube Music the instant it happens and timed to when you hear it, instead of being guessed from a slower reading.",
+  "Fixed: hearing the song from before while lamp showed a different one. Only the song on screen is allowed to make sound.",
+  "The island can hide: point at it and a small arrow appears on its edge. Press it and the island slips away to the top of the screen, leaving a little tab with the song's name. Press the tab's arrow and the island comes back (the big window only returns with the corner arrows). In the island's options you can choose whether it hides to the top or the bottom.",
+  "Picking a song feels alive: while it loads, a light runs along the progress bar and the play button breathes, so you can tell lamp is working.",
+  "Covers lift and glow when you point at them, and vinyl shows the songs before and after as records.",
+  "lamp opens on your music, with recent songs, search as you type, liked songs and playlists in the library.",
+  "The island: six looks, three sizes, your lyric style, options under its gear, and an arrow to send it back to its place.",
+  "lamp looks after itself: it updates from the button up here, and restarts the music by itself if the sound breaks.",
+  "Discord: show your song on your profile, with an off switch, in the lamp settings panel.",
+  "Missed this card? \u201cwhat\u2019s new\u201d at the bottom of the library panel opens it again."
+];
+/* nothing in lamp just vanishes: things that close fade and settle first */
+function lampLeave(el, done, lift){
+  if (!el || el._leaving) return; el._leaving = true;
+  const end = () => { el._leaving = false; done(); };
+  if (!el.animate || matchMedia("(prefers-reduced-motion:reduce)").matches){ end(); return; }
+  const a = el.animate([{ opacity: 1, transform: "none", filter: "blur(0)" }, { opacity: 0, transform: "translateY(" + (lift == null ? 12 : lift) + "px) scale(.985)", filter: "blur(3px)" }], { duration: 260, easing: "cubic-bezier(.4,0,.6,1)", fill: "forwards" });
+  let over = false; const fin = () => { if (over) return; over = true; clearTimeout(t); end(); a.cancel(); };
+  // the fade normally ends itself; the timer makes sure a busy PC can never leave something half-closed
+  const t = setTimeout(fin, 420); a.onfinish = fin;
+}
+function lampNews(title, lines, foot){
+  const old = $("newsCard"); if (old) old.remove();
+  const w = document.createElement("div"); w.id = "newsCard";
+  w.style.cssText = "position:fixed;inset:0;z-index:200;display:grid;place-items:center;background:rgba(4,4,8,.55);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);padding:24px;animation:inFade .5s both";
+  const c = document.createElement("div");
+  c.style.cssText = "width:min(480px,100%);max-height:80vh;overflow:auto;border-radius:24px;padding:26px 28px 22px;background:rgba(30,30,38,.9);border:1px solid rgba(255,255,255,.14);box-shadow:0 30px 90px -20px rgba(0,0,0,.85),0 0 60px -20px var(--accent)";
   const h = document.createElement("h2"); h.textContent = title; h.style.cssText = "margin:0 0 14px;font-size:22px";
   const ul = document.createElement("ul"); ul.style.cssText = "margin:0 0 18px;padding-left:20px;display:grid;gap:9px;line-height:1.45;font-size:14px";
   lines.forEach(t => { const li = document.createElement("li"); li.textContent = String(t).slice(0, 300); ul.appendChild(li); });
@@ -197,98 +228,3 @@ html.island #isl{display:block}
 function islLine(){
   const L = lines(); if (!L.length) return null;
   const lp = position() - (cur().offset || 0); let k = -1;
-  for (let i = 0; i < L.length; i++){ if (L[i].t <= lp + .1) k = i; else break; }
-  return { L, k };
-}
-/* the island's words wear the lyric style picked in the big window: same typeface, weight, slant, capitals and spacing */
-var islFontKey = "";
-function islFont(){
-  if (islFontKey === S.style) return; islFontKey = S.style;
-  const host = $("lyrics"), el = $("isl"); if (!host || !el) return;
-  const probe = document.createElement("div"); probe.className = "ln"; probe.style.display = "none"; probe.textContent = "x";
-  (host.querySelector(".lyr") || host).appendChild(probe);
-  const c = getComputedStyle(probe), fs = parseFloat(c.fontSize) || 30, ls = parseFloat(c.letterSpacing);
-  const base = (parseFloat(getComputedStyle(host).getPropertyValue("--lsz")) || S.lsz || 30);
-  el.style.setProperty("--il-font", c.fontFamily || "inherit");
-  el.style.setProperty("--il-style", c.fontStyle || "normal");
-  el.style.setProperty("--il-case", c.textTransform || "none");
-  el.style.setProperty("--il-weight", c.fontWeight || "700");
-  el.style.setProperty("--il-space", isFinite(ls) && fs ? (ls/fs).toFixed(3) + "em" : "0");
-  // styles that set their letters smaller or larger than usual keep that proportion, within reason
-  el.style.setProperty("--il-scale", Math.max(.8, Math.min(1.15, fs/base)).toFixed(3));
-  probe.remove(); islLyK = null;
-}
-function islTick(){
-  const t = cur(); if (!t) return;
-  islFont();
-  const key = t.title + "|" + t.artist + "|" + t.cover.length;
-  if (key !== islKey){ islKey = key; $("islTabT").textContent = t.title; $("islT").textContent = t.title; $("islA").textContent = t.artist; $("islArt").style.backgroundImage = `url("${t.cover}")`; }
-  const pos = position(), dur = t.duration || 0;
-  $("islCur").textContent = fmt(pos); $("islDur").textContent = dur ? "-" + fmt(Math.max(0, dur - pos)) : "";
-  $("islFill").style.width = (dur ? Math.min(100, pos/dur*100) : 0) + "%";
-  const pi = playing ? '<path d="M7 5h4v14H7zM13 5h4v14h-4z"/>' : '<path d="M8 5v14l11-7z"/>'; if ($("islPlayI")._p !== playing){ $("islPlayI")._p = playing; $("islPlayI").innerHTML = pi; }
-  const lk = $("islLike"); lk.hidden = !(t.kind === "link" && ytmLiked != null); lk.classList.toggle("on", !!ytmLiked); lk.querySelector("path").setAttribute("fill", ytmLiked ? "currentColor" : "none");
-  $("islRep").classList.toggle("on", $("repBtn").classList.contains("on")); $("islShuf").classList.toggle("on", $("shufBtn").classList.contains("on"));
-  if (document.activeElement !== $("islVol")) $("islVol").value = vol.value;
-  const r = islLine(), ps = $("islR").querySelectorAll("p");
-  const set = (el, s, on) => { if (el.textContent !== s) el.textContent = s; el.classList.toggle("on", !!on); };
-  const lk2 = islKey + "#" + (r ? r.k : "x") + (r ? "" : t._noWords ? "n" : "f");
-  if (lk2 === islLyK) return;
-  const first = islLyK == null; islLyK = lk2;
-  if (!r){ set(ps[0], "", false); set(ps[1], t.kind === "link" && !t._noWords ? "finding the words\u2026" : "\u266a", true); set(ps[2], "", false); }
-  else { const g = i => (r.L[i] && r.L[i].text) || ""; set(ps[0], r.k > 0 ? g(r.k - 1) : "", false); set(ps[1], r.k >= 0 ? (g(r.k) || "\u266a") : "\u266a", true); set(ps[2], g(r.k + 1), false); }
-  // each new line glides up into place, the one being sung arriving last and brightest
-  if (!first && ps[0].animate){
-    const ez = "cubic-bezier(.2,.9,.25,1)";
-    ps[0].animate([{ transform:"translateY(24px)", opacity:1 }, { transform:"none", opacity:.38 }], { duration:620, easing:ez });
-    ps[1].animate([{ transform:"translateY(26px) scale(.94)", opacity:.3, filter:"blur(2px)" }, { transform:"none", opacity:1, filter:"blur(0)" }], { duration:680, easing:ez });
-    ps[2].animate([{ transform:"translateY(22px)", opacity:0 }, { transform:"none", opacity:.38 }], { duration:760, easing:ez });
-  }
-}
-function islBeat(){ if (!islOn) return; requestAnimationFrame(islBeat); const el = $("isl"); el.style.setProperty("--b", (Math.round(pulse*30)/30).toFixed(3)); el.style.setProperty("--ia", ((Date.now()/60) % 360).toFixed(0) + "deg"); }
-function islApply(){
-  const c = islCfg(), el = $("isl"), d = islDims();
-  el.className = "s-" + c.style + (c.words ? "" : " nowords") + (c.extra ? "" : " noextra") + " hide-" + c.hide + (islTucked ? " tucked" : ""); el.style.setProperty("--z", d.z);
-  el.querySelectorAll("#islSet [data-hide]").forEach(b => b.setAttribute("aria-pressed", b.dataset.hide === c.hide));
-  const up = '<path d="M6 14l6-6 6 6"/>', down = '<path d="M6 10l6 6 6-6"/>', O2 = d => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg>';
-  $("islTuck").innerHTML = O2(c.hide === "top" ? up : down); $("islTuck").title = "Hide the island at the " + c.hide + " of the screen";
-  $("islTabArrow").innerHTML = O2(c.hide === "top" ? down : up);
-  el.querySelectorAll("#islSet [data-style]").forEach(b => b.setAttribute("aria-pressed", b.dataset.style === c.style));
-  el.querySelectorAll("#islSet [data-size]").forEach(b => b.setAttribute("aria-pressed", b.dataset.size === c.size));
-  [["islWords", c.words], ["islTopT", c.top], ["islExtra", c.extra]].forEach(([id, v]) => $(id).setAttribute("aria-pressed", !!v));
-  $("islHome").hidden = !islMoved;
-}
-function islSet(k, v){ S.isl = Object.assign({}, islCfg(), { [k]: v }); save(); islApply(); }
-const islWait = ms => new Promise(r => setTimeout(r, ms));
-async function setIsland(on){
-  if (!NATIVE || on === islOn || islBusy) return; islBusy = true;
-  const root = document.documentElement, c = islCfg(), d = islDims();
-  // fade everything out, change the window while nothing is showing, then let the new shape spring in
-  root.classList.add("morph"); await islWait(250);
-  islOn = on; root.classList.toggle("island", on); $("islSet").hidden = true; islLyK = null;
-  islTucked = false;
-  if (on){ islMoved = false; islFontKey = ""; islApply(); islKey = ""; islTick(); } else $("isl").classList.remove("tucked");
-  try { await NATIVE.core.invoke("island", { on, top: c.top, w: d.w, h: d.h }); } catch(e){ toast("couldn't change the window: " + String(e && e.message || e).slice(0,100)); }
-  await islWait(110);
-  clearInterval(islT);
-  if (on){ islT = setInterval(islTick, 250); islBeat(); const bx = $("islBox"); bx.style.animation = "none"; void bx.offsetWidth; bx.style.animation = ""; }
-  else { sizeEdge(); layoutFlow(); renderLyrics(); lyKey = null; updateTime(true); }
-  root.classList.remove("morph"); islBusy = false;
-}
-/* hide the island at the edge of the screen, leaving a small tab; the tab's arrow brings the island (not the big window) back */
-async function islTuckSet(on){
-  if (!islOn || islBusy || on === islTucked) return; islBusy = true;
-  const root = document.documentElement, c = islCfg(), d = islDims();
-  root.classList.add("morph"); await islWait(200);
-  islTucked = on; $("islSet").hidden = true; islApply();
-  try {
-    if (on) await NATIVE.core.invoke("island_tuck", { w: 190, h: 30, bottom: c.hide === "bottom" });
-    else await NATIVE.core.invoke("island_untuck", { w: d.w, h: d.h, top: c.top });
-  } catch(e){ toast("couldn't move the island: " + String(e && e.message || e).slice(0,100)); }
-  await islWait(90);
-  if (!on){ const bx = $("islBox"); bx.style.animation = "none"; void bx.offsetWidth; bx.style.animation = ""; islLyK = null; }
-  root.classList.remove("morph"); islBusy = false;
-}
-async function islResize(){
-  if (!islOn || islTucked) return; const d = islDims(), w = $("islSet").hidden ? d.w : Math.round(820*d.z);
-  try { await NATIVE.core.invoke("island_size", { w, h: d.h }); if (!islMoved) await NATIVE.core.invoke("island_home", { w }); } catch(e){}

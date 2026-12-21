@@ -1,9 +1,9 @@
 {
-  "update": 53,
+  "update": 54,
   "notes": [
+    "On home, roll the mouse wheel over a row of covers to move along it.",
     "The library and queue start level with the top buttons, with no gap above.",
     "Fixed: one press on the lamp opens lamp settings.",
-    "The from YouTube Music line is gone, and the highlighter lyric style is readable.",
     "Search puts the real song first, before live uploads and slowed versions."
   ]
 }

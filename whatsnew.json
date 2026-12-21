@@ -1,9 +1,9 @@
 {
-  "update": 35,
+  "update": 36,
   "notes": [
+    "A refresh button on home for different picks.",
     "Home is lamp's own now, not a copy of YouTube Music.",
     "Pressing an artist's name opens their page instead of home.",
-    "The update button now appears by itself.",
-    "The program is now called midnite lamp instead of lamp.exe."
+    "The update button now appears by itself."
   ]
 }

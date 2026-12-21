@@ -1,0 +1,285 @@
+  const g = mk("div", "stGrid");
+  const c1 = mk("div", "stCard"); c1.append(mk("div", "k", "minutes listened")); const big = mk("div", "big", String(W ? W.min : 0)); big.append(mk("small", "", W && W.min === 1 ? "minute" : "minutes")); c1.append(big);
+  const c2 = mk("div", "stCard tall"); c2.append(mk("div", "k", "top artist"));
+  if (W){ c2.append(mk("div", "nm", W.artists[0].a), mk("div", "sm", fmtMin(W.artists[0].s) + " with them"), art("art round", W.artists[0].th)); } else c2.append(mk("div", "nm", "play some music to get your top artist"), art("art round", ""));
+  const c3 = mk("div", "stCard"); c3.append(mk("div", "k", "top song"));
+  if (W){ c3.append(mk("div", "nm", W.songs[0].t), mk("div", "sm", W.songs[0].a + " \u00b7 " + fmtMin(W.songs[0].s)), art("art", W.songs[0].th)); } else c3.append(mk("div", "nm", "play some music to get your top song"), art("art", ""));
+  g.append(c1, c2, c3); L.append(g);
+  if (W && W.songs.length > 1){
+    const top = mk("div", "stTop");
+    W.songs.slice(0, 8).forEach((x, i) => {
+      const r = mk("button", "r"); const th = mk("div", "th"); const u = ytmUrl(x.th); if (u) th.style.backgroundImage = `url("${u}")`;
+      const d = mk("div"); d.append(mk("b", "", x.t), mk("span", "", x.a)); r.append(mk("i", "", String(i + 1)), th, d, mk("em", "", fmtMin(x.s)));
+      r.style.animation = "rowIn .45s cubic-bezier(.2,1,.3,1) both"; r.style.animationDelay = i*35 + "ms";
+      if (/^[\w-]{6,20}$/.test(x.v || "")){ r.title = "Play it"; r.onclick = () => { toast("starting " + x.t.slice(0, 60) + "\u2026"); ytmCtx = null; ytmCtxDraw(); ytmSend("playId", null, x.v + "|").catch(() => {}); setHome(false); }; }
+      top.append(r);
+    });
+    L.append(top);
+  }
+  // right: the weeks before
+  const R = mk("div"); R.append(mk("h3", "", "past weeks"), mk("div", "rng", "the last five"));
+  const list = mk("div", "stWeeks"), d0 = new Date(nowK + "T00:00:00");
+  for (let i = 0; i <= 5; i++){
+    const d = new Date(d0); d.setDate(d0.getDate() - 7*i); const k = statsWeekKey(d), w = statsWeek(k);
+    if (i === 0 && sel === nowK) continue;
+    const b = mk("button", "stWeek" + (w ? "" : " none")); b.setAttribute("aria-pressed", k === sel);
+    const dv = mk("div"); dv.append(mk("b", "", i === 0 ? "this week" : statsRange(k)), mk("span", "", w ? w.songs[0].t + " \u00b7 " + w.artists[0].a : "no listening stats for this week"));
+    b.append(art("th", w ? w.songs[0].th : ""), dv, mk("em", "", w ? w.min + " min" : ""));
+    if (w || i === 0) b.onclick = () => statsShow(k);
+    b.style.animation = "rowIn .45s cubic-bezier(.2,1,.3,1) both"; b.style.animationDelay = i*45 + "ms";
+    list.append(b);
+  }
+  R.append(list, mk("p", "hint", "lamp counts this on your PC from the songs it plays. it started counting when this version was installed, and it stays here: nothing is sent anywhere."));
+  wrap.append(L, R); body.append(wrap); body.scrollTop = 0;
+  setHome(true);
+}
+if (NATIVE){
+  const st = document.createElement("style"); st.textContent = STATS_CSS; document.head.appendChild(st);
+  setInterval(statsTick, 5000); addEventListener("beforeunload", statsSave);
+  const sb = document.createElement("button"); sb.className = "pbtn"; sb.id = "ytmStats"; sb.textContent = "stats"; sb.title = "How much you listened, and to what";
+  const rc = $("ytmRecent"); if (rc) rc.after(sb);
+  sb.onclick = () => statsShow();
+  const hs = document.createElement("button"); hs.id = "homeStats"; hs.className = "pbtn"; hs.textContent = "listening stats"; hs.title = "How much you listened, and to what"; hs.style.cssText = "height:34px;padding:0 15px;flex:none";
+  const hc = $("homeClose"); if (hc) hc.before(hs);
+  hs.onclick = () => statsShow();
+}
+
+/* ---------- the music video: when a song has one, lamp can show it, silent, in step with the music. You choose how
+   it sits in the window. Songs without a video simply look the way they always do. ---------- */
+const MV_STYLES = [
+  {id:"off", note:"no video, just lamp"}, {id:"backdrop", note:"behind everything, dimmed"}, {id:"stage", note:"where the covers are"},
+  {id:"cinema", note:"big, across the middle"}, {id:"corner", note:"a small screen in the corner"},
+  {id:"blur", note:"melted into the background"}, {id:"strip", note:"a wide band behind the covers"}, {id:"split", note:"filling the left half"},
+  {id:"tv", note:"an old television"}, {id:"porthole", note:"through a round window"}
+];
+const MV_CSS = `
+#mvLayer{position:fixed;z-index:0;left:0;top:0;width:100vw;height:100vh;overflow:hidden;opacity:0;pointer-events:none;background:#000;border-radius:0;transition:opacity .7s var(--ease,ease),left .6s cubic-bezier(.2,1,.3,1),top .6s cubic-bezier(.2,1,.3,1),width .6s cubic-bezier(.2,1,.3,1),height .6s cubic-bezier(.2,1,.3,1),border-radius .6s,box-shadow .6s,filter .6s}
+#mvLayer{container-type:size}
+#mvLayer iframe{position:absolute;left:50%;top:50%;width:100%;height:100%;border:0;transform:translate(-50%,-50%)}
+#mvLayer::after{content:'';position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity .6s}
+html[data-mv=blur] #mvLayer iframe,html[data-mv=strip] #mvLayer iframe,html[data-mv=split] #mvLayer iframe,html[data-mv=porthole] #mvLayer iframe{width:max(100cqw,177.800cqh);height:max(100cqh,56.300cqw)}
+html.mv-on[data-mv=blur] #mvLayer{filter:blur(30px) saturate(1.5) brightness(.72);scale:1.12}
+html.mv-on[data-mv=blur] #wall,html.mv-on[data-mv=blur] #bgx{opacity:0!important}
+html.mv-on[data-mv=strip] #mvLayer{filter:brightness(.62) saturate(1.2);-webkit-mask-image:linear-gradient(transparent,#000 22%,#000 78%,transparent);mask-image:linear-gradient(transparent,#000 22%,#000 78%,transparent)}
+html[data-mv=split] #mvLayer{z-index:1;border-radius:26px;box-shadow:0 30px 80px -30px rgba(0,0,0,.9)}
+html.mv-on[data-mv=split] #mvLayer{filter:brightness(.74)}
+html.mv-on[data-mv=split] #mvLayer::after{opacity:1;background:linear-gradient(transparent 45%,rgba(8,8,12,.85))}
+html[data-mv=tv] #mvLayer{z-index:3;border-radius:38px/34px;border:12px solid #17171d;box-shadow:0 34px 80px -26px rgba(0,0,0,.95),0 0 0 2px #2a2a33,inset 0 0 60px rgba(0,0,0,.7),0 0 60px -14px var(--accent);box-sizing:border-box}
+html.mv-on[data-mv=tv] #mvLayer{pointer-events:auto;filter:saturate(1.25) contrast(1.08)}
+html.mv-on[data-mv=tv] #mvLayer::after{opacity:1;background:repeating-linear-gradient(0deg,rgba(0,0,0,.26) 0 2px,transparent 2px 4px),radial-gradient(120% 120% at 50% 50%,transparent 55%,rgba(0,0,0,.6))}
+html[data-mv=porthole] #mvLayer{z-index:3;border-radius:50%;box-shadow:0 0 0 10px #15151b,0 0 0 12px rgba(255,255,255,.14),0 30px 70px -20px rgba(0,0,0,.9),0 0 70px -10px var(--accent)}
+html.mv-on[data-mv=porthole] #mvLayer{pointer-events:auto}
+html.mv-on[data-mv=porthole] #mvLayer::after{opacity:1;background:radial-gradient(circle,transparent 58%,rgba(0,0,0,.5))}
+html.mv-on[data-mv=tv] .flow,html.mv-on[data-mv=porthole] .flow,html.mv-on[data-mv=split] .flow,html.mv-on[data-mv=tv] #ctxBadge,html.mv-on[data-mv=porthole] #ctxBadge,html.mv-on[data-mv=split] #ctxBadge{opacity:0;pointer-events:none;transition:opacity .5s}
+.tile .mvpv[data-mv=blur] i{inset:-10%;border-radius:0;opacity:.5;filter:blur(8px)}
+.tile .mvpv[data-mv=strip] i{left:0;right:0;top:30%;height:40%;border-radius:0;opacity:.55}
+.tile .mvpv[data-mv=split] i{left:5%;top:10%;width:42%;height:72%}
+.tile .mvpv[data-mv=tv] i{left:12%;top:20%;width:40%;height:52%;border-radius:9px;border:3px solid #24242c}
+.tile .mvpv[data-mv=porthole] i{left:14%;top:14%;width:auto;height:64%;aspect-ratio:1;border-radius:50%}
+html.mv-on #mvLayer{opacity:1}
+html.island #mvLayer,html.morph #mvLayer{display:none}
+html.mv-on[data-mv=backdrop] #mvLayer{filter:brightness(.5) saturate(1.15)}
+html[data-mv=backdrop] #mvLayer iframe{width:max(100vw,177.800vh);height:max(100vh,56.300vw)}
+html.mv-on[data-mv=backdrop] #wall,html.mv-on[data-mv=backdrop] #bgx{opacity:0!important}
+html[data-mv=stage] #mvLayer,html[data-mv=cinema] #mvLayer,html[data-mv=corner] #mvLayer{z-index:3;border-radius:22px;box-shadow:0 30px 80px -26px rgba(0,0,0,.9),0 0 0 1px rgba(255,255,255,.12),0 0 60px -18px var(--accent)}
+html.mv-on[data-mv=stage] #mvLayer,html.mv-on[data-mv=cinema] #mvLayer,html.mv-on[data-mv=corner] #mvLayer{pointer-events:auto}
+html[data-mv=corner] #mvLayer{z-index:58;border-radius:16px}
+html.mv-on[data-mv=stage] .flow,html.mv-on[data-mv=cinema] .flow,html.mv-on[data-mv=stage] #ctxBadge,html.mv-on[data-mv=cinema] #ctxBadge{opacity:0;pointer-events:none;transition:opacity .5s}
+html.mv-on[data-mv=cinema] .lyrics,html.mv-on[data-mv=cinema] .meta{opacity:0;pointer-events:none;transition:opacity .5s}
+html.lp-open #mvLayer{transition-duration:.7s,.55s,.55s,.55s,.55s,.6s,.6s,.6s}
+#mvBtn.none{opacity:.38}
+.tile .mvpv{position:relative;height:92px;background:linear-gradient(135deg,#15151d,#0c0c12);overflow:hidden}
+.tile .mvpv i{position:absolute;border-radius:5px;background:linear-gradient(135deg,var(--accent),var(--accent3));opacity:.85;box-shadow:0 6px 16px -8px #000}
+.tile .mvpv[data-mv=off] i{left:38%;top:24%;width:24%;height:52%;background:rgba(255,255,255,.14)}
+.tile .mvpv[data-mv=backdrop] i{inset:0;border-radius:0;opacity:.42}
+.tile .mvpv[data-mv=stage] i{left:10%;top:26%;width:38%;height:44%}
+.tile .mvpv[data-mv=cinema] i{left:9%;top:16%;width:82%;height:62%}
+.tile .mvpv[data-mv=corner] i{right:8%;bottom:12%;width:30%;height:36%}
+.tile .mvpv::after{content:'';position:absolute;left:10%;right:10%;bottom:6%;height:5px;border-radius:5px;background:rgba(255,255,255,.2)}
+`;
+var mvId = "", mvShown = "", mvBad = {}, mvFrame = null, mvTime = -1, mvTimeAt = 0, mvReady = false;
+function mvMode(){ return MV_STYLES.some(m => m.id === S.mv) ? S.mv : "off"; }
+function mvPost(func, args){ try { if (mvFrame && mvFrame.contentWindow) mvFrame.contentWindow.postMessage(JSON.stringify({ event: "command", func, args: args || [] }), "*"); } catch(e){} }
+function mvClose(){ if (mvFrame){ const f = mvFrame; mvFrame = null; setTimeout(() => f.remove(), 700); } mvShown = ""; mvReady = false; mvTime = -1; document.documentElement.classList.remove("mv-on"); }
+function mvPlace(){
+  const L = $("mvLayer"), m = mvMode(); if (!L) return;
+  let r = null;
+  if (m === "strip"){ const f = document.querySelector(".stage"); if (f){ const b = f.getBoundingClientRect(); r = [0, b.top + b.height*.12, innerWidth, b.height*.7]; } }
+  else if (m === "split"){ const f = document.querySelector(".flowWrap"); if (f){ const b = f.getBoundingClientRect(); r = [b.left, b.top, b.width, b.height]; } }
+  else if (m === "porthole"){ const f = document.querySelector(".flow"); if (f){ const b = f.getBoundingClientRect(), z = Math.min(b.width - 30, b.height + 60); r = [b.left + (b.width - z)/2, b.top + (b.height - z)/2, z, z]; } }
+  else if (m === "stage" || m === "tv"){ const f = document.querySelector(".flowWrap"); if (f){ const b = f.getBoundingClientRect(), w = Math.min(b.width - 24, (b.height - 150)*16/9), h = w*9/16; r = [b.left + (b.width - w)/2, b.top + Math.max(8, (b.height - 150 - h)/2), w, h]; } }
+  else if (m === "cinema"){ const f = document.querySelector(".stage"); if (f){ const b = f.getBoundingClientRect(), pl = parseFloat(getComputedStyle(f).paddingLeft) || 0, pt = parseFloat(getComputedStyle(f).paddingTop) || 0, aw = b.width - pl, ah = b.height - pt, w = Math.min(aw, ah*16/9), h = w*9/16; r = [b.left + pl + (aw - w)/2, b.top + pt + (ah - h)/2, w, h]; } }
+  else if (m === "corner"){ const w = Math.min(380, innerWidth*.3), h = w*9/16; r = [innerWidth - w - 22, innerHeight - h - 132, w, h]; }
+  if (r && r[2] > 80){ L.style.left = r[0] + "px"; L.style.top = r[1] + "px"; L.style.width = r[2] + "px"; L.style.height = r[3] + "px"; }
+  else { L.style.left = L.style.top = "0px"; L.style.width = "100vw"; L.style.height = "100vh"; }
+}
+function mvSync(){
+  const t = cur(), m = mvMode(), btn = $("mvBtn"), root = document.documentElement;
+  root.dataset.mv = m;
+  const want = NATIVE && t && t.kind === "link" && m !== "off" && mvId && !mvBad[mvId] ? mvId : "";
+  if (btn){ btn.hidden = !(t && t.kind === "link"); btn.classList.toggle("on", m !== "off" && !!want); btn.classList.toggle("none", !mvId || !!mvBad[mvId]); btn.title = !mvId ? "This song has no video" : mvBad[mvId] ? "This video can't be shown outside YouTube" : m === "off" ? "Show the music video" : "Hide the music video"; }
+  if (want !== mvShown){
+    mvClose();
+    if (want){
+      mvShown = want; const f = document.createElement("iframe"); mvFrame = f;
+      f.allow = "autoplay; encrypted-media; picture-in-picture"; f.referrerPolicy = "strict-origin-when-cross-origin"; f.setAttribute("tabindex", "-1"); f.title = "Music video";
+      f.src = "https://www.youtube-nocookie.com/embed/" + want + "?autoplay=1&mute=1&controls=0&disablekb=1&fs=0&playsinline=1&rel=0&iv_load_policy=3&enablejsapi=1&start=" + Math.max(0, Math.floor(position())) + "&origin=" + encodeURIComponent(location.origin);
+      f.onload = () => { if (mvFrame !== f) return; try { f.contentWindow.postMessage(JSON.stringify({ event: "listening", id: "lampmv", channel: "widget" }), "*"); } catch(e){} mvPost("mute"); };
+      $("mvLayer").appendChild(f);
+    }
+  }
+  mvPlace();
+  if (!mvFrame) return;
+  // keep the picture in step with the music
+  if (mvReady){
+    root.classList.add("mv-on");
+    if (playing) mvPost("playVideo"); else mvPost("pauseVideo");
+    if (mvTime >= 0){ const now = mvTime + (playing ? (Date.now() - mvTimeAt)/1000 : 0), pos = position(); if (Math.abs(now - pos) > 1.2){ mvPost("seekTo", [pos, true]); mvTime = pos; mvTimeAt = Date.now(); } }
+  }
+}
+function setMv(id){
+  S.mv = id; save(); document.querySelectorAll("#mvTiles .tile").forEach(b => b.setAttribute("aria-pressed", b.dataset.mv === id)); mvSync();
+  if (id !== "off" && cur() && cur().kind === "link") toast(!mvId ? "this song has no video. lamp shows one whenever a song has it." : mvBad[mvId] ? "this video can't be shown outside YouTube." : "video: " + id + ".");
+}
+if (NATIVE){
+  const st = document.createElement("style"); st.textContent = MV_CSS; document.head.appendChild(st);
+  const L = document.createElement("div"); L.id = "mvLayer"; L.setAttribute("aria-hidden", "true"); ($("bgx") || $("wall")).after(L);
+  // the video's own voice: ready, its clock, and "can't be shown here"
+  addEventListener("message", e => {
+    if (!mvFrame || e.source !== mvFrame.contentWindow || !/^https:\/\/www\.youtube(-nocookie)?\.com$/.test(e.origin)) return;
+    let d = null; try { d = typeof e.data === "string" ? JSON.parse(e.data) : e.data; } catch(x){ return; }
+    if (!d) return;
+    if (d.event === "onReady" || d.event === "initialDelivery" || d.event === "infoDelivery"){
+      const i = d.info || {};
+      if (typeof i.currentTime === "number"){ mvTime = i.currentTime; mvTimeAt = Date.now(); }
+      if (i.playerState === 1 || i.playerState === 2 || i.playerState === 3) mvReady = true;
+      if (typeof i.muted === "boolean" && !i.muted) mvPost("mute");
+    } else if (d.event === "onError"){ if (mvShown) mvBad[mvShown] = 1; mvClose(); mvSync(); if (mvMode() !== "off") toast("this video can't be shown outside YouTube. back to the covers."); }
+  });
+  NATIVE.event.listen("ytm-state", e => { const d = e.payload || {}; if (!d.title) return; const id = typeof d.mv === "string" && /^[\w-]{6,20}$/.test(d.mv) ? d.mv : ""; if (id !== mvId){ mvId = id; mvSync(); } });
+  setInterval(mvSync, 1500); addEventListener("resize", () => setTimeout(mvPlace, 60));
+  // a button by the lyrics button, and tiles in the styles panel
+  const mb = document.createElement("button"); mb.className = "ib tog"; mb.id = "mvBtn"; mb.hidden = true;
+  mb.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5.500" width="13" height="13" rx="3"/><path d="M16 10.500l5-3v9l-5-3z"/></svg>';
+  $("lyrBtn").before(mb);
+  mb.onclick = () => { const m = mvMode(); if (m === "off") setMv(MV_STYLES.some(x => x.id === S.mvLast && x.id !== "off") ? S.mvLast : "backdrop"); else { S.mvLast = m; setMv("off"); } };
+  const grp = document.createElement("div"); grp.className = "grp";
+  const lab = document.createElement("div"); lab.className = "lab"; lab.textContent = "the music video";
+  const box = document.createElement("div"); box.className = "tiles"; box.id = "mvTiles"; grp.append(lab, box);
+  const bg = $("bgTiles") && $("bgTiles").closest(".grp"); if (bg) bg.after(grp); else $("stylePanel").appendChild(grp);
+  MV_STYLES.forEach(m => {
+    const t = document.createElement("button"); t.className = "tile"; t.dataset.mv = m.id; t.setAttribute("aria-pressed", m.id === mvMode());
+    const pv = document.createElement("div"); pv.className = "mvpv"; pv.dataset.mv = m.id; pv.appendChild(document.createElement("i"));
+    const cap = document.createElement("div"); cap.className = "cap"; const nb = document.createElement("b"); nb.textContent = m.id; const ns = document.createElement("span"); ns.textContent = m.note; cap.append(nb, ns);
+    t.append(pv, cap); t.onclick = () => { if (m.id !== "off") S.mvLast = m.id; setMv(m.id); }; box.appendChild(t);
+  });
+  mvSync();
+}
+
+/* ---------- desktop app: float over the desktop ---------- */
+const OV = {frame:false, transparent:true, alwaysOnTop:true, hasShadow:false, resizable:false, dragHeight:0};
+let desk = null, deskState = "unavailable", overlayOn = false, ovB = null, ovPoll = null, ovHot = null, ovFail = 0, ovBusy = false;
+function appIcon(){
+  const c = document.createElement("canvas"); c.width = c.height = 256; const g = c.getContext("2d");
+  const bg = g.createLinearGradient(0,0,256,256); bg.addColorStop(0,"#1b1326"); bg.addColorStop(1,"#08080c");
+  g.fillStyle = bg; g.beginPath(); if (g.roundRect) g.roundRect(0,0,256,256,56); else g.rect(0,0,256,256); g.fill();
+  g.save(); g.clip(); const gl = g.createRadialGradient(128,96,10,128,110,150); gl.addColorStop(0,"rgba(255,95,184,.55)"); gl.addColorStop(1,"rgba(255,95,184,0)"); g.fillStyle = gl; g.fillRect(0,0,256,256); g.restore();
+  g.translate(32,30); g.scale(3,3); g.strokeStyle = "#f6f3ea"; g.lineCap = g.lineJoin = "round"; g.lineWidth = 4.2;
+  ["M22 9Q32 7 42 9L53 33Q32 37 11 33Z","M32 36V52","M20 56Q32 50 44 56Q32 59 20 56Z"].forEach(p => g.stroke(new Path2D(p)));
+  g.lineWidth = 3.4; g.stroke(new Path2D("M21 27L26 17L30 25L35 16L38 25Q42 23 45 19"));
+  return c.toDataURL("image/png");
+}
+async function applyOverlay(){
+  overlayOn = true; document.documentElement.classList.add("overlay");
+  $("ovBtn").classList.add("on"); $("ovBtn").setAttribute("aria-pressed", true); $("ovBtn").title = "Back to the window (Alt+Shift+L)";
+  try {
+    const [ds, wb] = await Promise.all([desk.screen.getAllDisplays(), desk.window.getBounds()]);
+    const mx = wb.x + wb.width/2, my = wb.y + wb.height/2;
+    const scr = ds.find(s => mx >= s.bounds.x && mx < s.bounds.x + s.bounds.width && my >= s.bounds.y && my < s.bounds.y + s.bounds.height) || ds[0];
+    await desk.window.setBounds(scr.bounds);
+    ovB = await desk.window.getBounds();
+    await desk.window.setIgnoreMouseEvents(true);
+  } catch(e){ toast("the overlay couldn't cover the screen: " + e.message); }
+  sizeEdge(); renderLyrics();
+  const pl = document.querySelector(".player");
+  clearInterval(ovPoll); ovHot = false; ovFail = 0;
+  // the window lets clicks through to the desktop; it only catches them while the pointer is over the player
+  ovPoll = setInterval(async () => {
+    if (ovBusy || !overlayOn || !ovB) return; ovBusy = true;
+    try {
+      const pt = await desk.screen.getCursorScreenPoint(), r = pl.getBoundingClientRect(), x = pt.x - ovB.x, y = pt.y - ovB.y, pad = 16;
+      const hot = x >= r.left - pad && x <= r.right + pad && y >= r.top - pad && y <= r.bottom + pad;
+      ovFail = 0;
+      if (hot !== ovHot){ ovHot = hot; pl.classList.toggle("hot", hot); await desk.window.setIgnoreMouseEvents(!hot); }
+    } catch(e){ if (++ovFail > 25){ ovBusy = false; exitOverlay(); return; } }
+    ovBusy = false;
+  }, 120);
+  toast("lamp is floating over your desktop. point at the player to use it.");
+}
+async function enterOverlay(fromClick){
+  if (!desk || !desk.window || overlayOn) return;
+  try {
+    const p = fromClick ? await desk.permissions.request(["overlay","shortcuts"]) : await desk.permissions.state();
+    if (p.overlay !== "granted"){ if (fromClick) toast(p.overlay === "denied" ? "floating is turned off for lamp. allow it in the app's permissions." : "floating over the desktop isn't available here."); return; }
+    S.overlay = true; S.ovTry = 1; save();
+    const r = await desk.window.setOptions(OV);
+    if (r.reloading) return;
+    if (r.applied === "now") applyOverlay(); else toast("quit lamp and open it again to start floating.");
+  } catch(e){ S.overlay = false; save(); toast("the overlay couldn't start: " + e.message); }
+}
+async function exitOverlay(){
+  clearInterval(ovPoll); ovPoll = null; S.overlay = false; S.ovTry = 0; save();
+  try { await desk.window.setIgnoreMouseEvents(false); } catch(e){}
+  try {
+    const r = await desk.window.setOptions({});
+    if (r.reloading) return;
+    if (r.applied !== "now") toast("quit lamp and open it again to get the window back.");
+  } catch(e){ toast("couldn't leave the overlay: " + e.message); }
+  overlayOn = false; document.documentElement.classList.remove("overlay");
+  $("ovBtn").classList.remove("on"); $("ovBtn").setAttribute("aria-pressed", false); $("ovBtn").title = "Float over the desktop";
+  sizeEdge(); layoutFlow(); renderLyrics();
+}
+async function initDesktop(){
+  let d = null;
+  try { d = window.claude && window.claude.use ? await window.claude.use("desktop") : null; } catch(e){}
+  desk = d; if (!d) return;
+  if (!d.window){ try { deskState = await d.install.state(); } catch(e){} return; }
+  d.app.dock.setIcon(appIcon()).catch(() => {});
+  let isOv = false, perm = "prompt";
+  try { const o = await d.window.getOptions(); isOv = !!(o.applied && o.applied.transparent); } catch(e){}
+  try { perm = await d.permissions.state("overlay"); } catch(e){}
+  try { if ((await d.permissions.state("shortcuts")) === "granted") await d.globalShortcut.register("Alt+Shift+L", () => { overlayOn ? exitOverlay() : enterOverlay(false); }); } catch(e){}
+  if (S.overlay && perm === "granted"){
+    if (isOv){ S.ovTry = 0; save(); applyOverlay(); }
+    else if ((S.ovTry|0) < 2){ S.ovTry = (S.ovTry|0) + 1; save(); try { await d.window.setOptions(OV); } catch(e){ S.overlay = false; save(); } }
+    else { S.overlay = false; S.ovTry = 0; save(); toast("the overlay couldn't start on this computer."); }
+  } else {
+    if (S.overlay){ S.overlay = false; save(); }
+    if (isOv){ try { await d.window.setOptions({}); } catch(e){} }
+  }
+}
+$("ovBtn").onclick = () => {
+  if (desk && desk.window) return overlayOn ? exitOverlay() : enterOverlay(true);
+  const ins = desk && desk.install;
+  if (ins && deskState === "installed" && ins.open) return ins.open().catch(() => {});
+  if (ins && deskState === "available") return ins.request().then(r => { if (r === "installed") toast("lamp is installing. open it from your apps, then press this button again."); }).catch(() => {});
+  toast("to float lamp over your desktop, open it in the Claude desktop app and choose Install as app.");
+};
+$("ovAdd").onclick = () => $("fileIn").click();
+initDesktop();
+
+/* ---------- boot ---------- */
+sizeEdge(); applyToggles(); setVol(S.vol); buildTiles(); renderFlow();
+$("app").dataset.view = S.view;
+document.querySelectorAll(".seg button").forEach(b => b.setAttribute("aria-pressed", b.dataset.view === S.view));
+$("lyrBtn").classList.toggle("on", S.view !== "cover");
+$("styleLbl").textContent = STYLES.find(s => s.id === S.style).name;
+document.querySelectorAll("#modeChips button").forEach(b => b.setAttribute("aria-pressed", b.dataset.mode === S.mode));
+renderTrack();
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { lyKey = null; updateTime(true); });
+energy = .55; setTimeout(() => { if (!playing){ energy = Math.max(energy, .85); wake(); } }, 1500); if (S.mode === "spectrum") for (let i=0;i<SPEC;i++) spec[i] = .25 + .5*Math.abs(Math.sin(i*.6));
+wake();
+})();
+</script>
+
+</body></html>

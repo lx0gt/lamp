@@ -39,8 +39,9 @@ function setBg(id){ S.bg = id; save(); applyBg(); const b = BG_STYLES.find(x => 
 })();
 
 /* ---------- updates: lamp checks its own GitHub page, offers the new version, and says what changed ---------- */
-const LAMP_UPDATE = 34;
+const LAMP_UPDATE = 35;
 const LAMP_NEW = [
+  "Home is lamp's own now: a greeting with one pick under the light, then rows laid out three ways (one big pick with the rest beside it, photos tossed on a desk, records standing in a crate). And pressing an artist's name opens their page again, instead of home.",
   "Updates show up by themselves now. lamp looks for a new one every few minutes while it is open, and when you come back to it, so you no longer have to close and reopen it to see the update button.",
   "More to choose from. Five more ways to show the music video (blur and strip sit in the background; split, tv and porthole take the place of the covers). Six new cover styles: ferris, domino, wave, tunnel, cascade and halo. Six new lyric styles: chrome, marker, pixel, royal, sticker and script.",
   "Music videos: when a song has a video, lamp can show it, silent and in step with the music. Press the small camera button in the player bar, and pick how it sits in the styles panel under \u201cthe music video\u201d: behind everything, where the covers are, big across the middle, or a small screen in the corner. Songs without a video look the way they always do.",
@@ -260,3 +261,22 @@ html.island #isl{display:block}
 #islSet .r{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;min-width:0}
 #islSet{overflow:hidden}
 #islSet .k{font:600 10.5px/1 var(--f-ui,system-ui);letter-spacing:.06em;text-transform:uppercase;opacity:.5;width:46px;flex:none}
+#islSet .c{height:27px;padding:0 11px;border-radius:999px;border:1px solid color-mix(in srgb,var(--ink) 18%,transparent);font-size:12px;white-space:nowrap}
+#islSet .c:hover{background:color-mix(in srgb,var(--ink) 10%,transparent)}
+#islSet .c[aria-pressed=true]{background:var(--ink);color:#0b0b10;border-color:transparent}
+#isl.s-paper #islSet .c[aria-pressed=true]{color:#f4f1ea}
+#islVol{flex:1;min-width:60px;accent-color:var(--accent,#ff5fb8);height:4px}
+#islDone{margin-left:auto}
+/* tucked away: only a small tab stays at the edge of the screen, with an arrow that brings the island back */
+#islTuck{position:absolute!important;left:50%;bottom:9px;translate:-50% 50%;z-index:4!important;width:54px;height:15px;border-radius:99px;display:grid;place-items:center;background:var(--bgs,#0a0a0f);box-shadow:0 0 0 1px var(--line);opacity:.0;transition:opacity .3s,width .3s cubic-bezier(.2,1.4,.4,1)!important}
+#isl:hover #islTuck{opacity:.9} #islTuck:hover{width:70px;color:var(--accent,#ff5fb8)}
+#islTuck svg{width:14px;height:14px}
+#isl.hide-top #islTuck{bottom:auto;top:9px;translate:-50% -50%}
+#islTab{display:none;position:absolute;inset:0;align-items:center;justify-content:center;gap:7px;border-radius:0 0 15px 15px;background:var(--bg);color:var(--ink);box-shadow:inset 0 0 0 1px var(--line),inset 0 calc(-6px - var(--b)*8px) 14px -8px var(--accent,#ff5fb8);cursor:pointer;font-size:12.500px;white-space:nowrap;overflow:hidden;animation:islIn .45s cubic-bezier(.2,1.25,.3,1) both}
+#islTab svg{width:15px;height:15px;flex:none} #islTab .lg{color:var(--accent,#ff5fb8);filter:drop-shadow(0 0 calc(2px + var(--b)*6px) var(--accent,#ff5fb8))}
+#islTab span{max-width:150px;overflow:hidden;text-overflow:ellipsis;opacity:.8}
+#islTab:hover{color:var(--accent,#ff5fb8)}
+#isl.tucked{padding:0;zoom:1} #isl.tucked #islBox{display:none} #isl.tucked #islTab{display:flex}
+#isl.tucked.hide-bottom #islTab{border-radius:15px 15px 0 0;box-shadow:inset 0 0 0 1px var(--line),inset 0 calc(6px + var(--b)*8px) 14px -8px var(--accent,#ff5fb8)}
+/* looks */
+#isl.s-mono{--bg:#000} #isl.s-mono #islBox::before,#isl.s-mono #islBox::after{display:none} #isl.s-mono #islBox{box-shadow:0 0 0 1px rgba(255,255,255,.14)} #isl.s-mono #islSeek b{background:var(--ink)} #isl.s-mono #islLogo{color:var(--ink);filter:none} #isl.s-mono #islR p.on{text-shadow:none}

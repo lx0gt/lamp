@@ -36,10 +36,11 @@ function layoutFlow(){
   flow.dataset.cover = m;
   const fade = m === "depth" ? .22 : m === "orbit" ? .2 : m === "stack" || m === "stairs" ? .16 : 0;
   let step = 0;
-  if (flowLastIdx != null && flowLastMode === m && n > 1){ step = idx - flowLastIdx; if (step > n/2) step -= n; if (step < -n/2) step += n; }
+  const lin = queue.some(t => t.kind === "link" || t.kind === "ytq");
+  if (flowLastIdx != null && flowLastMode === m && n > 1){ step = idx - flowLastIdx; if (!lin){ if (step > n/2) step -= n; if (step < -n/2) step += n; } }
   const wrapped = [];
   flow.querySelectorAll(".cv").forEach((el,i) => {
-    let d = i - idx; if (n > 2){ if (d > n/2) d -= n; if (d < -n/2) d += n; }
+    let d = i - idx; if (n > 2 && !lin){ if (d > n/2) d -= n; if (d < -n/2) d += n; }
     const ad = Math.abs(d), hide = coverHidden(m, d);
     const jumped = step !== 0 && el._d != null && d !== el._d - step;
     let t = coverXform(m, d, i, w);
@@ -481,7 +482,7 @@ function upNext(){
 }
 /* lamp's queue is YouTube Music's queue: the song playing now is the linked track, the songs around it are stand-ins
    that show their covers and jump to that song when clicked. */
-var ytmSel = -1, ytmSigned = null, ytmShown = false, ytmLyKey = "", ytmReq = 0, ytmListId = "", ytmCrumb = "";
+var ytmKeys = [], ytmSel = -1, ytmSigned = null, ytmShown = false, ytmLyKey = "", ytmReq = 0, ytmListId = "", ytmCrumb = "";
 function ytmUrl(u){ return typeof u === "string" && /^https:\/\/[^"'()\\\s<>]+$/.test(u) ? u : ""; }
 function ytmStub(it){
   const title = String(it.title).slice(0,120), artist = String(it.artist || "").slice(0,120);
@@ -519,7 +520,7 @@ async function ytmLyrics(t, key){
     const lines = String(hit.plainLyrics).split(/\r?\n/).map(s => s.trim()).filter(Boolean), d = dur || +hit.duration || lines.length*4;
     raw = lines.map((text, i) => ({ t: 6 + i*(Math.max(20, d - 12)/Math.max(1, lines.length)), text, words: null })); name = "from LRCLIB (not timed to the song)";
   }
-  if (!raw.length) return;
+  if (!raw.length){ t._noWords = true; ytmNote(); return; }
   t.sets.push({ name, raw });
   if (cur() === t){ renderLyrics(); renderLyMenu(); lyKey = null; updateTime(true); }
 }
@@ -535,36 +536,79 @@ function ytmState(d){
   linkLive = has && !!d.playing;
   if (!has){ if (linkTrack && cur() === linkTrack && playing){ playing = false; uiPlay(); } return; }
   if (!linkTrack) linkTrack = { kind:"link", title:"", artist:"", base:"", cover:"", palette:null, sets:[], set:0, offset:0, duration:0, tag:"" };
-  const key = linkData.title + "|" + linkData.artist, wasCur = cur() === linkTrack;
-  let redraw = false;
-  if (key !== linkKey){
+  const key = linkData.title + "|" + linkData.artist, wasCur = cur() === linkTrack, fresh = key !== linkKey;
+  let redraw = false, moved = false;
+  if (fresh){
     linkKey = key;
     linkTrack.title = linkData.title.slice(0,120); linkTrack.artist = linkData.artist.slice(0,120) || "YouTube Music"; linkTrack.base = linkTrack.title.toLowerCase();
-    linkTrack.sets = []; linkTrack.set = 0; linkTrack.offset = 0; linkTrack._art = false; linkTrack.palette = null;
+    linkTrack.sets = []; linkTrack.set = 0; linkTrack.offset = 0; linkTrack._art = false; linkTrack._noWords = false; // the colours stay until the new cover's arrive
     linkTrack.cover = ytmUrl(d.artUrl) || placeholderCover(linkTrack.title); linkTrack.tag = "from YouTube Music";
     attachLrc(linkTrack); redraw = true;
     const t = linkTrack; setTimeout(() => ytmLyrics(t, key), 1500);
   }
-  if (!linkTrack._art && typeof d.art === "string" && /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+\/=]{100,}$/.test(d.art)){ linkTrack.cover = d.art; linkTrack._art = true; linkTrack.palette = null; redraw = true; }
   linkTrack.duration = +d.dur || 0;
-  const list = Array.isArray(d.queue) ? d.queue.filter(x => x && typeof x.title === "string" && x.title).slice(0, 60) : [];
-  const sel = Number.isInteger(d.sel) && d.sel >= 0 && d.sel < list.length ? d.sel : -1;
-  const qk = sel < 0 ? "" : list.map(x => x.title + "|" + (x.artist || "")).join("\n");
-  if (qk !== ytmQKey || !queue.includes(linkTrack)){
-    ytmQKey = qk;
+  if (!linkTrack._art && typeof d.art === "string" && /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+\/=]{100,}$/.test(d.art)){
+    // the picture itself arrived: take the lamp's colours from it, without redrawing anything
+    linkTrack._art = true;
+    if (!ytmUrl(d.artUrl)){ linkTrack.cover = d.art; redraw = true; }
+    Promise.resolve(paletteFrom(d.art)).then(pl => {
+      if (!pl || linkKey !== key) return; linkTrack.palette = pl;
+      if (cur() !== linkTrack) return;
+      palTarget = pl.map(hexRgb); const rs = document.documentElement.style;
+      rs.setProperty("--accent", pl[0]); rs.setProperty("--accent2", pl[1]); rs.setProperty("--accent3", pl[2]); setFavicon(linkTrack);
+    }).catch(() => {});
+  }
+  const list = Array.isArray(d.queue) ? d.queue.filter(x => x && typeof x.title === "string" && x.title).slice(0, 80) : [];
+  let sel = Number.isInteger(d.sel) && d.sel >= 0 && d.sel < list.length ? d.sel : -1;
+  // the page updates its title and its queue marker a moment apart: go by the title, so the covers move once, not twice
+  if (list.length && (sel < 0 || list[sel].title !== linkData.title)){
+    const near = sel < 0 ? Math.max(0, ytmSel) : sel; let best = -1;
+    list.forEach((x, i) => { if (x.title === linkData.title && (best < 0 || Math.abs(i - near) < Math.abs(best - near))) best = i; });
+    if (best >= 0) sel = best;
+  }
+  const keys = sel < 0 ? [] : list.map(x => x.title + "|" + (x.artist || ""));
+  const flow = $("flow"), had = queue.includes(linkTrack);
+  const same = had && keys.length === ytmKeys.length && keys.every((k, i) => k === ytmKeys[i]);
+  const grew = had && !same && ytmKeys.length > 0 && keys.length > ytmKeys.length && ytmKeys.every((k, i) => k === keys[i]) && queue.length === ytmKeys.length;
+  if (grew){
+    // YouTube Music added songs to the end: add their covers without touching the ones on screen
+    for (let i = ytmKeys.length; i < keys.length; i++){
+      const t = ytmStub(list[i]); queue.push(t);
+      const b = document.createElement("button"); b.className = "cv"; b.style.backgroundImage = `url("${t.cover}")`; b.style.opacity = 0;
+      b.setAttribute("aria-label", `Play ${t.title} by ${t.artist}`);
+      b.addEventListener("click", () => i === idx ? toggle() : load(i, true));
+      flow.appendChild(b);
+    }
+    ytmKeys = keys; moved = true;
+  } else if (!same){
+    ytmKeys = keys;
     if (!wasCur) stopSources();
     queue.length = 0;
     if (sel < 0) queue.push(linkTrack); else list.forEach((it, i) => queue.push(i === sel ? linkTrack : ytmStub(it)));
     idx = Math.max(0, queue.indexOf(linkTrack)); ytmSel = sel; pausedAt = 0;
     renderFlow(); redraw = true;
-  } else if (sel >= 0 && sel !== ytmSel){
-    const old = queue.indexOf(linkTrack), cvs = $("flow").querySelectorAll(".cv");
+  }
+  if (sel >= 0 && sel !== ytmSel && sel < queue.length){
+    const old = queue.indexOf(linkTrack), cvs = flow.querySelectorAll(".cv");
     if (old >= 0 && old !== sel){ queue[old] = ytmStub(list[old]); queue[sel] = linkTrack; if (cvs[old]) cvs[old].style.backgroundImage = `url("${queue[old].cover}")`; }
     idx = sel; ytmSel = sel; redraw = true;
   }
-  if (redraw){ const cvs = $("flow").querySelectorAll(".cv"); if (cvs[idx]) cvs[idx].style.backgroundImage = `url("${linkTrack.cover}")`; renderTrack(); }
-  else $("tDur").textContent = fmt(linkTrack.duration || 0);
+  if (redraw){
+    const cvs = flow.querySelectorAll(".cv");
+    if (cvs[idx] && cvs[idx].style.backgroundImage !== `url("${linkTrack.cover}")`) cvs[idx].style.backgroundImage = `url("${linkTrack.cover}")`;
+    cvs.forEach((el, i) => { const t = queue[i]; if (t){ const tip = t.title + (t.artist ? " \u00b7 " + t.artist : ""); if (el.title !== tip) el.title = tip; } });
+    renderTrack(); ytmNote();
+    if (fresh){ energy = Math.max(energy, .9); wake(); }
+  } else {
+    if (moved){ layoutFlow(); renderQueue(); }
+    $("tDur").textContent = fmt(linkTrack.duration || 0);
+  }
   if (playing !== linkLive){ playing = linkLive; uiPlay(); if (linkLive) wake(); }
+}
+/* while the words are being looked up, say so */
+function ytmNote(){
+  const t = linkTrack; if (!t || cur() !== t || t.sets.length) return;
+  const n = document.querySelector("#lyr .ln.note"); if (n) n.textContent = ytmLyKey === linkKey && t._noWords ? "no words found for this one." : "finding the words\u2026";
 }
 function ytmLabel(){
   const b = $("ytmBtn"); if (!b) return;
@@ -604,17 +648,18 @@ if (NATIVE){
   linkProc = { native: true };
   if (!freq) freq = new Uint8Array(512);
   const og = $("oLink").closest(".grp"); if (og) og.hidden = true;
-  const st = document.createElement("style"); st.textContent = "html.native .qx,html.native #queuePanel>.hint{display:none}#ytmPanel{width:min(400px,calc(100vw - 32px))}#ytmPanel .btnrow{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}#ytmPanel .pbtn{padding:0 14px}#ytmRes .qi img{width:44px;height:44px}"; document.head.appendChild(st);
+  const st = document.createElement("style"); st.textContent = "html.native .qx,html.native #queuePanel>.hint{display:none}.app[data-view=beside] .flowWrap{-webkit-mask-image:linear-gradient(90deg,transparent 0,#000 7%,#000 84%,transparent 99%);mask-image:linear-gradient(90deg,transparent 0,#000 7%,#000 84%,transparent 99%)}.flowWrap .meta{position:relative;z-index:5;text-shadow:0 2px 16px rgba(0,0,0,.8),0 0 3px rgba(0,0,0,.5)}#ytmPanel{width:min(400px,calc(100vw - 32px))}#ytmPanel .btnrow{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}#ytmPanel .pbtn{padding:0 14px}#ytmRes .qi img{width:44px;height:44px}"; document.head.appendChild(st);
   const yb = document.createElement("button"); yb.className = "tbtn"; yb.id = "ytmBtn"; yb.setAttribute("aria-expanded", "false");
   yb.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M10 8.500v7l6-3.500z" fill="currentColor"/></svg><span class="t">library</span>';
   $("queueBtn").before(yb);
   const yp = document.createElement("aside"); yp.className = "panel left"; yp.id = "ytmPanel"; yp.hidden = true; yp.setAttribute("aria-label", "Your YouTube Music");
-  yp.innerHTML = '<h2>your YouTube Music</h2><input class="qsearch" id="ytmSearch" type="search" placeholder="search songs, artists, albums" aria-label="Search YouTube Music"><div class="btnrow"><button class="pbtn" id="ytmLiked">liked songs</button><button class="pbtn" id="ytmLists">playlists</button><button class="pbtn" id="ytmHome">for you</button><button class="pbtn" id="ytmSite" title="Open the full YouTube Music page, for anything lamp does not show yet">full site</button></div><p class="hint" id="ytmMsg">search above, or open your liked songs or playlists.</p><ul class="qlist" id="ytmRes"></ul>';
+  yp.innerHTML = '<h2>your YouTube Music</h2><input class="qsearch" id="ytmSearch" type="search" placeholder="search songs, artists, albums" aria-label="Search YouTube Music"><div class="btnrow"><button class="pbtn" id="ytmLiked">liked songs</button><button class="pbtn" id="ytmLists">playlists</button><button class="pbtn" id="ytmHome">for you</button><button class="pbtn" id="ytmSite" title="Open the full YouTube Music page, for anything lamp does not show yet">full site</button></div><p class="hint" id="ytmMsg">search above, or open your liked songs or playlists.</p><ul class="qlist" id="ytmRes"></ul><p class="hint" style="opacity:.55">lamp update 2</p>';
   document.body.appendChild(yp);
   PANELS.push(["ytmPanel", "ytmBtn"]);
   yb.onclick = () => {
     if (ytmSigned === false){ ytmShown = true; ytmSend("signin").catch(() => {}); NATIVE.core.invoke("ytm_show", { show: true }).catch(e => toast("couldn't open the sign-in window: " + String(e).slice(0,100))); return; }
-    openPanel("ytmPanel"); if (!$("ytmPanel").hidden) $("ytmSearch").focus();
+    openPanel("ytmPanel"); if ($("ytmPanel").hidden) return;
+    $("ytmSearch").focus(); if (!ytmReq && ytmSigned) ytmAsk("browse", "VLLM", "liked songs");
   };
   $("ytmSearch").addEventListener("keydown", e => { if (e.key === "Enter"){ const q = e.target.value.trim(); if (q) ytmAsk("search", q.slice(0,120), '"' + q.slice(0,40) + '"'); } });
   $("ytmLiked").onclick = () => ytmAsk("browse", "VLLM", "liked songs");

@@ -1,9 +1,9 @@
 {
-  "update": 56,
+  "update": 57,
   "notes": [
+    "The porthole video no longer shows black bands at the top and bottom.",
     "Fixed: skipping songs quickly could reset the queue and start a different song.",
     "A narrow background video now fills the window, or its sides fade softly.",
-    "On home, roll the mouse wheel over a row of covers to move along it.",
-    "The library and queue start level with the top buttons; one press on the lamp opens settings."
+    "On home, roll the mouse wheel over a row of covers to move along it."
   ]
 }

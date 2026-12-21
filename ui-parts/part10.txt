@@ -232,7 +232,9 @@ html[data-mv=tv] #mvLayer{z-index:3;border-radius:38px/34px;border:12px solid #1
 html.mv-on[data-mv=tv] #mvLayer{pointer-events:auto;filter:saturate(1.25) contrast(1.08)}
 html.mv-on[data-mv=tv] #mvLayer::after{opacity:1;background:repeating-linear-gradient(0deg,rgba(0,0,0,.26) 0 2px,transparent 2px 4px),radial-gradient(120% 120% at 50% 50%,transparent 55%,rgba(0,0,0,.6))}
 html[data-mv=porthole] #mvLayer{z-index:3;border-radius:50%;box-shadow:0 0 0 10px #15151b,0 0 0 12px rgba(255,255,255,.14),0 30px 70px -20px rgba(0,0,0,.9),0 0 70px -10px var(--accent)}
-html.mv-on[data-mv=porthole] #mvLayer{pointer-events:auto}
+html.mv-on[data-mv=porthole] #mvLayer{pointer-events:none}
+html[data-mv=porthole] #mvLayer iframe{scale:1.42}
+html[data-mv=split] #mvLayer iframe{scale:1.16}
 html.mv-on[data-mv=porthole] #mvLayer::after{opacity:1;background:radial-gradient(circle,transparent 58%,rgba(0,0,0,.5))}
 html.mv-on[data-mv=tv] .flow,html.mv-on[data-mv=porthole] .flow,html.mv-on[data-mv=split] .flow,html.mv-on[data-mv=tv] #ctxBadge,html.mv-on[data-mv=porthole] #ctxBadge,html.mv-on[data-mv=split] #ctxBadge{opacity:0;pointer-events:none;transition:opacity .5s}
 .tile .mvpv[data-mv=blur] i{inset:-10%;border-radius:0;opacity:.5;filter:blur(8px)}

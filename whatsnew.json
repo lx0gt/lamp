@@ -1,9 +1,9 @@
 {
-  "update": 50,
+  "update": 51,
   "notes": [
+    "The from YouTube Music line is gone, and the highlighter lyric style is readable.",
     "Search puts the real song first, before live uploads and slowed versions.",
     "A lights timing slider, two new island looks, and a song-name animation.",
-    "Covers hold steady under the mouse; quiet mode has its own settings.",
-    "Fixed: a new song keeping the last song's video; black bars and subtitles on videos."
+    "Covers hold steady under the mouse; quiet mode has its own settings."
   ]
 }

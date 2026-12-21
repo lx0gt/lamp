@@ -248,7 +248,7 @@
     emit("ytm-state", {
       ready: true, title: String(title).slice(0, 160), artist: String(artist).slice(0, 160),
       pos: v ? v.currentTime || 0 : 0, dur: v && isFinite(v.duration) ? v.duration : 0, playing: !!(v && !v.paused),
-      art: artData, artUrl: /^https:/.test(art) ? big(art) : "", queue: q.list, sel: q.sel, levels: !!analyser, signedIn: signedIn(), liked: likedNow(), repeat: repeatNow(), tapped: taps, diag: diag(v), artistId: artistNow(), vid: currentId(),
+      art: artData, artUrl: /^https:/.test(art) ? big(art) : "", queue: q.list, sel: q.sel, levels: !!analyser, signedIn: signedIn(), liked: likedNow(), repeat: repeatNow(), tapped: taps, diag: diag(v), artistId: artistNow(), vid: currentId(), mv: videoNow(),
     });
   }
   setInterval(() => { if (Date.now() - lastPush > 600) pushState(); }, 700);
@@ -369,6 +369,17 @@
       const rest = out.filter((x) => x.id !== id);
       emit("ytm-page", { req, kind: "related", list: "RDAMVM" + id, shelves: rest.length ? [{ title: "", sub: "", items: rest, kind: "list" }] : [] });
     } catch (e) { emit("ytm-page", { req, kind: "related", shelves: [], error: String((e && e.message) || e).slice(0, 140) }); }
+  }
+  // does this song have a music video? If it is one, that's it; if it's the album version, YouTube Music often
+  // keeps the video version right beside it in the queue.
+  function videoNow() {
+    try {
+      const p = player(), r = p && p.getPlayerResponse && p.getPlayerResponse(), vd = (r && r.videoDetails) || {}, t = String(vd.musicVideoType || "");
+      if (t && !/ATV/.test(t) && /^[\w-]{6,20}$/.test(vd.videoId || "")) return vd.videoId;
+      const sel = document.querySelector("ytmusic-player-queue ytmusic-player-queue-item[selected]"), wrap = sel && sel.closest("ytmusic-playlist-panel-video-wrapper-renderer"), d = wrap && wrap.data;
+      const c = d && d.counterpart && d.counterpart[0] && d.counterpart[0].counterpartRenderer && d.counterpart[0].counterpartRenderer.playlistPanelVideoRenderer;
+      return c && /^[\w-]{6,20}$/.test(c.videoId || "") ? c.videoId : "";
+    } catch (e) { return ""; }
   }
   function artistNow() {
     try { for (const a of document.querySelectorAll("ytmusic-player-bar .byline a")) { const m = /channel\/([\w-]{10,40})/.exec(a.getAttribute("href") || ""); if (m) return m[1]; } } catch (e) {}

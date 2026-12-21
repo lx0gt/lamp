@@ -1,3 +1,5 @@
+      + " | queue: " + ytmKeys.length + " at " + ytmSel + " | sound engine: " + g.ctx + " taps: " + g.taps + " noTap: " + g.noTap + " | video paused: " + g.paused + " muted: " + g.muted + " vol: " + g.vol + " player vol: " + g.pvol + " ready: " + g.rs
+      + " | blocked: " + g.blocked + " | window: " + g.vis + " | page: " + g.path + " | last error: " + (g.err || "-") + " | rebuilds: " + ytmRebuilds + " | levels: " + (ytmLevelsAt ? Math.round((Date.now() - ytmLevelsAt)/100)/10 + "s ago, " + ytmLevelsN + " in all" : "never") + " | background: " + bgMode();
     el.textContent = txt; el.hidden = false;
     if (navigator.clipboard) navigator.clipboard.writeText(txt).then(() => toast("status copied. paste it into the chat."), () => {});
   };
@@ -121,8 +123,11 @@ function setBg(id){ S.bg = id; save(); applyBg(); const b = BG_STYLES.find(x => 
 })();
 
 /* ---------- updates: lamp checks its own GitHub page, offers the new version, and says what changed ---------- */
-const LAMP_UPDATE = 10;
+const LAMP_UPDATE = 11;
 const LAMP_NEW = [
+  "Fixed: turning the words off on the island no longer breaks its options. The bar widens while the options are open and narrows again after.",
+  "The island's words glide in line by line now, and they are back in a clean reading font. The handwriting is for lamp's own buttons and labels.",
+  "Library: a \u201crecent\u201d list of the songs you played, and search starts by itself as you type.",
   "Everything in lamp is now written in lamp's own handwriting, like the \u201cby midnite\u201d next to the logo. Your lyric fonts stay as you picked them.",
   "The island has options now: press the small gear on it. Six looks (glow, mono, cover, glass, neon, paper), three sizes, with or without the words, with or without shuffle and repeat, and a volume slider.",
   "Stay on top is a choice: turn it off and the island behaves like a normal window that other windows can cover.",
@@ -192,7 +197,7 @@ if (NATIVE){
 /* ---------- island: lamp as a small bar at the top of the screen ----------
    Same app, same music; the window shrinks to a rounded bar with the cover, the controls and the line being sung.
    It has its own looks, sizes and options, kept in S.isl. */
-var islOn = false, islT = null, islKey = "", islBusy = false, islMoved = false;
+var islOn = false, islT = null, islKey = "", islBusy = false, islMoved = false, islLyK = null;
 const ISL_STYLES = [["glow","glow"],["mono","mono"],["cover","cover"],["glass","glass"],["neon","neon"],["paper","paper"]];
 const ISL_SIZES = { s:.74, m:1, l:1.22 };
 const LAMP_SVG = '<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 9Q32 7 42 9L53 33Q32 37 11 33Z"/><path d="M32 36V52"/><path d="M20 56Q32 50 44 56Q32 59 20 56Z"/><path d="M21 27L26 17L30 25L35 16L38 25Q42 23 45 19" stroke-width="3.400"/></svg>';
@@ -220,7 +225,7 @@ html.native #toast{font-family:var(--f-hand);font-size:16px}
 html.native #newsCard ul{font-size:16.500px!important}
 html.native #isl{font-family:var(--f-hand)}
 html.native #islT{font-size:21px;font-weight:400} html.native #islA{font-size:15.500px} html.native #islBar{font-size:13px}
-html.native #islR p{font-size:15.500px} html.native #islR p.on{font-size:19px;font-weight:400}
+html.native #islR p{font-family:var(--f-display);font-size:13.500px;transform-origin:0 50%} html.native #islR p.on{font-size:16px;font-weight:700}
 html.native #islSet .k{font-family:var(--f-hand);font-size:14px;text-transform:none;letter-spacing:0;font-weight:400;width:52px}
 html.native #islSet .c{font-size:14.500px}
 html.native #islLogo{font:400 15px/1 var(--f-hand);letter-spacing:0}

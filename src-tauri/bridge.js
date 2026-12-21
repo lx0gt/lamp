@@ -23,6 +23,7 @@
   // ---------- sound levels, so the lamp can follow the real beat ----------
   // YouTube Music plays through a same-origin media stream, so its sound can be measured here.
   // If that ever turns out not to be true the sound would go silent, so the tap checks itself and backs out.
+  const WANT = "lamp.wantPlay"; // set just before this page reloads to start a song, so it can make sure the song really starts
   let ctx = null, analyser = null, bins = null, tapped = null, silentSince = 0, fx = null, taps = 0, mixNow = [0, 0, 0, 0];
   const lim = (x, a, b) => Math.max(a, Math.min(b, isFinite(+x) ? +x : 0));
   function setMix(m) {
@@ -30,13 +31,19 @@
     if (!fx || !ctx) return; const t = ctx.currentTime;
     try { fx.lo.gain.setTargetAtTime(mixNow[0], t, 0.04); fx.mid.gain.setTargetAtTime(mixNow[1], t, 0.04); fx.hi.gain.setTargetAtTime(mixNow[2], t, 0.04); if (fx.pan) fx.pan.pan.setTargetAtTime(mixNow[3], t, 0.04); } catch (e) {}
   }
-  const NO_TAP = "lamp.noTap";
+  const NO_TAP = "lamp.noTap2";
+  let lastErr = "", noTap = false;
+  const note = (where, e) => { lastErr = (where + ": " + String((e && (e.name || e.message)) || e)).slice(0, 120); };
+  try { noTap = localStorage.getItem(NO_TAP) === "1"; } catch (e) {}
   function tap(v) {
-    try { if (localStorage.getItem(NO_TAP) === "1") return; } catch (e) {}
-    if (!v || tapped === v) return;
+    if (noTap || !v || tapped === v) return;
+    // Once a song's sound is routed through here it cannot be un-routed, so only do it when the sound engine is
+    // really running. Until then the song simply plays the normal way.
+    try { ctx = ctx || new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { note("ctx", e); return; }
+    if (ctx.state !== "running") { ctx.resume().catch(() => {}); return; }
+    let src = null;
+    try { src = ctx.createMediaElementSource(v); } catch (e) { note("tap", e); tapped = v; return; }
     try {
-      ctx = ctx || new (window.AudioContext || window.webkitAudioContext)();
-      const src = ctx.createMediaElementSource(v);
       analyser = ctx.createAnalyser(); analyser.fftSize = 1024; analyser.smoothingTimeConstant = 0.72;
       // lamp's mixer: bass, voice and treble, then left/right
       const lo = ctx.createBiquadFilter(); lo.type = "lowshelf"; lo.frequency.value = 130;
@@ -49,7 +56,11 @@
       fx = { lo, mid, hi, pan }; taps++; setMix(mixNow);
       bins = new Uint8Array(analyser.frequencyBinCount);
       tapped = v; silentSince = 0;
-    } catch (e) { tapped = v; analyser = null; fx = null; }
+    } catch (e) {
+      // whatever went wrong, never leave the song silent: send its sound straight to the speakers
+      note("chain", e); tapped = v; analyser = null; fx = null;
+      try { src.disconnect(); src.connect(ctx.destination); } catch (e2) {}
+    }
   }
   setInterval(() => {
     const v = video();
@@ -59,7 +70,7 @@
     analyser.getByteFrequencyData(bins);
     let sum = 0; for (let i = 0; i < 192; i++) sum += bins[i];
     // six seconds of pure silence while a song is playing: the tap has muted the sound, so undo it for good
-    if (sum === 0) { if (!silentSince) silentSince = Date.now(); else if (Date.now() - silentSince > 6000) { try { localStorage.setItem(NO_TAP, "1"); } catch (e) {} location.reload(); } }
+    if (sum === 0) { if (!silentSince) silentSince = Date.now(); else if (Date.now() - silentSince > 6000) { try { localStorage.setItem(NO_TAP, "1"); sessionStorage.setItem(WANT, String(Date.now())); } catch (e) {} location.reload(); } }
     else silentSince = 0;
     emit("ytm-levels", Array.from(bins.subarray(0, 192)));
   }, 50);
@@ -102,7 +113,7 @@
       if (at < 0) at = items.findIndex((el) => /playing|paused|loading/.test(el.getAttribute("play-button-state") || ""));
       if (at < 0) return out;
       // a steady window, so lamp's covers slide along instead of being rebuilt on every song
-      const from = at < 50 ? 0 : Math.floor((at - 10) / 20) * 20, to = Math.min(items.length, from + 80);
+      const from = at < 30 ? 0 : Math.floor((at - 10) / 20) * 20, to = Math.min(items.length, from + 50);
       for (let i = from; i < to; i++) {
         const el = items[i], d = el.data || {};
         const title = text(el.querySelector(".song-title")) || runs(d.title), artist = text(el.querySelector(".byline")) || runs(d.shortBylineText);
@@ -114,11 +125,26 @@
     } catch (e) {}
     return out;
   }
+  let wantTried = 0, blocked = false;
+  function diag(v) {
+    return { ctx: ctx ? ctx.state : "none", taps, noTap, paused: v ? v.paused : null, muted: v ? v.muted : null, vol: v ? Math.round(v.volume * 100) : null,
+      rs: v ? v.readyState : null, err: lastErr, path: (location.pathname + location.search).slice(0, 60), vis: document.visibilityState, blocked };
+  }
+  function startWatch(v) {
+    // after lamp asked for a song: if the page loaded but the song sits paused, press play; if the browser refuses, tell lamp
+    let want = 0; try { want = +sessionStorage.getItem(WANT) || 0; } catch (e) {}
+    if (!want) return;
+    if (Date.now() - want > 45000 || (v && !v.paused && v.currentTime > 0.3)) { try { sessionStorage.removeItem(WANT); } catch (e) {} blocked = false; wantTried = 0; return; }
+    if (!v || !v.paused || v.readyState < 2 || Date.now() - want < 2500 || Date.now() - wantTried < 2500) return;
+    wantTried = Date.now();
+    v.play().then(() => { blocked = false; }).catch((e) => { note("start", e); if (e && e.name === "NotAllowedError") blocked = true; else click("#play-pause-button"); });
+  }
   setInterval(() => {
     const v = video(), md = navigator.mediaSession && navigator.mediaSession.metadata;
+    try { startWatch(v); } catch (e) { note("watch", e); }
     let title = (md && md.title) || text(document.querySelector("ytmusic-player-bar .title"));
     let artist = (md && md.artist) || text(document.querySelector("ytmusic-player-bar .byline")).split("\u2022")[0].trim();
-    if (!title) { emit("ytm-state", { ready: true, signedIn: signedIn() }); return; }
+    if (!title) { emit("ytm-state", { ready: true, signedIn: signedIn(), diag: diag(v) }); return; }
     const key = title + "|" + artist;
     let art = "";
     try { const a = (md && md.artwork) || []; if (a.length) art = a[a.length - 1].src || ""; } catch (e) {}
@@ -128,7 +154,7 @@
     emit("ytm-state", {
       ready: true, title: String(title).slice(0, 160), artist: String(artist).slice(0, 160),
       pos: v ? v.currentTime || 0 : 0, dur: v && isFinite(v.duration) ? v.duration : 0, playing: !!(v && !v.paused),
-      art: artData, artUrl: /^https:/.test(art) ? big(art) : "", queue: q.list, sel: q.sel, levels: !!analyser, signedIn: signedIn(), liked: likedNow(), repeat: repeatNow(), tapped: taps,
+      art: artData, artUrl: /^https:/.test(art) ? big(art) : "", queue: q.list, sel: q.sel, levels: !!analyser, signedIn: signedIn(), liked: likedNow(), repeat: repeatNow(), tapped: taps, diag: diag(v),
     });
   }, 700);
 
@@ -194,7 +220,7 @@
       // a long playlist comes in pages: fetch a few more and add them to the end
       let total = out.length;
       try {
-        for (let page = 0; page < 5 && list && out.length && total < 600 && listReq === req; page++) {
+        for (let page = 0; page < 3 && list && out.length && total < 400 && listReq === req; page++) {
           const tok = moreToken(res, 0); if (!tok || tok.length < 10 || tok.length > 4000) break;
           res = await api(endpoint + "?ctoken=" + encodeURIComponent(tok) + "&continuation=" + encodeURIComponent(tok) + "&type=next", { continuation: tok });
           out = []; collect(res, out, 0); if (!out.length) break;
@@ -205,6 +231,7 @@
   }
   function playId(id, list) {
     if (!/^[\w-]{6,20}$/.test(id)) return;
+    try { sessionStorage.setItem(WANT, String(Date.now())); } catch (e) {}
     location.assign("https://music.youtube.com/watch?v=" + id + (/^[\w-]{2,80}$/.test(list || "") ? "&list=" + list : ""));
   }
   function jump(i, id) {
@@ -212,7 +239,11 @@
     const b = el.querySelector("ytmusic-play-button-renderer") || el.querySelector(".thumbnail-overlay, .left-items");
     if (b) b.click(); else el.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
     // if the page ignored the click, start that song directly
-    setTimeout(() => { const now = queueEls(); if (now[qFrom + i] === el && !el.hasAttribute("selected") && id) playId(id, new URLSearchParams(location.search).get("list") || ""); }, 2500);
+    const want = text(el.querySelector(".song-title")) || runs((el.data || {}).title);
+    setTimeout(() => {
+      const md = navigator.mediaSession && navigator.mediaSession.metadata, now = (md && md.title) || "";
+      if (id && want && now && now !== want && !el.hasAttribute("selected")) playId(id, new URLSearchParams(location.search).get("list") || "");
+    }, 3500);
   }
 
   // ---------- lamp's buttons ----------
@@ -220,7 +251,9 @@
   function onCmd(c) {
     const v = video(); if (!c) return;
     const txt = typeof c.text === "string" ? c.text : "";
-    if (c.cmd === "play") { if (v) v.play().catch(() => click("#play-pause-button")); else click("#play-pause-button"); }
+    if (c.cmd === "play") { if (v) v.play().catch((e) => { note("play", e); if (e && e.name === "NotAllowedError") blocked = true; click("#play-pause-button"); }); else click("#play-pause-button"); }
+    else if (c.cmd === "reload") { try { sessionStorage.removeItem(WANT); } catch (e) {} location.assign("https://music.youtube.com/"); }
+    else if (c.cmd === "retap") { try { localStorage.removeItem(NO_TAP); } catch (e) {} noTap = false; }
     else if (c.cmd === "pause") { if (v) v.pause(); }
     else if (c.cmd === "next") click("ytmusic-player-bar .next-button");
     else if (c.cmd === "prev") click("ytmusic-player-bar .previous-button");

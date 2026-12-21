@@ -8,8 +8,9 @@
 })();
 
 /* ---------- updates: lamp checks its own GitHub page, offers the new version, and says what changed ---------- */
-const LAMP_UPDATE = 54;
+const LAMP_UPDATE = 55;
 const LAMP_NEW = [
+  "A background video that is narrower than the window now fills it. If lamp cannot find out the video\u2019s shape, its sides fade out softly instead of ending in a hard line.",
   "On home, put the mouse on a row of covers and roll the wheel to move along the row. At the end of the row, the wheel scrolls the page again.",
   "The library and the queue now start level with the top buttons, in the corner the logo leaves when it steps aside, so there is no empty gap above them.",
   "Fixed: one press on the lamp now opens lamp settings. Before, the press was taken as dragging the window, and a double press shrank the window.",

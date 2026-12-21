@@ -248,7 +248,7 @@
     emit("ytm-state", {
       ready: true, title: String(title).slice(0, 160), artist: String(artist).slice(0, 160),
       pos: v ? v.currentTime || 0 : 0, dur: v && isFinite(v.duration) ? v.duration : 0, playing: !!(v && !v.paused),
-      art: artData, artUrl: /^https:/.test(art) ? big(art) : "", queue: q.list, sel: q.sel, levels: !!analyser, signedIn: signedIn(), liked: likedNow(), repeat: repeatNow(), tapped: taps, diag: diag(v),
+      art: artData, artUrl: /^https:/.test(art) ? big(art) : "", queue: q.list, sel: q.sel, levels: !!analyser, signedIn: signedIn(), liked: likedNow(), repeat: repeatNow(), tapped: taps, diag: diag(v), artistId: artistNow(), vid: currentId(),
     });
   }
   setInterval(() => { if (Date.now() - lastPush > 600) pushState(); }, 700);
@@ -322,7 +322,7 @@
         const h = c.header && (c.header.musicCarouselShelfBasicHeaderRenderer || c.header.musicImmersiveCarouselShelfBasicHeaderRenderer);
         const title = runs(h ? h.title : c.title), items = [];
         collect(c.contents, items, 0);
-        if (items.length) out.push({ title: (title || "").slice(0, 80), sub: h ? runs(h.strapline).slice(0, 80) : "", items: items.slice(0, 24) });
+        if (items.length) out.push({ title: (title || "").slice(0, 80), sub: h ? runs(h.strapline).slice(0, 80) : "", items: items.slice(0, 24), kind: node.musicShelfRenderer ? "list" : "row" });
       } catch (e) {}
       return;
     }
@@ -335,6 +335,44 @@
       chips(res, cs, 0); shelves(res, sh, 0);
       emit("ytm-home", { req, chips: cs, shelves: sh });
     } catch (e) { emit("ytm-home", { req, chips: [], shelves: [], error: String((e && e.message) || e).slice(0, 140) }); }
+  }
+  // an artist's page: picture, a few words about them, shuffle and mix, top songs, albums and the rest
+  function watchOf(btn) { try { const w = btn.buttonRenderer.navigationEndpoint; const e = w.watchEndpoint || w.watchPlaylistEndpoint || {}; return { id: e.videoId || "", list: e.playlistId || "" }; } catch (e) { return { id: "", list: "" }; } }
+  function findKey(node, key, depth) {
+    if (!node || typeof node !== "object" || depth > 12) return null;
+    if (node[key]) return node[key];
+    if (Array.isArray(node)) { for (const n of node) { const r = findKey(n, key, depth + 1); if (r) return r; } return null; }
+    for (const k in node) { const r = findKey(node[k], key, depth + 1); if (r) return r; }
+    return null;
+  }
+  async function artist(req, id) {
+    try {
+      const res = await api("browse", { browseId: id }), sh = [];
+      const h = findKey(res.header, "musicImmersiveHeaderRenderer", 0) || findKey(res.header, "musicVisualHeaderRenderer", 0) || findKey(res.header, "musicHeaderRenderer", 0) || {};
+      shelves(res, sh, 0);
+      emit("ytm-page", { req, kind: "artist", name: runs(h.title).slice(0, 120), sub: runs(h.monthlyListenerCount || h.subtitle).slice(0, 120), about: runs(h.description).slice(0, 900),
+        image: thumbOf(h.thumbnail || h.foregroundThumbnail).replace(/=w\d+-h\d+[^?&]*$/, "=w1200-h600-p-l90-rj"), shuffle: watchOf(h.playButton), radio: watchOf(h.startRadioButton), shelves: sh });
+    } catch (e) { emit("ytm-page", { req, kind: "artist", shelves: [], error: String((e && e.message) || e).slice(0, 140) }); }
+  }
+  // songs that go with a song: the mix YouTube Music would play after it
+  function panel(node, out, depth) {
+    if (!node || typeof node !== "object" || out.length >= 40 || depth > 40) return;
+    if (Array.isArray(node)) { for (const n of node) panel(n, out, depth + 1); return; }
+    const r = node.playlistPanelVideoRenderer;
+    if (r) { try { if (r.videoId) out.push({ title: runs(r.title).slice(0, 140), sub: runs(r.longBylineText || r.shortBylineText).slice(0, 140), thumb: thumbOf(r.thumbnail), id: r.videoId, browse: "", list: "" }); } catch (e) {} return; }
+    for (const k in node) panel(node[k], out, depth + 1);
+  }
+  async function related(req, id) {
+    try {
+      const res = await api("next", { videoId: id, playlistId: "RDAMVM" + id, isAudioOnly: true, enablePersistentPlaylistPanel: true }), out = [];
+      panel(res, out, 0);
+      const rest = out.filter((x) => x.id !== id);
+      emit("ytm-page", { req, kind: "related", list: "RDAMVM" + id, shelves: rest.length ? [{ title: "", sub: "", items: rest, kind: "list" }] : [] });
+    } catch (e) { emit("ytm-page", { req, kind: "related", shelves: [], error: String((e && e.message) || e).slice(0, 140) }); }
+  }
+  function artistNow() {
+    try { for (const a of document.querySelectorAll("ytmusic-player-bar .byline a")) { const m = /channel\/([\w-]{10,40})/.exec(a.getAttribute("href") || ""); if (m) return m[1]; } } catch (e) {}
+    return "";
   }
   async function moods(req) {
     try { const out = []; chips(await api("browse", { browseId: "FEmusic_home" }), out, 0); emit("ytm-chips", { req, chips: out }); }
@@ -409,6 +447,8 @@
     else if (c.cmd === "browse" && /^[\w-]{2,80}$/.test(txt)) listFor(c.value, "browse", { browseId: txt }, /^VL/.test(txt) ? txt.slice(2) : "");
     else if (c.cmd === "browseP") { const p = txt.split("|"); if (/^[\w-]{2,80}$/.test(p[0]) && /^[\w%.~=-]{1,600}$/.test(p[1] || "")) listFor(c.value, "browse", { browseId: p[0], params: p[1] }, ""); }
     else if (c.cmd === "moods") moods(c.value);
+    else if (c.cmd === "artist" && /^[\w-]{10,40}$/.test(txt)) artist(c.value, txt);
+    else if (c.cmd === "related" && /^[\w-]{6,20}$/.test(txt)) related(c.value, txt);
     else if (c.cmd === "home") home(c.value, /^[\w%.~=-]{1,600}$/.test(txt) ? txt : "");
     else if (c.cmd === "signin") { if (signedIn() === false) { const a = document.querySelector('a[href*="ServiceLogin"], a.sign-in-link'); if (a) a.click(); else location.assign("https://accounts.google.com/ServiceLogin?service=youtube&continue=" + encodeURIComponent("https://music.youtube.com/")); } }
   }

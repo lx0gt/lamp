@@ -55,8 +55,8 @@
   setInterval(() => {
     const d = linkData; if (!d || !d.playing || !(d.dur > 5) || linkPos() < d.dur - .3){ endAt = 0; return; }
     if (!endAt) endAt = Date.now();
-    if (Date.now() - endAt > 3500 && Date.now() - endAsked > 5000){ endAsked = Date.now(); ytmSend("ping").catch(() => {}); }
-  }, 1000);
+    if (Date.now() - endAt > 1200 && Date.now() - endAsked > 2500){ endAsked = Date.now(); ytmSend("ping").catch(() => {}); }
+  }, 500);
   // if YouTube Music stops answering while a song should be playing, open a fresh one and carry on with the same song
   let ytmFixAt = 0, ytmResume = null;
   setInterval(() => {
@@ -255,3 +255,12 @@ function setBg(id){ S.bg = id; save(); applyBg(); const b = BG_STYLES.find(x => 
     const cap = document.createElement("div"); cap.className = "cap";
     const nb = document.createElement("b"); nb.textContent = b.id; const ns = document.createElement("span"); ns.textContent = b.note; cap.append(nb, ns);
     t.append(pv, cap); t.onclick = () => setBg(b.id); box.appendChild(t);
+  });
+  applyBg();
+  // keep the cover and the beat flowing into the background
+  let lastCv = null, lastB = -1;
+  (function tick(){
+    requestAnimationFrame(tick);
+    const t = cur(); if (t && t.cover !== lastCv){ lastCv = t.cover; document.documentElement.style.setProperty("--cv", `url("${t.cover}")`); }
+    const m = el.dataset.bg;
+    if (m === "spot" || m === "grid" || m === "waves" || m === "rings" || m === "halo"){ const b = Math.round(pulse*40)/40; if (b !== lastB){ lastB = b; el.style.setProperty("--b", b); } }

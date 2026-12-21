@@ -11,7 +11,7 @@
 })();
 
 /* ---------- updates: lamp checks its own GitHub page, offers the new version, and says what changed ---------- */
-const LAMP_UPDATE = 63;
+const LAMP_UPDATE = 64;
 // what someone sees the very first time lamp opens
 const LAMP_WELCOME = [
   "lamp plays your YouTube Music. Open the library, sign in once, and your liked songs, playlists and albums are here.",
@@ -22,6 +22,7 @@ const LAMP_WELCOME = [
   "Press the lamp in the corner for settings. When there is an update, an update button appears at the top."
 ];
 const LAMP_NEW = [
+  "Opening the library or the queue is one smooth move: the covers, the words and the music video slide aside together instead of the video and words catching up afterwards. The porthole video is the size of the covers again, so it no longer runs under the library.",
   "Tidied for sharing: long song names no longer fade off at the edge, the library shows the right version number, and this card is short again.",
   "The update button shows up sooner: lamp now looks for a new update every 40 seconds instead of every 3 minutes, and a couple of seconds after it opens.",
   "Going between the island and the full window is one smooth move now: the window glides and reshapes itself, with the lamp glowing on it, instead of vanishing and reappearing.",
@@ -201,12 +202,13 @@ html.native .qi{transition:background .3s var(--ease),transform .4s cubic-bezier
 .qi b,.qi span{max-width:100%}
 `;
 const ISL_CSS = `
-html.native body{transition:opacity .24s ease,transform .34s cubic-bezier(.2,1,.3,1)}
-html.morph body{opacity:0!important;transform:scale(.965)}
+html.native body{transition:opacity .28s ease,transform .42s cubic-bezier(.22,1,.3,1);transform-origin:var(--mox,50%) var(--moy,50%)}
+html.morph body{opacity:0!important;transform:scale(var(--msc,.9))}
+html.morph-set body{transition:none!important}
 #morphPlate{position:fixed;inset:0;z-index:2147483000;border-radius:26px;display:grid;place-items:center;pointer-events:none;opacity:0;transition:opacity .2s ease;background:radial-gradient(120% 140% at 50% 0%,color-mix(in srgb,var(--accent,#ff5fb8) 20%,#0d0d13),#0d0d13 62%);box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--accent,#ff5fb8) 55%,transparent),inset 0 0 70px -24px var(--accent,#ff5fb8)}
 #morphPlate svg{width:clamp(26px,22vh,64px);height:clamp(26px,22vh,64px);color:#f6f3ea;filter:drop-shadow(0 0 16px var(--accent,#ff5fb8));animation:plateGlow 1.1s ease-in-out infinite alternate}
 @keyframes plateGlow{from{opacity:.7;scale:.94}to{opacity:1;scale:1.04}}
-html.morph #morphPlate{opacity:1}
+html.morph #morphPlate{opacity:0}
 @media (prefers-reduced-motion:reduce){#morphPlate svg{animation:none}}
 html.island,html.island body{background:transparent!important;overflow:hidden!important}
 html.island body{position:fixed;inset:0;width:100%;height:100%}

@@ -72,16 +72,20 @@ const islWait = ms => new Promise(r => setTimeout(r, ms));
 async function setIsland(on){
   if (!NATIVE || on === islOn || islBusy) return; islBusy = true;
   const root = document.documentElement, c = islCfg(), d = islDims();
-  // while the window glides from one shape to the other it shows one calm slab with the lamp on it, so the change reads
-  // as lamp folding down into the island (or opening back up), not as one thing vanishing and another appearing
-  if (!$("morphPlate")){ const mp = document.createElement("div"); mp.id = "morphPlate"; mp.setAttribute("aria-hidden", "true"); const lg = document.querySelector("#brand svg"); if (lg) mp.appendChild(lg.cloneNode(true)); root.appendChild(mp); void mp.offsetWidth; }
+  // The big window folds down toward the spot at the top of the screen where the island lives, and opens back out
+  // from it. The window itself changes size only while nothing is showing, so there is never a stutter to see.
+  const spot = () => { const sx = (screen.availLeft || 0) + (screen.width || innerWidth)/2 - (window.screenX || 0), sy = 40 - Math.min(0, -(window.screenY || 0)); root.style.setProperty("--mox", Math.round(sx) + "px"); root.style.setProperty("--moy", Math.round(Math.max(0, sy)) + "px"); root.style.setProperty("--msc", ".28"); };
+  const mid = () => { root.style.setProperty("--mox", "50%"); root.style.setProperty("--moy", "50%"); root.style.setProperty("--msc", ".86"); };
+  if (on) spot(); else mid();
   // fade everything out, change the window while nothing is showing, then let the new shape spring in
-  root.classList.add("morph"); await islWait(250);
+  root.classList.add("morph"); await islWait(330);
   islOn = on; root.classList.toggle("island", on); $("islSet").hidden = true; islLyK = null;
   islTucked = false;
   if (on){ islMoved = false; islFontKey = ""; islApply(); islKey = ""; islTick(); } else $("isl").classList.remove("tucked");
   try { await NATIVE.core.invoke("island", { on, top: c.top, w: d.w, h: d.h }); } catch(e){ toast("couldn't change the window: " + String(e && e.message || e).slice(0,100)); }
-  await islWait(110);
+  await islWait(140);
+  // start the new shape from the right place: the island springs from its own middle, the big window opens out of the island's spot
+  root.classList.add("morph-set"); if (on) mid(); else spot(); void document.body.offsetWidth; root.classList.remove("morph-set");
   clearInterval(islT);
   if (on){ islT = setInterval(islTick, 250); islBeat(); const bx = $("islBox"); bx.style.animation = "none"; void bx.offsetWidth; bx.style.animation = ""; }
   else { sizeEdge(); layoutFlow(); renderLyrics(); lyKey = null; updateTime(true); }

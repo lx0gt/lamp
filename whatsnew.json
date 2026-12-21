@@ -1,9 +1,9 @@
 {
-  "update": 42,
+  "update": 43,
   "notes": [
+    "Paused and left alone: the room dims and the cover drifts to the middle.",
     "lamp fits every window shape: very wide, normal, square, tall and small.",
     "Press the lamp logo for settings; the lamp button in the top bar is gone.",
-    "Quiet mode: leave the mouse still and only the covers and the words stay.",
-    "Home is lamp's own now, with a refresh button."
+    "Quiet mode while playing: only the covers and the words stay."
   ]
 }

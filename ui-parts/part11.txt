@@ -1,16 +1,3 @@
-html.mv-on[data-mv=blur] #mvLayer{filter:blur(30px) saturate(1.5) brightness(.72);scale:1.12}
-html.mv-on[data-mv=blur] #wall,html.mv-on[data-mv=blur] #bgx{opacity:0!important}
-html.mv-on[data-mv=strip] #mvLayer{filter:brightness(.62) saturate(1.2);-webkit-mask-image:linear-gradient(transparent,#000 22%,#000 78%,transparent);mask-image:linear-gradient(transparent,#000 22%,#000 78%,transparent)}
-html[data-mv=split] #mvLayer{z-index:1;border-radius:26px;box-shadow:0 30px 80px -30px rgba(0,0,0,.9)}
-html.mv-on[data-mv=split] #mvLayer{filter:brightness(.74)}
-html.mv-on[data-mv=split] #mvLayer::after{opacity:1;background:linear-gradient(transparent 45%,rgba(8,8,12,.85))}
-html[data-mv=tv] #mvLayer{z-index:3;border-radius:38px/34px;border:12px solid #17171d;box-shadow:0 34px 80px -26px rgba(0,0,0,.95),0 0 0 2px #2a2a33,inset 0 0 60px rgba(0,0,0,.7),0 0 60px -14px var(--accent);box-sizing:border-box}
-html.mv-on[data-mv=tv] #mvLayer{pointer-events:auto;filter:saturate(1.25) contrast(1.08)}
-html.mv-on[data-mv=tv] #mvLayer::after{opacity:1;background:repeating-linear-gradient(0deg,rgba(0,0,0,.26) 0 2px,transparent 2px 4px),radial-gradient(120% 120% at 50% 50%,transparent 55%,rgba(0,0,0,.6))}
-html[data-mv=porthole] #mvLayer{z-index:3;border-radius:50%;box-shadow:0 0 0 10px #15151b,0 0 0 12px rgba(255,255,255,.14),0 30px 70px -20px rgba(0,0,0,.9),0 0 70px -10px var(--accent)}
-html.mv-on[data-mv=porthole] #mvLayer{pointer-events:auto}
-html.mv-on[data-mv=porthole] #mvLayer::after{opacity:1;background:radial-gradient(circle,transparent 58%,rgba(0,0,0,.5))}
-html.mv-on[data-mv=tv] .flow,html.mv-on[data-mv=porthole] .flow,html.mv-on[data-mv=split] .flow,html.mv-on[data-mv=tv] #ctxBadge,html.mv-on[data-mv=porthole] #ctxBadge,html.mv-on[data-mv=split] #ctxBadge{opacity:0;pointer-events:none;transition:opacity .5s}
 .tile .mvpv[data-mv=blur] i{inset:-10%;border-radius:0;opacity:.5;filter:blur(8px)}
 .tile .mvpv[data-mv=strip] i{left:0;right:0;top:30%;height:40%;border-radius:0;opacity:.55}
 .tile .mvpv[data-mv=split] i{left:5%;top:10%;width:42%;height:72%}
@@ -125,7 +112,15 @@ if (NATIVE){
     "html.calm .top>:not(.brand),html.calm .player,html.calm #winctl,html.calm #lyMenuBtn,html.calm #ctxBadge,html.calm #islTab{opacity:0!important;pointer-events:none!important;transition:opacity 1.3s ease!important}",
     "html.calm .player{transform:translateY(16px);transition:opacity 1.3s ease,transform 1.6s cubic-bezier(.3,.9,.2,1)!important}",
     "html.calm .brand{transform:translateX(var(--brandx,0px));transition:transform 1.8s cubic-bezier(.3,.9,.2,1)!important}",
-    "html.calm,html.calm *{cursor:none!important}",
+    "html.calm,html.calm *,html.rest,html.rest *{cursor:none!important}",
+    "#restDim{position:fixed;inset:0;z-index:1;pointer-events:none;background:rgba(4,4,8,.5);opacity:0;transition:opacity 1.1s ease}html.rest #restDim{opacity:1;transition:opacity 2.2s ease}",
+    "html.rest .top>*,html.rest .player,html.rest #winctl,html.rest #lyMenuBtn,html.rest #ctxBadge,html.rest .lyrics,html.rest .meta,html.rest .lyTools,html.rest #mvBtn{opacity:0!important;pointer-events:none!important;transition:opacity 1.3s ease!important}",
+    "html.rest .player{transform:translateY(16px);transition:opacity 1.3s ease,transform 1.6s cubic-bezier(.3,.9,.2,1)!important}",
+    "html.rest .flowWrap{-webkit-mask-image:none!important;mask-image:none!important}",
+    "html.rest .flow{translate:var(--restx,0px) var(--resty,0px);scale:1.08;transition:transform .8s var(--ease-out),translate 2s cubic-bezier(.3,.85,.2,1),scale 2s cubic-bezier(.3,.85,.2,1)!important}",
+    "html.rest .cv:not(.on){opacity:0!important;pointer-events:none}",
+    "html.calm-out .flow{transition:transform .8s var(--ease-out),translate 1.1s cubic-bezier(.2,1.05,.3,1),scale 1.1s cubic-bezier(.2,1.05,.3,1)!important}",
+    "html.calm-out .lyrics,html.calm-out .meta,html.calm-out .lyTools,html.calm-out .top>.brand{transition:opacity .7s ease,transform 1s cubic-bezier(.2,1.1,.3,1)!important}",
     "html.native .brand,html.native #status{transform:translateX(var(--brandx,0px));transition:transform 1.1s cubic-bezier(.3,.9,.2,1),opacity .6s ease}",
     "html.calm-out .top>:not(.brand),html.calm-out #winctl,html.calm-out #lyMenuBtn,html.calm-out #ctxBadge{transition:opacity .6s ease!important}",
     "html.calm-out .player{transition:opacity .6s ease,transform .8s cubic-bezier(.2,1.2,.3,1)!important}",
@@ -134,7 +129,7 @@ if (NATIVE){
   ].join("");
   document.head.appendChild(st);
   const root = document.documentElement; let calmT = null, outT = null, lx = -1, ly = -1;
-  const busy = () => (navigator.webdriver && !window.__calm) || islOn || !playing || document.hidden || PANELS.some(([p]) => $(p) && !$(p).hidden) || ($("homeView") && !$("homeView").hidden) || $("newsCard")
+  const busy = () => (navigator.webdriver && !window.__calm) || islOn || document.hidden || PANELS.some(([p]) => $(p) && !$(p).hidden) || ($("homeView") && !$("homeView").hidden) || $("newsCard")
     || /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement && document.activeElement.tagName) || "") || document.querySelector("dialog[open]") || [...document.querySelectorAll(".sheet")].some(e => e.offsetParent);
   // where "lamp by midnite" sits: at the far left when there's room, beside the library or queue when one is open,
   // and at the far right when lamp has gone quiet. It glides between them.
@@ -157,16 +152,25 @@ if (NATIVE){
   ["ytmPanel", "queuePanel"].forEach(id => { const e = $(id); if (e) new MutationObserver(() => { brandPlace(); setTimeout(brandPlace, 250); }).observe(e, { attributes: true, attributeFilter: ["hidden"] }); });
   const calmOn = () => {
     if (busy()){ arm(); return; }
-    clearTimeout(outT); root.classList.remove("calm-out"); root.classList.add("calm"); brandPlace();
+    clearTimeout(outT); root.classList.remove("calm-out");
+    if (playing){ root.classList.add("calm"); brandPlace(); return; }
+    // paused and left alone: the room dims and the cover drifts to the middle, by itself
+    if (!cur()){ arm(); return; }
+    const f = $("flow"), r = f && f.offsetParent ? f.getBoundingClientRect() : null;
+    root.style.setProperty("--restx", (r ? Math.round(innerWidth/2 - (r.left + r.width/2)) : 0) + "px");
+    root.style.setProperty("--resty", (r ? Math.round(innerHeight/2 - (r.top + r.height/2)) : 0) + "px");
+    root.classList.add("rest");
   };
+  setInterval(() => { if ((root.classList.contains("calm") && !playing) || (root.classList.contains("rest") && playing)) wake(); }, 400);
   const arm = () => { clearTimeout(calmT); calmT = setTimeout(calmOn, 5000); };
   const wake = () => {
-    if (root.classList.contains("calm")){ root.classList.remove("calm"); root.classList.add("calm-out"); brandPlace(); clearTimeout(outT); outT = setTimeout(() => root.classList.remove("calm-out"), 1100); }
+    if (root.classList.contains("calm") || root.classList.contains("rest")){ root.classList.remove("calm", "rest"); root.classList.add("calm-out"); brandPlace(); clearTimeout(outT); outT = setTimeout(() => root.classList.remove("calm-out"), 1300); }
     arm();
   };
   addEventListener("mousemove", e => { if (e.clientX === lx && e.clientY === ly) return; lx = e.clientX; ly = e.clientY; wake(); }, { passive: true });
   ["mousedown", "keydown", "wheel", "touchstart"].forEach(ev => addEventListener(ev, wake, { passive: true }));
-  addEventListener("resize", () => { if (root.classList.contains("calm")) wake(); });
+  addEventListener("resize", () => { if (root.classList.contains("calm") || root.classList.contains("rest")) wake(); });
+  const dim = document.createElement("div"); dim.id = "restDim"; document.body.appendChild(dim);
   arm();
 }
 

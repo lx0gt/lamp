@@ -171,6 +171,109 @@ fn win_drag(app: tauri::AppHandle) {
     }
 }
 
+/// The open line to the Discord app on this PC, and the application ID it was opened with.
+static DISCORD: std::sync::Mutex<Option<(std::fs::File, String)>> = std::sync::Mutex::new(None);
+static DISCORD_N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
+
+fn dc_write(f: &mut std::fs::File, op: u32, json: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut buf = Vec::with_capacity(8 + json.len());
+    buf.extend_from_slice(&op.to_le_bytes());
+    buf.extend_from_slice(&(json.len() as u32).to_le_bytes());
+    buf.extend_from_slice(json.as_bytes());
+    f.write_all(&buf)?;
+    f.flush()
+}
+
+fn dc_read(f: &mut std::fs::File) -> std::io::Result<(u32, String)> {
+    use std::io::Read;
+    let mut head = [0u8; 8];
+    f.read_exact(&mut head)?;
+    let op = u32::from_le_bytes([head[0], head[1], head[2], head[3]]);
+    let len = u32::from_le_bytes([head[4], head[5], head[6], head[7]]) as usize;
+    if len > 1_000_000 {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "reply too long"));
+    }
+    let mut body = vec![0u8; len];
+    f.read_exact(&mut body)?;
+    Ok((op, String::from_utf8_lossy(&body).into_owned()))
+}
+
+/// Discord's desktop app listens on a local pipe for apps that want to show a status. Nothing leaves this PC here:
+/// Discord itself decides what to show on the profile.
+fn dc_connect(client_id: &str) -> Result<std::fs::File, String> {
+    for i in 0..10 {
+        let path = format!(r"\\.\pipe\discord-ipc-{}", i);
+        if let Ok(mut f) = std::fs::OpenOptions::new().read(true).write(true).open(&path) {
+            let hello = serde_json::json!({ "v": 1, "client_id": client_id }).to_string();
+            if dc_write(&mut f, 0, &hello).is_err() {
+                continue;
+            }
+            return match dc_read(&mut f) {
+                Ok((1, _)) => Ok(f),
+                Ok((_, body)) => Err(format!("Discord said no: {}", body.chars().take(140).collect::<String>())),
+                Err(_) => Err("Discord closed the line. Check the application ID.".into()),
+            };
+        }
+    }
+    Err("Discord isn't open on this PC.".into())
+}
+
+/// Show (or, with no activity, clear) what is playing on the user's Discord profile.
+#[tauri::command]
+async fn discord_set(client_id: String, activity: Option<serde_json::Value>) -> Result<String, String> {
+    if client_id.len() < 15 || client_id.len() > 22 || !client_id.chars().all(|c| c.is_ascii_digit()) {
+        return Err("That doesn't look like a Discord application ID.".into());
+    }
+    let mut guard = DISCORD.lock().map_err(|_| "busy".to_string())?;
+    for attempt in 0..2 {
+        let stale = match guard.as_ref() {
+            Some((_, id)) => id != &client_id,
+            None => true,
+        };
+        if stale {
+            *guard = None;
+            let f = dc_connect(&client_id)?;
+            *guard = Some((f, client_id.clone()));
+        }
+        let nonce = DISCORD_N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let msg = serde_json::json!({
+            "cmd": "SET_ACTIVITY",
+            "args": { "pid": std::process::id(), "activity": activity },
+            "nonce": nonce.to_string()
+        })
+        .to_string();
+        let sent = match guard.as_mut() {
+            Some((f, _)) => dc_write(f, 1, &msg).and_then(|_| dc_read(f)),
+            None => Err(std::io::Error::new(std::io::ErrorKind::NotConnected, "no line")),
+        };
+        match sent {
+            Ok((_, body)) => {
+                if body.contains("\"evt\":\"ERROR\"") {
+                    return Err(format!("Discord refused it: {}", body.chars().take(160).collect::<String>()));
+                }
+                return Ok("ok".into());
+            }
+            Err(_) => {
+                // Discord was closed or restarted: open a new line once and try again
+                *guard = None;
+                if attempt == 1 {
+                    return Err("Lost the line to Discord.".into());
+                }
+            }
+        }
+    }
+    Err("Couldn't reach Discord.".into())
+}
+
+/// Forget the line to Discord (the status disappears when the line closes).
+#[tauri::command]
+async fn discord_off() {
+    if let Ok(mut guard) = DISCORD.lock() {
+        *guard = None;
+    }
+}
+
 /// Open the hidden YouTube Music window.
 fn make_ytm(app: &tauri::AppHandle) -> tauri::Result<()> {
     let url = "https://music.youtube.com/".parse().expect("valid url");
@@ -216,7 +319,7 @@ fn main() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![ytm_show, ytm_cmd, update_install, island, island_size, island_home, island_top, win_drag, ytm_restart])
+        .invoke_handler(tauri::generate_handler![ytm_show, ytm_cmd, update_install, island, island_size, island_home, island_top, win_drag, ytm_restart, discord_set, discord_off])
         .run(tauri::generate_context!())
         .expect("error while running midnite lamp");
 }

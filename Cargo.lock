@@ -9,7 +9,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d3b7f7f85a7e5f68090000ed7622545829afd484d210358702ae4cb97dd0c320"
 dependencies = [
  "enumn",
- "uuid",
+ "uuid 1.29.3",
 ]
 
 [[package]]
@@ -1486,6 +1486,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "discord-rich-presence"
+version = "1.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "52792f3c48f70b2f35735e1496e44debb0bf2d5bb2cbddf3bf1709507a6f53d7"
+dependencies = [
+ "log",
+ "serde",
+ "serde_derive",
+ "serde_json",
+ "serde_repr",
+ "thiserror 2.0.21",
+ "uuid 0.8.2",
+]
+
+[[package]]
 name = "dispatch"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2445,7 +2460,7 @@ dependencies = [
  "unicode-segmentation",
  "url",
  "usvg",
- "uuid",
+ "uuid 1.29.3",
  "waker-fn",
  "windows 0.62.2",
  "zed-scap",
@@ -2567,7 +2582,7 @@ dependencies = [
  "objc2-ui-kit",
  "parking_lot",
  "raw-window-handle",
- "uuid",
+ "uuid 1.29.3",
 ]
 
 [[package]]
@@ -2594,7 +2609,7 @@ dependencies = [
  "smol",
  "strum",
  "url",
- "uuid",
+ "uuid 1.29.3",
 ]
 
 [[package]]
@@ -2634,7 +2649,7 @@ dependencies = [
  "serde_json",
  "smallvec",
  "strum",
- "uuid",
+ "uuid 1.29.3",
 ]
 
 [[package]]
@@ -2660,7 +2675,7 @@ dependencies = [
  "unicode-properties",
  "unicode-script",
  "unicode-segmentation",
- "uuid",
+ "uuid 1.29.3",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "wasm_thread",
@@ -2690,7 +2705,7 @@ dependencies = [
  "rand 0.9.5",
  "raw-window-handle",
  "smallvec",
- "uuid",
+ "uuid 1.29.3",
  "windows 0.62.2",
  "windows-core 0.62.2",
  "windows-numerics 0.3.1",
@@ -3584,6 +3599,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "async-channel",
+ "discord-rich-presence",
  "gpui",
  "gpui_platform",
  "image",
@@ -3591,6 +3607,8 @@ dependencies = [
  "lamp-webplay",
  "lamp-ytm",
  "raw-window-handle",
+ "serde",
+ "serde_json",
  "souvlaki",
  "tokio",
  "tracing",
@@ -3814,7 +3832,7 @@ dependencies = [
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",
  "time",
- "uuid",
+ "uuid 1.29.3",
 ]
 
 [[package]]
@@ -7460,6 +7478,15 @@ checksum = "3a3b425286980a367278453f3b6d28cdcb134b574e5a35824a6ff5eebad50bb6"
 
 [[package]]
 name = "uuid"
+version = "0.8.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bc5cf98d8186244414c848017f0e2676b3fcb46807f6668a97dfe67359a3c4b7"
+dependencies = [
+ "getrandom 0.2.17",
+]
+
+[[package]]
+name = "uuid"
 version = "1.29.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3c14b15dffa2f4bd712103e857140aa04a4f2ff6e955c77d7eb8e53ee02a3b64"
@@ -8715,7 +8742,7 @@ dependencies = [
  "tokio",
  "tracing",
  "uds_windows",
- "uuid",
+ "uuid 1.29.3",
  "windows-sys 0.101.0",
  "winnow 1.0.5",
  "zbus_macros",

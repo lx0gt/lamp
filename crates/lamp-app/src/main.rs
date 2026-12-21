@@ -7,14 +7,21 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod art;
+mod discord;
+mod island;
+mod lyrics;
 mod media;
+mod settings;
+mod textfield;
 mod theme;
 
 use gpui::{
     canvas, div, img, prelude::*, px, relative, rgb, rgba, size, App, Bounds, Context, FocusHandle, Hsla,
-    KeyDownEvent, MouseButton, MouseDownEvent, Pixels, SharedString, TitlebarOptions, Window,
-    WindowBackgroundAppearance, WindowBounds, WindowControlArea, WindowDecorations, WindowOptions,
+    KeyDownEvent, MouseButton, MouseDownEvent, Pixels, ScrollHandle, SharedString, TitlebarOptions, Window,
+    WindowBackgroundAppearance, WindowBounds, WindowControlArea, WindowDecorations, WindowHandle, WindowOptions,
 };
+use lamp_ytm::{Home, PlaylistSummary};
+use textfield::{Outcome, TextField};
 use gpui_platform::application;
 use lamp_core::{Queue, Service, Source, Track};
 use lamp_ytm::YouTubeMusic;
@@ -34,9 +41,13 @@ const SIDEBAR_W: f32 = 220.;
 const BAR_H: f32 = 84.;
 
 #[derive(Clone, Copy, PartialEq)]
-enum Page {
+pub(crate) enum Page {
+    Home,
     Search,
+    Library,
+    Playlist,
     UpNext,
+    Lyrics,
     Account,
 }
 
@@ -45,37 +56,56 @@ enum Msg {
     Key(media::Key),
 }
 
-enum ArtSlot {
+pub(crate) enum ArtSlot {
     Loading,
     Ready(Arc<gpui::Image>, u32),
     Failed,
 }
 
-struct Lamp {
+pub(crate) struct Lamp {
     ytm: Arc<YouTubeMusic>,
+    settings: settings::Settings,
+    discord: std::sync::mpsc::Sender<discord::Cmd>,
+    discord_field: TextField,
+    discord_focus: FocusHandle,
+    island: Option<WindowHandle<island::Island>>,
+
+    home: Option<Home>,
+    home_error: Option<String>,
+    signed_in: bool,
+    signin_code: Option<(String, String)>,
+    liked: Vec<Track>,
+    playlists: Vec<PlaylistSummary>,
+    library_loading: bool,
+    library_error: Option<String>,
+    open_playlist: Option<(PlaylistSummary, Vec<Track>)>,
+    lyrics: Option<(String, lyrics::Lyrics)>,
+    lyrics_scroll: ScrollHandle,
+    last_lyric: Option<usize>,
+    web_signin_open: bool,
     player: Option<lamp_webplay::YtmWebPlayer>,
     _web_ctx: Option<lamp_webplay::WebContextHolder>,
     player_error: Option<String>,
     media: Option<media::MediaKeys>,
 
-    page: Page,
-    query: String,
+    pub(crate) page: Page,
+    query: TextField,
     search_focus: FocusHandle,
     results: Vec<Track>,
     searching: bool,
     search_error: Option<String>,
 
-    queue: Queue,
+    pub(crate) queue: Queue,
     /// True while a mix request is out, so we don't ask twice.
     fetching_mix: bool,
-    pos: f64,
-    dur: f64,
-    playing: bool,
+    pub(crate) pos: f64,
+    pub(crate) dur: f64,
+    pub(crate) playing: bool,
     loading: bool,
     volume: f64,
 
-    art: HashMap<String, ArtSlot>,
-    accent: u32,
+    pub(crate) art: HashMap<String, ArtSlot>,
+    pub(crate) accent: u32,
     seek_bounds: Rc<Cell<Bounds<Pixels>>>,
     vol_bounds: Rc<Cell<Bounds<Pixels>>>,
 }
@@ -113,15 +143,37 @@ impl Lamp {
         .detach();
 
         let search_focus = cx.focus_handle();
-        search_focus.focus(window, cx);
-        Self {
+        let settings = settings::Settings::load();
+        let discord = discord::start();
+        if settings.discord_on {
+            let _ = discord.send(discord::Cmd::App(settings.discord_app_id.clone()));
+        }
+        let mut me = Self {
             ytm,
+            discord_field: TextField { text: settings.discord_app_id.clone() },
+            discord_focus: cx.focus_handle(),
+            settings,
+            discord,
+            island: None,
+            home: None,
+            home_error: None,
+            signed_in: false,
+            signin_code: None,
+            liked: Vec::new(),
+            playlists: Vec::new(),
+            library_loading: false,
+            library_error: None,
+            open_playlist: None,
+            lyrics: None,
+            lyrics_scroll: ScrollHandle::new(),
+            last_lyric: None,
+            web_signin_open: false,
             player,
             _web_ctx: web_ctx,
             player_error,
             media,
-            page: Page::Search,
-            query: String::new(),
+            page: Page::Home,
+            query: TextField::default(),
             search_focus,
             results: Vec::new(),
             searching: false,
@@ -137,13 +189,265 @@ impl Lamp {
             accent: theme::ACCENT,
             seek_bounds: Rc::default(),
             vol_bounds: Rc::default(),
+        };
+        me.volume = me.settings.volume;
+        me.load_home(cx);
+        me.check_sign_in(cx);
+        if me.settings.island_on {
+            me.toggle_island(cx);
+            me.settings.island_on = true;
         }
+        let _ = window;
+        me
+    }
+
+    // ---------- home, library, sign-in ----------
+
+    fn load_home(&mut self, cx: &mut Context<Self>) {
+        let ytm = self.ytm.clone();
+        let job = rt().spawn(async move { ytm.home().await });
+        cx.spawn(async move |this, cx| {
+            let res = job.await;
+            let _ = this.update(cx, |this, cx| {
+                match res {
+                    Ok(Ok(h)) => {
+                        for t in h.recent.iter().chain(&h.top).chain(&h.trending) {
+                            if let Some(u) = t.artwork.clone() {
+                                this.want_art(u, cx);
+                            }
+                        }
+                        for p in &h.playlists {
+                            if let Some(u) = p.artwork.clone() {
+                                this.want_art(u, cx);
+                            }
+                        }
+                        this.home = Some(h);
+                        this.home_error = None;
+                    }
+                    Ok(Err(e)) => this.home_error = Some(e.to_string()),
+                    Err(e) => this.home_error = Some(e.to_string()),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn check_sign_in(&mut self, cx: &mut Context<Self>) {
+        let ytm = self.ytm.clone();
+        let job = rt().spawn(async move { ytm.is_signed_in().await });
+        cx.spawn(async move |this, cx| {
+            let ok = job.await.unwrap_or(false);
+            let _ = this.update(cx, |this, cx| {
+                this.signed_in = ok;
+                if ok {
+                    this.load_library(cx);
+                    this.load_home(cx);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// The library sign-in: Google shows a code page; the user types the code there (lamp never sees a password).
+    fn start_sign_in(&mut self, cx: &mut Context<Self>) {
+        let ytm = self.ytm.clone();
+        let job = rt().spawn(async move {
+            let code = ytm.begin_sign_in().await?;
+            Ok::<_, anyhow::Error>(code)
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(code)) = job.await else {
+                let _ = this.update(cx, |this, cx| {
+                    this.library_error = Some("couldn't get a sign-in code from Google".into());
+                    cx.notify();
+                });
+                return;
+            };
+            let shown = (code.url.clone(), code.code.clone());
+            let ytm = this.update(cx, |this, cx| {
+                this.signin_code = Some(shown);
+                cx.notify();
+                this.ytm.clone()
+            });
+            let Ok(ytm) = ytm else { return };
+            let wait = rt().spawn(async move { ytm.finish_sign_in(&code).await });
+            let done = wait.await;
+            let _ = this.update(cx, |this, cx| {
+                this.signin_code = None;
+                match done {
+                    Ok(Ok(())) => {
+                        this.signed_in = true;
+                        this.load_library(cx);
+                        this.load_home(cx);
+                    }
+                    _ => this.library_error = Some("sign-in didn't finish (the code may have expired)".into()),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn load_library(&mut self, cx: &mut Context<Self>) {
+        self.library_loading = true;
+        let ytm = self.ytm.clone();
+        let job = rt().spawn(async move {
+            let liked = ytm.liked(500).await;
+            let lists = ytm.playlists().await;
+            (liked, lists)
+        });
+        cx.spawn(async move |this, cx| {
+            let res = job.await;
+            let _ = this.update(cx, |this, cx| {
+                this.library_loading = false;
+                match res {
+                    Ok((liked, lists)) => {
+                        match liked {
+                            Ok(l) => this.liked = l,
+                            Err(e) => this.library_error = Some(format!("liked songs: {e}")),
+                        }
+                        match lists {
+                            Ok(p) => {
+                                for pl in &p {
+                                    if let Some(u) = pl.artwork.clone() {
+                                        this.want_art(u, cx);
+                                    }
+                                }
+                                this.playlists = p;
+                            }
+                            Err(e) => this.library_error = Some(format!("playlists: {e}")),
+                        }
+                        for t in this.liked.clone().iter().take(60) {
+                            if let Some(u) = t.artwork.clone() {
+                                this.want_art(u, cx);
+                            }
+                        }
+                    }
+                    Err(e) => this.library_error = Some(e.to_string()),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn open_playlist(&mut self, p: PlaylistSummary, cx: &mut Context<Self>) {
+        self.open_playlist = Some((p.clone(), Vec::new()));
+        self.page = Page::Playlist;
+        let ytm = self.ytm.clone();
+        let id = p.id.clone();
+        let job = rt().spawn(async move { ytm.playlist_tracks(&id, 500).await });
+        cx.spawn(async move |this, cx| {
+            let res = job.await;
+            let _ = this.update(cx, |this, cx| {
+                if let (Ok(Ok(tracks)), Some((open, list))) = (res, this.open_playlist.as_mut()) {
+                    if open.id == p.id {
+                        *list = tracks;
+                    }
+                }
+                let urls: Vec<String> = this.open_playlist.as_ref().map(|(_, l)| l.iter().take(80).filter_map(|t| t.artwork.clone()).collect()).unwrap_or_default();
+                for u in urls {
+                    this.want_art(u, cx);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// Play a list from one of its songs; when it runs out, the endless mix takes over.
+    fn play_list(&mut self, tracks: Vec<Track>, i: usize, cx: &mut Context<Self>) {
+        if tracks.is_empty() {
+            return;
+        }
+        self.queue = Queue::new(tracks);
+        self.queue.jump(i);
+        self.start_current(cx);
+    }
+
+    // ---------- island, discord, lyrics ----------
+
+    pub(crate) fn toggle_island(&mut self, cx: &mut Context<Self>) {
+        if let Some(h) = self.island.take() {
+            let _ = h.update(cx, |_, window, _| window.remove_window());
+            self.settings.island_on = false;
+            self.settings.save();
+            cx.notify();
+            return;
+        }
+        let lamp = cx.entity();
+        let task = island::open(lamp, cx);
+        cx.spawn(async move |this, cx| {
+            if let Ok(h) = task.await {
+                let _ = this.update(cx, |this, cx| {
+                    this.island = Some(h);
+                    this.settings.island_on = true;
+                    this.settings.save();
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
+
+    fn tell_discord(&mut self) {
+        if !self.settings.discord_on {
+            return;
+        }
+        let cmd = match self.queue.current() {
+            Some(t) if self.playing || self.loading => discord::Cmd::Set(discord::NowPlaying {
+                title: t.title.clone(),
+                artist: t.artist_line(),
+                album: t.album.clone(),
+                art: t.artwork.clone(),
+                pos: self.pos,
+                dur: self.dur,
+            }),
+            _ => discord::Cmd::Clear,
+        };
+        let _ = self.discord.send(cmd);
+    }
+
+    fn load_lyrics(&mut self, t: &Track, cx: &mut Context<Self>) {
+        if self.lyrics.as_ref().is_some_and(|(id, _)| *id == t.id) {
+            return;
+        }
+        self.lyrics = None;
+        self.last_lyric = None;
+        let (title, artist, album, secs) = (t.title.clone(), t.artists.first().cloned().unwrap_or_default(), t.album.clone(), t.duration_ms.map(|m| m as f64 / 1000.));
+        let ytm = self.ytm.clone();
+        let tr = t.clone();
+        let job = rt().spawn(async move {
+            let synced = tokio::task::spawn_blocking(move || lyrics::lrclib(&title, &artist, album.as_deref(), secs)).await.ok().flatten();
+            if let Some(l @ lyrics::Lyrics::Synced(_)) = synced {
+                return l;
+            }
+            match ytm.plain_lyrics(&tr).await {
+                Ok(Some(p)) => lyrics::Lyrics::Plain(p),
+                _ => synced.unwrap_or(lyrics::Lyrics::None),
+            }
+        });
+        let id = t.id.clone();
+        cx.spawn(async move |this, cx| {
+            if let Ok(l) = job.await {
+                let _ = this.update(cx, |this, cx| {
+                    if this.queue.current().is_some_and(|c| c.id == id) {
+                        this.lyrics = Some((id, l));
+                        cx.notify();
+                    }
+                });
+            }
+        })
+        .detach();
     }
 
     // ---------- actions ----------
 
     fn search(&mut self, cx: &mut Context<Self>) {
-        let q = self.query.trim().to_string();
+        let q = self.query.text.trim().to_string();
         if q.is_empty() {
             return;
         }
@@ -177,6 +481,7 @@ impl Lamp {
 
     /// Play a search result, then keep going with YouTube Music's endless mix from it.
     fn play_result(&mut self, i: usize, cx: &mut Context<Self>) {
+        // a search result starts its own endless mix (not the rest of the results)
         let Some(t) = self.results.get(i).cloned() else { return };
         self.queue = Queue::new(vec![t]);
         self.start_current(cx);
@@ -232,6 +537,8 @@ impl Lamp {
         if let Some(m) = &mut self.media {
             m.now_playing(&t.title, &t.artist_line(), t.album.as_deref(), t.artwork.as_deref(), Some(self.dur));
         }
+        self.load_lyrics(&t, cx);
+        self.tell_discord();
         // keep the mix topped up
         let left = self.queue.len() - self.queue.current_index().unwrap_or(0);
         if left < 4 {
@@ -240,7 +547,7 @@ impl Lamp {
         cx.notify();
     }
 
-    fn next(&mut self, ended: bool, cx: &mut Context<Self>) {
+    pub(crate) fn next(&mut self, ended: bool, cx: &mut Context<Self>) {
         if self.queue.advance(ended).is_some() {
             self.start_current(cx);
         } else {
@@ -249,7 +556,7 @@ impl Lamp {
         }
     }
 
-    fn previous(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn previous(&mut self, cx: &mut Context<Self>) {
         if self.pos > 3.0 {
             self.seek(0.0);
         } else if self.queue.back().is_some() {
@@ -257,7 +564,7 @@ impl Lamp {
         }
     }
 
-    fn toggle(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn toggle(&mut self, cx: &mut Context<Self>) {
         let Some(p) = &self.player else { return };
         if self.playing {
             let _ = p.pause();
@@ -269,6 +576,7 @@ impl Lamp {
         if let Some(m) = &mut self.media {
             m.state(self.playing, self.pos);
         }
+        self.tell_discord();
         cx.notify();
     }
 
@@ -281,6 +589,8 @@ impl Lamp {
 
     fn set_volume(&mut self, v: f64) {
         self.volume = v.clamp(0., 1.);
+        self.settings.volume = self.volume;
+        self.settings.save();
         if let Some(p) = &self.player {
             let _ = p.set_volume(self.volume);
         }
@@ -323,8 +633,11 @@ impl Lamp {
                 if id.is_some() && id.as_deref() != self.queue.current().map(|t| t.id.as_str()) {
                     return;
                 }
-                if ready {
+                if ready && self.loading {
                     self.loading = false;
+                    if let Some(p) = &self.player {
+                        let _ = p.set_volume(self.volume);
+                    }
                 }
                 self.pos = pos;
                 if dur > 0. {
@@ -334,6 +647,17 @@ impl Lamp {
                     self.playing = playing;
                     if let Some(m) = &mut self.media {
                         m.state(playing, pos);
+                    }
+                    self.tell_discord();
+                }
+                if let Some((_, l)) = &self.lyrics {
+                    let cur = l.current(pos);
+                    if cur != self.last_lyric {
+                        self.last_lyric = cur;
+                        if let Some(i) = cur {
+                            // keep the sung line a few lines down from the top
+                            self.lyrics_scroll.scroll_to_item(i.saturating_sub(3));
+                        }
                     }
                 }
                 cx.notify();
@@ -356,33 +680,30 @@ impl Lamp {
     }
 
     fn on_search_key(&mut self, e: &KeyDownEvent, cx: &mut Context<Self>) {
-        let k = &e.keystroke;
-        let ctrl = k.modifiers.control || k.modifiers.platform;
-        match k.key.as_str() {
-            "enter" => self.search(cx),
-            "backspace" if ctrl => self.query.clear(),
-            "backspace" => {
-                self.query.pop();
-            }
-            "escape" => self.query.clear(),
-            "v" if ctrl => {
-                if let Some(t) = cx.read_from_clipboard().and_then(|c| c.text()) {
-                    self.query.push_str(t.lines().next().unwrap_or(""));
-                }
-            }
-            _ if !ctrl => {
-                if let Some(c) = &k.key_char {
-                    self.query.push_str(c);
-                }
-            }
-            _ => return,
+        let clip = cx.read_from_clipboard().and_then(|c| c.text());
+        match self.query.key(e, || clip, false) {
+            Outcome::Submit => self.search(cx),
+            Outcome::Changed => cx.notify(),
+            Outcome::Ignored => {}
         }
-        cx.notify();
+    }
+
+    fn on_discord_key(&mut self, e: &KeyDownEvent, cx: &mut Context<Self>) {
+        let clip = cx.read_from_clipboard().and_then(|c| c.text());
+        if let Outcome::Changed | Outcome::Submit = self.discord_field.key(e, || clip, true) {
+            self.settings.discord_app_id = self.discord_field.text.clone();
+            self.settings.save();
+            if self.settings.discord_on {
+                let _ = self.discord.send(discord::Cmd::App(self.settings.discord_app_id.clone()));
+                self.tell_discord();
+            }
+            cx.notify();
+        }
     }
 
     // ---------- views ----------
 
-    fn title_bar(&self) -> impl IntoElement {
+    fn title_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let button = |id: &'static str, label: &'static str, area: WindowControlArea, hover: Hsla| {
             div()
                 .id(id)
@@ -413,6 +734,20 @@ impl Lamp {
                     .window_control_area(WindowControlArea::Drag)
                     .child(div().size(px(10.)).rounded_full().bg(rgb(self.accent)))
                     .child(div().text_sm().text_color(rgb(theme::DIM)).child("midnite lamp")),
+            )
+            .child(
+                div()
+                    .id("island-toggle")
+                    .h_full()
+                    .px(px(12.))
+                    .flex()
+                    .items_center()
+                    .text_sm()
+                    .cursor_pointer()
+                    .text_color(rgb(if self.island.is_some() { self.accent } else { theme::DIM }))
+                    .hover(|s| s.text_color(rgb(theme::TEXT)))
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_island(cx)))
+                    .child("island"),
             )
             .child(button("min", "—", WindowControlArea::Min, rgba(theme::LINE).into()))
             .child(button("max", "▢", WindowControlArea::Max, rgba(theme::LINE).into()))
@@ -454,15 +789,18 @@ impl Lamp {
             .p(px(12.))
             .border_r_1()
             .border_color(rgba(theme::LINE))
+            .child(nav(self, "home", Page::Home, "Home".into(), cx))
             .child(nav(self, "search", Page::Search, "Search".into(), cx))
+            .child(nav(self, "library", Page::Library, "Library".into(), cx))
             .child(nav(self, "upnext", Page::UpNext, up_next, cx))
+            .child(nav(self, "lyrics", Page::Lyrics, "Lyrics".into(), cx))
             .child(div().h(px(20.)))
             .child(div().px(px(12.)).text_xs().text_color(rgb(theme::DIM)).child("SOURCE"))
             .child(div().px(px(12.)).py(px(6.)).text_sm().text_color(rgb(accent)).child(Service::YouTubeMusic.name()))
             .child(div().px(px(12.)).py(px(6.)).text_sm().text_color(rgb(theme::DIM)).child("Spotify · Phase 3"))
             .child(div().px(px(12.)).py(px(6.)).text_sm().text_color(rgb(theme::DIM)).child("Apple Music · Phase 4"))
             .child(div().flex_1())
-            .child(nav(self, "account", Page::Account, "YouTube Music account".into(), cx))
+            .child(nav(self, "account", Page::Account, "Accounts & settings".into(), cx))
     }
 
     fn art_box(&self, url: Option<&String>, size_px: f32) -> gpui::AnyElement {
@@ -518,13 +856,13 @@ impl Lamp {
             .border_1()
             .border_color(if focused { rgb(accent) } else { rgba(theme::LINE) })
             .cursor_text()
-            .child(if self.query.is_empty() {
+            .child(if self.query.text.is_empty() {
                 div().text_color(rgb(theme::DIM)).child("Search songs, artists…")
             } else {
                 div()
                     .text_color(rgb(theme::TEXT))
                     .flex()
-                    .child(self.query.clone())
+                    .child(self.query.text.clone())
                     .when(focused, |d| d.child(div().w(px(1.5)).h(px(18.)).ml(px(1.)).bg(rgb(accent))))
             });
 
@@ -585,38 +923,342 @@ impl Lamp {
             .child(list)
     }
 
-    fn account_page(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        // The audio page is shown over this area while this page is open (see render).
+    fn heading(text: impl Into<SharedString>) -> gpui::Div {
+        div().text_2xl().text_color(rgb(theme::TEXT)).child(text.into())
+    }
+
+    fn card(&self, id: SharedString, title: String, sub: String, art: Option<&String>) -> gpui::Stateful<gpui::Div> {
         div()
-            .flex_1()
-            .h_full()
+            .id(id)
+            .w(px(156.))
+            .flex_none()
             .flex()
             .flex_col()
+            .gap(px(6.))
+            .p(px(8.))
+            .rounded(px(10.))
+            .cursor_pointer()
+            .hover(|s| s.bg(rgba(theme::HOVER)))
+            .child(self.art_box(art, 140.))
+            .child(div().truncate().text_sm().text_color(rgb(theme::TEXT)).child(title))
+            .child(div().truncate().text_xs().text_color(rgb(theme::DIM)).child(sub))
+    }
+
+    /// A row of cards; clicking one plays the shelf from that song.
+    fn shelf(&self, key: &'static str, title: &'static str, tracks: &[Track], cx: &mut Context<Self>) -> gpui::AnyElement {
+        if tracks.is_empty() {
+            return div().into_any_element();
+        }
+        let list = tracks.to_vec();
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .child(div().text_lg().text_color(rgb(theme::TEXT)).child(title))
             .child(
                 div()
-                    .h(px(44.))
-                    .px(px(16.))
+                    .id(key)
+                    .overflow_x_scroll()
                     .flex()
-                    .items_center()
-                    .justify_between()
-                    .border_b_1()
-                    .border_color(rgba(theme::LINE))
-                    .child(div().text_sm().text_color(rgb(theme::DIM)).child("Sign in to YouTube Music here once. lamp remembers it."))
+                    .flex_row()
+                    .gap(px(4.))
+                    .children(tracks.iter().enumerate().map(|(i, t)| {
+                        let list = list.clone();
+                        self.card(format!("{key}{i}").into(), t.title.clone(), t.artist_line(), t.artwork.as_ref())
+                            .on_click(cx.listener(move |this, _, _, cx| this.play_list(list.clone(), i, cx)))
+                    })),
+            )
+            .into_any_element()
+    }
+
+    fn home_page(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let body: gpui::AnyElement = match (&self.home, &self.home_error) {
+            (Some(h), _) => {
+                let lists = h.playlists.clone();
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(24.))
+                    .child(self.shelf("recent", "Recently played", &h.recent, cx))
+                    .child(self.shelf("top", "Top songs", &h.top, cx))
+                    .child(self.shelf("trend", "Trending", &h.trending, cx))
+                    .when(!lists.is_empty(), |d| {
+                        d.child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap(px(8.))
+                                .child(div().text_lg().text_color(rgb(theme::TEXT)).child("Chart playlists"))
+                                .child(div().id("homelists").overflow_x_scroll().flex().flex_row().gap(px(4.)).children(lists.iter().enumerate().map(|(i, p)| {
+                                    let pl = p.clone();
+                                    self.card(format!("hp{i}").into(), p.name.clone(), p.track_count.map(|n| format!("{n} songs")).unwrap_or_default(), p.artwork.as_ref())
+                                        .on_click(cx.listener(move |this, _, _, cx| this.open_playlist(pl.clone(), cx)))
+                                }))),
+                        )
+                    })
+                    .into_any_element()
+            }
+            (None, Some(e)) => div().text_color(rgb(0xf87171)).child(format!("Couldn't load Home: {e}")).into_any_element(),
+            (None, None) => div().text_color(rgb(theme::DIM)).child("Loading…").into_any_element(),
+        };
+        div()
+            .id("home")
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .overflow_y_scroll()
+            .p(px(24.))
+            .flex()
+            .flex_col()
+            .gap(px(20.))
+            .child(Self::heading("Home"))
+            .when(!self.signed_in, |d| d.child(div().text_sm().text_color(rgb(theme::DIM)).child("Connect your library in Accounts & settings to see what you played recently.")))
+            .child(body)
+    }
+
+    fn track_list(&self, key: &'static str, tracks: &[Track], cx: &mut Context<Self>) -> gpui::AnyElement {
+        let current = self.queue.current().map(|t| t.id.clone());
+        let list = tracks.to_vec();
+        div()
+            .flex()
+            .flex_col()
+            .children(tracks.iter().enumerate().map(|(i, t)| {
+                let list = list.clone();
+                self.track_row(format!("{key}{i}").into(), t, current.as_deref() == Some(t.id.as_str()))
+                    .on_click(cx.listener(move |this, _, _, cx| this.play_list(list.clone(), i, cx)))
+            }))
+            .into_any_element()
+    }
+
+    fn library_page(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let page = div().id("library").flex_1().min_w_0().h_full().overflow_y_scroll().p(px(24.)).flex().flex_col().gap(px(16.)).child(Self::heading("Library"));
+        if !self.signed_in {
+            return page
+                .child(div().text_color(rgb(theme::DIM)).child("Connect your YouTube Music library to see your liked songs and playlists."))
+                .child(text_button("lib-connect", "Connect library", cx.listener(|this, _, _, cx| {
+                    this.page = Page::Account;
+                    this.start_sign_in(cx);
+                })));
+        }
+        let lists = self.playlists.clone();
+        page.when(self.library_loading, |d| d.child(div().text_color(rgb(theme::DIM)).child("Loading your library…")))
+            .when_some(self.library_error.clone(), |d, e| d.child(div().text_sm().text_color(rgb(0xf87171)).child(e)))
+            .when(!lists.is_empty(), |d| {
+                d.child(div().text_lg().text_color(rgb(theme::TEXT)).child("Playlists")).child(
+                    div().id("libl").overflow_x_scroll().flex().flex_row().gap(px(4.)).children(lists.iter().enumerate().map(|(i, p)| {
+                        let pl = p.clone();
+                        self.card(format!("lp{i}").into(), p.name.clone(), p.track_count.map(|n| format!("{n} songs")).unwrap_or_default(), p.artwork.as_ref())
+                            .on_click(cx.listener(move |this, _, _, cx| this.open_playlist(pl.clone(), cx)))
+                    })),
+                )
+            })
+            .child(div().text_lg().text_color(rgb(theme::TEXT)).child(format!("Liked songs · {}", self.liked.len())))
+            .child(self.track_list("lk", &self.liked, cx))
+    }
+
+    fn playlist_page(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let Some((p, tracks)) = &self.open_playlist else {
+            return div().into_any_element();
+        };
+        div()
+            .id("playlist")
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .overflow_y_scroll()
+            .p(px(24.))
+            .flex()
+            .flex_col()
+            .gap(px(16.))
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .gap(px(20.))
+                    .items_end()
+                    .child(self.art_box(p.artwork.as_ref(), 160.))
                     .child(
                         div()
                             .flex()
+                            .flex_col()
                             .gap(px(8.))
-                            .child(text_button("signin", "Open sign-in", cx.listener(|this, _, _, _| {
-                                if let Some(p) = &this.player {
-                                    let _ = p.open_sign_in();
-                                }
-                            })))
-                            .child(text_button("done", "Done", cx.listener(|this, _, _, cx| {
-                                this.page = Page::Search;
-                                cx.notify();
-                            }))),
+                            .child(Self::heading(p.name.clone()))
+                            .child(div().text_sm().text_color(rgb(theme::DIM)).child(if tracks.is_empty() { "Loading…".to_string() } else { format!("{} songs", tracks.len()) }))
+                            .when(!tracks.is_empty(), |d| {
+                                let all = tracks.clone();
+                                d.child(text_button("pl-play", "Play", cx.listener(move |this, _, _, cx| this.play_list(all.clone(), 0, cx))))
+                            }),
                     ),
             )
+            .child(self.track_list("pt", tracks, cx))
+            .into_any_element()
+    }
+
+    fn lyrics_page(&self) -> impl IntoElement {
+        let accent = self.accent;
+        let page = div().flex_1().min_w_0().h_full().p(px(24.)).flex().flex_col().gap(px(12.)).child(Self::heading("Lyrics"));
+        let Some(t) = self.queue.current() else {
+            return page.child(div().text_color(rgb(theme::DIM)).child("Play a song to see its lyrics."));
+        };
+        let page = page.child(div().text_sm().text_color(rgb(theme::DIM)).child(format!("{} · {}", t.title, t.artist_line())));
+        match self.lyrics.as_ref().filter(|(id, _)| *id == t.id).map(|(_, l)| l) {
+            None => page.child(div().text_color(rgb(theme::DIM)).child("Looking for lyrics…")),
+            Some(lyrics::Lyrics::None) => page.child(div().text_color(rgb(theme::DIM)).child("No lyrics for this one.")),
+            Some(lyrics::Lyrics::Plain(text)) => page.child(
+                div()
+                    .id("lyr-plain")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.))
+                    .text_lg()
+                    .text_color(rgb(theme::TEXT))
+                    .children(text.lines().map(|l| div().child(l.to_string()))),
+            ),
+            Some(l @ lyrics::Lyrics::Synced(lines)) => {
+                let cur = l.current(self.pos);
+                page.child(
+                    div()
+                        .id("lyr-synced")
+                        .track_scroll(&self.lyrics_scroll)
+                        .flex_1()
+                        .min_h_0()
+                        .overflow_y_scroll()
+                        .flex()
+                        .flex_col()
+                        .gap(px(10.))
+                        .children(lines.iter().enumerate().map(|(i, line)| {
+                            let now = Some(i) == cur;
+                            let past = cur.is_some_and(|c| i < c);
+                            div()
+                                .text_2xl()
+                                .text_color(if now { rgb(accent) } else if past { rgb(theme::DIM) } else { rgb(theme::TEXT) })
+                                .child(if line.text.is_empty() { "♪".to_string() } else { line.text.clone() })
+                        })),
+                )
+            }
+        }
+    }
+
+    fn account_page(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.web_signin_open {
+            // The audio page is shown over the area under this bar (see render).
+            return div()
+                .flex_1()
+                .h_full()
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .h(px(44.))
+                        .px(px(16.))
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .border_b_1()
+                        .border_color(rgba(theme::LINE))
+                        .child(div().text_sm().text_color(rgb(theme::DIM)).child("Sign in to YouTube Music on this page once. lamp remembers it."))
+                        .child(
+                            div()
+                                .flex()
+                                .gap(px(8.))
+                                .child(text_button("signin", "Open sign-in", cx.listener(|this, _, _, _| {
+                                    if let Some(p) = &this.player {
+                                        let _ = p.open_sign_in();
+                                    }
+                                })))
+                                .child(text_button("done", "Done", cx.listener(|this, _, _, cx| {
+                                    this.web_signin_open = false;
+                                    cx.notify();
+                                }))),
+                        ),
+                )
+                .into_any_element();
+        }
+        let focused = self.discord_focus.is_focused(window);
+        let accent = self.accent;
+        let section = |title: &'static str, note: &'static str| {
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(8.))
+                .p(px(16.))
+                .rounded(px(12.))
+                .bg(rgba(theme::HOVER))
+                .child(div().text_lg().text_color(rgb(theme::TEXT)).child(title))
+                .child(div().text_sm().text_color(rgb(theme::DIM)).child(note))
+        };
+        let library = section("YouTube Music library", "For Home, liked songs and playlists. Google shows a code page; lamp never sees your password.");
+        let library = if self.signed_in {
+            library.child(div().flex().gap(px(8.)).items_center().child(div().text_sm().text_color(rgb(accent)).child("Connected")).child(text_button("signout", "Disconnect", cx.listener(|this, _, _, cx| {
+                let ytm = this.ytm.clone();
+                rt().spawn(async move {
+                    let _ = ytm.sign_out().await;
+                });
+                this.signed_in = false;
+                this.liked.clear();
+                this.playlists.clear();
+                cx.notify();
+            }))))
+        } else if let Some((url, code)) = &self.signin_code {
+            library
+                .child(div().text_color(rgb(theme::TEXT)).child(format!("1. Open {url}")))
+                .child(div().text_color(rgb(theme::TEXT)).child("2. Enter this code:"))
+                .child(div().text_3xl().text_color(rgb(accent)).child(code.clone()))
+                .child(div().text_sm().text_color(rgb(theme::DIM)).child("Waiting for Google…"))
+        } else {
+            library.child(text_button("connect", "Connect library", cx.listener(|this, _, _, cx| this.start_sign_in(cx))))
+        };
+        let audio = section("YouTube Music player", "The hidden page that plays the sound has its own sign-in. Needed if songs won't play, or for Premium (no ads).")
+            .child(text_button("web-signin", "Open the player page", cx.listener(|this, _, _, cx| {
+                this.web_signin_open = true;
+                cx.notify();
+            })));
+        let dc_on = self.settings.discord_on;
+        let discord = section("Discord status", "Shows \"Listening to …\" on your profile. One-time setup: discord.com/developers/applications → New Application → name it lamp → copy its Application ID here.")
+            .child(
+                div()
+                    .id("dc-id")
+                    .track_focus(&self.discord_focus)
+                    .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| this.on_discord_key(e, cx)))
+                    .on_click(cx.listener(|this, _, window, cx| this.discord_focus.focus(window, cx)))
+                    .h(px(38.))
+                    .px(px(12.))
+                    .flex()
+                    .items_center()
+                    .rounded(px(8.))
+                    .bg(rgba(theme::LINE))
+                    .border_1()
+                    .border_color(if focused { rgb(accent) } else { rgba(theme::LINE) })
+                    .cursor_text()
+                    .text_color(if self.discord_field.text.is_empty() { rgb(theme::DIM) } else { rgb(theme::TEXT) })
+                    .child(if self.discord_field.text.is_empty() { "Application ID (numbers)".to_string() } else { self.discord_field.text.clone() }),
+            )
+            .child(text_button("dc-toggle", if dc_on { "Turn off" } else { "Turn on" }, cx.listener(|this, _, _, cx| {
+                this.settings.discord_on = !this.settings.discord_on;
+                this.settings.save();
+                let id = if this.settings.discord_on { this.settings.discord_app_id.clone() } else { String::new() };
+                let _ = this.discord.send(discord::Cmd::App(id));
+                this.tell_discord();
+                cx.notify();
+            })));
+        div()
+            .id("account")
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .overflow_y_scroll()
+            .p(px(24.))
+            .flex()
+            .flex_col()
+            .gap(px(16.))
+            .child(Self::heading("Accounts & settings"))
+            .child(library)
+            .child(audio)
+            .child(discord)
+            .into_any_element()
     }
 
     fn now_playing(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -791,7 +1433,7 @@ impl Render for Lamp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // The audio page sits hidden; on the account page it's shown over the content area.
         if let Some(p) = &self.player {
-            if self.page == Page::Account {
+            if self.page == Page::Account && self.web_signin_open {
                 let vp = window.viewport_size();
                 let (w, h) = (f32::from(vp.width) - SIDEBAR_W, f32::from(vp.height) - TITLE_H - BAR_H - 44.);
                 let _ = p.show_at(SIDEBAR_W as f64, (TITLE_H + 44.) as f64, w.max(1.) as f64, h.max(1.) as f64);
@@ -800,9 +1442,13 @@ impl Render for Lamp {
             }
         }
         let content: gpui::AnyElement = match self.page {
+            Page::Home => self.home_page(cx).into_any_element(),
             Page::Search => self.search_page(window, cx).into_any_element(),
+            Page::Library => self.library_page(cx).into_any_element(),
+            Page::Playlist => self.playlist_page(cx).into_any_element(),
             Page::UpNext => self.up_next_page(cx).into_any_element(),
-            Page::Account => self.account_page(cx).into_any_element(),
+            Page::Lyrics => self.lyrics_page().into_any_element(),
+            Page::Account => self.account_page(window, cx).into_any_element(),
         };
         div()
             .size_full()
@@ -810,7 +1456,7 @@ impl Render for Lamp {
             .flex_col()
             .bg(rgba(theme::PANEL))
             .text_color(rgb(theme::TEXT))
-            .child(self.title_bar())
+            .child(self.title_bar(cx))
             .child(div().flex_1().min_h_0().flex().flex_row().child(self.sidebar(cx)).child(content))
             .child(self.now_playing(cx))
     }
@@ -837,7 +1483,13 @@ fn main() {
             |window, cx| cx.new(|cx| Lamp::new(window, cx)),
         )
         .detach_and_log_err(cx);
-        cx.on_window_closed(|cx, _| cx.quit()).detach();
+        // the island is a second window: quit only once lamp's main window is gone
+        cx.on_window_closed(|cx, _| {
+            if !cx.windows().iter().any(|w| w.downcast::<Lamp>().is_some()) {
+                cx.quit();
+            }
+        })
+        .detach();
         cx.activate(true);
     });
 }

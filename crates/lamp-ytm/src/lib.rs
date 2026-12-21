@@ -161,3 +161,85 @@ impl Source for YouTubeMusic {
         Ok(radio.items.into_iter().map(to_track).collect())
     }
 }
+
+/// A playlist in the user's library.
+#[derive(Debug, Clone)]
+pub struct PlaylistSummary {
+    pub id: String,
+    pub name: String,
+    pub artwork: Option<String>,
+    pub track_count: Option<u64>,
+}
+
+/// What the Home page shows.
+#[derive(Debug, Clone, Default)]
+pub struct Home {
+    pub recent: Vec<Track>,
+    pub top: Vec<Track>,
+    pub trending: Vec<Track>,
+    pub playlists: Vec<PlaylistSummary>,
+}
+
+fn best_thumb(t: &[rustypipe::model::Thumbnail]) -> Option<String> {
+    t.iter().max_by_key(|c| c.width).map(|c| c.url.clone())
+}
+
+impl YouTubeMusic {
+    /// Charts for everyone, plus recently played when signed in.
+    pub async fn home(&self) -> anyhow::Result<Home> {
+        let q = self.rp.query();
+        let charts = q.music_charts(None).await?;
+        let mut home = Home {
+            top: charts.top_tracks.into_iter().map(to_track).collect(),
+            trending: charts.trending_tracks.into_iter().map(to_track).collect(),
+            playlists: charts
+                .playlists
+                .into_iter()
+                .map(|p| PlaylistSummary { artwork: best_thumb(&p.thumbnail), id: p.id, name: p.name, track_count: p.track_count })
+                .collect(),
+            ..Default::default()
+        };
+        if self.is_signed_in().await {
+            if let Ok(h) = q.music_history().await {
+                let mut seen = std::collections::HashSet::new();
+                home.recent = h.items.into_iter().map(|i| to_track(i.item)).filter(|t| seen.insert(t.id.clone())).take(20).collect();
+            }
+        }
+        Ok(home)
+    }
+
+    /// Liked songs (needs sign-in). Up to `limit`.
+    pub async fn liked(&self, limit: usize) -> anyhow::Result<Vec<Track>> {
+        let q = self.rp.query();
+        let mut pl = q.music_liked_tracks().await?;
+        pl.tracks.extend_limit(&q, limit).await?;
+        Ok(pl.tracks.items.into_iter().take(limit).map(to_track).collect())
+    }
+
+    /// Playlists saved in the library (needs sign-in).
+    pub async fn playlists(&self) -> anyhow::Result<Vec<PlaylistSummary>> {
+        let q = self.rp.query();
+        let mut p = q.music_saved_playlists().await?;
+        p.extend_limit(&q, 200).await?;
+        Ok(p
+            .items
+            .into_iter()
+            .map(|p| PlaylistSummary { artwork: best_thumb(&p.thumbnail), id: p.id, name: p.name, track_count: p.track_count })
+            .collect())
+    }
+
+    pub async fn playlist_tracks(&self, id: &str, limit: usize) -> anyhow::Result<Vec<Track>> {
+        let q = self.rp.query();
+        let mut pl = q.music_playlist(id).await?;
+        pl.tracks.extend_limit(&q, limit).await?;
+        Ok(pl.tracks.items.into_iter().take(limit).map(to_track).collect())
+    }
+
+    /// YouTube Music's own lyrics (plain text, no timing).
+    pub async fn plain_lyrics(&self, track: &Track) -> anyhow::Result<Option<String>> {
+        let q = self.rp.query();
+        let d = q.music_details(&track.id).await?;
+        let Some(lid) = d.lyrics_id else { return Ok(None) };
+        Ok(Some(q.music_lyrics(&lid).await?.body))
+    }
+}

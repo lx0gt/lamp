@@ -1,0 +1,926 @@
+  L.forEach(l => { const d = document.createElement("div"); d.className = "ln"; fillLine(d, l, S.style); d.onclick = () => { if (S.style !== "cinema") seekTo(l.t + (cur().offset||0) + .02); }; lyEls.push(d); frag.appendChild(d); });
+  lyrBox.appendChild(frag);
+  updateLyrics(position(), true);
+}
+function updateLyrics(pos, force){
+  const L = lines(); if (!L.length) return;
+  const lp = pos - (cur().offset || 0);
+  let k = -1; for (let i=0;i<L.length;i++){ if (L[i].t <= lp + .1) k = i; else break; }
+  const nxt = L[k+1], gapStart = k >= 0 ? L[k].end : 0;
+  const waiting = !!nxt && (nxt.t - gapStart) >= 5 && lp >= gapStart + .4 && lp < nxt.t - .1;
+  const key = k + (waiting ? .5 : 0);
+  if (key !== lyKey || force){
+    lyKey = key;
+    for (let i=0;i<lyEls.length;i++){
+      const el = lyEls[i], d = i - key, a = Math.min(6, Math.abs(d));
+      if (el._d !== d){ el._d = d; el.style.setProperty("--d", d); el.style.setProperty("--a", a); }
+      setLineState(el, L[i], (i === k && !waiting) ? "on" : i <= k ? "past" : "future", S.style);
+    }
+    if (waiting){ lyrBox.insertBefore(gapRow, lyEls[k+1]); gapShown = -1; gapG = -1; gapTxt.textContent = k < 0 ? "here it comes" : "hold on"; }
+    else if (gapRow.parentNode) gapRow.remove();
+    const el = waiting ? gapRow : lyEls[Math.max(0,k)];
+    if (S.style !== "cinema"){
+      const y = "0 " + (-(el.offsetTop + el.offsetHeight/2)).toFixed(1) + "px", snap = lySnap, kk = Math.max(0, k);
+      if (snap) lyrBox.classList.add("snap");
+      for (let i=0;i<lyEls.length;i++){
+        const e = lyEls[i], far = Math.abs(i - kk) > 14, dl = clamp(i - kk, 0, 8)*36;
+        if (e._far !== far){ e._far = far; e.style.transition = far ? "none" : ""; }
+        if (e._dl !== dl){ e._dl = dl; e.style.setProperty("--dl", dl + "ms"); }
+        e.style.translate = y;
+      }
+      gapRow.style.translate = y;
+      if (snap){ void lyrBox.offsetWidth; lyrBox.classList.remove("snap"); }
+    }
+    lySnap = false;
+  }
+  if (waiting){
+    const rem = nxt.t - lp, n = Math.ceil(rem), g = Math.round((1 - rem/(nxt.t - gapStart))*100);
+    if (n !== gapShown){ gapShown = n; gapNum.textContent = n; }
+    if (g !== gapG){ gapG = g; gapRow.style.setProperty("--g", g/100); }
+  } else if (k >= 0 && WORDY[S.style]) paintActive(lyEls[k], L[k], S.style, lp);
+}
+
+/* ================= UI ================= */
+let dragging = false;
+function renderFlow(){
+  const f = $("flow"); f.textContent = "";
+  ringEl = document.createElement("div"); ringEl.className = "ring"; f.appendChild(ringEl);
+  queue.forEach((t,i) => {
+    const b = document.createElement("button");
+    b.className = "cv"; b.style.backgroundImage = `url("${t.cover}")`;
+    b.setAttribute("aria-label", `Play ${t.title} by ${t.artist}`);
+    b.addEventListener("click", () => i === idx ? toggle() : load(i, true));
+    f.appendChild(b);
+  });
+  layoutFlow(); renderQueue();
+}
+function layoutFlow(){
+  const items = $("flow").querySelectorAll(".cv"), w = Math.min(innerHeight*.34, 290), step = w*.42, n = queue.length;
+  items.forEach((el,i) => {
+    let d = i - idx; if (n > 2){ if (d > n/2) d -= n; if (d < -n/2) d += n; }
+    const ad = Math.abs(d);
+    el.classList.toggle("on", d === 0);
+    el.style.zIndex = 100 - ad; el.style.opacity = ad > 4 ? 0 : 1; el.style.pointerEvents = ad > 4 ? "none" : ""; el.tabIndex = ad > 4 ? -1 : 0;
+    el.style.transform = d === 0 ? `translate(-50%,-50%) translateZ(40px)`
+      : `translate(-50%,-50%) translateX(${d*step + Math.sign(d)*w*.38}px) translateZ(${-140 - ad*30}px) rotateY(${d<0?58:-58}deg)`;
+  });
+}
+function renderQueue(){
+  const ul = $("qList"), q = $("qSearch").value.trim().toLowerCase(); ul.textContent = "";
+  queue.forEach((t,i) => {
+    if (q && !(t.title + " " + t.artist).toLowerCase().includes(q)) return;
+    const li = document.createElement("li"), b = document.createElement("button");
+    b.className = "qi" + (i === idx ? " on" : "");
+    const img = document.createElement("img"); img.src = t.cover; img.alt = "";
+    const d = document.createElement("div"), tb = document.createElement("b"), ts = document.createElement("span");
+    tb.textContent = t.title; ts.textContent = t.artist; d.append(tb, ts); b.append(img, d);
+    b.onclick = () => i === idx ? toggle() : load(i, true);
+    li.appendChild(b);
+    if (queue.length > 1){
+      const x = document.createElement("button"); x.className = "qx"; x.textContent = "×"; x.title = "Remove from the queue";
+      x.onclick = () => removeTrack(i); li.appendChild(x);
+    }
+    ul.appendChild(li);
+  });
+  if (!ul.children.length){ const li = document.createElement("li"); li.className = "hint"; li.textContent = "nothing by that name here."; ul.appendChild(li); }
+}
+function removeTrack(i){
+  const t = queue[i], wasCur = i === idx, wasPlaying = playing;
+  if (wasCur) stopSources();
+  queue.splice(i,1);
+  if (t.kind === "file"){ try { URL.revokeObjectURL(t.url); } catch(e){} }
+  if (i < idx) idx--;
+  renderFlow();
+  if (wasCur){ idx = Math.min(idx, queue.length-1); load(idx, wasPlaying); } else layoutFlow();
+}
+function updateTime(force){
+  const t = cur(), pos = position(), dur = t.duration || 0;
+  if (t.kind === "synth" && playing && pos >= dur){ next(true); return; }
+  if (!dragging){
+    const p = dur ? Math.min(1000, pos/dur*1000) : 0, s = $("seek");
+    if (force || Math.abs(p - (s._p||0)) >= .15){ s._p = p; s.value = p; s.style.setProperty("--p", p/10 + "%"); }
+    const sec = pos|0; if (force || sec !== s._sec){ s._sec = sec; $("tCur").textContent = fmt(pos); }
+  }
+  if (overlayOn || S.view !== "cover") updateLyrics(pos, force);
+  if (timing) return;
+}
+async function renderTrack(){
+  const t = cur();
+  $("mTitle").textContent = $("npTitle").textContent = t.title;
+  $("mArtist").textContent = $("npArtist").textContent = t.artist;
+  $("mTag").textContent = t.tag; $("npArt").src = t.cover;
+  $("tDur").textContent = fmt(t.duration || 0);
+  { const w = $("wall"), g = $("wallB"); if (g && w.style.backgroundImage){ g.style.transition = "none"; g.style.backgroundImage = w.style.backgroundImage; g.style.opacity = 1; void g.offsetWidth; g.style.transition = ""; g.style.opacity = 0; } w.style.backgroundImage = `url("${t.cover}")`; }
+  if (renderTrack.seen) for (const el of document.querySelectorAll(".meta,.np")){ el.classList.remove("swap"); void el.offsetWidth; el.classList.add("swap"); }
+  renderTrack.seen = true;
+  layoutFlow(); renderQueue(); renderLyrics(); renderLyMenu(); updateTime(true);
+  if (!t.palette) t.palette = await paletteFrom(t.cover) || ["#ff5fb8","#5ee7ff","#9b6bff"];
+  if (t !== cur()) return;
+  palTarget = t.palette.map(hexRgb);
+  const rs = document.documentElement.style;
+  rs.setProperty("--accent", t.palette[0]); rs.setProperty("--accent2", t.palette[1]); rs.setProperty("--accent3", t.palette[2]);
+  setFavicon(t);
+}
+function uiPlay(){
+  $("playIco").innerHTML = playing ? '<path d="M7 5h4v14H7zM13 5h4v14h-4z"/>' : '<path d="M8 5v14l11-7z"/>';
+  $("playBtn").title = playing ? "Pause (Space)" : "Play (Space)";
+  $("app").classList.toggle("playing", playing); pushPresence();
+  { const ic = $("playIco"); if (ic.animate) ic.animate([{transform:"scale(.55)",opacity:.2},{transform:"scale(1)",opacity:1}],{duration:340,easing:"cubic-bezier(.22,1,.36,1)"}); }
+  const t = cur(); document.title = playing ? `${t.title} · ${t.artist}` : "midnite lamp";
+  if (!playing) wake();
+}
+function setFavicon(t){
+  const img = new Image();
+  img.onload = () => {
+    const c = document.createElement("canvas"); c.width = c.height = 64; const g = c.getContext("2d");
+    g.save(); g.beginPath(); g.arc(32,32,24,0,Math.PI*2); g.clip(); g.drawImage(img,8,8,48,48); g.restore();
+    g.strokeStyle = t.palette[0]; g.lineWidth = 5; g.beginPath(); g.arc(32,32,29,0,Math.PI*2); g.stroke();
+    let l = document.querySelector("link[rel~='icon']");
+    if (!l){ l = document.createElement("link"); l.rel = "icon"; document.head.appendChild(l); }
+    try { l.href = c.toDataURL("image/png"); } catch(e){}
+  };
+  img.src = t.cover;
+}
+let toastT;
+function toast(msg){ const el = $("toast"); el.textContent = msg; el.classList.remove("hide"); clearTimeout(toastT); toastT = setTimeout(()=>el.classList.add("hide"), 2800); }
+
+/* ---------- views + styles ---------- */
+let lastLyricView = S.view === "cover" ? "beside" : S.view;
+const noMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+function setView(v){
+  if (v === S.view) return;
+  const mini = v === "mini" || S.view === "mini";
+  const go = () => {
+    applyView(v);
+    const pl = document.querySelector(".player");
+    if (mini && pl.animate && !noMotion()) pl.animate([{opacity:0,transform:"translateY(16px) scale(.97)"},{opacity:1,transform:"none"}],{duration:560,easing:"cubic-bezier(.22,1,.36,1)"});
+  };
+  if (document.startViewTransition && !noMotion()){ try { document.startViewTransition(go); return; } catch(e){} }
+  go();
+}
+function applyView(v){
+  S.view = v; if (v !== "cover") lastLyricView = v;
+  $("app").dataset.view = v;
+  document.querySelectorAll(".seg button").forEach(b => b.setAttribute("aria-pressed", b.dataset.view === v));
+  $("lyrBtn").classList.toggle("on", v !== "cover"); $("lyrBtn").setAttribute("aria-pressed", v !== "cover");
+  save(); if (v !== "cover") renderLyrics(); layoutFlow();
+}
+function setStyle(id){
+  S.style = id; save();
+  $("styleLbl").textContent = STYLES.find(s => s.id === id).name;
+  document.querySelectorAll(".tile").forEach(b => b.setAttribute("aria-pressed", b.dataset.style === id));
+  renderLyrics();
+}
+const PV = "sing it back to me", tiles = [];
+function buildTiles(){
+  const box = $("tiles");
+  STYLES.forEach(st => {
+    const b = document.createElement("button"); b.className = "tile"; b.dataset.style = st.id; b.setAttribute("aria-pressed", st.id === S.style);
+    const pv = document.createElement("div"); pv.className = "lyx center pv st-" + st.id;
+    const lr = document.createElement("div"); lr.className = "lyr";
+    const ln = document.createElement("div"); ln.className = "ln";
+    const line = normLines([{t:.25, text:PV},{t:2.3, text:""}])[0];
+    fillLine(ln, line, st.id); lr.appendChild(ln); pv.appendChild(lr);
+    const cap = document.createElement("div"); cap.className = "cap";
+    const nb = document.createElement("b"); nb.textContent = st.name; const ns = document.createElement("span"); ns.textContent = st.note; cap.append(nb, ns);
+    b.append(pv, cap); b.onclick = () => setStyle(st.id); box.appendChild(b);
+    tiles.push({ln, line, id:st.id});
+  });
+}
+let pvTimer = null;
+function previews(on){
+  clearInterval(pvTimer); pvTimer = null; if (!on) return;
+  const t0 = performance.now();
+  pvTimer = setInterval(() => {
+    const T = ((performance.now() - t0)/1000) % 3.4, on = T > .2 && T < 2.9;
+    tiles.forEach(({ln,line,id}) => {
+      if (ln._pon !== on){ ln._pon = on; ln.style.setProperty("--a", on ? 0 : 1); ln.style.setProperty("--d", on ? 0 : 1); setLineState(ln, line, on ? "on" : "future", id); }
+      if (on && WORDY[id]) paintActive(ln, line, id, T);
+    });
+  }, 50);
+}
+
+/* ---------- panels ---------- */
+const PANELS = [["drawer","setBtn"],["stylePanel","styleBtn"],["queuePanel","queueBtn"],["lyMenu","lyMenuBtn"],["fxPanel","fxBtn"],["roomPanel","roomBtn"]];
+function openPanel(id){
+  PANELS.forEach(([p,b]) => { const show = p === id && $(p).hidden; if (p !== id || !show) $(p).hidden = true; else $(p).hidden = false; $(b).setAttribute("aria-expanded", !$(p).hidden); });
+  previews(!$("stylePanel").hidden);
+  if (!$("queuePanel").hidden) $("qSearch").focus();
+}
+PANELS.forEach(([p,b]) => { $(b).onclick = () => openPanel(p); });
+document.addEventListener("pointerdown", e => {
+  PANELS.forEach(([p,b]) => { if (!$(p).hidden && !$(p).contains(e.target) && !$(b).contains(e.target)){ $(p).hidden = true; $(b).setAttribute("aria-expanded", false); if (p === "stylePanel") previews(false); } });
+});
+
+/* ---------- other lyrics menu ---------- */
+function renderLyMenu(){
+  const t = cur(), box = $("versList"); box.textContent = "";
+  if (!t.sets.length){ const p = document.createElement("p"); p.className = "hint"; p.textContent = "none yet. bring your own below."; box.appendChild(p); }
+  t.sets.forEach((s,i) => {
+    const b = document.createElement("button"); b.textContent = s.name; b.setAttribute("aria-pressed", i === t.set);
+    b.onclick = () => { t.set = i; renderLyrics(); renderLyMenu(); }; box.appendChild(b);
+  });
+  $("offVal").textContent = ((t.offset||0) > 0 ? "+" : "") + (t.offset||0).toFixed(1) + " s";
+}
+const nudge = d => { const t = cur(); t.offset = Math.round(((t.offset||0) + d)*10)/10; lyKey = null; renderLyMenu(); updateTime(true); };
+$("offMinus").onclick = () => nudge(-.1); $("offPlus").onclick = () => nudge(.1);
+$("lrcLoad").onclick = () => $("lrcIn").click();
+$("lrcIn").onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  const raw = parseLrc(await f.text());
+  if (!raw.length) return toast("no timestamps in that file. try time them yourself.");
+  const t = cur(); t.sets.push({name: f.name.replace(/\.[^.]+$/, ""), raw}); t.set = t.sets.length-1; renderLyrics(); renderLyMenu(); toast("lyrics added.");
+};
+$("lrcCopy").onclick = () => {
+  const t = cur(); if (!t.sets.length) return toast("nothing to copy yet.");
+  const txt = toLrc(t.sets[t.set].raw);
+  (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(() => toast("copied. paste it into a .lrc file."))
+    .catch(() => { openTimer(); $("tmText").value = txt; $("tmText").select(); toast("select all and copy from here."); });
+};
+
+/* ---------- time them yourself ---------- */
+let timing = null;
+function openTimer(){ openPanel(null); $("timer").hidden = false; $("tmA").hidden = false; $("tmB").hidden = true; $("tmText").focus(); }
+function closeTimer(){ $("timer").hidden = true; timing = null; }
+function showTap(){
+  const {rows, i} = timing;
+  $("tmPrev").textContent = rows[i-1] || ""; $("tmCur").textContent = rows[i] || "that's all of them"; $("tmNext").textContent = rows[i+1] || "";
+  $("tmCount").textContent = `${Math.min(i, rows.length)} of ${rows.length} lines`;
+}
+$("timeOpen").onclick = openTimer;
+$("tmCancel").onclick = closeTimer;
+$("tmStart").onclick = () => {
+  const rows = $("tmText").value.split(/\r?\n/).map(s => s.replace(/\[[^\]]*\]/g,"").trim()).filter(Boolean);
+  if (!rows.length) return toast("paste the words first.");
+  timing = {rows, i:0, stamps:[]}; $("tmA").hidden = true; $("tmB").hidden = false; showTap();
+  seekTo(0); if (!playing) play(); $("tmTap").focus();
+};
+function tap(){
+  if (!timing || timing.i >= timing.rows.length) return;
+  timing.stamps[timing.i] = Math.max(0, position() - .08); timing.i++; showTap();
+  if (timing.i >= timing.rows.length) finishTiming();
+}
+function finishTiming(){
+  const raw = timing.rows.slice(0, timing.stamps.length).map((text,i) => ({t:timing.stamps[i], text}));
+  closeTimer(); if (!raw.length) return;
+  const t = cur(); t.sets.push({name:"timed by you", raw}); t.set = t.sets.length-1; renderLyrics(); renderLyMenu();
+  toast("saved. if it feels off, nudge it earlier or later.");
+}
+$("tmTap").onclick = tap;
+$("tmUndo").onclick = () => { if (timing && timing.i > 0){ timing.i--; timing.stamps.length = timing.i; showTap(); seekTo(Math.max(0,(timing.stamps[timing.i-1]||0) - 1)); } };
+$("tmStop").onclick = () => { if (timing && timing.stamps.length) finishTiming(); else closeTimer(); };
+
+/* ---------- your own files ---------- */
+const lrcFiles = [];
+const baseName = n => n.replace(/^.*[\\/]/, "").replace(/\.[^.]+$/, "").toLowerCase();
+function readTags(file){
+  return new Promise(res => {
+    if (!window.jsmediatags) return res({});
+    try { window.jsmediatags.read(file, { onSuccess: r => res(r.tags || {}), onError: () => res({}) }); } catch(e){ res({}); }
+  });
+}
+function placeholderCover(name){
+  let h = 0; for (const ch of name) h = (h*31 + ch.charCodeAt(0)) >>> 0;
+  const hue = h % 360;
+  return makeCover([`hsl(${hue} 90% 60%)`, `hsl(${(hue+50)%360} 90% 58%)`, `hsl(${(hue+300)%360} 85% 55%)`, `hsl(${hue} 60% 9%)`], (h % 1000) + 7, name.slice(0,14) || "song");
+}
+function attachLrc(t){
+  let added = 0;
+  lrcFiles.forEach(l => {
+    if (l.base !== t.base && !(l.base.startsWith(t.base) && /^[ ._\-(\[]/.test(l.base.slice(t.base.length)))) return;
+    if (t.sets.some(s => s.src === l)) return;
+    const extra = l.base.slice(t.base.length).replace(/^[ ._\-(\[]+|[)\]]+$/g, "");
+    t.sets.push({name: extra || "from .lrc", raw:l.raw, src:l}); added++;
+  });
+  return added;
+}
+async function addFiles(list){
+  const files = [...list];
+  const lrcs = files.filter(f => /\.lrc$/i.test(f.name));
+  for (const f of lrcs){ const raw = parseLrc(await f.text()); if (raw.length) lrcFiles.push({base: baseName(f.name), raw}); }
+  const audio = files.filter(f => /^audio\//.test(f.type) || /\.(mp3|m4a|aac|flac|wav|ogg|opus)$/i.test(f.name));
+  const firstNew = queue.length;
+  for (const f of audio){
+    const tags = await readTags(f), base = baseName(f.name);
+    let cover = null;
+    if (tags.picture && tags.picture.data){ try { cover = URL.createObjectURL(new Blob([new Uint8Array(tags.picture.data)], {type: tags.picture.format || "image/jpeg"})); } catch(e){} }
+    const t = { kind:"file", url: URL.createObjectURL(f), base, title: tags.title || f.name.replace(/\.[^.]+$/, ""), artist: tags.artist || "unknown artist",
+      cover: cover || placeholderCover(tags.title || base), palette:null, sets:[], set:0, offset:0, duration:0, tag: tags.album ? `${tags.album} · your file` : "your file" };
+    if (tags.lyrics && typeof tags.lyrics.lyrics === "string"){ const p = parseLrc(tags.lyrics.lyrics); if (p.length) t.sets.push({name:"inside the file", raw:p}); }
+    queue.push(t);
+  }
+  let lyricHits = 0; queue.forEach(t => { if (t.kind === "file") lyricHits += attachLrc(t); });
+  const added = queue.length - firstNew;
+  if (added){ renderFlow(); load(firstNew, true); toast(`added ${added} song${added>1?"s":""}.`); }
+  else if (lyricHits){ renderLyrics(); renderLyMenu(); toast("lyrics added."); }
+  else if (lrcs.length) toast("no song here has that name. name the .lrc like the song.");
+  else toast("no songs in that drop.");
+}
+
+/* ---------- sleep timer ---------- */
+let sleepAt = 0, sleepEnd = false, sleepInt = null;
+function setSleep(min){
+  clearInterval(sleepInt); sleepInt = null; sleepAt = 0; sleepEnd = min === -1;
+  document.querySelectorAll("#sleepChips button").forEach(b => b.setAttribute("aria-pressed", +b.dataset.sleep === min));
+  const left = $("sleepLeft");
+  if (min > 0){
+    sleepAt = Date.now() + min*60000; left.hidden = false;
+    const tick = () => {
+      const rem = sleepAt - Date.now();
+      if (rem <= 0){
+        clearInterval(sleepInt); sleepInt = null;
+        if (playing && master){ master.gain.setTargetAtTime(0, ac.currentTime, 2); setTimeout(() => { pause(); master.gain.cancelScheduledValues(ac.currentTime); master.gain.value = S.vol/100; }, 7000); }
+        setSleep(0); toast("good night."); return;
+      }
+      left.textContent = `the music fades out in ${Math.ceil(rem/60000)} min.`;
+    };
+    tick(); sleepInt = setInterval(tick, 5000);
+  } else if (sleepEnd){ left.hidden = false; left.textContent = "the music stops when this song ends."; }
+  else left.hidden = true;
+}
+document.querySelectorAll("#sleepChips button").forEach(b => b.onclick = () => setSleep(+b.dataset.sleep));
+
+/* ---------- wiring ---------- */
+$("playBtn").onclick = toggle;
+$("nextBtn").onclick = () => next(false);
+$("prevBtn").onclick = prev;
+$("shufBtn").onclick = e => { shuffle = !shuffle; e.currentTarget.classList.toggle("on", shuffle); e.currentTarget.setAttribute("aria-pressed", shuffle); };
+$("repBtn").onclick = e => { repeat = !repeat; e.currentTarget.classList.toggle("on", repeat); e.currentTarget.setAttribute("aria-pressed", repeat); };
+const seek = $("seek");
+seek.addEventListener("input", () => { dragging = true; seek.style.setProperty("--p", seek.value/10 + "%"); $("tCur").textContent = fmt(seek.value/1000*(cur().duration||0)); });
+seek.addEventListener("change", () => { dragging = false; seekTo(seek.value/1000*(cur().duration||0)); });
+const vol = $("vol");
+const setVol = v => { S.vol = v; vol.value = v; vol.style.setProperty("--p", v + "%"); if (master) master.gain.setTargetAtTime(v/100, ac.currentTime, .02); $("volWave").style.opacity = v ? 1 : .15; save(); };
+let lastVol = S.vol || 80;
+vol.addEventListener("input", () => setVol(+vol.value));
+$("muteBtn").onclick = () => { if (S.vol){ lastVol = S.vol; setVol(0); } else setVol(lastVol || 80); };
+$("fsBtn").onclick = () => { if (document.fullscreenElement) document.exitFullscreen().catch(()=>{}); else { const p = document.documentElement.requestFullscreen && document.documentElement.requestFullscreen(); if (p && p.catch) p.catch(()=>toast("full screen isn't available here.")); } };
+$("lyrBtn").onclick = () => setView(S.view === "cover" ? lastLyricView : "cover");
+document.querySelectorAll(".seg button").forEach(b => b.onclick = () => setView(b.dataset.view));
+$("addBtn").onclick = () => $("fileIn").click();
+$("folderBtn").onclick = () => $("dirIn").click();
+$("fileIn").onchange = e => { addFiles(e.target.files); e.target.value = ""; };
+$("dirIn").onchange = e => { addFiles(e.target.files); e.target.value = ""; };
+$("qSearch").oninput = renderQueue;
+
+function applyToggles(){ $("edge").classList.toggle("off", !S.edge); $("wall").classList.toggle("off", !S.wall); $("fxBtn").classList.toggle("on", S.bass || S.room || S.slow); }
+[["oEdge","edge"],["oWall","wall"],["oPerf","perf"],["oAuto","auto"],["oBass","bass"],["oRoom","room"],["oSlow","slow"]].forEach(([id,k]) => {
+  const el = $(id); el.checked = !!S[k];
+  el.onchange = () => {
+    S[k] = el.checked;
+    if (k === "perf") sizeEdge();
+    if (k === "bass" && shelf) shelf.gain.setTargetAtTime(S.bass ? 8 : 0, ac.currentTime, .05);
+    if (k === "room" && wet) wet.gain.setTargetAtTime(S.room ? .3 : 0, ac.currentTime, .05);
+    if (k === "slow") applyRate();
+    applyToggles(); save(); wake();
+  };
+});
+[["oThick","thick","vThick","%"],["oGlow","glow","vGlow","%"],["oSpeed","speed","vSpeed","%"],["oBeat","beat","vBeat","%"],["oSize","lsz","vSize"," px"]].forEach(([id,k,v,u]) => {
+  const el = $(id); el.value = S[k];
+  const show = () => { $(v).textContent = el.value + u; el.style.setProperty("--p", (el.value-el.min)/(el.max-el.min)*100 + "%"); };
+  show(); el.oninput = () => { S[k] = +el.value; show(); save(); if (k === "lsz"){ lyrics.style.setProperty("--lsz", S.lsz); lyKey = null; updateTime(true); } else if (!playing){ energy = Math.max(energy,.35); wake(); } };
+});
+function setMode(m){ S.mode = m; document.querySelectorAll("#modeChips button").forEach(b => b.setAttribute("aria-pressed", b.dataset.mode === m)); save(); if (!playing){ energy = Math.max(energy,.45); if (m === "spectrum") for (let i=0;i<SPEC;i++) spec[i] = .25 + .5*Math.abs(Math.sin(i*.6)); wake(); } }
+document.querySelectorAll("#modeChips button").forEach(b => b.onclick = () => setMode(b.dataset.mode));
+
+document.addEventListener("keydown", e => {
+  if (timing){ if (e.key === "Enter"){ e.preventDefault(); tap(); } else if (e.key === "Escape") closeTimer(); return; }
+  if (e.target.matches("textarea,input[type=search],input[type=text]")){ if (e.key === "Escape") e.target.blur(); return; }
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const k = e.key.toLowerCase();
+  if (k === " " && !e.target.matches("button")){ e.preventDefault(); toggle(); }
+  else if (k === "arrowright" && !e.target.matches("input")){ e.shiftKey ? seekTo(position()+10) : next(false); }
+  else if (k === "arrowleft" && !e.target.matches("input")){ e.shiftKey ? seekTo(position()-10) : prev(); }
+  else if (k === "l") $("lyrBtn").click();
+  else if (k === "s") openPanel("stylePanel");
+  else if (k === "q") { e.preventDefault(); openPanel("queuePanel"); }
+  else if (k === "v"){ const order = ["beside","words","cover","mini"]; setView(order[(order.indexOf(S.view)+1)%4]); }
+  else if (k === "e"){ S.edge = !S.edge; $("oEdge").checked = S.edge; applyToggles(); save(); toast(S.edge ? "lamp on." : "lamp off."); }
+  else if (k === "f") $("fsBtn").click();
+  else if (k === "m") $("muteBtn").click();
+  else if (k === "escape"){ openPanel(null); if (!$("timer").hidden) closeTimer(); }
+});
+
+let dragDepth = 0;
+addEventListener("dragenter", e => { if ([...e.dataTransfer.types].includes("Files")){ dragDepth++; $("drop").hidden = false; } });
+addEventListener("dragleave", () => { dragDepth = Math.max(0, dragDepth-1); if (!dragDepth) $("drop").hidden = true; });
+addEventListener("dragover", e => e.preventDefault());
+addEventListener("drop", async e => {
+  e.preventDefault(); dragDepth = 0; $("drop").hidden = true;
+  const entries = [...(e.dataTransfer.items || [])].map(i => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
+  if (entries.some(en => en.isDirectory)){
+    const files = [];
+    const walk = en => new Promise(res => {
+      if (en.isFile) en.file(f => { files.push(f); res(); }, () => res());
+      else { const r = en.createReader(), all = [];
+        const read = () => r.readEntries(async batch => { if (!batch.length){ await Promise.all(all.map(walk)); res(); } else { all.push(...batch); read(); } }, () => res());
+        read(); }
+    });
+    await Promise.all(entries.map(walk)); addFiles(files);
+  } else addFiles(e.dataTransfer.files);
+});
+let rsz; addEventListener("resize", () => { clearTimeout(rsz); rsz = setTimeout(() => { sizeEdge(); layoutFlow(); lyKey = null; updateTime(true); }, 120); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden && playing) wake(); });
+if ("mediaSession" in navigator){
+  try {
+    navigator.mediaSession.setActionHandler("play", play); navigator.mediaSession.setActionHandler("pause", pause);
+    navigator.mediaSession.setActionHandler("nexttrack", () => next(false)); navigator.mediaSession.setActionHandler("previoustrack", prev);
+  } catch(e){}
+}
+
+/* ---------- listening together: friends who have lamp open can ask to follow your song ---------- */
+const INVITE = "https://claude.ai/artifact/Kmxrgp6h54zQYdnQC7fdsz";
+let room = null, roomTried = false, mePeer = null, followOf = null, askOf = null, allowed = [], denied = [], lastPres = 0, lastSyncMsg = "";
+const seenAsk = new Set();
+const trackKey = t => t.kind === "synth" ? "demo:" + t.title : "file:" + String(t.base || t.title).toLowerCase();
+function pushPresence(){
+  if (!room) return; lastPres = Date.now();
+  const t = cur();
+  room.presence({
+    lamp: { nick: String(S.nick || "").trim().slice(0,24), tk: trackKey(t).slice(0,160), title: String(t.title).slice(0,80), pos: Math.round(position()*100)/100, playing: !!playing, n: lastPres },
+    ask: askOf ? {of: askOf} : null, allow: allowed.length ? allowed.slice(-16) : null, deny: denied.length ? denied.slice(-16) : null, follow: followOf ? {of: followOf} : null
+  }).catch(() => {});
+}
+function peerName(p){ const l = p.presence && p.presence.lamp, n = l && typeof l.nick === "string" ? l.nick.trim().slice(0,24) : ""; return n || "listener " + String(p.peer).slice(0,4); }
+const has = (list, id) => Array.isArray(list) && list.includes(id);
+function syncTo(p){
+  const st = p.presence && p.presence.lamp; if (!st || typeof st !== "object") return;
+  const i = queue.findIndex(t => trackKey(t) === String(st.tk || ""));
+  if (i < 0){
+    const msg = "they're playing a song you don't have: " + String(st.title || "").slice(0,60) + ". add the same file to hear it.";
+    if (msg !== lastSyncMsg){ lastSyncMsg = msg; toast(msg); }
+    if (playing) pause(); return;
+  }
+  lastSyncMsg = "";
+  const want = Math.max(0, (+st.pos || 0) + (st.playing ? (Date.now() - p.updatedAt)/1000 : 0));
+  if (i !== idx) load(i, false);
+  if (st.playing){ if (!playing){ pausedAt = want; play(); } }
+  else if (playing) pause();
+  if (Math.abs(position() - want) > .4) seekTo(want);
+}
+function onRoom(){
+  const ps = room.peers(), me = ps.find(p => p.sameTab); if (me) mePeer = me.peer;
+  let changed = false;
+  if (askOf){
+    const h = ps.find(p => p.peer === askOf);
+    if (!h){ askOf = null; changed = true; toast("they left."); }
+    else if (has(h.presence.allow, mePeer)){ followOf = askOf; askOf = null; changed = true; toast("you're listening together."); }
+    else if (has(h.presence.deny, mePeer)){ askOf = null; changed = true; toast("not right now, they said."); }
+  }
+  if (followOf){
+    const h = ps.find(p => p.peer === followOf);
+    if (!h || !has(h.presence.allow, mePeer)){ followOf = null; changed = true; toast("listening together ended."); }
+    else syncTo(h);
+  }
+  const asks = id => ps.some(p => p.peer === id && p.presence.ask && p.presence.ask.of === mePeer);
+  const follows = id => ps.some(p => p.peer === id && p.presence.follow && p.presence.follow.of === mePeer);
+  const a2 = allowed.filter(id => asks(id) || follows(id)), d2 = denied.filter(asks);
+  if (a2.length !== allowed.length || d2.length !== denied.length){ allowed = a2; denied = d2; changed = true; }
+  if (changed) pushPresence();
+}
+function renderRoom(){
+  const ul = $("roomList"), msg = $("roomMsg"); ul.textContent = "";
+  let label = "together";
+  if (!room){
+    msg.hidden = false;
+    msg.textContent = roomTried ? "nobody else can join from here yet. share lamp with friends from its Share menu, then open it from that link." : "connecting…";
+  } else {
+    const others = room.peers().filter(p => !p.sameTab && p.kind === "viewer");
+    msg.hidden = others.length > 0; msg.textContent = "just you so far. send friends the invite below.";
+    others.forEach(p => {
+      const li = document.createElement("li"); li.className = "rp";
+      const d = document.createElement("div"), b = document.createElement("b"), s = document.createElement("span");
+      const l = p.presence && p.presence.lamp, nm = peerName(p);
+      b.textContent = nm + (p.isMe ? " (your other window)" : "");
+      s.textContent = l && l.title ? (l.playing ? "playing " : "paused on ") + String(l.title).slice(0,60) : "just opened lamp";
+      d.append(b, s); li.appendChild(d);
+      const btn = (text, fn, solid) => { const x = document.createElement("button"); x.className = "pbtn" + (solid ? " solid" : ""); x.textContent = text; x.onclick = fn; li.appendChild(x); };
+      const asksMe = !!(p.presence.ask && p.presence.ask.of === mePeer), withMe = !!(p.presence.follow && p.presence.follow.of === mePeer);
+      if (asksMe && !allowed.includes(p.peer) && !denied.includes(p.peer)){
+        s.textContent = "wants to listen along with you";
+        btn("allow", () => { allowed.push(p.peer); pushPresence(); renderRoom(); }, true);
+        btn("not now", () => { denied.push(p.peer); pushPresence(); renderRoom(); });
+        if (!seenAsk.has(p.peer)){ seenAsk.add(p.peer); toast(nm + " wants to listen along with you."); if ($("roomPanel").hidden) setTimeout(() => { if ($("roomPanel").hidden) openPanel("roomPanel"); }, 0); }
+      } else {
+        if (!asksMe) seenAsk.delete(p.peer);
+        if (followOf === p.peer){ label = "with " + nm; btn("leave", () => { followOf = null; pushPresence(); renderRoom(); toast("you left. your music is yours again."); }); }
+        else if (askOf === p.peer) btn("asking… cancel", () => { askOf = null; pushPresence(); renderRoom(); });
+        else if (withMe && allowed.includes(p.peer)){ s.textContent = "listening along with you"; btn("stop sharing", () => { allowed = allowed.filter(x => x !== p.peer); pushPresence(); renderRoom(); }); }
+        else btn("ask to listen along", () => { ensureAudio(); if (ac.state === "suspended") ac.resume(); followOf = null; askOf = p.peer; pushPresence(); renderRoom(); });
+      }
+      ul.appendChild(li);
+    });
+  }
+  $("roomLbl").textContent = label; $("roomBtn").classList.toggle("lit", label !== "together");
+}
+async function initRoom(){
+  let r = null;
+  try { r = window.claude && window.claude.use ? await window.claude.use("room") : null; } catch(e){}
+  roomTried = true;
+  if (!r){ renderRoom(); return; }
+  room = r;
+  room.onPeers(() => { try { onRoom(); renderRoom(); } catch(e){} }, () => { room = null; followOf = askOf = null; renderRoom(); });
+  pushPresence(); renderRoom();
+  setInterval(() => { if (room && (playing || Date.now() - lastPres > 15000)) pushPresence(); }, 2000);
+}
+$("nickIn").value = S.nick || "";
+$("nickIn").oninput = e => { S.nick = e.target.value.slice(0,24); save(); pushPresence(); };
+$("inviteBtn").onclick = () => {
+  const txt = "listen along with me on lamp: " + INVITE;
+  (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(() => toast("copied. paste it in Discord.")).catch(() => toast(INVITE));
+};
+initRoom();
+
+/* ---------- listening together, private by default ----------
+   Everyone here sees only your name, that you're online and whether music is playing.
+   The song itself goes out encrypted, one copy per friend, readable only by friends you trust or let listen along.
+   These functions replace the earlier ones of the same name above. */
+var kp = null, pubB64 = "", keyCache = new Map(), seen = new Map(), presBusy = false, presAgain = false, roomBusy = false, roomAgain = false, lastRecips = "";
+const b64 = buf => { let s = ""; new Uint8Array(buf).forEach(c => { s += String.fromCharCode(c); }); return btoa(s); };
+const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const idOf = p => p.by ? "u:" + p.by : "p:" + p.peer;
+const trusted = p => Array.isArray(S.trust) && S.trust.includes(idOf(p));
+function setTrust(p, on){
+  const id = idOf(p);
+  S.trust = (Array.isArray(S.trust) ? S.trust : []).filter(x => x !== id);
+  if (on) S.trust.push(id);
+  S.trust = S.trust.slice(-60); save(); pushPresence(); renderRoom();
+}
+async function keyFor(p){
+  const pub = p.presence && p.presence.pk;
+  if (!kp || typeof pub !== "string" || pub.length > 200) return null;
+  const c = keyCache.get(p.peer); if (c && c.pub === pub) return c.key;
+  try {
+    const pk = await crypto.subtle.importKey("raw", unb64(pub), {name:"ECDH", namedCurve:"P-256"}, false, []);
+    const key = await crypto.subtle.deriveKey({name:"ECDH", public: pk}, kp.privateKey, {name:"AES-GCM", length:256}, false, ["encrypt","decrypt"]);
+    keyCache.set(p.peer, {pub, key}); return key;
+  } catch(e){ return null; }
+}
+function recipients(){
+  if (!room) return [];
+  return room.peers().filter(p => !p.sameTab && p.kind === "viewer" && typeof p.presence.pk === "string" && (trusted(p) || allowed.includes(p.peer))).slice(0, 6);
+}
+const recipKey = list => list.map(p => p.peer + ":" + String(p.presence.pk).slice(0,12)).join(",");
+async function pushPresence(){
+  if (!room) return;
+  if (presBusy){ presAgain = true; return; }
+  presBusy = true;
+  try {
+    lastPres = Date.now();
+    const t = cur(), list = recipients(); lastRecips = recipKey(list);
+    const secret = new TextEncoder().encode(JSON.stringify({ tk: trackKey(t).slice(0,80), title: String(t.title).slice(0,60), pos: Math.round(position()*100)/100 }));
+    const sec = {}; let n = 0;
+    for (const p of list){
+      const key = await keyFor(p); if (!key) continue;
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      sec["k" + p.peer] = b64(iv) + "." + b64(await crypto.subtle.encrypt({name:"AES-GCM", iv}, key, secret)); n++;
+    }
+    if (room) await room.presence({
+      lamp: { nick: String(S.nick || "").trim().slice(0,24), playing: !!playing, n: lastPres },
+      pk: pubB64 || null, sec: n ? sec : null,
+      ask: askOf ? {of: askOf} : null, allow: allowed.length ? allowed.slice(-8) : null, deny: denied.length ? denied.slice(-8) : null, follow: followOf ? {of: followOf} : null
+    });
+  } catch(e){}
+  presBusy = false;
+  if (presAgain){ presAgain = false; pushPresence(); }
+}
+async function readSecret(p){
+  const raw = p.presence && p.presence.sec && typeof p.presence.sec === "object" ? p.presence.sec["k" + mePeer] : null;
+  if (typeof raw !== "string" || raw.length > 900){ seen.delete(p.peer); return; }
+  const c = seen.get(p.peer); if (c && c.raw === raw) return;
+  try {
+    const key = await keyFor(p), parts = raw.split(".");
+    const pt = await crypto.subtle.decrypt({name:"AES-GCM", iv: unb64(parts[0])}, key, unb64(parts[1]));
+    seen.set(p.peer, {raw, data: JSON.parse(new TextDecoder().decode(pt))});
+  } catch(e){ seen.delete(p.peer); }
+}
+function syncTo(p){
+  const c = seen.get(p.peer), st = c && c.data; if (!st || typeof st !== "object") return;
+  const live = !!(p.presence.lamp && p.presence.lamp.playing);
+  const i = queue.findIndex(t => trackKey(t).slice(0,80) === String(st.tk || ""));
+  if (i < 0){
+    const msg = "they're playing a song you don't have: " + String(st.title || "").slice(0,60) + ". add the same file to hear it.";
+    if (msg !== lastSyncMsg){ lastSyncMsg = msg; toast(msg); }
+    if (playing) pause(); return;
+  }
+  lastSyncMsg = "";
+  const want = Math.max(0, (+st.pos || 0) + (live ? (Date.now() - p.updatedAt)/1000 : 0));
+  if (i !== idx) load(i, false);
+  if (live){ if (!playing){ pausedAt = want; play(); } }
+  else if (playing) pause();
+  if (Math.abs(position() - want) > .4) seekTo(want);
+}
+async function onRoom(){
+  if (!room) return;
+  let ps = room.peers(); const me = ps.find(p => p.sameTab); if (me) mePeer = me.peer;
+  const others = ps.filter(p => !p.sameTab && p.kind === "viewer");
+  await Promise.all(others.map(readSecret));
+  if (!room) return;
+  ps = room.peers();
+  for (const k of [...seen.keys()]) if (!ps.some(p => p.peer === k)) seen.delete(k);
+  let changed = false;
+  if (askOf){
+    const h = ps.find(p => p.peer === askOf);
+    if (!h){ askOf = null; changed = true; toast("they left."); }
+    else if (has(h.presence.allow, mePeer)){ followOf = askOf; askOf = null; changed = true; toast("you're listening together."); }
+    else if (has(h.presence.deny, mePeer)){ askOf = null; changed = true; toast("not right now, they said."); }
+  }
+  if (followOf){
+    const h = ps.find(p => p.peer === followOf);
+    if (!h || !has(h.presence.allow, mePeer)){ followOf = null; changed = true; toast("listening together ended."); }
+    else syncTo(h);
+  }
+  const asks = id => ps.some(p => p.peer === id && p.presence.ask && p.presence.ask.of === mePeer);
+  const follows = id => ps.some(p => p.peer === id && p.presence.follow && p.presence.follow.of === mePeer);
+  const a2 = allowed.filter(id => asks(id) || follows(id)), d2 = denied.filter(asks);
+  if (a2.length !== allowed.length || d2.length !== denied.length){ allowed = a2; denied = d2; changed = true; }
+  if (recipKey(recipients()) !== lastRecips) changed = true;
+  if (changed) pushPresence();
+}
+async function runRoom(){
+  if (roomBusy){ roomAgain = true; return; }
+  roomBusy = true;
+  try { await onRoom(); renderRoom(); } catch(e){}
+  roomBusy = false;
+  if (roomAgain){ roomAgain = false; runRoom(); }
+}
+function renderRoom(){
+  const ul = $("roomList"), msg = $("roomMsg");
+  const focused = document.activeElement && document.activeElement.id && ul.contains(document.activeElement) ? document.activeElement.id : null;
+  ul.textContent = "";
+  let label = "together";
+  if (!room){
+    msg.hidden = false;
+    msg.textContent = roomTried ? "nobody else can join from here yet. share lamp with friends from its Share menu, then open it from that link." : "connecting\u2026";
+  } else {
+    const others = room.peers().filter(p => !p.sameTab && p.kind === "viewer");
+    msg.hidden = others.length > 0; msg.textContent = "just you so far. send friends the invite below.";
+    others.forEach(p => {
+      const li = document.createElement("li"); li.className = "rp";
+      const d = document.createElement("div"), b = document.createElement("b"), s = document.createElement("span");
+      const nm = peerName(p), sd = seen.get(p.peer), info = sd && sd.data, live = !!(p.presence.lamp && p.presence.lamp.playing);
+      b.textContent = nm + (p.isMe ? " (your other window)" : "");
+      s.textContent = info && info.title ? (live ? "playing " : "paused on ") + String(info.title).slice(0,60) : live ? "online \u00b7 listening to music" : "online";
+      d.append(b, s); li.appendChild(d);
+      const btn = (text, fn, solid) => { const x = document.createElement("button"); x.className = "pbtn" + (solid ? " solid" : ""); x.textContent = text; x.onclick = fn; li.appendChild(x); };
+      const asksMe = !!(p.presence.ask && p.presence.ask.of === mePeer), withMe = !!(p.presence.follow && p.presence.follow.of === mePeer);
+      if (asksMe && !allowed.includes(p.peer) && !denied.includes(p.peer)){
+        s.textContent = "wants to listen along with you";
+        btn("allow", () => { allowed.push(p.peer); pushPresence(); renderRoom(); }, true);
+        btn("not now", () => { denied.push(p.peer); pushPresence(); renderRoom(); });
+        if (!seenAsk.has(p.peer)){ seenAsk.add(p.peer); toast(nm + " wants to listen along with you."); setTimeout(() => { if ($("roomPanel").hidden) openPanel("roomPanel"); }, 0); }
+      } else {
+        if (!asksMe) seenAsk.delete(p.peer);
+        if (followOf === p.peer){ label = "with " + nm; btn("leave", () => { followOf = null; pushPresence(); renderRoom(); toast("you left. your music is yours again."); }); }
+        else if (askOf === p.peer) btn("asking\u2026 cancel", () => { askOf = null; pushPresence(); renderRoom(); });
+        else if (withMe && allowed.includes(p.peer)){ s.textContent = "listening along with you"; btn("stop sharing", () => { allowed = allowed.filter(x => x !== p.peer); pushPresence(); renderRoom(); }); }
+        else btn("ask to join", () => { ensureAudio(); if (ac.state === "suspended") ac.resume(); followOf = null; askOf = p.peer; pushPresence(); renderRoom(); });
+      }
+      const tr = document.createElement("div"); tr.className = "rt";
+      const lb = document.createElement("label"); lb.textContent = "trusted: can see my song"; lb.htmlFor = "tr_" + p.peer;
+      const sw = document.createElement("span"); sw.className = "sw";
+      const cb = document.createElement("input"); cb.type = "checkbox"; cb.id = "tr_" + p.peer; cb.checked = trusted(p);
+      cb.onchange = () => setTrust(p, cb.checked);
+      sw.append(cb, document.createElement("i")); tr.append(lb, sw); li.appendChild(tr);
+      ul.appendChild(li);
+    });
+  }
+  if (focused){ const f = document.getElementById(focused); if (f) f.focus(); }
+  $("roomLbl").textContent = label; $("roomBtn").classList.toggle("lit", label !== "together");
+}
+async function initRoom(){
+  await null;
+  let r = null;
+  try { r = window.claude && window.claude.use ? await window.claude.use("room") : null; } catch(e){}
+  roomTried = true;
+  if (!r){ renderRoom(); return; }
+  try {
+    kp = await crypto.subtle.generateKey({name:"ECDH", namedCurve:"P-256"}, false, ["deriveKey"]);
+    pubB64 = b64(await crypto.subtle.exportKey("raw", kp.publicKey));
+  } catch(e){ kp = null; pubB64 = ""; }
+  room = r;
+  room.onPeers(() => { runRoom(); }, () => { room = null; followOf = askOf = null; renderRoom(); });
+  pushPresence(); renderRoom();
+  setInterval(() => { if (room && (playing || Date.now() - lastPres > 15000)) pushPresence(); }, 2000);
+}
+
+/* ---------- cover styles (this layoutFlow replaces the earlier one) ---------- */
+const COVERS = ["flow","row","stack","vinyl","solo"];
+function layoutFlow(){
+  const flow = $("flow"), items = flow.querySelectorAll(".cv"), w = Math.min(innerHeight*.34, 290), n = queue.length;
+  const m = COVERS.includes(S.cover) ? S.cover : "flow";
+  flow.dataset.cover = m;
+  const far = m === "solo" || m === "vinyl" ? 0 : m === "stack" ? 3 : 4;
+  items.forEach((el,i) => {
+    let d = i - idx; if (n > 2){ if (d > n/2) d -= n; if (d < -n/2) d += n; }
+    const ad = Math.abs(d), sg = Math.sign(d), hide = ad > far;
+    el.classList.toggle("on", d === 0);
+    el.style.zIndex = 100 - ad;
+    el.style.opacity = hide ? 0 : (m === "stack" && ad ? 1 - ad*.16 : 1);
+    el.style.pointerEvents = hide ? "none" : ""; el.tabIndex = hide ? -1 : 0;
+    let t = "translate(-50%,-50%) ";
+    if (d === 0) t += m === "flow" ? "translateZ(40px)" : "translateZ(1px)";
+    else if (m === "flow") t += `translateX(${d*w*.42 + sg*w*.38}px) translateZ(${-140 - ad*30}px) rotateY(${d<0?58:-58}deg)`;
+    else if (m === "row") t += `translateX(${d*w*.84}px) scale(${Math.max(.5, .78 - (ad-1)*.1)})`;
+    else if (m === "stack") t += `translateX(${d*w*.2}px) translateY(${-ad*w*.035}px) translateZ(${-ad}px) rotate(${d*7}deg) scale(${1 - ad*.07})`;
+    else t += "scale(.6)";
+    el.style.transform = t;
+  });
+}
+function setCover(m){
+  S.cover = m; save();
+  document.querySelectorAll("#coverChips button").forEach(b => b.setAttribute("aria-pressed", b.dataset.cover === m));
+  layoutFlow();
+}
+document.querySelectorAll("#coverChips button").forEach(b => {
+  b.setAttribute("aria-pressed", b.dataset.cover === (COVERS.includes(S.cover) ? S.cover : "flow"));
+  b.onclick = () => setCover(b.dataset.cover);
+});
+
+/* ---------- cover styles as live tiles (these replace layoutFlow and setCover above) ---------- */
+const COVER_STYLES = [
+  {id:"flow", note:"tilted in 3D"}, {id:"row", note:"side by side"}, {id:"stack", note:"a fanned deck"},
+  {id:"arc", note:"along a curve"}, {id:"stairs", note:"stepping away"}, {id:"polaroid", note:"photos on a table"},
+  {id:"vinyl", note:"spins while it plays"}, {id:"float", note:"turning in the air"}, {id:"solo", note:"just the one"}
+];
+const coverMode = () => COVER_STYLES.some(c => c.id === S.cover) ? S.cover : "flow";
+const coverFar = m => m === "solo" || m === "vinyl" || m === "float" ? 0 : m === "stack" || m === "stairs" ? 3 : 4;
+function coverXform(m, d, i, w){
+  const ad = Math.abs(d), sg = Math.sign(d), t = "translate(-50%,-50%) ";
+  if (m === "polaroid") return t + `translateX(${d*w*.66}px) translateY(${d === 0 ? 0 : ((i*53)%9 - 4)*w*.025}px) translateZ(${d === 0 ? 2 : -ad}px) rotate(${d === 0 ? -3 : (i*37)%15 - 7}deg) scale(${d === 0 ? 1 : .8})`;
+  if (d === 0) return t + (m === "flow" ? `translateZ(${w*.14}px)` : "translateZ(1px)");
+  if (m === "flow") return t + `translateX(${d*w*.42 + sg*w*.38}px) translateZ(${-w*.48 - ad*w*.1}px) rotateY(${d<0?58:-58}deg)`;
+  if (m === "row") return t + `translateX(${d*w*.84}px) scale(${Math.max(.5, .78 - (ad-1)*.1)})`;
+  if (m === "stack") return t + `translateX(${d*w*.2}px) translateY(${-ad*w*.035}px) translateZ(${-ad}px) rotate(${d*7}deg) scale(${1 - ad*.07})`;
+  if (m === "arc") return t + `translateX(${d*w*.74}px) translateY(${ad*ad*w*.1}px) translateZ(${-ad}px) rotate(${d*13}deg) scale(${Math.max(.5, .82 - (ad-1)*.08)})`;
+  if (m === "stairs") return t + `translateX(${d*w*.36}px) translateY(${-d*w*.17}px) translateZ(${-ad}px) scale(${Math.max(.4, 1 - ad*.13)})`;
+  return t + "scale(.6)";
+}
+function layoutFlow(){
+  const flow = $("flow"), w = Math.min(innerHeight*.34, 290), n = queue.length, m = coverMode(), far = coverFar(m);
+  flow.dataset.cover = m;
+  flow.querySelectorAll(".cv").forEach((el,i) => {
+    let d = i - idx; if (n > 2){ if (d > n/2) d -= n; if (d < -n/2) d += n; }
+    const ad = Math.abs(d), hide = ad > far;
+    el.classList.toggle("on", d === 0);
+    el.style.zIndex = 100 - ad;
+    el.style.opacity = hide ? 0 : ((m === "stack" || m === "stairs") && ad ? 1 - ad*.16 : 1);
+    el.style.pointerEvents = hide ? "none" : ""; el.tabIndex = hide ? -1 : 0;
+    el.style.transform = coverXform(m, d, i, w);
+  });
+}
+function coverVars(){
+  const box = $("coverTiles"), n = queue.length;
+  [-1, 0, 1].forEach(d => box.style.setProperty("--c" + (d + 1), `url("${queue[((idx + d) % n + n) % n].cover}")`));
+}
+function buildCoverTiles(){
+  const box = $("coverTiles"), m = coverMode(); box.textContent = ""; coverVars();
+  COVER_STYLES.forEach(c => {
+    const b = document.createElement("button"); b.className = "tile"; b.dataset.cover = c.id; b.setAttribute("aria-pressed", c.id === m);
+    const pv = document.createElement("div"); pv.className = "cpv"; pv.dataset.cover = c.id;
+    [-1, 1, 0].forEach(d => {
+      if (Math.abs(d) > coverFar(c.id)) return;
+      const e = document.createElement("div"); e.className = "mc" + (d === 0 ? " on" : "");
+      e.style.backgroundImage = "var(--c" + (d + 1) + ")"; e.style.zIndex = 10 - Math.abs(d);
+      e.style.transform = coverXform(c.id, d, d < 0 ? 2 : 9, 50); pv.appendChild(e);
+    });
+    const cap = document.createElement("div"); cap.className = "cap";
+    const nb = document.createElement("b"); nb.textContent = c.id; const ns = document.createElement("span"); ns.textContent = c.note; cap.append(nb, ns);
+    b.append(pv, cap); b.onclick = () => setCover(c.id); box.appendChild(b);
+  });
+}
+function setCover(m){
+  S.cover = m; save();
+  document.querySelectorAll("#coverTiles .tile").forEach(b => b.setAttribute("aria-pressed", b.dataset.cover === m));
+  layoutFlow();
+}
+buildCoverTiles();
+$("styleBtn").addEventListener("click", coverVars);
+
+/* ---------- more cover styles (coverXform, layoutFlow and buildCoverTiles here replace the ones above) ---------- */
+COVER_STYLES.push({id:"orbit", note:"a carousel in 3D"}, {id:"depth", note:"queued up behind"}, {id:"fan", note:"a hand of cards"}, {id:"shelf", note:"lined up at an angle"}, {id:"drift", note:"slow zoom across the art"});
+function coverHidden(m, d){
+  const ad = Math.abs(d);
+  if (m === "solo" || m === "vinyl" || m === "float" || m === "drift") return ad > 0;
+  if (m === "depth") return d < 0 || ad > 3;
+  if (m === "orbit") return ad > 2;
+  if (m === "rolodex") return ad > 1;
+  if (m === "row") return ad > 2;
+  if (m === "layers") return d < 0 || ad > 4;
+  if (m === "spiral") return ad > 3;
+  if (m === "stack" || m === "stairs" || m === "fan" || m === "shelf") return ad > 3;
+  return ad > 4;
+}
+function coverXform(m, d, i, w){
+  const ad = Math.abs(d), sg = Math.sign(d), t = "translate(-50%,-50%) ";
+  if (m === "polaroid") return t + `translateX(${d*w*.66}px) translateY(${d === 0 ? 0 : ((i*53)%9 - 4)*w*.025}px) translateZ(${d === 0 ? 2 : -ad}px) rotate(${d === 0 ? -3 : (i*37)%15 - 7}deg) scale(${d === 0 ? 1 : .8})`;
+  if (m === "shelf") return t + `translateX(${d*w*.6}px) translateZ(${-d*w*.28}px) rotateY(-32deg)`;
+  if (m === "orbit") return t + `translateZ(${-w*1.15}px) rotateY(${d*40}deg) translateZ(${w*1.15}px)`;
+  if (m === "fan") return t + `translateY(${w*1.7}px) rotate(${d*13}deg) translateY(${-w*1.7}px) translateZ(${-ad}px)`;
+  if (m === "depth") return t + (d < 0 ? `translateY(${w*.35}px) translateZ(${w*.4}px)` : `translateY(${-ad*w*.13}px) translateZ(${-ad*w*.42}px)`);
+  if (d === 0) return t + (m === "flow" ? `translateZ(${w*.14}px)` : "translateZ(1px)");
+  if (m === "flow") return t + `translateX(${d*w*.42 + sg*w*.38}px) translateZ(${-w*.48 - ad*w*.1}px) rotateY(${d<0?58:-58}deg)`;
+  if (m === "row") return t + `translateX(${d*w*.84}px) scale(${Math.max(.5, .78 - (ad-1)*.1)})`;
+  if (m === "stack") return t + `translateX(${d*w*.2}px) translateY(${-ad*w*.035}px) translateZ(${-ad}px) rotate(${d*7}deg) scale(${1 - ad*.07})`;
+  if (m === "arc") return t + `translateX(${d*w*.74}px) translateY(${ad*ad*w*.1}px) translateZ(${-ad}px) rotate(${d*13}deg) scale(${Math.max(.5, .82 - (ad-1)*.08)})`;
+  if (m === "stairs") return t + `translateX(${d*w*.36}px) translateY(${-d*w*.17}px) translateZ(${-ad}px) scale(${Math.max(.4, 1 - ad*.13)})`;
+  return t + "scale(.6)";
+}
+function layoutFlow(){
+  const flow = $("flow"), w = Math.min(innerHeight*.34, 290), n = queue.length, m = coverMode();
+  flow.dataset.cover = m;
+  const fade = m === "depth" ? .22 : m === "orbit" ? .2 : m === "stack" || m === "stairs" ? .16 : 0;
+  flow.querySelectorAll(".cv").forEach((el,i) => {
+    let d = i - idx; if (n > 2){ if (d > n/2) d -= n; if (d < -n/2) d += n; }
+    const ad = Math.abs(d), hide = coverHidden(m, d);
+    el.classList.toggle("on", d === 0);
+    el.style.zIndex = 100 - ad;
+    el.style.opacity = hide ? 0 : Math.max(.2, 1 - ad*fade);
+    el.style.pointerEvents = hide ? "none" : ""; el.tabIndex = hide ? -1 : 0;
+    el.style.transform = coverXform(m, d, i, w);
+  });
+}
+function buildCoverTiles(){
+  const box = $("coverTiles"), m = coverMode(); box.textContent = ""; coverVars();
+  COVER_STYLES.forEach(c => {
+    const b = document.createElement("button"); b.className = "tile"; b.dataset.cover = c.id; b.setAttribute("aria-pressed", c.id === m);
+    const pv = document.createElement("div"); pv.className = "cpv"; pv.dataset.cover = c.id;
+    [-1, 1, 0].forEach(d => {
+      if (coverHidden(c.id, d)) return;
+      const e = document.createElement("div"); e.className = "mc" + (d === 0 ? " on" : "");
+      e.style.backgroundImage = "var(--c" + (d + 1) + ")"; e.style.zIndex = 10 - Math.abs(d);
+      e.style.transform = coverXform(c.id, d, d < 0 ? 2 : 9, 50); pv.appendChild(e);
+    });
+    const cap = document.createElement("div"); cap.className = "cap";
+    const nb = document.createElement("b"); nb.textContent = c.id; const ns = document.createElement("span"); ns.textContent = c.note; cap.append(nb, ns);
+    b.append(pv, cap); b.onclick = () => setCover(c.id); box.appendChild(b);
+  });
+}
+buildCoverTiles();
+
+/* ---------- the room reacts to the pointer: covers lean toward it, a soft light follows it ---------- */
+(() => {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const fw = document.querySelector(".flowWrap"), fl = $("flow");
+  let raf = 0, ex = 0, ey = 0;
+  fw.addEventListener("pointermove", e => {
+    ex = e.clientX; ey = e.clientY; if (raf) return;
+    raf = requestAnimationFrame(() => {
+      raf = 0; const r = fw.getBoundingClientRect(); if (!r.width || !r.height) return;
+      fl.style.setProperty("--tx", (((ex - r.left)/r.width - .5)*14).toFixed(2));
+      fl.style.setProperty("--ty", ((.5 - (ey - r.top)/r.height)*10).toFixed(2));
+    });
+  }, {passive:true});
+  fw.addEventListener("pointerleave", () => { fl.style.setProperty("--tx", 0); fl.style.setProperty("--ty", 0); });
+  const glow = document.createElement("div"); glow.id = "glow"; glow.setAttribute("aria-hidden", "true");
+  document.body.insertBefore(glow, $("app"));
+  let gRaf = 0, gx = 0, gy = 0;
+  addEventListener("pointermove", e => {
+    gx = e.clientX; gy = e.clientY; if (gRaf) return;
+    gRaf = requestAnimationFrame(() => { gRaf = 0; glow.style.transform = `translate(${gx}px,${gy}px)`; });
+  }, {passive:true});
+})();
+
+/* ---------- bass hit layers (this renderFlow replaces the earlier one and adds the beat shapes) ---------- */
+var beatEl = null, eqBars = [];
+function renderFlow(){
+  const f = $("flow"); f.textContent = "";
+  ringEl = document.createElement("div"); ringEl.className = "ring"; f.appendChild(ringEl);
+  const fx = document.createElement("div"); fx.className = "bfx"; fx.setAttribute("aria-hidden", "true");
+  ["r r1", "r r2", "r r3", "bar", "fl"].forEach(c => { const e = document.createElement("div"); e.className = c; fx.appendChild(e); });
+  const eq = document.createElement("div"); eq.className = "eq"; eqBars = [];
+  for (let i=0;i<16;i++){ const u = document.createElement("u"); eq.appendChild(u); eqBars.push(u); }
+  fx.appendChild(eq); f.appendChild(fx); beatEl = f;
+  queue.forEach((t,i) => {
+    const b = document.createElement("button");
+    b.className = "cv"; b.style.backgroundImage = `url("${t.cover}")`;
+    b.setAttribute("aria-label", `Play ${t.title} by ${t.artist}`);
+    b.addEventListener("click", () => i === idx ? toggle() : load(i, true));
+    f.appendChild(b);
+  });
+  layoutFlow(); renderQueue();
+}
+
+/* ---------- fix: covers are centred last, so spinning and resizing happen around their own centre (replaces coverXform above) ---------- */
+function coverXform(m, d, i, w){
+  const ad = Math.abs(d), sg = Math.sign(d), c = " translate(-50%,-50%)";
+  if (m === "polaroid") return `translateX(${d*w*.66}px) translateY(${d === 0 ? 0 : ((i*53)%9 - 4)*w*.025}px) translateZ(${d === 0 ? 2 : -ad}px) rotate(${d === 0 ? -3 : (i*37)%15 - 7}deg) scale(${d === 0 ? 1 : .8})` + c;
+  if (m === "spiral") return `rotate(${d*26}deg) translateX(${d*w*.52}px) translateZ(${-ad}px) scale(${Math.max(.4, 1 - ad*.14)})` + c;
+  if (m === "layers") return `rotateX(56deg) rotateZ(-38deg) translateZ(${-d*w*.2}px) scale(1.1)` + c;
+  if (m === "rolodex") return `translateY(${d*w*.44}px) translateZ(${-ad*w*.35}px) rotateX(${d*-38}deg)` + c;
+  if (m === "mosaic" && d !== 0){ const col = ad > 2 ? 1.52 : .98, row = ad % 2 ? -.27 : .27; return `translateX(${sg*col*w}px) translateY(${row*w}px) scale(.5)` + c; }
+  if (m === "scatter" && d !== 0){ const a = (i*137.5) % 360 * Math.PI/180, r = w*(1 + ((i*31) % 10)/25); return `translateX(${(Math.cos(a)*r*1.15).toFixed(1)}px) translateY(${(Math.sin(a)*r*.3).toFixed(1)}px) translateZ(${-ad}px) rotate(${(i*47) % 40 - 20}deg) scale(.6)` + c; }
+  if (m === "shelf") return `translateX(${d*w*.6}px) translateZ(${-d*w*.28}px) rotateY(-32deg)` + c;
+  if (m === "orbit") return `translateZ(${-w*1.75}px) rotateY(${d*36}deg) translateZ(${w*1.75}px)` + c;
+  if (m === "fan") return `translateY(${w*1.7}px) rotate(${d*13}deg) translateY(${-w*1.7}px) translateZ(${-ad}px)` + c;
+  if (m === "depth") return (d < 0 ? `translateY(${w*.35}px) translateZ(${w*.4}px)` : `translateY(${-ad*w*.13}px) translateZ(${-ad*w*.42}px)`) + c;
+  if (d === 0) return (m === "flow" ? `translateZ(${w*.14}px)` : "translateZ(1px)") + c;
+  if (m === "flow") return `translateX(${d*w*.42 + sg*w*.38}px) translateZ(${-w*.48 - ad*w*.1}px) rotateY(${d<0?58:-58}deg)` + c;
+  if (m === "row") return `translateX(${d*w*.96}px) scale(${Math.max(.5, .78 - (ad-1)*.1)})` + c;
+  if (m === "stack") return `translateX(${d*w*.2}px) translateY(${-ad*w*.035}px) translateZ(${-ad}px) rotate(${d*7}deg) scale(${1 - ad*.07})` + c;
+  if (m === "arc") return `translateX(${d*w*.74}px) translateY(${ad*ad*w*.1}px) translateZ(${-ad}px) rotate(${d*13}deg) scale(${Math.max(.5, .82 - (ad-1)*.08)})` + c;
+  if (m === "stairs") return `translateX(${d*w*.36}px) translateY(${-d*w*.17}px) translateZ(${-ad}px) scale(${Math.max(.4, 1 - ad*.13)})` + c;
+  return "scale(.6)" + c;
+}
+
+/* ---------- a fourth set of cover styles ---------- */

@@ -1,3 +1,62 @@
+.stTop .r span{display:block;color:var(--muted);font-size:13.500px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stTop .r em{font-style:normal;color:var(--muted);font-size:14px}
+.stWeeks{display:grid;gap:10px;margin-top:16px}
+.stWeek{display:grid;grid-template-columns:64px minmax(0,1fr) auto;gap:14px;align-items:center;padding:11px 14px;border-radius:18px;border:1px solid rgba(255,255,255,.08);background:rgba(255,255,255,.035);text-align:left;width:100%;transition:transform .45s cubic-bezier(.2,1.5,.4,1),background .25s,border-color .3s}
+.stWeek:not(.none):hover{transform:translateX(5px);background:rgba(255,255,255,.08);border-color:color-mix(in srgb,var(--accent) 55%,transparent)}
+.stWeek.none{opacity:.45;cursor:default}
+.stWeek[aria-pressed=true]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent)}
+.stWeek .th{width:64px;height:64px;border-radius:11px;background:#17171f center/cover;display:grid;place-items:center;color:rgba(255,255,255,.3)}
+.stWeek .th svg{width:40%;height:40%}
+.stWeek b{display:block;font-family:var(--f-hand);font-weight:400;font-size:21px}
+.stWeek span{display:block;color:var(--muted);font-size:14.500px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stWeek em{font-style:normal;font-size:17px;color:var(--accent)}
+`;
+const NOTE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4v11.500"/><circle cx="10.500" cy="16" r="3.500"/></svg>';
+function statsWeekKey(d){ const x = new Date(d); x.setHours(0, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x.getFullYear() + "-" + String(x.getMonth() + 1).padStart(2, "0") + "-" + String(x.getDate()).padStart(2, "0"); }
+function statsRange(key){
+  const a = new Date(key + "T00:00:00"), b = new Date(a); b.setDate(a.getDate() + 6);
+  const m = d => d.toLocaleDateString(undefined, { month: "short" });
+  return m(a) + " " + a.getDate() + " \u2013 " + (a.getMonth() === b.getMonth() ? "" : m(b) + " ") + b.getDate();
+}
+function statsLoad(){ try { const o = JSON.parse(localStorage.getItem("midnite.lamp.stats") || "{}"); return o && typeof o === "object" && !Array.isArray(o) ? o : {}; } catch(e){ return {}; } }
+var statsData = statsLoad(), statsDirty = 0, statsAt = 0;
+function statsSave(){
+  try {
+    const keys = Object.keys(statsData).sort().reverse();
+    keys.slice(16).forEach(k => delete statsData[k]);
+    keys.slice(0, 16).forEach(k => { const w = statsData[k]; if (!w || !w.songs) return; const ids = Object.keys(w.songs); if (ids.length > 400) ids.sort((a, b) => w.songs[b].s - w.songs[a].s).slice(400).forEach(i => delete w.songs[i]); });
+    localStorage.setItem("midnite.lamp.stats", JSON.stringify(statsData)); statsDirty = 0;
+  } catch(e){}
+}
+function statsTick(){
+  const now = Date.now(), gap = statsAt ? (now - statsAt)/1000 : 0; statsAt = now;
+  const t = cur(); if (!t || t.kind !== "link" || !linkLive || !playing || gap <= 0 || gap > 20) return;
+  const k = statsWeekKey(now), w = statsData[k] || (statsData[k] = { sec: 0, songs: {} });
+  const id = (t.title + "|" + t.artist).slice(0, 200), s = w.songs[id] || (w.songs[id] = { t: t.title.slice(0, 120), a: t.artist.slice(0, 120), th: "", v: "", s: 0 });
+  w.sec += gap; s.s += gap;
+  if (!s.th){ const r = ytmRecents()[0]; s.th = (r && r.title === t.title ? r.thumb : "") || ytmUrl(t.cover) || ""; }
+  if (!s.v && ytmVid) s.v = ytmVid;
+  if (++statsDirty >= 6) statsSave();
+}
+function statsWeek(k){
+  const w = statsData[k]; if (!w || !w.songs) return null;
+  const songs = Object.values(w.songs).filter(x => x && x.s > 0).sort((a, b) => b.s - a.s); if (!songs.length) return null;
+  const by = {}; songs.forEach(x => { const a = String(x.a || "").split(/,|&|\u2022/)[0].trim() || "?"; const o = by[a] || (by[a] = { a, s: 0, th: x.th }); o.s += x.s; });
+  const artists = Object.values(by).sort((a, b) => b.s - a.s);
+  return { min: Math.round((w.sec || 0)/60), songs, artists };
+}
+function statsShow(sel){
+  statsSave();
+  const nowK = statsWeekKey(Date.now()); sel = sel || nowK;
+  pageMode("stats", "listening stats"); homeReq = 0; pageReq = 0;
+  const body = $("homeBody"); body.textContent = "";
+  const wrap = document.createElement("div"); wrap.id = "statsWrap";
+  const mk = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
+  const art = (cls, u) => { const d = mk("div", cls); const x = ytmUrl(u); if (x) d.style.backgroundImage = `url("${x}")`; else d.innerHTML = NOTE_SVG; return d; };
+  const fmtMin = s => { const m = Math.round(s/60); return m < 1 ? "<1 min" : m + " min"; };
+  // left: the chosen week
+  const L = mk("div"), W = statsWeek(sel);
+  L.append(mk("h3", "", sel === nowK ? "this week" : "that week"), mk("div", "rng", statsRange(sel)));
   const g = mk("div", "stGrid");
   const c1 = mk("div", "stCard"); c1.append(mk("div", "k", "minutes listened")); const big = mk("div", "big", String(W ? W.min : 0)); big.append(mk("small", "", W && W.min === 1 ? "minute" : "minutes")); c1.append(big);
   const c2 = mk("div", "stCard tall"); c2.append(mk("div", "k", "top artist"));
@@ -124,7 +183,7 @@ function mvSync(){
       mvShown = want; const f = document.createElement("iframe"); mvFrame = f;
       f.allow = "autoplay; encrypted-media; picture-in-picture"; f.referrerPolicy = "strict-origin-when-cross-origin"; f.setAttribute("tabindex", "-1"); f.title = "Music video";
       f.src = "https://www.youtube-nocookie.com/embed/" + want + "?autoplay=1&mute=1&controls=0&disablekb=1&fs=0&playsinline=1&rel=0&iv_load_policy=3&enablejsapi=1&start=" + Math.max(0, Math.floor(position())) + "&origin=" + encodeURIComponent(location.origin);
-      f.onload = () => { if (mvFrame !== f) return; try { f.contentWindow.postMessage(JSON.stringify({ event: "listening", id: "lampmv", channel: "widget" }), "*"); } catch(e){} mvPost("mute"); };
+      f.onload = () => { if (mvFrame !== f) return; try { f.contentWindow.postMessage(JSON.stringify({ event: "listening", id: "lampmv", channel: "widget" }), "*"); } catch(e){} mvPost("mute"); mvPost("unloadModule", ["captions"]); };
       $("mvLayer").appendChild(f);
     }
   }
@@ -152,7 +211,7 @@ if (NATIVE){
     if (d.event === "onReady" || d.event === "initialDelivery" || d.event === "infoDelivery"){
       const i = d.info || {};
       if (typeof i.currentTime === "number"){ mvTime = i.currentTime; mvTimeAt = Date.now(); }
-      if (i.playerState === 1 || i.playerState === 2 || i.playerState === 3) mvReady = true;
+      if (i.playerState === 1 || i.playerState === 2 || i.playerState === 3){ if (!mvReady){ mvPost("unloadModule", ["captions"]); mvPost("unloadModule", ["cc"]); } mvReady = true; }
       if (typeof i.muted === "boolean" && !i.muted) mvPost("mute");
     } else if (d.event === "onError"){ if (mvShown) mvBad[mvShown] = 1; mvClose(); mvSync(); if (mvMode() !== "off") toast("this video can't be shown outside YouTube. back to the covers."); }
   });

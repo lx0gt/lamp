@@ -1,9 +1,9 @@
 {
-  "update": 36,
+  "update": 37,
   "notes": [
+    "lamp fills a big window: covers and words grow with it, and the words sit lower and further right.",
     "A refresh button on home for different picks.",
     "Home is lamp's own now, not a copy of YouTube Music.",
-    "Pressing an artist's name opens their page instead of home.",
-    "The update button now appears by itself."
+    "Pressing an artist's name opens their page instead of home."
   ]
 }

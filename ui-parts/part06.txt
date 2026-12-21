@@ -1,3 +1,20 @@
+  ok.onclick = () => w.remove(); w.addEventListener("click", e => { if (e.target === w) w.remove(); });
+  row.append(sm, ok); c.append(h, ul, row); w.appendChild(c); document.body.appendChild(w); ok.focus();
+}
+if (NATIVE){
+  const REPO = "lx0gt/lamp", IS_MAC = /Macintosh|Mac OS X/.test(navigator.userAgent);
+  let upd = null, updBusy = false;
+  const ub = document.createElement("button"); ub.className = "tbtn lit"; ub.id = "updBtn"; ub.hidden = true;
+  ub.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg><span class="t">update</span>';
+  ub.style.cssText = "border-color:var(--accent);box-shadow:0 0 18px -4px var(--accent)";
+  const anchor = $("ytmBtn") || $("queueBtn"); anchor.before(ub);
+  const label = t => { ub.querySelector(".t").textContent = t; };
+  async function checkUpdate(){
+    if (updBusy) return;
+    try {
+      const j = async u => { const r = await fetch(u, { cache: "no-store" }); if (!r.ok) throw new Error(r.status); return r.json(); };
+      const commits = await j("https://api.github.com/repos/" + REPO + "/commits?path=whatsnew.json&per_page=1");
+      const sha = commits && commits[0] && commits[0].sha; if (!/^[0-9a-f]{40}$/.test(sha || "")) return;
       const news = await j("https://raw.githubusercontent.com/" + REPO + "/" + sha + "/whatsnew.json");
       if (!news || !(+news.update > LAMP_UPDATE)){ upd = null; ub.hidden = true; return; }
       // only offer it once the installer for exactly that version has finished building
@@ -230,11 +247,3 @@ async function setIsland(on){
   if (!NATIVE || on === islOn || islBusy) return; islBusy = true;
   const root = document.documentElement, c = islCfg(), d = islDims();
   // fade everything out, change the window while nothing is showing, then let the new shape spring in
-  root.classList.add("morph"); await islWait(250);
-  islOn = on; root.classList.toggle("island", on); $("islSet").hidden = true; islLyK = null;
-  islTucked = false;
-  if (on){ islMoved = false; islFontKey = ""; islApply(); islKey = ""; islTick(); } else $("isl").classList.remove("tucked");
-  try { await NATIVE.core.invoke("island", { on, top: c.top, w: d.w, h: d.h }); } catch(e){ toast("couldn't change the window: " + String(e && e.message || e).slice(0,100)); }
-  await islWait(110);
-  clearInterval(islT);
-  if (on){ islT = setInterval(islTick, 250); islBeat(); const bx = $("islBox"); bx.style.animation = "none"; void bx.offsetWidth; bx.style.animation = ""; }

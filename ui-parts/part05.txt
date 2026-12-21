@@ -67,6 +67,25 @@
     NATIVE.core.invoke("ytm_restart").catch(() => { ytmSend("reload").catch(() => {}); });
   }, 3000);
   NATIVE.event.listen("ytm-state", e => { const d = e.payload || {}; if (ytmResume && d.ready && Date.now() - ytmFixAt > 2500){ const id = ytmResume; ytmResume = null; ytmSend("playId", null, id + "|").catch(() => {}); } });
+  // the mood buttons from YouTube Music's home page (Podcasts, Energize, Workout, Relax...)
+  let ytmMoodReq = 0, ytmMoodAt = 0;
+  function ytmMoodsAsk(){ if (Date.now() - ytmMoodAt < 20000 || $("ytmMoods").children.length) return; ytmMoodAt = Date.now(); ytmMoodReq = Date.now() % 1e9; ytmSend("moods", ytmMoodReq).catch(() => {}); }
+  NATIVE.event.listen("ytm-chips", e => {
+    const d = e.payload || {}; if (d.req !== ytmMoodReq) return;
+    const box = $("ytmMoods"), list = Array.isArray(d.chips) ? d.chips.filter(c => c && typeof c.title === "string" && /^[\w-]{2,80}$/.test(c.browse || "")).slice(0, 20) : [];
+    box.textContent = ""; box.hidden = !list.length;
+    list.forEach(c => {
+      const b = document.createElement("button"); b.textContent = c.title.slice(0, 40); b.setAttribute("aria-pressed", "false");
+      b.onclick = () => {
+        box.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === b));
+        if (c.params && /^[\w%.~=-]{1,600}$/.test(c.params)) ytmAsk("browseP", c.browse + "|" + c.params, b.textContent); else ytmAsk("browse", c.browse, b.textContent);
+      };
+      box.appendChild(b);
+    });
+  });
+  box0: { const ob = new MutationObserver(() => { if (!$("ytmPanel").hidden && ytmSigned) ytmMoodsAsk(); }); ob.observe($("ytmPanel"), { attributes: true, attributeFilter: ["hidden"] }); }
+  // sideways mouse wheel over the mood row scrolls it
+  $("ytmMoods").addEventListener("wheel", e => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX)){ e.currentTarget.scrollLeft += e.deltaY; e.preventDefault(); } }, { passive: false });
   NATIVE.event.listen("ytm-list", e => { try { ytmShowList(e.payload); } catch(err){ console.error(err); } });
   // the lamp reads its sound levels through one meter: YouTube Music's while a linked song plays, lamp's own otherwise
   setInterval(() => { if (analyser !== fakeAn){ if (analyser) realAn = analyser; analyser = fakeAn; } if (!freq) freq = new Uint8Array(512); }, 300);
@@ -176,8 +195,9 @@ function setBg(id){ S.bg = id; save(); applyBg(); const b = BG_STYLES.find(x => 
 })();
 
 /* ---------- updates: lamp checks its own GitHub page, offers the new version, and says what changed ---------- */
-const LAMP_UPDATE = 24;
+const LAMP_UPDATE = 25;
 const LAMP_NEW = [
+  "Moods in the library: the same buttons YouTube Music has on its home page, like Podcasts, Energize, Workout and Relax. Press one and lamp lists what YouTube Music suggests for it.",
   "The grey Windows title bar is gone. lamp has its own minimise, maximise and close buttons in the top right corner, and you move the window by dragging the strip along the top (double-click it to fill the screen).",
   "The lights hit with the bass now. The kick is caught inside YouTube Music the instant it happens and timed to when you hear it, instead of being guessed from a slower reading.",
   "Fixed: hearing the song from before while lamp showed a different one. Only the song on screen is allowed to make sound.",
@@ -202,20 +222,3 @@ function lampNews(title, lines, foot){
   const row = document.createElement("div"); row.style.cssText = "display:flex;justify-content:space-between;align-items:center;gap:12px";
   const sm = document.createElement("span"); sm.textContent = foot || ""; sm.style.cssText = "font-size:12px;opacity:.55";
   const ok = document.createElement("button"); ok.className = "pbtn"; ok.textContent = "nice"; ok.style.cssText = "padding:0 22px;height:36px";
-  ok.onclick = () => w.remove(); w.addEventListener("click", e => { if (e.target === w) w.remove(); });
-  row.append(sm, ok); c.append(h, ul, row); w.appendChild(c); document.body.appendChild(w); ok.focus();
-}
-if (NATIVE){
-  const REPO = "lx0gt/lamp", IS_MAC = /Macintosh|Mac OS X/.test(navigator.userAgent);
-  let upd = null, updBusy = false;
-  const ub = document.createElement("button"); ub.className = "tbtn lit"; ub.id = "updBtn"; ub.hidden = true;
-  ub.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg><span class="t">update</span>';
-  ub.style.cssText = "border-color:var(--accent);box-shadow:0 0 18px -4px var(--accent)";
-  const anchor = $("ytmBtn") || $("queueBtn"); anchor.before(ub);
-  const label = t => { ub.querySelector(".t").textContent = t; };
-  async function checkUpdate(){
-    if (updBusy) return;
-    try {
-      const j = async u => { const r = await fetch(u, { cache: "no-store" }); if (!r.ok) throw new Error(r.status); return r.json(); };
-      const commits = await j("https://api.github.com/repos/" + REPO + "/commits?path=whatsnew.json&per_page=1");
-      const sha = commits && commits[0] && commits[0].sha; if (!/^[0-9a-f]{40}$/.test(sha || "")) return;

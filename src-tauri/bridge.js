@@ -278,11 +278,11 @@
       try {
         const cols = r.flexColumns || [], col = (i) => cols[i] && cols[i].musicResponsiveListItemFlexColumnRenderer && cols[i].musicResponsiveListItemFlexColumnRenderer.text;
         const c0 = col(0);
-        let id = (r.playlistItemData && r.playlistItemData.videoId) || "";
-        if (!id && c0 && c0.runs) for (const run of c0.runs) { const w = run.navigationEndpoint && run.navigationEndpoint.watchEndpoint; if (w && w.videoId) { id = w.videoId; break; } }
+        let id = (r.playlistItemData && r.playlistItemData.videoId) || "", inList = "";
+        if (c0 && c0.runs) for (const run of c0.runs) { const w = run.navigationEndpoint && run.navigationEndpoint.watchEndpoint; if (w && w.videoId) { if (!id) id = w.videoId; if (w.playlistId) inList = w.playlistId; break; } }
         const nav = r.navigationEndpoint || {}, browse = (nav.browseEndpoint && nav.browseEndpoint.browseId) || "";
         const title = runs(c0);
-        if (title && (id || browse)) out.push({ title: title.slice(0, 140), sub: runs(col(1)).slice(0, 140), thumb: thumbOf(r.thumbnail), id, browse: id ? "" : browse });
+        if (title && (id || browse)) out.push({ title: title.slice(0, 140), sub: runs(col(1)).slice(0, 140), thumb: thumbOf(r.thumbnail), id, browse: id ? "" : browse, list: inList });
       } catch (e) {}
       return;
     }

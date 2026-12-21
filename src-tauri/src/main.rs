@@ -7,8 +7,12 @@ use tauri::{Emitter, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
 const BRIDGE: &str = include_str!("../bridge.js");
 // The same flags as the main window in tauri.conf.json: both windows share one browser engine, so they must match.
+#[cfg_attr(not(windows), allow(dead_code))]
 const BROWSER_ARGS: &str = "--autoplay-policy=no-user-gesture-required --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection";
 // Google refuses sign-in from browsers it does not recognise, so the window introduces itself as plain Chrome.
+#[cfg(not(windows))]
+const SAFARI_AGENT: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.6 Safari/605.1.15";
+#[cfg_attr(not(windows), allow(dead_code))]
 const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
 /// Show or hide the YouTube Music window (to sign in, browse or pick a playlist).
@@ -40,14 +44,23 @@ fn ytm_cmd(app: tauri::AppHandle, cmd: String, value: Option<f64>, text: Option<
 #[tauri::command]
 fn update_install(app: tauri::AppHandle, build: u32) {
     std::thread::spawn(move || {
-        let url = format!(
-            "https://github.com/lx0gt/lamp/releases/download/build-{}/midnite-lamp-setup.exe",
-            build
+        // Windows gets the installer and runs it; a Mac gets the disk image and opens it
+        #[cfg(windows)]
+        let (url, file, curl) = (
+            format!("https://github.com/lx0gt/lamp/releases/download/build-{}/midnite-lamp-setup.exe", build),
+            format!("midnite-lamp-setup-{}.exe", build),
+            "curl.exe",
         );
-        let path = std::env::temp_dir().join(format!("midnite-lamp-setup-{}.exe", build));
+        #[cfg(not(windows))]
+        let (url, file, curl) = (
+            format!("https://github.com/lx0gt/lamp/releases/download/mac-{}/midnite-lamp.dmg", build),
+            format!("midnite-lamp-{}.dmg", build),
+            "curl",
+        );
+        let path = std::env::temp_dir().join(file);
         let _ = app.emit("update-state", "downloading");
-        // curl ships with Windows 10 and 11
-        let mut cmd = std::process::Command::new("curl.exe");
+        // curl ships with Windows 10 and 11, and with every Mac
+        let mut cmd = std::process::Command::new(curl);
         cmd.args(["-L", "--fail", "--silent", "--show-error", "-o"]).arg(&path).arg(&url);
         #[cfg(windows)]
         {
@@ -61,8 +74,13 @@ fn update_install(app: tauri::AppHandle, build: u32) {
             return;
         }
         let _ = app.emit("update-state", "installing");
-        // /P: install without questions, /R: open lamp again when done
-        match std::process::Command::new(&path).args(["/P", "/R"]).spawn() {
+        // Windows: /P installs without questions, /R opens lamp again when done.
+        // Mac: the disk image opens in Finder, and lamp is dragged onto Applications by hand.
+        #[cfg(windows)]
+        let started = std::process::Command::new(&path).args(["/P", "/R"]).spawn();
+        #[cfg(not(windows))]
+        let started = std::process::Command::new("open").arg(&path).spawn();
+        match started {
             Ok(_) => {
                 std::thread::sleep(std::time::Duration::from_millis(700));
                 app.exit(0);
@@ -201,6 +219,12 @@ fn dc_read(f: &mut std::fs::File) -> std::io::Result<(u32, String)> {
 
 /// Discord's desktop app listens on a local pipe for apps that want to show a status. Nothing leaves this PC here:
 /// Discord itself decides what to show on the profile.
+#[cfg(not(windows))]
+fn dc_connect(_client_id: &str) -> Result<std::fs::File, String> {
+    Err("The Discord status isn't in the Mac version yet.".into())
+}
+
+#[cfg(windows)]
 fn dc_connect(client_id: &str) -> Result<std::fs::File, String> {
     for i in 0..10 {
         let path = format!(r"\\.\pipe\discord-ipc-{}", i);
@@ -277,14 +301,18 @@ async fn discord_off() {
 /// Open the hidden YouTube Music window.
 fn make_ytm(app: &tauri::AppHandle) -> tauri::Result<()> {
     let url = "https://music.youtube.com/".parse().expect("valid url");
-    WebviewWindowBuilder::new(app, "ytm", WebviewUrl::External(url))
+    let builder = WebviewWindowBuilder::new(app, "ytm", WebviewUrl::External(url))
         .title("YouTube Music (inside lamp)")
         .inner_size(1180.0, 780.0)
         .visible(false)
-        .user_agent(USER_AGENT)
-        .additional_browser_args(BROWSER_ARGS)
-        .initialization_script(BRIDGE)
-        .build()?;
+        .initialization_script(BRIDGE);
+    // Windows: say "Chrome" so Google lets you sign in, and allow songs to start by themselves.
+    // Mac: the window is Safari underneath, so it introduces itself as Safari.
+    #[cfg(windows)]
+    let builder = builder.user_agent(USER_AGENT).additional_browser_args(BROWSER_ARGS);
+    #[cfg(not(windows))]
+    let builder = builder.user_agent(SAFARI_AGENT);
+    builder.build()?;
     Ok(())
 }
 

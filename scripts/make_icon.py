@@ -31,4 +31,8 @@ out = os.path.join(os.path.dirname(__file__), "..", "src-tauri", "icons")
 os.makedirs(out, exist_ok=True)
 im.resize((512, 512), Image.LANCZOS).save(os.path.join(out, "icon.png"))
 im.resize((256, 256), Image.LANCZOS).save(os.path.join(out, "icon.ico"), sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
+try:  # the Mac build wants its own icon format
+    im.save(os.path.join(out, "icon.icns"), sizes=[(16, 16), (32, 32), (64, 64), (128, 128), (256, 256), (512, 512), (1024, 1024)])
+except Exception as e:
+    print("no Mac icon:", e)
 print("icons written to", os.path.abspath(out))

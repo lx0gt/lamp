@@ -25,11 +25,11 @@ fn ytm_show(app: tauri::AppHandle, show: bool) {
     }
 }
 
-/// Pass one of lamp's button presses (play, pause, next, prev, seek, volume) to the YouTube Music window.
+/// Pass one of lamp's requests (play, pause, next, seek, volume, jump to a song, search, open a playlist) to the YouTube Music window.
 #[tauri::command]
-fn ytm_cmd(app: tauri::AppHandle, cmd: String, value: Option<f64>) {
+fn ytm_cmd(app: tauri::AppHandle, cmd: String, value: Option<f64>, text: Option<String>) {
     if let Some(w) = app.get_webview_window("ytm") {
-        let payload = serde_json::json!({ "cmd": cmd, "value": value });
+        let payload = serde_json::json!({ "cmd": cmd, "value": value, "text": text });
         let js = format!("window.__lampCmd && window.__lampCmd({});", payload);
         let _ = w.eval(&js);
     }

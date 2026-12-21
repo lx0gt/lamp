@@ -1,6 +1,7 @@
 // Runs inside the YouTube Music window, before the page's own scripts.
 // It reports what is playing to the lamp window and carries out lamp's button presses.
-// It never reads or sends your Google account details: only the song, the queue and the sound levels.
+// It tells lamp the song, the queue and the sound levels, and asks YouTube Music (as you, inside this window) for
+// your search results, liked songs and playlists. Your sign-in never leaves this window and is never sent to lamp.
 (() => {
   if (window.top !== window) return;
   if (location.hostname !== "music.youtube.com") return;
@@ -61,16 +62,35 @@
       fr.readAsDataURL(b);
     } catch (e) {}
   }
+  const cfg = (k) => { try { const y = window.ytcfg; return y && y.get ? y.get(k) : y && y.data_ ? y.data_[k] : undefined; } catch (e) { return undefined; } };
+  function signedIn() {
+    const v = cfg("LOGGED_IN"); if (typeof v === "boolean") return v;
+    if (document.querySelector('a[href*="ServiceLogin"], a.sign-in-link')) return false;
+    return null; // not known yet
+  }
+  const runs = (x) => (x && x.runs ? x.runs.map((r) => r.text).join("") : (x && x.simpleText) || "");
+  const big = (u) => (typeof u === "string" ? u.replace(/=w\d+-h\d+[^?&]*$/, "=w300-h300-l90-rj") : "");
+  function thumbOf(t) {
+    try { const a = t && (t.musicThumbnailRenderer ? t.musicThumbnailRenderer.thumbnail.thumbnails : t.thumbnails); return a && a.length ? big(a[a.length - 1].url) : ""; } catch (e) { return ""; }
+  }
+  function queueEls() { return [...document.querySelectorAll("ytmusic-player-queue ytmusic-player-queue-item")].filter((el) => !el.closest("#counterpart-renderer")); }
+  let qFrom = 0;
   function queueNow() {
-    const out = [];
+    const out = { list: [], sel: -1 };
     try {
-      const items = [...document.querySelectorAll("ytmusic-player-queue ytmusic-player-queue-item")];
+      const items = queueEls();
       let at = items.findIndex((el) => el.hasAttribute("selected"));
       if (at < 0) at = items.findIndex((el) => /playing|paused|loading/.test(el.getAttribute("play-button-state") || ""));
-      for (let i = at + 1; i < items.length && out.length < 12; i++) {
-        const title = text(items[i].querySelector(".song-title")), artist = text(items[i].querySelector(".byline"));
-        if (title) out.push({ title: title.slice(0, 120), artist: artist.slice(0, 120) });
+      if (at < 0) return out;
+      const from = Math.max(0, at - 15), to = Math.min(items.length, at + 30);
+      for (let i = from; i < to; i++) {
+        const el = items[i], d = el.data || {};
+        const title = text(el.querySelector(".song-title")) || runs(d.title), artist = text(el.querySelector(".byline")) || runs(d.shortBylineText);
+        let thumb = thumbOf(d.thumbnail);
+        if (!thumb) { const img = el.querySelector("img"); thumb = big((img && img.src) || ""); }
+        out.list.push({ title: (title || "song").slice(0, 120), artist: artist.slice(0, 120), thumb: /^https:/.test(thumb) ? thumb : "", id: typeof d.videoId === "string" ? d.videoId : "" });
       }
+      out.sel = at - from; qFrom = from;
     } catch (e) {}
     return out;
   }
@@ -78,29 +98,96 @@
     const v = video(), md = navigator.mediaSession && navigator.mediaSession.metadata;
     let title = (md && md.title) || text(document.querySelector("ytmusic-player-bar .title"));
     let artist = (md && md.artist) || text(document.querySelector("ytmusic-player-bar .byline")).split("\u2022")[0].trim();
-    if (!title) { emit("ytm-state", { ready: true, signedIn: !document.querySelector('a[href*="ServiceLogin"]') }); return; }
+    if (!title) { emit("ytm-state", { ready: true, signedIn: signedIn() }); return; }
     const key = title + "|" + artist;
     let art = "";
     try { const a = (md && md.artwork) || []; if (a.length) art = a[a.length - 1].src || ""; } catch (e) {}
     if (!art) { const img = document.querySelector("ytmusic-player-bar img.image, #song-image img"); art = (img && img.src) || ""; }
+    const q = queueNow();
     if (key !== artKey) { artKey = key; artData = ""; if (/^https:/.test(art)) loadArt(art, key); }
     emit("ytm-state", {
       ready: true, title: String(title).slice(0, 160), artist: String(artist).slice(0, 160),
       pos: v ? v.currentTime || 0 : 0, dur: v && isFinite(v.duration) ? v.duration : 0, playing: !!(v && !v.paused),
-      art: artData, artUrl: /^https:/.test(art) ? art : "", next: queueNow(), levels: !!analyser,
+      art: artData, artUrl: /^https:/.test(art) ? big(art) : "", queue: q.list, sel: q.sel, levels: !!analyser, signedIn: signedIn(),
     });
   }, 700);
+
+  // ---------- your library: search, liked songs, playlists ----------
+  // Asked the same way the YouTube Music page asks its own server, from inside this signed-in window.
+  async function authHeader() {
+    const m = /(?:^|;\s*)(?:SAPISID|__Secure-3PAPISID)=([^;]+)/.exec(document.cookie); if (!m) return "";
+    const ts = Math.floor(Date.now() / 1000);
+    const h = await crypto.subtle.digest("SHA-1", new TextEncoder().encode(ts + " " + m[1] + " " + location.origin));
+    return "SAPISIDHASH " + ts + "_" + [...new Uint8Array(h)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  }
+  async function api(endpoint, body) {
+    const context = cfg("INNERTUBE_CONTEXT"); if (!context) throw new Error("YouTube Music is still loading");
+    const headers = { "Content-Type": "application/json", "X-Origin": location.origin, "X-Goog-AuthUser": String(cfg("SESSION_INDEX") || 0) };
+    const a = await authHeader(); if (a) headers.Authorization = a;
+    const vd = cfg("VISITOR_DATA"); if (vd) headers["X-Goog-Visitor-Id"] = vd;
+    const r = await fetch("/youtubei/v1/" + endpoint + "?prettyPrint=false", { method: "POST", credentials: "include", headers, body: JSON.stringify(Object.assign({ context }, body)) });
+    if (!r.ok) throw new Error("YouTube Music answered " + r.status);
+    return r.json();
+  }
+  function collect(node, out, depth) {
+    if (!node || typeof node !== "object" || out.length >= 150 || depth > 40) return;
+    if (Array.isArray(node)) { for (const n of node) collect(n, out, depth + 1); return; }
+    const r = node.musicResponsiveListItemRenderer;
+    if (r) {
+      try {
+        const cols = r.flexColumns || [], col = (i) => cols[i] && cols[i].musicResponsiveListItemFlexColumnRenderer && cols[i].musicResponsiveListItemFlexColumnRenderer.text;
+        const c0 = col(0);
+        let id = (r.playlistItemData && r.playlistItemData.videoId) || "";
+        if (!id && c0 && c0.runs) for (const run of c0.runs) { const w = run.navigationEndpoint && run.navigationEndpoint.watchEndpoint; if (w && w.videoId) { id = w.videoId; break; } }
+        const nav = r.navigationEndpoint || {}, browse = (nav.browseEndpoint && nav.browseEndpoint.browseId) || "";
+        const title = runs(c0);
+        if (title && (id || browse)) out.push({ title: title.slice(0, 140), sub: runs(col(1)).slice(0, 140), thumb: thumbOf(r.thumbnail), id, browse: id ? "" : browse });
+      } catch (e) {}
+      return;
+    }
+    const t = node.musicTwoRowItemRenderer;
+    if (t) {
+      try {
+        const nav = t.navigationEndpoint || {}, w = nav.watchEndpoint || {}, browse = (nav.browseEndpoint && nav.browseEndpoint.browseId) || "";
+        const title = runs(t.title);
+        if (title && (w.videoId || browse)) out.push({ title: title.slice(0, 140), sub: runs(t.subtitle).slice(0, 140), thumb: thumbOf(t.thumbnailRenderer), id: w.videoId || "", browse: w.videoId ? "" : browse, list: w.playlistId || "" });
+      } catch (e) {}
+      return;
+    }
+    for (const k in node) collect(node[k], out, depth + 1);
+  }
+  async function listFor(req, endpoint, body, list) {
+    try { const out = []; collect(await api(endpoint, body), out, 0); emit("ytm-list", { req, items: out, list: list || "" }); }
+    catch (e) { emit("ytm-list", { req, error: String((e && e.message) || e).slice(0, 160) }); }
+  }
+  function playId(id, list) {
+    if (!/^[\w-]{6,20}$/.test(id)) return;
+    location.assign("https://music.youtube.com/watch?v=" + id + (/^[\w-]{2,80}$/.test(list || "") ? "&list=" + list : ""));
+  }
+  function jump(i, id) {
+    const items = queueEls(), el = items[qFrom + i]; if (!el) { if (id) playId(id, ""); return; }
+    const b = el.querySelector("ytmusic-play-button-renderer") || el.querySelector(".thumbnail-overlay, .left-items");
+    if (b) b.click(); else el.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    // if the page ignored the click, start that song directly
+    setTimeout(() => { const now = queueEls(); if (now[qFrom + i] === el && !el.hasAttribute("selected") && id) playId(id, new URLSearchParams(location.search).get("list") || ""); }, 2500);
+  }
 
   // ---------- lamp's buttons ----------
   function click(sel) { const el = document.querySelector(sel); if (el) { el.click(); return true; } return false; }
   function onCmd(c) {
     const v = video(); if (!c) return;
+    const txt = typeof c.text === "string" ? c.text : "";
     if (c.cmd === "play") { if (v) v.play().catch(() => click("#play-pause-button")); else click("#play-pause-button"); }
     else if (c.cmd === "pause") { if (v) v.pause(); }
     else if (c.cmd === "next") click("ytmusic-player-bar .next-button");
     else if (c.cmd === "prev") click("ytmusic-player-bar .previous-button");
     else if (c.cmd === "seek" && v && isFinite(+c.value)) v.currentTime = Math.max(0, +c.value);
     else if (c.cmd === "volume" && v && isFinite(+c.value)) v.volume = Math.max(0, Math.min(1, +c.value));
+    else if (c.cmd === "jump" && Number.isInteger(c.value)) jump(c.value, txt);
+    else if (c.cmd === "playId") { const p = txt.split("|"); playId(p[0], p[1] || ""); }
+    else if (c.cmd === "search" && txt) listFor(c.value, "search", { query: txt.slice(0, 120) }, "");
+    else if (c.cmd === "browse" && /^[\w-]{2,80}$/.test(txt)) listFor(c.value, "browse", { browseId: txt }, /^VL/.test(txt) ? txt.slice(2) : "");
+    else if (c.cmd === "signin") { if (signedIn() === false) { const a = document.querySelector('a[href*="ServiceLogin"], a.sign-in-link'); if (a) a.click(); else location.assign("https://accounts.google.com/ServiceLogin?service=youtube&continue=" + encodeURIComponent("https://music.youtube.com/")); } }
   }
   window.__lampCmd = onCmd; // lamp's app calls this directly; the event listener below is a second route
   let wired = false;

@@ -42,6 +42,7 @@ function layoutFlow(){
   flow.querySelectorAll(".cv").forEach((el,i) => {
     let d = i - idx; if (n > 2 && !lin){ if (d > n/2) d -= n; if (d < -n/2) d += n; }
     const ad = Math.abs(d), hide = m === "vinyl" ? ad > 2 : coverHidden(m, d);
+    if (typeof X_COVERS === "object" && X_COVERS[m]) el.style.opacity = "";
     const jumped = step !== 0 && el._d != null && d !== el._d - step;
     let t = coverXform(m, d, i, w);
     // vinyl: the songs before and after sit beside the spinning record as smaller records
@@ -431,10 +432,3 @@ async function linkCmd(call){
     if (err) toast("the other app didn't take that: " + err.slice(0,120));
     else if (/result=False/i.test(String(r && r.stdout || ""))) toast("the other app said no to that button.");
   } catch(e){ linkCmdLog = call.slice(0,24) + ":threw " + clean(e && e.message || e).slice(0,150); toast("couldn't reach the other app: " + clean(e && e.message || e).slice(0,120)); }
-  linkBusy = false;
-  if (linkQueued){ const c = linkQueued; linkQueued = null; linkCmd(c); }
-}
-setInterval(async () => {
-  if (!room) return;
-  try { if (desk && desk.permissions) linkPerm = await desk.permissions.state("full-access"); } catch(e){ linkPerm = "err"; }
-  const d = clean("v26 app=" + (desk && desk.childProcess ? 1 : 0) + " perm=" + linkPerm + " link=" + (S.link ? 1 : 0) + " proc=" + (linkProc ? 1 : 0) + " data=" + (linkData ? 1 : 0) + " live=" + (linkLive ? 1 : 0)

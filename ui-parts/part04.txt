@@ -1,3 +1,10 @@
+  linkBusy = false;
+  if (linkQueued){ const c = linkQueued; linkQueued = null; linkCmd(c); }
+}
+setInterval(async () => {
+  if (!room) return;
+  try { if (desk && desk.permissions) linkPerm = await desk.permissions.state("full-access"); } catch(e){ linkPerm = "err"; }
+  const d = clean("v26 app=" + (desk && desk.childProcess ? 1 : 0) + " perm=" + linkPerm + " link=" + (S.link ? 1 : 0) + " proc=" + (linkProc ? 1 : 0) + " data=" + (linkData ? 1 : 0) + " live=" + (linkLive ? 1 : 0)
     + " src=" + clean(linkData && linkData.app || "-").slice(0,60) + " art=" + (linkTrack && linkTrack._art ? 1 : 0) + " cur=" + (cur() ? cur().kind : "-")
     + " err=" + (linkErr || "-").slice(0,160) + " arterr=" + (linkArtErr || "-").slice(0,100) + " cmd=" + linkCmdLog).slice(0, 900);
   let sib = null;

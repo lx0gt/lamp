@@ -1,11 +1,3 @@
-  if (r && r[2] > 80){ L.style.left = r[0] + "px"; L.style.top = r[1] + "px"; L.style.width = r[2] + "px"; L.style.height = r[3] + "px"; }
-  else { L.style.left = L.style.top = "0px"; L.style.width = "100vw"; L.style.height = "100vh"; }
-}
-function mvSync(){
-  const t = cur(), m = mvMode(), btn = $("mvBtn"), root = document.documentElement;
-  root.dataset.mv = m;
-  const want = NATIVE && t && t.kind === "link" && m !== "off" && mvId && !mvBad[mvId] && mvDone !== mvId ? mvId : "";
-  if (btn){ btn.hidden = !(t && t.kind === "link"); btn.classList.toggle("on", m !== "off" && !!want); btn.classList.toggle("none", !mvId || !!mvBad[mvId]); btn.title = !mvId ? "This song has no video" : mvBad[mvId] ? "This video can't be shown outside YouTube" : m === "off" ? "Show the music video" : "Hide the music video"; }
   if (want !== mvShown){
     mvClose();
     if (want){
@@ -198,7 +190,17 @@ if (NATIVE){
 /* ---------- the lamp itself is the settings button: press it, it gives a little nod, and the settings open ---------- */
 if (NATIVE){
   const st = document.createElement("style");
+  // scroll bars that sit inside their panel: a slim rounded handle, set in from the edge and clear of the rounded corners
+  const SB = "html.native .panel,html.native #homeBody,html.native #newsCard>div,html.native #ctxPop";
+  const sbr = (suffix, rule) => SB.split(",").map(x => x + suffix).join(",") + "{" + rule + "}";
   st.textContent = "html.native #setBtn{display:none!important}"
+    + sbr("", "scrollbar-width:auto;scrollbar-color:auto")
+    + sbr("::-webkit-scrollbar", "width:13px;height:13px;background:transparent")
+    + sbr("::-webkit-scrollbar-track", "background:transparent;margin:22px 0")
+    + sbr("::-webkit-scrollbar-thumb", "background-color:rgba(255,255,255,.18);border:4.5px solid transparent;background-clip:padding-box;border-radius:999px;min-height:44px")
+    + sbr(":hover::-webkit-scrollbar-thumb", "background-color:rgba(255,255,255,.34)")
+    + sbr("::-webkit-scrollbar-thumb:active", "background-color:var(--accent)")
+    + sbr("::-webkit-scrollbar-corner", "background:transparent")
     // no ring drawn round a button after a key press: on the island, the player bar, the covers or the logo
     + "html.native #isl :focus-visible,html.native #isl :focus,html.native .player :focus-visible,html.native .cv:focus-visible,html.native .brand:focus-visible,html.native #winctl :focus-visible{outline:none!important}"
     + "html.native .brand{cursor:pointer;border-radius:14px;outline-offset:6px}html.native .brand svg{transform-origin:50% 12%}"

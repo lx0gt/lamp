@@ -1,9 +1,9 @@
 {
-  "update": 15,
+  "update": 16,
   "notes": [
+    "The view switch is labelled: both, lyrics, cover.",
     "Vinyl shows the songs before and after as smaller records.",
     "Discord: show your song on your profile, with an off switch.",
-    "Fixed the queue and library panels with long song names.",
-    "lamp recovers by itself from silence and a stuck YouTube Music."
+    "Fixed the queue and library panels with long song names."
   ]
 }

@@ -1,9 +1,3 @@
-  const chev = p => '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round"><path d="' + p + '"/></svg>';
-  let lay = homeLay;
-  secs.forEach((s, si) => {
-    const sec = document.createElement("section"); sec.className = "hsec"; sec.style.animationDelay = Math.min(si, 6)*70 + "ms";
-    const hh = document.createElement("div"); hh.className = "hh"; const tt = document.createElement("div");
-    if (s.sub){ const sm = document.createElement("small"); sm.textContent = String(s.sub).slice(0, 80); tt.appendChild(sm); }
     const hb = document.createElement("b"); hb.textContent = String(s.title || "for you").slice(0, 80); tt.appendChild(hb);
     const sp = document.createElement("div"); sp.className = "sp";
     const row = document.createElement("div"); row.className = s.kind === "list" ? "hlist" : "hrow";
@@ -266,7 +260,7 @@ html.lp-open #mvLayer{transition-duration:.7s,.55s,.55s,.55s,.55s,.6s,.6s,.6s}
 .tile .mvpv[data-mv=corner] i{right:8%;bottom:12%;width:30%;height:36%}
 .tile .mvpv::after{content:'';position:absolute;left:10%;right:10%;bottom:6%;height:5px;border-radius:5px;background:rgba(255,255,255,.2)}
 `;
-var mvSong = "", mvLeft = "";
+var mvSong = "", mvLeft = "", mvDone = "", mvLoose = "", mvSeeks = [], mvLen = 0;
 var mvId = "", mvShown = "", mvBad = {}, mvFrame = null, mvTime = -1, mvTimeAt = 0, mvReady = false;
 function mvMode(){ return MV_STYLES.some(m => m.id === S.mv) ? S.mv : "off"; }
 // the video's own subtitles stay off: lamp shows the words itself
@@ -287,9 +281,12 @@ function mvShape(id){
 }
 function mvNoSubs(){ mvPost("unloadModule", ["captions"]); mvPost("unloadModule", ["cc"]); mvPost("setOption", ["captions", "track", {}]); mvPost("setOption", ["cc", "track", {}]); }
 function mvPost(func, args){ try { if (mvFrame && mvFrame.contentWindow) mvFrame.contentWindow.postMessage(JSON.stringify({ event: "command", func, args: args || [] }), "*"); } catch(e){} }
-function mvClose(){ if (mvFrame){ const f = mvFrame; mvFrame = null; setTimeout(() => f.remove(), 700); } mvShown = ""; mvReady = false; mvTime = -1; document.documentElement.classList.remove("mv-on"); }
+function mvClose(){ mvLen = 0; if (mvFrame){ const f = mvFrame; mvFrame = null; setTimeout(() => f.remove(), 700); } mvShown = ""; mvReady = false; mvTime = -1; document.documentElement.classList.remove("mv-on"); }
 function mvPlace(){
   const L = $("mvLayer"), m = mvMode(); if (!L) return;
   let r = null;
   if (m === "strip"){ const f = document.querySelector(".stage"); if (f){ const b = f.getBoundingClientRect(); r = [0, b.top + b.height*.12, innerWidth, b.height*.7]; } }
   else if (m === "split"){ const f = document.querySelector(".flowWrap"); if (f){ const b = f.getBoundingClientRect(); r = [b.left, b.top, b.width, b.height]; } }
+  else if (m === "porthole"){ const f = document.querySelector(".flow"); if (f){ const b = f.getBoundingClientRect(), z = Math.min(b.width - 30, b.height + 60); r = [b.left + (b.width - z)/2, b.top + (b.height - z)/2, z, z]; } }
+  else if (m === "stage" || m === "tv"){ const f = document.querySelector(".flowWrap"); if (f){ const b = f.getBoundingClientRect(), w = Math.min(b.width - 24, (b.height - 150)*mvA), h = w*(1/mvA); r = [b.left + (b.width - w)/2, b.top + Math.max(8, (b.height - 150 - h)/2), w, h]; } }
+  else if (m === "cinema"){ const f = document.querySelector(".stage"); if (f){ const b = f.getBoundingClientRect(), pl = parseFloat(getComputedStyle(f).paddingLeft) || 0, pt = parseFloat(getComputedStyle(f).paddingTop) || 0, aw = b.width - pl, ah = b.height - pt, w = Math.min(aw, ah*mvA), h = w*(1/mvA); r = [b.left + pl + (aw - w)/2, b.top + pt + (ah - h)/2, w, h]; } }

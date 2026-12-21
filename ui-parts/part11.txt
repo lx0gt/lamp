@@ -1,6 +1,3 @@
-  else if (m === "porthole"){ const f = document.querySelector(".flow"); if (f){ const b = f.getBoundingClientRect(), z = Math.min(b.width - 30, b.height + 60); r = [b.left + (b.width - z)/2, b.top + (b.height - z)/2, z, z]; } }
-  else if (m === "stage" || m === "tv"){ const f = document.querySelector(".flowWrap"); if (f){ const b = f.getBoundingClientRect(), w = Math.min(b.width - 24, (b.height - 150)*mvA), h = w*(1/mvA); r = [b.left + (b.width - w)/2, b.top + Math.max(8, (b.height - 150 - h)/2), w, h]; } }
-  else if (m === "cinema"){ const f = document.querySelector(".stage"); if (f){ const b = f.getBoundingClientRect(), pl = parseFloat(getComputedStyle(f).paddingLeft) || 0, pt = parseFloat(getComputedStyle(f).paddingTop) || 0, aw = b.width - pl, ah = b.height - pt, w = Math.min(aw, ah*mvA), h = w*(1/mvA); r = [b.left + pl + (aw - w)/2, b.top + pt + (ah - h)/2, w, h]; } }
   else if (m === "corner"){ const w = Math.min(380, innerWidth*.3), h = w*(1/mvA); r = [innerWidth - w - 22, innerHeight - h - 132, w, h]; }
   if (r && r[2] > 80){ L.style.left = r[0] + "px"; L.style.top = r[1] + "px"; L.style.width = r[2] + "px"; L.style.height = r[3] + "px"; }
   else { L.style.left = L.style.top = "0px"; L.style.width = "100vw"; L.style.height = "100vh"; }
@@ -8,7 +5,7 @@
 function mvSync(){
   const t = cur(), m = mvMode(), btn = $("mvBtn"), root = document.documentElement;
   root.dataset.mv = m;
-  const want = NATIVE && t && t.kind === "link" && m !== "off" && mvId && !mvBad[mvId] ? mvId : "";
+  const want = NATIVE && t && t.kind === "link" && m !== "off" && mvId && !mvBad[mvId] && mvDone !== mvId ? mvId : "";
   if (btn){ btn.hidden = !(t && t.kind === "link"); btn.classList.toggle("on", m !== "off" && !!want); btn.classList.toggle("none", !mvId || !!mvBad[mvId]); btn.title = !mvId ? "This song has no video" : mvBad[mvId] ? "This video can't be shown outside YouTube" : m === "off" ? "Show the music video" : "Hide the music video"; }
   if (want !== mvShown){
     mvClose();
@@ -27,7 +24,15 @@ function mvSync(){
     root.classList.add("mv-on");
     if (playing) mvPost("playVideo"); else mvPost("pauseVideo");
     root.classList.toggle("mv-paused", !playing);
-    if (mvTime >= 0){ const now = mvTime + (playing ? (Date.now() - mvTimeAt)/1000 : 0), pos = position(); if (Math.abs(now - pos) > 1.2){ mvPost("seekTo", [pos, true]); mvTime = pos; mvTimeAt = Date.now(); } }
+    // keep the picture in step, but never chase it in circles: no jumping to the very end of a video (that ends it, and
+    // starting it again would loop), and after a few corrections in a row the video is left to run by itself
+    if (mvTime >= 0 && mvLoose !== mvShown){
+      const now = mvTime + (playing ? (Date.now() - mvTimeAt)/1000 : 0), pos = position(), end = mvLen > 5 ? mvLen - 2 : Infinity, songEnd = cur() && cur().duration > 5 ? cur().duration - 1 : Infinity;
+      if (Math.abs(now - pos) > 1.2 && pos < end && pos < songEnd){
+        const t = Date.now(); mvSeeks = mvSeeks.filter(x => t - x < 15000); mvSeeks.push(t);
+        if (mvSeeks.length > 4){ mvLoose = mvShown; } else { mvPost("seekTo", [pos, true]); mvTime = pos; mvTimeAt = t; }
+      }
+    }
   }
 }
 function setMv(id){
@@ -45,6 +50,9 @@ if (NATIVE){
     if (d.event === "onReady" || d.event === "initialDelivery" || d.event === "infoDelivery"){
       const i = d.info || {};
       if (typeof i.currentTime === "number"){ mvTime = i.currentTime; mvTimeAt = Date.now(); }
+      if (typeof i.duration === "number" && i.duration > 0) mvLen = i.duration;
+      // the video reached its end: it steps aside until the next song, instead of starting over
+      if (i.playerState === 0 && mvShown){ mvDone = mvShown; mvSync(); return; }
       if (i.playerState === 1 || i.playerState === 2 || i.playerState === 3){ if (!mvReady){ mvNoSubs(); [600, 1500, 3000, 6000].forEach(t => setTimeout(mvNoSubs, t)); } else if (i.playerState === 1) mvNoSubs(); mvReady = true; }
       if (typeof i.muted === "boolean" && !i.muted) mvPost("mute");
     } else if (d.event === "onError"){ if (mvShown) mvBad[mvShown] = 1; mvClose(); mvSync(); if (mvMode() !== "off") toast("this video can't be shown outside YouTube. back to the covers."); }
@@ -52,7 +60,7 @@ if (NATIVE){
   NATIVE.event.listen("ytm-state", e => { const d = e.payload || {}; if (!d.title) return; let id = typeof d.mv === "string" && /^[\w-]{6,20}$/.test(d.mv) ? d.mv : "";
     // a new song never keeps the last song's video: if the same video is named again for a different song, it is left over, so drop it
     const song = typeof d.vid === "string" ? d.vid : "";
-    if (song !== mvSong){ mvSong = song; mvLeft = mvId && id === mvId ? id : ""; }
+    if (song !== mvSong){ mvSong = song; mvLeft = mvId && id === mvId ? id : ""; mvDone = ""; mvLoose = ""; mvSeeks = []; }
     if (mvLeft && id === mvLeft) id = ""; else if (id) mvLeft = "";
     if (id !== mvId){ mvId = id; mvSync(); } });
   setInterval(mvSync, 1500); addEventListener("resize", () => setTimeout(mvPlace, 60));

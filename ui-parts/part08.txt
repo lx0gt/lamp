@@ -1,9 +1,3 @@
-#isl.s-paper{--ink:#17161c;--bg:#f3efe4;--bgs:#f3efe4;--line:rgba(0,0,0,.12)} #isl.s-paper #islBox::before{opacity:calc(.16 + var(--b)*.1)} #isl.s-paper #islPlay{color:#f3efe4!important} #isl.s-paper #islR p.on{text-shadow:none} #isl.s-paper #islArt{box-shadow:0 8px 20px -10px rgba(0,0,0,.5)}
-`;
-function islLine(){
-  const L = lines(); if (!L.length) return null;
-  const lp = position() - (cur().offset || 0); let k = -1;
-  for (let i = 0; i < L.length; i++){ if (L[i].t <= lp + .1) k = i; else break; }
   return { L, k };
 }
 /* the island's words wear the lyric style picked in the big window: same typeface, weight, slant, capitals and spacing */
@@ -287,3 +281,7 @@ if (NATIVE){
   document.head.appendChild(st);
   let fitT = 0;
   const fitSet = () => { // every window shape gets its own measure: wide ones are judged against a wide page, tall and square ones against a tall page
+    const tall = innerWidth/innerHeight <= 1.1, k = islOn ? 1 : Math.max(1, Math.min(tall ? innerWidth/760 : innerWidth/1440, tall ? innerHeight/1000 : innerHeight/820, 1.7)), r = document.documentElement; r.dataset.fit = k.toFixed(3); r.style.setProperty("--fit", k.toFixed(3)); r.style.setProperty("--fit2", (1 + (k - 1)*.5).toFixed(3)); };
+  fitSet(); addEventListener("resize", fitSet);
+  const refit = () => { clearTimeout(fitT); fitT = setTimeout(() => { if (islOn) return; layoutFlow(); lyKey = null; updateTime(true); }, 600); };
+  const sync = () => { const open = ["ytmPanel", "queuePanel", "drawer"].some(id => $(id) && !$(id).hidden && (id !== "drawer" || $(id).classList.contains("left"))); if (document.documentElement.classList.contains("lp-open") !== open){ document.documentElement.classList.toggle("lp-open", open); refit(); track(); } };

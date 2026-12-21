@@ -1,4 +1,3 @@
-      + "html.native .app[data-view=beside] .flowWrap{-webkit-mask-image:none;mask-image:none}"
       + "html.native .app[data-view=beside] .lyrics{text-align:center}"
       + "html.lp-open .panel.left{max-height:42vh}html.lp-open .stage{padding-top:calc(42vh + 6px)}"
       + "html.lp-open .app[data-view=beside] .stage{grid-template-rows:minmax(0,1fr)}html.lp-open .app[data-view=beside] .lyrics{display:none}}",
@@ -277,3 +276,4 @@ function homeSecs(d, list0){
       const pl = typeof x.list === "string" && /^[\w-]{2,80}$/.test(x.list) ? x.list : (list0 || "");
       if (!id && !br) return;
       const c = document.createElement("button"); c.className = "hcard" + (id ? "" : " list");
+      const im = document.createElement("div"); im.className = "im"; const u = ytmUrl(x.thumb); if (u) im.style.backgroundImage = `url("${u}")`;

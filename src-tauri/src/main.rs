@@ -365,6 +365,9 @@ fn make_ytm(app: &tauri::AppHandle) -> tauri::Result<()> {
 #[tauri::command]
 async fn ytm_restart(app: tauri::AppHandle) {
     if let Some(w) = app.get_webview_window("ytm") {
+        // make sure the old page is silent before it goes, so it can never keep playing behind the new one
+        let _ = w.eval("try{document.querySelectorAll('video,audio').forEach(function(m){m.pause()})}catch(e){};location.replace('about:blank')");
+        std::thread::sleep(std::time::Duration::from_millis(350));
         let _ = w.destroy();
     }
     for _ in 0..8 {

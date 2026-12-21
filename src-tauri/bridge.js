@@ -13,8 +13,22 @@
   // scripts, so it is first in line.
   window.addEventListener("beforeunload", (e) => { e.stopImmediatePropagation(); }, true);
 
+  // If lamp ever opens a second YouTube Music page, the older one goes quiet for good.
+  let retired = false; const born = Date.now() + Math.random();
+  try {
+    const bc = new BroadcastChannel("lamp-ytm");
+    bc.onmessage = (e) => {
+      const d = e.data || {};
+      if (d.hello && d.hello !== born) {
+        if (d.at > bornAt) { retired = true; try { document.querySelectorAll("video, audio").forEach((m) => m.pause()); } catch (x) {} }
+        else bc.postMessage({ hello: born, at: bornAt });
+      }
+    };
+    var bornAt = Date.now(); bc.postMessage({ hello: born, at: bornAt });
+  } catch (e) {}
   const T = () => window.__TAURI__ || null;
   const emit = (name, payload) => {
+    if (retired) return;
     try {
       const t = T();
       if (t && t.event) { t.event.emit(name, payload).catch(() => {}); return; }
@@ -50,7 +64,7 @@
     let src = null;
     try { src = ctx.createMediaElementSource(v); } catch (e) { note("tap", e); tapped = v; return; }
     try {
-      analyser = ctx.createAnalyser(); analyser.fftSize = 1024; analyser.smoothingTimeConstant = 0.72;
+      analyser = ctx.createAnalyser(); analyser.fftSize = 1024; analyser.smoothingTimeConstant = 0.55;
       // lamp's mixer: bass, voice and treble, then left/right
       const lo = ctx.createBiquadFilter(); lo.type = "lowshelf"; lo.frequency.value = 130;
       const mid = ctx.createBiquadFilter(); mid.type = "peaking"; mid.frequency.value = 2200; mid.Q.value = 0.9;
@@ -70,10 +84,24 @@
       // The window is hidden, and a hidden page's timers only tick about once a second, far too slow for a beat.
       // This node is driven by the sound itself, so the levels keep flowing at full speed.
       try {
-        const sp = ctx.createScriptProcessor(1024, 1, 1), hush = ctx.createGain(); hush.gain.value = 0;
+        const sp = ctx.createScriptProcessor(512, 1, 1), hush = ctx.createGain(); hush.gain.value = 0;
         analyser.connect(sp); sp.connect(hush); hush.connect(ctx.destination);
-        sp.onaudioprocess = () => { const now = Date.now(); if (now - spAt < 30 || !analyser || !bins) return; spAt = now; analyser.getByteFrequencyData(bins); emit("ytm-levels", Array.from(bins.subarray(0, 192))); };
-        keep.push(sp, hush);
+        // A second, unsmoothed meter just for the kick: the moment the low end jumps, lamp is told "beat", with how
+        // long the sound takes to reach the speakers, so the light lands with the bass you hear and not before it.
+        const kick = ctx.createAnalyser(); kick.fftSize = 512; kick.smoothingTimeConstant = 0; analyser.connect(kick);
+        const kb = new Uint8Array(kick.frequencyBinCount); let prevE = 0, avgE = 0, beatAt = 0;
+        sp.onaudioprocess = () => {
+          const now = Date.now(); if (!analyser || !bins) return;
+          kick.getByteFrequencyData(kb);
+          const e = (kb[0] + kb[1] * 1.2 + kb[2]) / 3.2, rise = e - prevE; prevE = e; avgE += (e - avgE) * 0.06;
+          const beat = rise > 14 && e > 96 && e > avgE * 1.1 && now - beatAt > 170;
+          if (beat) beatAt = now;
+          if (!beat && now - spAt < 30) return;
+          spAt = now; analyser.getByteFrequencyData(bins);
+          const lat = Math.round(((ctx.outputLatency || 0) + (ctx.baseLatency || 0)) * 1000);
+          emit("ytm-levels", { l: Array.from(bins.subarray(0, 192)), b: beat ? 1 : 0, lat });
+        };
+        keep.push(sp, hush, kick);
       } catch (e) { note("levels", e); }
     } catch (e) {
       // whatever went wrong, never leave the song silent: send its sound straight to the speakers
@@ -193,9 +221,19 @@
     wantTried = Date.now();
     v.play().then(() => { blocked = false; }).catch((e) => { note("start", e); if (e && e.name === "NotAllowedError") blocked = true; else click("#play-pause-button"); });
   }
+  // Only the song on screen may make sound. Anything else still playing (a player the page swapped out, the song
+  // from before) is stopped, so you never hear one song while lamp shows another.
+  function onlyOne(v) {
+    try {
+      document.querySelectorAll("video, audio").forEach((m) => { if (m !== v && !m.paused) { m.pause(); note("stopped", "extra player"); } });
+      if (tapped && tapped !== v && !tapped.isConnected && !tapped.paused) { tapped.pause(); note("stopped", "old player"); }
+    } catch (e) {}
+  }
   function pushState() {
+    if (retired) return;
     lastPush = Date.now();
     const v = video(), md = navigator.mediaSession && navigator.mediaSession.metadata;
+    onlyOne(v);
     hook(v);
     try { startWatch(v); soundWatch(v); } catch (e) { note("watch", e); }
     let title = (md && md.title) || text(document.querySelector("ytmusic-player-bar .title"));
@@ -329,7 +367,7 @@
     else if (c.cmd === "signin") { if (signedIn() === false) { const a = document.querySelector('a[href*="ServiceLogin"], a.sign-in-link'); if (a) a.click(); else location.assign("https://accounts.google.com/ServiceLogin?service=youtube&continue=" + encodeURIComponent("https://music.youtube.com/")); } }
   }
   const onCmd0 = onCmd;
-  onCmd = function (c) { try { onCmd0(c); } catch (e) { note("cmd", e); } try { pushState(); } catch (e) {} };
+  onCmd = function (c) { if (retired) return; try { onCmd0(c); } catch (e) { note("cmd", e); } try { pushState(); } catch (e) {} };
   window.__lampCmd = onCmd; // lamp's app calls this directly; the event listener below is a second route
   let wired = false;
   const wire = setInterval(() => {

@@ -223,38 +223,3 @@ function setBg(id){ S.bg = id; save(); applyBg(); const b = BG_STYLES.find(x => 
   const grp = document.createElement("div"); grp.className = "grp";
   const lab = document.createElement("div"); lab.className = "lab"; lab.textContent = "the background";
   const box = document.createElement("div"); box.className = "tiles"; box.id = "bgTiles"; grp.append(lab, box);
-  const cg = $("coverTiles").closest(".grp"); if (cg) cg.after(grp); else $("stylePanel").appendChild(grp);
-  BG_STYLES.forEach(b => {
-    const t = document.createElement("button"); t.className = "tile"; t.dataset.bg = b.id;
-    const pv = document.createElement("div"); pv.className = "bgx"; pv.dataset.bg = b.id;
-    const cap = document.createElement("div"); cap.className = "cap";
-    const nb = document.createElement("b"); nb.textContent = b.id; const ns = document.createElement("span"); ns.textContent = b.note; cap.append(nb, ns);
-    t.append(pv, cap); t.onclick = () => setBg(b.id); box.appendChild(t);
-  });
-  applyBg();
-  // keep the cover and the beat flowing into the background
-  let lastCv = null, lastB = -1;
-  (function tick(){
-    requestAnimationFrame(tick);
-    const t = cur(); if (t && t.cover !== lastCv){ lastCv = t.cover; document.documentElement.style.setProperty("--cv", `url("${t.cover}")`); }
-    const m = el.dataset.bg;
-    if (m === "spot" || m === "grid" || m === "waves" || m === "rings" || m === "halo"){ const b = Math.round(pulse*40)/40; if (b !== lastB){ lastB = b; el.style.setProperty("--b", b); } }
-  })();
-})();
-
-/* ---------- updates: lamp checks its own GitHub page, offers the new version, and says what changed ---------- */
-const LAMP_UPDATE = 38;
-const LAMP_NEW = [
-  "Quiet mode: leave the mouse still for five seconds while a song plays and everything fades away except the covers and the words, and lamp by midnite glides to the right. Move the mouse and it all comes back.",
-  "lamp fills a big window now: covers, words and the song name grow with the window instead of staying small in the middle. Beside the covers, the words sit a little lower and further right. The music video no longer shows its own subtitles.",
-  "A refresh button on home (the round arrow, or press R): it asks for picks again and deals them out in a new order.",
-  "Home is lamp's own now: a greeting with one pick under the light, then rows laid out three ways (one big pick with the rest beside it, photos tossed on a desk, records standing in a crate). And pressing an artist's name opens their page again, instead of home.",
-  "Updates show up by themselves now. lamp looks for a new one every few minutes while it is open, and when you come back to it, so you no longer have to close and reopen it to see the update button.",
-  "More to choose from. Five more ways to show the music video (blur and strip sit in the background; split, tv and porthole take the place of the covers). Six new cover styles: ferris, domino, wave, tunnel, cascade and halo. Six new lyric styles: chrome, marker, pixel, royal, sticker and script.",
-  "Music videos: when a song has a video, lamp can show it, silent and in step with the music. Press the small camera button in the player bar, and pick how it sits in the styles panel under \u201cthe music video\u201d: behind everything, where the covers are, big across the middle, or a small screen in the corner. Songs without a video look the way they always do.",
-  "Listening stats: minutes listened, your top artist and your top song for this week, your most played songs, and the weeks before. Open it from the stats button in the library or on the home page. lamp counts this on your PC only, starting now.",
-  "Click the artist's name and lamp opens their page: their picture, a few words about them, shuffle and mix buttons, their top songs, albums and more. Click the song's name and lamp finds songs that go well with it.",
-  "Smoother all round: things that close now fade and settle instead of vanishing (this card, home, the island's options), lists arrive row by row, and buttons and rows respond when you point at them. Opening \u201cwhat\u2019s new\u201d no longer closes the library behind it.",
-  "Home: a new home button opens YouTube Music's front page inside lamp. The mood buttons run along the top (Podcasts, Energize, Workout, Relax and the rest) and under them are rows of covers to play, each with its own heading, just like on YouTube Music. Press a mood and the whole page changes to match. lamp now opens here.",
-  "Albums: a new albums button in the library shows the albums you saved. Play a song from an album or a playlist and a line above the covers says where you are (\u201cin the album \u2026\u201d). Point at that line and every song in it drops down, ready to click.",
-  "lamp fits its window now. Open the library or the queue and the covers and words move aside instead of hiding behind it. In a tall window the covers sit on top with the words underneath, and the top bar drops its labels before it runs out of room.",

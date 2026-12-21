@@ -1,9 +1,9 @@
 {
-  "update": 13,
+  "update": 14,
   "notes": [
+    "Discord: show your song on your profile, with an off switch.",
     "Fixed the queue and library panels with long song names.",
-    "Fixed: silence and dead buttons after closing a game. lamp recovers by itself now.",
-    "Island options fixed with words off; island words glide in.",
-    "Library: recent songs, search as you type."
+    "lamp recovers by itself from silence and a stuck YouTube Music.",
+    "Island fixes; recent songs; search as you type."
   ]
 }

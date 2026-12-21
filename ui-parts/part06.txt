@@ -1,21 +1,3 @@
-html.island,html.island body{background:transparent!important;overflow:hidden!important}
-html.island body{position:fixed;inset:0;width:100%;height:100%}
-html.island .app,html.island #wall,html.island #bgx,html.island #shade,html.island #edge,html.island #glow,html.island .panel,html.island #splash,html.island #toast{display:none!important}
-#isl{position:fixed;inset:0;z-index:300;display:none;zoom:var(--z,1);padding:9px;--b:0;cursor:grab;user-select:none;-webkit-user-select:none;
-  --ink:#f4f1ea;--bg:rgba(7,7,11,.95);--line:rgba(255,255,255,.08);color:var(--ink)}
-html.island #isl{display:block}
-#islBox{position:relative;height:100%;border-radius:30px;background:var(--bg);overflow:hidden;display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);
-  box-shadow:0 0 0 1px var(--line),0 0 calc(10px + var(--b)*10px) -2px var(--accent,#ff5fb8);animation:islIn .6s cubic-bezier(.2,1.25,.3,1) both}
-#isl.nowords #islBox{grid-template-columns:minmax(0,1fr)} #isl.nowords #islR{display:none}
-@keyframes islIn{from{opacity:0;transform:scale(.9) translateY(-10px)}}
-#islBox::before{content:"";position:absolute;inset:-40%;background:radial-gradient(40% 50% at 18% 40%,var(--accent,#ff5fb8),transparent 70%),radial-gradient(40% 50% at 82% 60%,var(--accent2,#5ee7ff),transparent 70%);filter:blur(46px);opacity:calc(.2 + var(--b)*.16);animation:bgSpin 40s linear infinite;pointer-events:none}
-#islBox::after{content:"";position:absolute;inset:0;border-radius:inherit;padding:1.5px;background:conic-gradient(from var(--ia,0deg),var(--accent,#ff5fb8),var(--accent2,#5ee7ff),var(--accent3,#9b6bff),var(--accent,#ff5fb8));-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;opacity:calc(.45 + var(--b)*.5);pointer-events:none}
-#islBox>*{position:relative;z-index:1}
-#islL{display:grid;grid-template-columns:auto minmax(0,1fr);gap:16px;align-items:center;padding:16px 10px 16px 18px}
-#islArt{width:112px;height:112px;border-radius:16px;background:#111 center/cover;box-shadow:0 10px 26px -10px #000;transform:scale(calc(1 + var(--b)*.035));transition:background-image .5s}
-#islT{font-weight:700;font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-right:6px}
-#isl.nowords #islT,#isl.nowords #islA{padding-right:96px}
-#islA{font-size:13px;opacity:.6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
 #islBar{display:grid;grid-template-columns:auto 1fr auto;gap:9px;align-items:center;font-size:11px;opacity:.75;margin-top:10px;font-variant-numeric:tabular-nums}
 #islSeek{height:14px;display:grid;align-items:center;cursor:pointer}
 #islSeek i{display:block;height:4px;border-radius:4px;background:color-mix(in srgb,var(--ink) 16%,transparent);overflow:hidden}
@@ -160,6 +142,45 @@ if (NATIVE){
     if (e.key.toLowerCase() === "i") setIsland(!islOn); else if (e.key === "Escape" && islOn){ if (!$("islSet").hidden) islOpts(false); else setIsland(false); }
   });
   const nb = $("ytmNewsBtn"); if (nb) nb.onclick = () => lampNews("what's new in lamp", LAMP_NEW, "lamp update " + LAMP_UPDATE);
+}
+
+/* ---------- Discord: show the song on your profile, with an off switch ----------
+   lamp talks to the Discord app on this PC, which puts "Listening to lamp" on your profile. */
+if (NATIVE){
+  const dcCfg = () => { const c = S.dc && typeof S.dc === "object" ? S.dc : {}; return { on: !!c.on, id: /^\d{15,22}$/.test(c.id || "") ? c.id : "" }; };
+  const g = document.createElement("div"); g.className = "grp"; g.id = "dcGrp";
+  g.innerHTML = '<div class="lab">Discord</div>'
+    + '<div class="row"><label for="dcOn">Show my song on my Discord profile</label><span class="sw"><input type="checkbox" id="dcOn"><i></i></span></div>'
+    + '<input class="qsearch" id="dcId" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="Discord application ID (numbers)" aria-label="Discord application ID">'
+    + '<p class="hint" id="dcMsg"></p>'
+    + '<p class="hint">One-time setup: in your browser open <b style="user-select:text;-webkit-user-select:text">discord.com/developers/applications</b>, press New Application, name it <b>lamp</b>, then copy its Application ID and paste it here. That name is what your friends see.</p>';
+  $("drawer").appendChild(g);
+  let dcT = 0, dcKey = "", dcState = "";
+  const say = t => { $("dcMsg").textContent = t; };
+  function dcActivity(){
+    const t = cur(); if (!t || !playing) return null;
+    const pad = s => { s = String(s || "").slice(0, 120); return s.length < 2 ? s + " \u00b7" : s; };
+    const a = { type: 2, details: pad(t.title), state: pad(t.artist), assets: { large_text: "midnite lamp" } };
+    const cv = t.kind === "link" ? (ytmRecents()[0] && ytmRecents()[0].title === t.title ? ytmRecents()[0].thumb : (ytmUrl(t.cover) || "")) : "";
+    if (cv) a.assets.large_image = cv;
+    const dur = t.duration || 0, pos = position();
+    if (dur > 0){ const now = Date.now(); a.timestamps = { start: Math.round(now - pos*1000), end: Math.round(now + (dur - pos)*1000) }; }
+    return a;
+  }
+  async function dcPush(force){
+    const c = dcCfg(); if (!c.on || !c.id) return;
+    const a = dcActivity(), key = a ? a.details + "|" + a.state + "|" + Math.round(((a.timestamps || {}).start || 0)/4000) : "none";
+    if (!force && key === dcKey) return; dcKey = key;
+    try { await NATIVE.core.invoke("discord_set", { clientId: c.id, activity: a }); dcState = "ok"; say(a ? "showing on Discord: " + a.details : "connected. nothing is showing while the music is paused."); }
+    catch(e){ dcState = "err"; dcKey = ""; say(String(e && e.message || e).slice(0, 160)); }
+  }
+  function dcOff(){ dcKey = ""; const c = dcCfg(); if (c.id) NATIVE.core.invoke("discord_set", { clientId: c.id, activity: null }).catch(() => {}).then(() => NATIVE.core.invoke("discord_off").catch(() => {})); say("off. nothing about your music goes to Discord."); }
+  function dcShow(){ const c = dcCfg(); $("dcOn").checked = c.on; if (document.activeElement !== $("dcId")) $("dcId").value = c.id; if (!c.on) say("off. nothing about your music goes to Discord."); else if (!c.id) say("paste your application ID to switch it on."); }
+  $("dcOn").onchange = e => { S.dc = Object.assign({}, dcCfg(), { on: e.target.checked }); save(); dcShow(); if (e.target.checked) dcPush(true); else dcOff(); };
+  $("dcId").oninput = e => { const v = e.target.value.replace(/\D/g, "").slice(0, 22); S.dc = Object.assign({}, dcCfg(), { id: v }); save(); if (/^\d{15,22}$/.test(v)){ if (dcCfg().on) dcPush(true); } else say(v ? "an application ID is 17 to 20 numbers long." : "paste your application ID to switch it on."); };
+  dcShow();
+  // Discord allows a status change every few seconds, so changes are gathered and sent calmly
+  setInterval(() => { if (dcCfg().on && dcCfg().id) dcPush(false); }, 5000);
 }
 
 /* ---------- desktop app: float over the desktop ---------- */

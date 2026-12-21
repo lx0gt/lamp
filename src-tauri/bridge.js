@@ -8,6 +8,11 @@
   if (window.__lampBridge) return;
   window.__lampBridge = true;
 
+  // YouTube Music asks "Leave site?" when a song is playing and the page is about to change. Inside lamp that
+  // question only gets in the way of picking the next song, so it is never asked. This runs before the page's own
+  // scripts, so it is first in line.
+  window.addEventListener("beforeunload", (e) => { e.stopImmediatePropagation(); }, true);
+
   const T = () => window.__TAURI__ || null;
   const emit = (name, payload) => {
     try {
@@ -284,6 +289,7 @@
   function playId(id, list) {
     if (!/^[\w-]{6,20}$/.test(id)) return;
     try { sessionStorage.setItem(WANT, String(Date.now())); } catch (e) {}
+    try { window.onbeforeunload = null; } catch (e) {}
     location.assign("https://music.youtube.com/watch?v=" + id + (/^[\w-]{2,80}$/.test(list || "") ? "&list=" + list : ""));
   }
   function jump(i, id) {

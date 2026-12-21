@@ -171,18 +171,38 @@ fn win_drag(app: tauri::AppHandle) {
     }
 }
 
+/// Open the hidden YouTube Music window.
+fn make_ytm(app: &tauri::AppHandle) -> tauri::Result<()> {
+    let url = "https://music.youtube.com/".parse().expect("valid url");
+    WebviewWindowBuilder::new(app, "ytm", WebviewUrl::External(url))
+        .title("YouTube Music (inside lamp)")
+        .inner_size(1180.0, 780.0)
+        .visible(false)
+        .user_agent(USER_AGENT)
+        .additional_browser_args(BROWSER_ARGS)
+        .initialization_script(BRIDGE)
+        .build()?;
+    Ok(())
+}
+
+/// The hidden YouTube Music window stopped answering: throw it away and open a fresh one.
+#[tauri::command]
+async fn ytm_restart(app: tauri::AppHandle) {
+    if let Some(w) = app.get_webview_window("ytm") {
+        let _ = w.destroy();
+    }
+    for _ in 0..8 {
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        if app.get_webview_window("ytm").is_none() && make_ytm(&app).is_ok() {
+            break;
+        }
+    }
+}
+
 fn main() {
     tauri::Builder::default()
         .setup(|app| {
-            let url = "https://music.youtube.com/".parse().expect("valid url");
-            WebviewWindowBuilder::new(app, "ytm", WebviewUrl::External(url))
-                .title("YouTube Music (inside lamp)")
-                .inner_size(1180.0, 780.0)
-                .visible(false)
-                .user_agent(USER_AGENT)
-                .additional_browser_args(BROWSER_ARGS)
-                .initialization_script(BRIDGE)
-                .build()?;
+            make_ytm(app.handle())?;
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -196,7 +216,7 @@ fn main() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![ytm_show, ytm_cmd, update_install, island, island_size, island_home, island_top, win_drag])
+        .invoke_handler(tauri::generate_handler![ytm_show, ytm_cmd, update_install, island, island_size, island_home, island_top, win_drag, ytm_restart])
         .run(tauri::generate_context!())
         .expect("error while running midnite lamp");
 }

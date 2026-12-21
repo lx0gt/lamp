@@ -34,7 +34,8 @@
   const NO_TAP = "lamp.noTap2";
   let lastErr = "", noTap = false, spAt = 0; const keep = [];
   const note = (where, e) => { lastErr = (where + ": " + String((e && (e.name || e.message)) || e)).slice(0, 120); };
-  try { noTap = localStorage.getItem(NO_TAP) === "1"; } catch (e) {}
+  // after trouble with the sound path, songs play the plain way for ten minutes, then the lights get another try
+  try { noTap = Date.now() - (+localStorage.getItem(NO_TAP) || 0) < 600000; } catch (e) {}
   function tap(v) {
     if (noTap || !v || tapped === v) return;
     // Once a song's sound is routed through here it cannot be un-routed, so only do it when the sound engine is
@@ -83,7 +84,7 @@
     analyser.getByteFrequencyData(bins);
     let sum = 0; for (let i = 0; i < 192; i++) sum += bins[i];
     // six seconds of pure silence while a song is playing: the tap has muted the sound, so undo it for good
-    if (sum === 0) { if (!silentSince) silentSince = Date.now(); else if (Date.now() - silentSince > 6000) { try { localStorage.setItem(NO_TAP, "1"); sessionStorage.setItem(WANT, String(Date.now())); } catch (e) {} location.reload(); } }
+    if (sum === 0) { if (!silentSince) silentSince = Date.now(); else if (Date.now() - silentSince > 6000) { plainAgain("silent"); } }
     else silentSince = 0;
     if (Date.now() - spAt > 300) emit("ytm-levels", Array.from(bins.subarray(0, 192)));
   }, 50);
@@ -150,7 +151,30 @@
     } catch (e) {}
     return out;
   }
-  let wantTried = 0, blocked = false;
+  let wantTried = 0, blocked = false, lastPush = 0, badSince = 0, stallSince = 0, lastCT = -1;
+  function currentId() { try { const p = player(), d = p && p.getVideoData && p.getVideoData(); return (d && d.video_id) || new URLSearchParams(location.search).get("v") || ""; } catch (e) { return ""; } }
+  // the sound path broke (for example the PC's sound device changed when a game closed): start the same song again,
+  // played the plain way, so there is sound whatever happened
+  function plainAgain(why) {
+    note("sound", why);
+    try { localStorage.setItem(NO_TAP, String(Date.now())); sessionStorage.setItem(WANT, String(Date.now())); } catch (e) {}
+    const id = currentId();
+    if (/^[\w-]{6,20}$/.test(id)) playId(id, new URLSearchParams(location.search).get("list") || ""); else location.reload();
+  }
+  function soundWatch(v) {
+    if (!ctx || !tapped || !v || tapped !== v || v.paused) { badSince = 0; stallSince = 0; lastCT = -1; return; }
+    const now = Date.now();
+    if (ctx.state !== "running") { if (!badSince) badSince = now; ctx.resume().catch(() => {}); if (now - badSince > 5000) { plainAgain("engine " + ctx.state); return; } } else badSince = 0;
+    if (v.readyState >= 3 && !v.seeking && Math.abs(v.currentTime - lastCT) < 0.01) { if (!stallSince) stallSince = now; else if (now - stallSince > 9000) { plainAgain("stuck"); return; } } else stallSince = 0;
+    lastCT = v.currentTime;
+  }
+  // A hidden page's timers slow right down, to once a minute after a while without sound. The song's own events are
+  // not timers, so they keep lamp up to date the moment anything changes.
+  function hook(v) {
+    if (!v || v.__lamp) return; v.__lamp = true;
+    ["play", "pause", "playing", "seeked", "ended", "loadedmetadata", "volumechange", "waiting", "stalled"].forEach((n) => v.addEventListener(n, () => pushState()));
+    v.addEventListener("timeupdate", () => { if (Date.now() - lastPush > 600) pushState(); });
+  }
   function diag(v) {
     return { ctx: ctx ? ctx.state : "none", taps, noTap, paused: v ? v.paused : null, muted: v ? v.muted : null, vol: v ? Math.round(v.volume * 100) : null,
       pvol: volumeNow(), rs: v ? v.readyState : null, err: lastErr, path: (location.pathname + location.search).slice(0, 60), vis: document.visibilityState, blocked };
@@ -164,9 +188,11 @@
     wantTried = Date.now();
     v.play().then(() => { blocked = false; }).catch((e) => { note("start", e); if (e && e.name === "NotAllowedError") blocked = true; else click("#play-pause-button"); });
   }
-  setInterval(() => {
+  function pushState() {
+    lastPush = Date.now();
     const v = video(), md = navigator.mediaSession && navigator.mediaSession.metadata;
-    try { startWatch(v); } catch (e) { note("watch", e); }
+    hook(v);
+    try { startWatch(v); soundWatch(v); } catch (e) { note("watch", e); }
     let title = (md && md.title) || text(document.querySelector("ytmusic-player-bar .title"));
     let artist = (md && md.artist) || text(document.querySelector("ytmusic-player-bar .byline")).split("\u2022")[0].trim();
     if (!title) { emit("ytm-state", { ready: true, signedIn: signedIn(), diag: diag(v) }); return; }
@@ -181,7 +207,8 @@
       pos: v ? v.currentTime || 0 : 0, dur: v && isFinite(v.duration) ? v.duration : 0, playing: !!(v && !v.paused),
       art: artData, artUrl: /^https:/.test(art) ? big(art) : "", queue: q.list, sel: q.sel, levels: !!analyser, signedIn: signedIn(), liked: likedNow(), repeat: repeatNow(), tapped: taps, diag: diag(v),
     });
-  }, 700);
+  }
+  setInterval(() => { if (Date.now() - lastPush > 600) pushState(); }, 700);
 
   // ---------- your library: search, liked songs, playlists ----------
   // Asked the same way the YouTube Music page asks its own server, from inside this signed-in window.
@@ -279,6 +306,7 @@
     if (c.cmd === "play") { if (v) v.play().catch((e) => { note("play", e); if (e && e.name === "NotAllowedError") blocked = true; click("#play-pause-button"); }); else click("#play-pause-button"); }
     else if (c.cmd === "reload") { try { sessionStorage.removeItem(WANT); } catch (e) {} location.assign("https://music.youtube.com/"); }
     else if (c.cmd === "retap") { try { localStorage.removeItem(NO_TAP); } catch (e) {} noTap = false; }
+    else if (c.cmd === "ping") { /* the state that follows every command is the answer */ }
     else if (c.cmd === "pause") { if (v) v.pause(); }
     else if (c.cmd === "next") click("ytmusic-player-bar .next-button");
     else if (c.cmd === "prev") click("ytmusic-player-bar .previous-button");
@@ -294,6 +322,8 @@
     else if (c.cmd === "browse" && /^[\w-]{2,80}$/.test(txt)) listFor(c.value, "browse", { browseId: txt }, /^VL/.test(txt) ? txt.slice(2) : "");
     else if (c.cmd === "signin") { if (signedIn() === false) { const a = document.querySelector('a[href*="ServiceLogin"], a.sign-in-link'); if (a) a.click(); else location.assign("https://accounts.google.com/ServiceLogin?service=youtube&continue=" + encodeURIComponent("https://music.youtube.com/")); } }
   }
+  const onCmd0 = onCmd;
+  onCmd = function (c) { try { onCmd0(c); } catch (e) { note("cmd", e); } try { pushState(); } catch (e) {} };
   window.__lampCmd = onCmd; // lamp's app calls this directly; the event listener below is a second route
   let wired = false;
   const wire = setInterval(() => {

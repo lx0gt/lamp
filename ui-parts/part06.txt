@@ -34,6 +34,7 @@ html.island #isl{display:block}
 #islSet{position:absolute!important;inset:0;z-index:5!important;background:var(--bgs,#0a0a0f);border-radius:inherit;padding:14px 18px;display:grid;gap:9px;align-content:center;cursor:default;animation:islIn .35s cubic-bezier(.2,1.2,.3,1) both}
 #islSet[hidden]{display:none}
 #islSet .r{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;min-width:0}
+#islSet{overflow:hidden}
 #islSet .k{font:600 10.5px/1 var(--f-ui,system-ui);letter-spacing:.06em;text-transform:uppercase;opacity:.5;width:46px;flex:none}
 #islSet .c{height:27px;padding:0 11px;border-radius:999px;border:1px solid color-mix(in srgb,var(--ink) 18%,transparent);font-size:12px;white-space:nowrap}
 #islSet .c:hover{background:color-mix(in srgb,var(--ink) 10%,transparent)}
@@ -69,8 +70,18 @@ function islTick(){
   if (document.activeElement !== $("islVol")) $("islVol").value = vol.value;
   const r = islLine(), ps = $("islR").querySelectorAll("p");
   const set = (el, s, on) => { if (el.textContent !== s) el.textContent = s; el.classList.toggle("on", !!on); };
+  const lk2 = islKey + "#" + (r ? r.k : "x") + (r ? "" : t._noWords ? "n" : "f");
+  if (lk2 === islLyK) return;
+  const first = islLyK == null; islLyK = lk2;
   if (!r){ set(ps[0], "", false); set(ps[1], t.kind === "link" && !t._noWords ? "finding the words\u2026" : "\u266a", true); set(ps[2], "", false); }
   else { const g = i => (r.L[i] && r.L[i].text) || ""; set(ps[0], r.k > 0 ? g(r.k - 1) : "", false); set(ps[1], r.k >= 0 ? (g(r.k) || "\u266a") : "\u266a", true); set(ps[2], g(r.k + 1), false); }
+  // each new line glides up into place, the one being sung arriving last and brightest
+  if (!first && ps[0].animate){
+    const ez = "cubic-bezier(.2,.9,.25,1)";
+    ps[0].animate([{ transform:"translateY(24px)", opacity:1 }, { transform:"none", opacity:.38 }], { duration:620, easing:ez });
+    ps[1].animate([{ transform:"translateY(26px) scale(.94)", opacity:.3, filter:"blur(2px)" }, { transform:"none", opacity:1, filter:"blur(0)" }], { duration:680, easing:ez });
+    ps[2].animate([{ transform:"translateY(22px)", opacity:0 }, { transform:"none", opacity:.38 }], { duration:760, easing:ez });
+  }
 }
 function islBeat(){ if (!islOn) return; requestAnimationFrame(islBeat); const el = $("isl"); el.style.setProperty("--b", (Math.round(pulse*30)/30).toFixed(3)); el.style.setProperty("--ia", ((Date.now()/60) % 360).toFixed(0) + "deg"); }
 function islApply(){
@@ -88,7 +99,7 @@ async function setIsland(on){
   const root = document.documentElement, c = islCfg(), d = islDims();
   // fade everything out, change the window while nothing is showing, then let the new shape spring in
   root.classList.add("morph"); await islWait(250);
-  islOn = on; root.classList.toggle("island", on); $("islSet").hidden = true;
+  islOn = on; root.classList.toggle("island", on); $("islSet").hidden = true; islLyK = null;
   if (on){ islMoved = false; islApply(); islKey = ""; islTick(); }
   try { await NATIVE.core.invoke("island", { on, top: c.top, w: d.w, h: d.h }); } catch(e){ toast("couldn't change the window: " + String(e && e.message || e).slice(0,100)); }
   await islWait(110);
@@ -98,9 +109,11 @@ async function setIsland(on){
   root.classList.remove("morph"); islBusy = false;
 }
 async function islResize(){
-  if (!islOn) return; const d = islDims();
-  try { await NATIVE.core.invoke("island_size", { w: d.w, h: d.h }); if (!islMoved) await NATIVE.core.invoke("island_home", { w: d.w }); } catch(e){}
+  if (!islOn) return; const d = islDims(), w = $("islSet").hidden ? d.w : Math.round(820*d.z);
+  try { await NATIVE.core.invoke("island_size", { w, h: d.h }); if (!islMoved) await NATIVE.core.invoke("island_home", { w }); } catch(e){}
 }
+/* the options need the full-width bar, so a narrow island widens while they are open and narrows again after */
+function islOpts(show){ const el = $("islSet"); if (el.hidden === !show) return; el.hidden = !show; if (!islCfg().words) islResize(); }
 if (NATIVE){
   const st = document.createElement("style"); st.textContent = ISL_CSS + HAND_CSS; document.head.appendChild(st);
   const el = document.createElement("div"); el.id = "isl";
@@ -120,7 +133,7 @@ if (NATIVE){
   $("islLike").onclick = () => { const h = $("likeBtn"); if (h) h.click(); };
   $("islShuf").onclick = () => $("shufBtn").click(); $("islRep").onclick = () => $("repBtn").click();
   $("islX").onclick = () => setIsland(false);
-  $("islGear").onclick = () => { $("islSet").hidden = !$("islSet").hidden; }; $("islDone").onclick = () => { $("islSet").hidden = true; };
+  $("islGear").onclick = () => islOpts($("islSet").hidden); $("islDone").onclick = () => islOpts(false);
   el.querySelectorAll("#islSet [data-style]").forEach(b => b.onclick = () => islSet("style", b.dataset.style));
   el.querySelectorAll("#islSet [data-size]").forEach(b => b.onclick = () => { islSet("size", b.dataset.size); islResize(); });
   $("islWords").onclick = () => { islSet("words", !islCfg().words); islResize(); };
@@ -139,7 +152,7 @@ if (NATIVE){
   $("queueBtn").after(ib); ib.onclick = () => setIsland(true);
   document.addEventListener("keydown", e => {
     if (e.ctrlKey || e.metaKey || e.altKey || e.target.matches("textarea,input")) return;
-    if (e.key.toLowerCase() === "i") setIsland(!islOn); else if (e.key === "Escape" && islOn){ if (!$("islSet").hidden) $("islSet").hidden = true; else setIsland(false); }
+    if (e.key.toLowerCase() === "i") setIsland(!islOn); else if (e.key === "Escape" && islOn){ if (!$("islSet").hidden) islOpts(false); else setIsland(false); }
   });
   const nb = $("ytmNewsBtn"); if (nb) nb.onclick = () => lampNews("what's new in lamp", LAMP_NEW, "lamp update " + LAMP_UPDATE);
 }

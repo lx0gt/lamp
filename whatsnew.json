@@ -1,9 +1,9 @@
 {
-  "update": 29,
+  "update": 30,
   "notes": [
-    "Smoother all round: things fade out instead of vanishing, lists arrive row by row.",
-    "Home: YouTube Music's front page in lamp, with mood buttons and rows of covers.",
-    "Albums in the library, and an 'in the album' line above the covers.",
-    "lamp fits its window."
+    "Click the artist's name for their page; click the song's name for songs that go with it.",
+    "Smoother all round: things fade out instead of vanishing.",
+    "Home: YouTube Music's front page in lamp.",
+    "Albums in the library."
   ]
 }

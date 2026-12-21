@@ -1,6 +1,3 @@
-  "Fixed: a new song could keep showing the last song's video. The video now always belongs to the song that is playing.",
-  "Older, squarer music videos now fill their place instead of leaving black bars at the sides.",
-  "Pause a song and leave the mouse still: the room dims a little, everything fades, and the cover drifts to the middle by itself. Move the mouse and it all comes back.",
   "lamp fits every window shape: very wide screens, normal ones, square, tall and small. Each one gets its own sizing so the covers and words fill the window.",
   "The lamp button in the top bar is gone. Press the lamp itself (the logo) instead: it gives a little nod and opens lamp settings.",
   "The music video no longer shows its own subtitles.",
@@ -118,7 +115,7 @@ if (NATIVE){
    Same app, same music; the window shrinks to a rounded bar with the cover, the controls and the line being sung.
    It has its own looks, sizes and options, kept in S.isl. */
 var islOn = false, islT = null, islKey = "", islBusy = false, islMoved = false, islLyK = null, islTucked = false;
-const ISL_STYLES = [["glow","glow"],["mono","mono"],["cover","cover"],["glass","glass"],["neon","neon"],["paper","paper"]];
+const ISL_STYLES = [["glow","glow"],["mono","mono"],["cover","cover"],["glass","glass"],["neon","neon"],["paper","paper"],["aurora","aurora"],["candle","candle"]];
 const ISL_SIZES = { s:.74, m:1, l:1.22 };
 const LAMP_SVG = '<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 9Q32 7 42 9L53 33Q32 37 11 33Z"/><path d="M32 36V52"/><path d="M20 56Q32 50 44 56Q32 59 20 56Z"/><path d="M21 27L26 17L30 25L35 16L38 25Q42 23 45 19" stroke-width="3.400"/></svg>';
 function islCfg(){ const c = S.isl && typeof S.isl === "object" ? S.isl : {}; return { style: ISL_STYLES.some(s => s[0] === c.style) ? c.style : "glow", size: ISL_SIZES[c.size] ? c.size : "m", words: c.words !== false, top: c.top !== false, extra: c.extra !== false, hide: c.hide === "bottom" ? "bottom" : "top" }; }
@@ -240,3 +237,7 @@ html.island #isl{display:block}
 #islTuck svg{width:14px;height:14px}
 #isl.hide-top #islTuck{bottom:auto;top:9px;translate:-50% -50%}
 #islTab{display:none;position:absolute;inset:0;align-items:center;justify-content:center;gap:7px;border-radius:0 0 15px 15px;background:var(--bg);color:var(--ink);box-shadow:inset 0 0 0 1px var(--line),inset 0 calc(-6px - var(--b)*8px) 14px -8px var(--accent,#ff5fb8);cursor:pointer;font-size:12.500px;white-space:nowrap;overflow:hidden;animation:islIn .45s cubic-bezier(.2,1.25,.3,1) both}
+#islTab svg{width:15px;height:15px;flex:none} #islTab .lg{color:var(--accent,#ff5fb8);filter:drop-shadow(0 0 calc(2px + var(--b)*6px) var(--accent,#ff5fb8))}
+#islTab span{max-width:150px;overflow:hidden;text-overflow:ellipsis;opacity:.8}
+#islTab:hover{color:var(--accent,#ff5fb8)}
+#isl.tucked{padding:0;zoom:1} #isl.tucked #islBox{display:none} #isl.tucked #islTab{display:flex}

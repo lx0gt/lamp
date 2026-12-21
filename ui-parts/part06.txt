@@ -1,3 +1,18 @@
+    $("ytmSearch").focus(); if (!ytmReq && ytmSigned) ytmAsk("browse", "VLLM", "liked songs");
+  };
+  let ytmTypeT = 0, ytmLastQ = "";
+  const ytmFind = q => { clearTimeout(ytmTypeT); if (!q || q === ytmLastQ) return; ytmLastQ = q; ytmAsk("search", q.slice(0,120), '"' + q.slice(0,40) + '"'); };
+  $("ytmSearch").addEventListener("keydown", e => { if (e.key === "Enter"){ ytmLastQ = ""; ytmFind(e.target.value.trim()); } });
+  $("ytmLiked").onclick = () => ytmAsk("browse", "VLLM", "liked songs");
+  $("ytmLists").onclick = () => ytmAsk("browse", "FEmusic_liked_playlists", "playlists");
+  $("ytmHome").onclick = () => { homeLoad("", ""); setHome(true); };
+  $("ytmAlbums").onclick = () => ytmAsk("browse", "FEmusic_liked_albums", "albums");
+  $("ytmRecent").onclick = () => {
+    ytmCrumb = "recent"; $("ytmCrumb").textContent = "recent"; $("ytmBack").hidden = ytmTrail.length < 1; $("ytmAll").hidden = true; ytmRows = 0;
+    const items = ytmRecents().map(x => ({ title: x.title, sub: x.artist, thumb: x.thumb, id: x.id }));
+    ytmShowList({ req: ++ytmReq, items, list: "" }); if (!items.length){ $("ytmMsg").hidden = false; $("ytmMsg").textContent = "nothing yet. songs you play show up here."; }
+  };
+  $("ytmSearch").addEventListener("input", e => { clearTimeout(ytmTypeT); const q = e.target.value.trim(); if (q.length < 2){ ytmLastQ = ""; return; } ytmTypeT = setTimeout(() => ytmFind(q), 550); });
   $("ytmSite").onclick = () => { NATIVE.core.invoke("ytm_show", { show: true }).catch(() => {}); };
   $("ytmFix").onclick = () => { ytmSend("retap").catch(() => {}); ytmSend("reload").catch(() => {}); ytmSynced = false; toast("restarting YouTube Music. give it a few seconds, then pick a song."); };
   $("ytmStatBtn").onclick = () => {
@@ -99,11 +114,11 @@ const X_COVERS = {
 };
 const X_STYLES = [
   {id:"chrome",  name:"chrome",  note:"polished metal", font:"Audiowide"},
-  {id:"marker",  name:"marker",  note:"a highlighter on the line", font:"Permanent+Marker"},
+  {id:"hilite",  name:"highlighter",  note:"a highlighter on the line", font:"Permanent+Marker"},
   {id:"pixel",   name:"pixel",   note:"an old arcade screen", font:"Press+Start+2P"},
   {id:"royal",   name:"royal",   note:"gold on velvet", font:"Cinzel+Decorative:wght@700"},
   {id:"sticker", name:"sticker", note:"peeled and stuck on", font:"Bagel+Fat+One"},
-  {id:"script",  name:"script",  note:"written by hand", font:"Caveat:wght@700"}
+  {id:"cursive", name:"cursive",  note:"written by hand", font:"Caveat:wght@700"}
 ];
 const X_CSS = `
 .flow[data-cover=halo] .cv:not(.on){border-radius:50%;box-shadow:0 10px 26px -10px rgba(0,0,0,.8),0 0 0 2px rgba(255,255,255,.14)}
@@ -114,9 +129,9 @@ const X_CSS = `
 .st-chrome .ln{font-family:"Audiowide",var(--f-display);font-size:calc(var(--lsz)*.86px);letter-spacing:.03em;color:rgba(255,255,255,.18)}
 .st-chrome .ln.past{color:rgba(255,255,255,.1)}
 .st-chrome .ln.on{background:linear-gradient(180deg,#fff 0,#d8dde6 38%,#7d8796 52%,#f4f6fa 60%,color-mix(in srgb,var(--accent) 55%,#fff) 100%);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 2px 0 rgba(0,0,0,.55)) drop-shadow(0 0 16px color-mix(in srgb,var(--accent) 50%,transparent))}
-.st-marker .ln{font-family:"Permanent Marker",var(--f-hand);font-size:calc(var(--lsz)*.95px);color:rgba(255,255,255,.22);transform:rotate(-.6deg)}
-.st-marker .ln.past{color:rgba(255,255,255,.12)}
-.st-marker .ln.on{color:#0c0c10;transform:rotate(-1.4deg) scale(1.03);background:linear-gradient(100deg,transparent .4em,var(--accent) .4em,color-mix(in srgb,var(--accent) 80%,#fff) calc(100% - .5em),transparent calc(100% - .5em)) 0 55%/100% 78% no-repeat;-webkit-box-decoration-break:clone;box-decoration-break:clone;padding:.05em .55em}
+.st-hilite .ln{font-family:"Permanent Marker",var(--f-hand);font-size:calc(var(--lsz)*.95px);color:rgba(255,255,255,.22);transform:rotate(-.6deg)}
+.st-hilite .ln.past{color:rgba(255,255,255,.12)}
+.st-hilite .ln.on{color:#0c0c10;transform:rotate(-1.4deg) scale(1.03);background:linear-gradient(100deg,transparent .4em,var(--accent) .4em,color-mix(in srgb,var(--accent) 80%,#fff) calc(100% - .5em),transparent calc(100% - .5em)) 0 55%/100% 78% no-repeat;-webkit-box-decoration-break:clone;box-decoration-break:clone;padding:.05em .55em}
 .st-pixel .ln{font-family:"Press Start 2P",monospace;font-size:calc(var(--lsz)*.5px);line-height:1.9;color:rgba(255,255,255,.2);image-rendering:pixelated}
 .st-pixel .ln.past{color:rgba(255,255,255,.1)}
 .st-pixel .ln.on{color:var(--accent);text-shadow:.12em .12em 0 #000,.24em .24em 0 color-mix(in srgb,var(--accent3) 70%,#000);animation:blink 1.6s steps(2) infinite reverse}
@@ -127,9 +142,12 @@ const X_CSS = `
 .st-sticker .ln{font-family:"Bagel Fat One",var(--f-display);font-size:calc(var(--lsz)*1.02px);color:rgba(255,255,255,.2)}
 .st-sticker .ln.past{color:rgba(255,255,255,.1)}
 .st-sticker .ln.on{color:var(--accent);-webkit-text-stroke:.14em #fff;paint-order:stroke fill;transform:rotate(-2.200deg) scale(1.05);filter:drop-shadow(0 .16em 0 rgba(0,0,0,.5)) drop-shadow(0 .5em .7em rgba(0,0,0,.4))}
-.st-script .ln{font-family:"Caveat",var(--f-hand);font-weight:700;font-size:calc(var(--lsz)*1.22px);line-height:1.05;color:rgba(255,255,255,.2)}
-.st-script .ln.past{color:rgba(255,255,255,.1);filter:blur(.6px)}
-.st-script .ln.on{color:var(--fg);transform:rotate(-1.200deg) translateX(.2em);text-shadow:0 0 22px color-mix(in srgb,var(--accent) 70%,transparent)}
+.st-cursive .ln{font-family:"Caveat",var(--f-hand);font-weight:700;font-size:calc(var(--lsz)*1.22px);line-height:1.05;color:rgba(255,255,255,.2)}
+.st-cursive .ln.past{color:rgba(255,255,255,.1);filter:blur(.6px)}
+.st-cursive .ln.on{color:var(--fg);transform:rotate(-1.200deg) translateX(.2em);text-shadow:0 0 22px color-mix(in srgb,var(--accent) 70%,transparent)}
+.meta .tag:empty{display:none}
+.st-hilite .ln.on,.st-hilite .ln.on .w{color:#0c0c10!important;-webkit-text-fill-color:#0c0c10!important;text-shadow:none!important;opacity:1!important}
+.st-hilite .ln.on{background:linear-gradient(100deg,transparent .4em,color-mix(in srgb,var(--accent) 72%,#ffe45c) .4em,color-mix(in srgb,var(--accent) 55%,#fff3a0) calc(100% - .5em),transparent calc(100% - .5em)) 0 55%/100% 78% no-repeat}
 `;
 (function addMore(){
   const st = document.createElement("style"); st.textContent = X_CSS; document.head.appendChild(st);
@@ -234,21 +252,3 @@ function setBg(id){ S.bg = id; save(); applyBg(); const b = BG_STYLES.find(x => 
   });
   applyBg();
   // keep the cover and the beat flowing into the background
-  let lastCv = null, lastB = -1;
-  (function tick(){
-    requestAnimationFrame(tick);
-    const t = cur(); if (t && t.cover !== lastCv){ lastCv = t.cover; document.documentElement.style.setProperty("--cv", `url("${t.cover}")`); }
-    const m = el.dataset.bg;
-    if (m === "spot" || m === "grid" || m === "waves" || m === "rings" || m === "halo"){ const b = Math.round(pulse*40)/40; if (b !== lastB){ lastB = b; el.style.setProperty("--b", b); } }
-  })();
-})();
-
-/* ---------- updates: lamp checks its own GitHub page, offers the new version, and says what changed ---------- */
-const LAMP_UPDATE = 50;
-const LAMP_NEW = [
-  "Search puts the real song first. Type a song and the studio version by the artist comes at the top, before live uploads, covers and slowed versions.",
-  "A lights timing slider in lamp settings, to nudge the lights earlier or later against the bass. Two new island looks, aurora and candle. And a new song\u2019s name now rises into place.",
-  "Covers hold steady under the mouse in every cover style, and the paused cover breathes slowly in the middle.",
-  "Quiet mode has its own switches now. Press the lamp, find \u201cwhen the mouse is still\u201d, and turn either one off or choose how long lamp waits: 3, 5, 10 or 30 seconds.",
-  "Fixed: in the halo cover style, the small covers shook when the mouse was near them.",
-  "Fixed: a new song could keep showing the last song's video. The video now always belongs to the song that is playing.",

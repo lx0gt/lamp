@@ -1,12 +1,7 @@
-.tile .mvpv[data-mv=blur] i{inset:-10%;border-radius:0;opacity:.5;filter:blur(8px)}
-.tile .mvpv[data-mv=strip] i{left:0;right:0;top:30%;height:40%;border-radius:0;opacity:.55}
-.tile .mvpv[data-mv=split] i{left:5%;top:10%;width:42%;height:72%}
-.tile .mvpv[data-mv=tv] i{left:12%;top:20%;width:40%;height:52%;border-radius:9px;border:3px solid #24242c}
-.tile .mvpv[data-mv=porthole] i{left:14%;top:14%;width:auto;height:64%;aspect-ratio:1;border-radius:50%}
 html.mv-on #mvLayer{opacity:1}
 html.island #mvLayer,html.morph #mvLayer{display:none}
 html.mv-on[data-mv=backdrop] #mvLayer{filter:brightness(.5) saturate(1.15)}
-html[data-mv=backdrop] #mvLayer iframe{width:max(100vw,177.800vh);height:max(100vh,56.300vw)}
+html[data-mv=backdrop] #mvLayer iframe{width:max(100vw,calc(100vh*var(--mva,1.778)));height:max(100vh,calc(100vw/var(--mva,1.778)))}
 html.mv-on[data-mv=backdrop] #wall,html.mv-on[data-mv=backdrop] #bgx{opacity:0!important}
 html[data-mv=stage] #mvLayer,html[data-mv=cinema] #mvLayer,html[data-mv=corner] #mvLayer{z-index:3;border-radius:22px;box-shadow:0 30px 80px -26px rgba(0,0,0,.9),0 0 0 1px rgba(255,255,255,.12),0 0 60px -18px var(--accent)}
 html.mv-on[data-mv=stage] #mvLayer,html.mv-on[data-mv=cinema] #mvLayer,html.mv-on[data-mv=corner] #mvLayer{pointer-events:auto}
@@ -27,6 +22,16 @@ html.lp-open #mvLayer{transition-duration:.7s,.55s,.55s,.55s,.55s,.6s,.6s,.6s}
 var mvId = "", mvShown = "", mvBad = {}, mvFrame = null, mvTime = -1, mvTimeAt = 0, mvReady = false;
 function mvMode(){ return MV_STYLES.some(m => m.id === S.mv) ? S.mv : "off"; }
 // the video's own subtitles stay off: lamp shows the words itself
+// the video's own shape (older videos are squarer than today's), so it fills its place with no black bars at the sides
+var mvA = 16/9, mvAFor = "";
+function mvShape(id){
+  if (mvAFor === id) return; mvAFor = id; mvA = 16/9; document.documentElement.style.setProperty("--mva", "1.778");
+  if (!/^[\w-]{6,20}$/.test(id)) return;
+  fetch("https://www.youtube.com/oembed?format=json&url=" + encodeURIComponent("https://www.youtube.com/watch?v=" + id)).then(r => r.ok ? r.json() : null).then(j => {
+    if (!j || mvAFor !== id) return; const a = (+j.width)/(+j.height);
+    if (a > .9 && a < 2.6){ mvA = Math.abs(a - 16/9) < .06 ? 16/9 : a; document.documentElement.style.setProperty("--mva", mvA.toFixed(3)); mvPlace(); }
+  }).catch(() => {});
+}
 function mvNoSubs(){ mvPost("unloadModule", ["captions"]); mvPost("unloadModule", ["cc"]); mvPost("setOption", ["captions", "track", {}]); mvPost("setOption", ["cc", "track", {}]); }
 function mvPost(func, args){ try { if (mvFrame && mvFrame.contentWindow) mvFrame.contentWindow.postMessage(JSON.stringify({ event: "command", func, args: args || [] }), "*"); } catch(e){} }
 function mvClose(){ if (mvFrame){ const f = mvFrame; mvFrame = null; setTimeout(() => f.remove(), 700); } mvShown = ""; mvReady = false; mvTime = -1; document.documentElement.classList.remove("mv-on"); }
@@ -36,9 +41,9 @@ function mvPlace(){
   if (m === "strip"){ const f = document.querySelector(".stage"); if (f){ const b = f.getBoundingClientRect(); r = [0, b.top + b.height*.12, innerWidth, b.height*.7]; } }
   else if (m === "split"){ const f = document.querySelector(".flowWrap"); if (f){ const b = f.getBoundingClientRect(); r = [b.left, b.top, b.width, b.height]; } }
   else if (m === "porthole"){ const f = document.querySelector(".flow"); if (f){ const b = f.getBoundingClientRect(), z = Math.min(b.width - 30, b.height + 60); r = [b.left + (b.width - z)/2, b.top + (b.height - z)/2, z, z]; } }
-  else if (m === "stage" || m === "tv"){ const f = document.querySelector(".flowWrap"); if (f){ const b = f.getBoundingClientRect(), w = Math.min(b.width - 24, (b.height - 150)*16/9), h = w*9/16; r = [b.left + (b.width - w)/2, b.top + Math.max(8, (b.height - 150 - h)/2), w, h]; } }
-  else if (m === "cinema"){ const f = document.querySelector(".stage"); if (f){ const b = f.getBoundingClientRect(), pl = parseFloat(getComputedStyle(f).paddingLeft) || 0, pt = parseFloat(getComputedStyle(f).paddingTop) || 0, aw = b.width - pl, ah = b.height - pt, w = Math.min(aw, ah*16/9), h = w*9/16; r = [b.left + pl + (aw - w)/2, b.top + pt + (ah - h)/2, w, h]; } }
-  else if (m === "corner"){ const w = Math.min(380, innerWidth*.3), h = w*9/16; r = [innerWidth - w - 22, innerHeight - h - 132, w, h]; }
+  else if (m === "stage" || m === "tv"){ const f = document.querySelector(".flowWrap"); if (f){ const b = f.getBoundingClientRect(), w = Math.min(b.width - 24, (b.height - 150)*mvA), h = w*(1/mvA); r = [b.left + (b.width - w)/2, b.top + Math.max(8, (b.height - 150 - h)/2), w, h]; } }
+  else if (m === "cinema"){ const f = document.querySelector(".stage"); if (f){ const b = f.getBoundingClientRect(), pl = parseFloat(getComputedStyle(f).paddingLeft) || 0, pt = parseFloat(getComputedStyle(f).paddingTop) || 0, aw = b.width - pl, ah = b.height - pt, w = Math.min(aw, ah*mvA), h = w*(1/mvA); r = [b.left + pl + (aw - w)/2, b.top + pt + (ah - h)/2, w, h]; } }
+  else if (m === "corner"){ const w = Math.min(380, innerWidth*.3), h = w*(1/mvA); r = [innerWidth - w - 22, innerHeight - h - 132, w, h]; }
   if (r && r[2] > 80){ L.style.left = r[0] + "px"; L.style.top = r[1] + "px"; L.style.width = r[2] + "px"; L.style.height = r[3] + "px"; }
   else { L.style.left = L.style.top = "0px"; L.style.width = "100vw"; L.style.height = "100vh"; }
 }
@@ -50,7 +55,7 @@ function mvSync(){
   if (want !== mvShown){
     mvClose();
     if (want){
-      mvShown = want; const f = document.createElement("iframe"); mvFrame = f;
+      mvShown = want; mvShape(want); const f = document.createElement("iframe"); mvFrame = f;
       f.allow = "autoplay; encrypted-media; picture-in-picture"; f.referrerPolicy = "strict-origin-when-cross-origin"; f.setAttribute("tabindex", "-1"); f.title = "Music video";
       f.src = "https://www.youtube-nocookie.com/embed/" + want + "?autoplay=1&mute=1&controls=0&disablekb=1&fs=0&playsinline=1&rel=0&iv_load_policy=3&cc_load_policy=0&enablejsapi=1&start=" + Math.max(0, Math.floor(position())) + "&origin=" + encodeURIComponent(location.origin);
       f.onload = () => { if (mvFrame !== f) return; try { f.contentWindow.postMessage(JSON.stringify({ event: "listening", id: "lampmv", channel: "widget" }), "*"); } catch(e){} mvPost("mute"); mvNoSubs(); };

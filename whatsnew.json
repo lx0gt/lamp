@@ -1,9 +1,9 @@
 {
-  "update": 54,
+  "update": 55,
   "notes": [
+    "A narrow background video now fills the window, or its sides fade softly.",
     "On home, roll the mouse wheel over a row of covers to move along it.",
     "The library and queue start level with the top buttons, with no gap above.",
-    "Fixed: one press on the lamp opens lamp settings.",
-    "Search puts the real song first, before live uploads and slowed versions."
+    "Fixed: one press on the lamp opens lamp settings."
   ]
 }

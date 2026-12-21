@@ -383,6 +383,26 @@ fn make_ytm(app: &tauri::AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+/// Ask YouTube for one video's width and height (its public "oEmbed" card), so lamp can size the video to fit.
+/// The page inside lamp isn't allowed to ask YouTube directly, so the app asks for it. Only the video id is sent.
+#[tauri::command]
+async fn video_shape(id: String) -> Result<String, String> {
+    if id.len() < 6 || id.len() > 20 || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+        return Err("bad id".into());
+    }
+    let url = format!("https://www.youtube.com/oembed?format=json&url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3D{}", id);
+    let mut cmd = std::process::Command::new(if cfg!(windows) { "curl.exe" } else { "curl" });
+    cmd.args(["-L", "--fail", "--silent", "--max-time", "8"]).arg(&url);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // no console window
+    }
+    let out = cmd.output().map_err(|e| e.to_string())?;
+    let text: String = String::from_utf8_lossy(&out.stdout).chars().take(4000).collect();
+    Ok(text)
+}
+
 /// The hidden YouTube Music window stopped answering: throw it away and open a fresh one.
 #[tauri::command]
 async fn ytm_restart(app: tauri::AppHandle) {
@@ -425,7 +445,7 @@ fn main() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![ytm_show, ytm_cmd, update_install, island, island_size, island_home, island_top, island_tuck, island_untuck, win_drag, win_ctl, ytm_restart, discord_set, discord_off])
+        .invoke_handler(tauri::generate_handler![ytm_show, ytm_cmd, update_install, island, island_size, island_home, island_top, island_tuck, island_untuck, win_drag, win_ctl, ytm_restart, discord_set, discord_off, video_shape])
         .run(tauri::generate_context!())
         .expect("error while running midnite lamp");
 }

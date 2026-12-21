@@ -1,12 +1,3 @@
-function mvPost(func, args){ try { if (mvFrame && mvFrame.contentWindow) mvFrame.contentWindow.postMessage(JSON.stringify({ event: "command", func, args: args || [] }), "*"); } catch(e){} }
-function mvClose(){ if (mvFrame){ const f = mvFrame; mvFrame = null; setTimeout(() => f.remove(), 700); } mvShown = ""; mvReady = false; mvTime = -1; document.documentElement.classList.remove("mv-on"); }
-function mvPlace(){
-  const L = $("mvLayer"), m = mvMode(); if (!L) return;
-  let r = null;
-  if (m === "strip"){ const f = document.querySelector(".stage"); if (f){ const b = f.getBoundingClientRect(); r = [0, b.top + b.height*.12, innerWidth, b.height*.7]; } }
-  else if (m === "split"){ const f = document.querySelector(".flowWrap"); if (f){ const b = f.getBoundingClientRect(); r = [b.left, b.top, b.width, b.height]; } }
-  else if (m === "porthole"){ const f = document.querySelector(".flow"); if (f){ const b = f.getBoundingClientRect(), z = Math.min(b.width - 30, b.height + 60); r = [b.left + (b.width - z)/2, b.top + (b.height - z)/2, z, z]; } }
-  else if (m === "stage" || m === "tv"){ const f = document.querySelector(".flowWrap"); if (f){ const b = f.getBoundingClientRect(), w = Math.min(b.width - 24, (b.height - 150)*mvA), h = w*(1/mvA); r = [b.left + (b.width - w)/2, b.top + Math.max(8, (b.height - 150 - h)/2), w, h]; } }
   else if (m === "cinema"){ const f = document.querySelector(".stage"); if (f){ const b = f.getBoundingClientRect(), pl = parseFloat(getComputedStyle(f).paddingLeft) || 0, pt = parseFloat(getComputedStyle(f).paddingTop) || 0, aw = b.width - pl, ah = b.height - pt, w = Math.min(aw, ah*mvA), h = w*(1/mvA); r = [b.left + pl + (aw - w)/2, b.top + pt + (ah - h)/2, w, h]; } }
   else if (m === "corner"){ const w = Math.min(380, innerWidth*.3), h = w*(1/mvA); r = [innerWidth - w - 22, innerHeight - h - 132, w, h]; }
   if (r && r[2] > 80){ L.style.left = r[0] + "px"; L.style.top = r[1] + "px"; L.style.width = r[2] + "px"; L.style.height = r[3] + "px"; }
@@ -164,6 +155,28 @@ if (NATIVE){
     $("restOnT").onchange = e => { S.rest = e.target.checked; save(); wake(); };
     g.querySelectorAll("#calmChips button").forEach(b => b.onclick = () => { S.calmWait = +b.dataset.w; save(); show(); arm(); });
     show(); }
+  // the lights against the bass: a nudge earlier or later, for speakers and headphones that add their own delay
+  const ob = $("oBeat"), sl0 = ob && ob.closest(".sl");
+  if (sl0){
+    const sl = document.createElement("div"); sl.className = "sl";
+    sl.innerHTML = '<div class="row"><label for="oLag">Lights timing</label><span id="vLag"></span></div><input type="range" id="oLag" min="-150" max="250" step="10" value="0">';
+    sl0.after(sl);
+    const lagShow = () => { const v = Math.max(-150, Math.min(250, S.beatLag|0)); $("oLag").value = v; $("vLag").textContent = v === 0 ? "on the beat" : v < 0 ? Math.abs(v) + " ms earlier" : v + " ms later"; };
+    $("oLag").oninput = e => { S.beatLag = +e.target.value|0; save(); lagShow(); };
+    $("oLag").ondblclick = () => { S.beatLag = 0; save(); lagShow(); };
+    lagShow();
+  }
+  // a new song's name rises into place instead of just changing
+  const mst = document.createElement("style");
+  mst.textContent = "html.native .meta.swap>*{animation:metaSwap .7s cubic-bezier(.2,1.1,.3,1) both}html.native .meta.swap>:nth-child(2){animation-delay:.07s}html.native .meta.swap>:nth-child(n+3){animation-delay:.14s}"
+    + "@keyframes metaSwap{from{opacity:0;transform:translateY(14px);filter:blur(5px)}}@media (prefers-reduced-motion:reduce){html.native .meta.swap>*{animation:none}}";
+  document.head.appendChild(mst);
+  let metaKey = ""; const rt0 = renderTrack;
+  renderTrack = function(){
+    const t = cur(), k = t ? t.title + "|" + t.artist : "", r = rt0.apply(this, arguments);
+    if (k !== metaKey){ const first = !metaKey; metaKey = k; const m = document.querySelector(".meta"); if (m && !first){ m.classList.remove("swap"); void m.offsetWidth; m.classList.add("swap"); } }
+    return r;
+  };
   arm();
 }
 

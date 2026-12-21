@@ -13,7 +13,20 @@
     const tall = innerWidth/innerHeight <= 1.1, k = islOn ? 1 : Math.max(1, Math.min(tall ? innerWidth/760 : innerWidth/1440, tall ? innerHeight/1000 : innerHeight/820, 1.7)), r = document.documentElement; r.dataset.fit = k.toFixed(3); r.style.setProperty("--fit", k.toFixed(3)); r.style.setProperty("--fit2", (1 + (k - 1)*.5).toFixed(3)); };
   fitSet(); addEventListener("resize", fitSet);
   const refit = () => { clearTimeout(fitT); fitT = setTimeout(() => { if (islOn) return; layoutFlow(); lyKey = null; updateTime(true); }, 600); };
-  const sync = () => { const open = ["ytmPanel", "queuePanel", "drawer"].some(id => $(id) && !$(id).hidden && (id !== "drawer" || $(id).classList.contains("left"))); if (document.documentElement.classList.contains("lp-open") !== open){ document.documentElement.classList.toggle("lp-open", open); refit(); } };
+  const sync = () => { const open = ["ytmPanel", "queuePanel", "drawer"].some(id => $(id) && !$(id).hidden && (id !== "drawer" || $(id).classList.contains("left"))); if (document.documentElement.classList.contains("lp-open") !== open){ document.documentElement.classList.toggle("lp-open", open); refit(); track(); } };
+  // while the covers and words slide aside for a panel, everything tied to them moves with them, frame by frame:
+  // the music video stays on the covers, and the words keep their place, instead of catching up afterwards in a second step
+  let trackN = 0;
+  const track = () => {
+    const my = ++trackN, t0 = performance.now(), root = document.documentElement; root.classList.add("mv-track");
+    let n = 0;
+    const step = () => {
+      if (my !== trackN) return;
+      try { mvPlace(); if (!islOn && (n++ % 3) === 0){ lyKey = null; updateTime(true); } } catch(e){}
+      if (performance.now() - t0 < 720) requestAnimationFrame(step); else { root.classList.remove("mv-track"); try { mvPlace(); } catch(e){} }
+    };
+    requestAnimationFrame(step);
+  };
   ["ytmPanel", "queuePanel", "drawer"].forEach(id => { const el = $(id); if (el) new MutationObserver(sync).observe(el, { attributes: true, attributeFilter: ["hidden", "class"] }); });
   addEventListener("resize", refit);
   sync();
@@ -259,9 +272,3 @@ function homeSecs(d, list0){
     const row = document.createElement("div"); row.className = s.kind === "list" ? "hlist" : "hrow";
     const lf = document.createElement("button"); lf.innerHTML = chev("M15 6l-6 6 6 6"); lf.title = "Back along the row"; lf.onclick = () => { row.scrollLeft -= row.clientWidth*.8; };
     const rt = document.createElement("button"); rt.innerHTML = chev("M9 6l6 6-6 6"); rt.title = "Further along the row"; rt.onclick = () => { row.scrollLeft += row.clientWidth*.8; };
-    if (s.kind === "list") hh.append(tt, sp); else hh.append(tt, sp, lf, rt);
-    s.items.slice(0, 24).forEach(x => {
-      if (!x || typeof x.title !== "string" || !x.title) return;
-      const id = typeof x.id === "string" && /^[\w-]{6,20}$/.test(x.id) ? x.id : "", br = typeof x.browse === "string" && /^[\w-]{2,80}$/.test(x.browse) ? x.browse : "";
-      const pl = typeof x.list === "string" && /^[\w-]{2,80}$/.test(x.list) ? x.list : (list0 || "");
-      if (!id && !br) return;

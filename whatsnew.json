@@ -1,9 +1,9 @@
 {
-  "update": 24,
+  "update": 25,
   "notes": [
+    "Moods in the library: Podcasts, Energize, Workout, Relax and more.",
     "No more grey Windows title bar: lamp has its own window buttons.",
     "Lights hit with the bass.",
-    "Fixed: hearing the previous song while lamp showed another.",
-    "The island can hide at the top or bottom of the screen."
+    "Fixed: hearing the previous song while lamp showed another."
   ]
 }

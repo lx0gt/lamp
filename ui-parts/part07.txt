@@ -1,3 +1,11 @@
+  root.classList.add("morph"); await islWait(250);
+  islOn = on; root.classList.toggle("island", on); $("islSet").hidden = true; islLyK = null;
+  islTucked = false;
+  if (on){ islMoved = false; islFontKey = ""; islApply(); islKey = ""; islTick(); } else $("isl").classList.remove("tucked");
+  try { await NATIVE.core.invoke("island", { on, top: c.top, w: d.w, h: d.h }); } catch(e){ toast("couldn't change the window: " + String(e && e.message || e).slice(0,100)); }
+  await islWait(110);
+  clearInterval(islT);
+  if (on){ islT = setInterval(islTick, 250); islBeat(); const bx = $("islBox"); bx.style.animation = "none"; void bx.offsetWidth; bx.style.animation = ""; }
   else { sizeEdge(); layoutFlow(); renderLyrics(); lyKey = null; updateTime(true); }
   root.classList.remove("morph"); islBusy = false;
 }

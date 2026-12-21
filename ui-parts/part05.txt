@@ -1,3 +1,4 @@
+  hb.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 20.500s-7.500-4.600-7.500-10.200A4.300 4.300 0 0 1 12 7.600a4.300 4.300 0 0 1 7.500 2.700c0 5.600-7.500 10.200-7.500 10.200z"/></svg>';
   $("lyrBtn").before(hb);
   hb.onclick = () => { if (!(cur() && cur().kind === "link")) return; ytmLiked = !ytmLiked; ytmHeart(); ytmSend("like").catch(() => {}); toast(ytmLiked ? "added to your liked songs." : "taken out of your liked songs."); if (hb.animate) hb.animate([{transform:"scale(1)"},{transform:"scale(1.35)"},{transform:"scale(1)"}], {duration:420, easing:"cubic-bezier(.22,1,.36,1)"}); };
   const shuf0 = $("shufBtn").onclick, rep0 = $("repBtn").onclick;
@@ -122,8 +123,9 @@ function setBg(id){ S.bg = id; save(); applyBg(); const b = BG_STYLES.find(x => 
 })();
 
 /* ---------- updates: lamp checks its own GitHub page, offers the new version, and says what changed ---------- */
-const LAMP_UPDATE = 14;
+const LAMP_UPDATE = 15;
 const LAMP_NEW = [
+  "Vinyl now shows the songs before and after as smaller records beside the one that is spinning. Click one to jump to it.",
   "Discord: lamp can show the song you are playing on your Discord profile. Switch it on in the lamp settings panel (the lamp button, top right), under Discord. It has an off switch, and nothing shows while the music is paused.",
   "Fixed the queue and library panels: long song names no longer push the list sideways and cut off the edges.",
   "Fixed: music going silent and the buttons doing nothing after closing a game. lamp now notices when the sound path breaks or YouTube Music stops answering, and restarts the same song by itself.",
@@ -233,6 +235,12 @@ html.native #islSet .k{font-family:var(--f-hand);font-size:14px;text-transform:n
 html.native #islSet .c{font-size:14.500px}
 html.native #islLogo{font:400 15px/1 var(--f-hand);letter-spacing:0}
 html.native #ytmStat{font-family:ui-monospace,Consolas,monospace}
+/* vinyl: every cover is a record, the one playing spins */
+.flow[data-cover=vinyl] .cv{border-radius:50%;background-color:#0c0c10;box-shadow:0 18px 44px -16px rgba(0,0,0,.8),0 0 0 5px rgba(0,0,0,.55),0 0 0 6px rgba(255,255,255,.08)}
+.flow[data-cover=vinyl] .cv::before{content:"";position:absolute;inset:0;border-radius:50%;background:repeating-radial-gradient(circle,transparent 0 3px,rgba(0,0,0,.14) 3px 4px)}
+.flow[data-cover=vinyl] .cv::after{content:"";position:absolute;left:50%;top:50%;width:17%;aspect-ratio:1;translate:-50% -50%;border-radius:50%;background:var(--ink);box-shadow:0 0 0 .5em rgba(12,12,16,.55),0 0 0 calc(.5em + 2px) rgba(255,255,255,.14),inset 0 0 0 2px rgba(255,255,255,.18)}
+.flow[data-cover=vinyl] .cv:not(.on){filter:saturate(.85) brightness(.8)}
+.flow[data-cover=vinyl] .cv:not(.on):hover{filter:none}
 /* long song names stay inside their panel: the list can shrink, names end in "..." and nothing slides sideways */
 .panel{overflow-x:hidden}
 .qlist{grid-template-columns:minmax(0,1fr)}
@@ -255,9 +263,3 @@ html.island #isl{display:block}
 @keyframes islIn{from{opacity:0;transform:scale(.9) translateY(-10px)}}
 #islBox::before{content:"";position:absolute;inset:-40%;background:radial-gradient(40% 50% at 18% 40%,var(--accent,#ff5fb8),transparent 70%),radial-gradient(40% 50% at 82% 60%,var(--accent2,#5ee7ff),transparent 70%);filter:blur(46px);opacity:calc(.2 + var(--b)*.16);animation:bgSpin 40s linear infinite;pointer-events:none}
 #islBox::after{content:"";position:absolute;inset:0;border-radius:inherit;padding:1.5px;background:conic-gradient(from var(--ia,0deg),var(--accent,#ff5fb8),var(--accent2,#5ee7ff),var(--accent3,#9b6bff),var(--accent,#ff5fb8));-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;opacity:calc(.45 + var(--b)*.5);pointer-events:none}
-#islBox>*{position:relative;z-index:1}
-#islL{display:grid;grid-template-columns:auto minmax(0,1fr);gap:16px;align-items:center;padding:16px 10px 16px 18px}
-#islArt{width:112px;height:112px;border-radius:16px;background:#111 center/cover;box-shadow:0 10px 26px -10px #000;transform:scale(calc(1 + var(--b)*.035));transition:background-image .5s}
-#islT{font-weight:700;font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-right:6px}
-#isl.nowords #islT,#isl.nowords #islA{padding-right:96px}
-#islA{font-size:13px;opacity:.6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}

@@ -1,9 +1,9 @@
 {
-  "update": 66,
+  "update": 67,
   "notes": [
+    "The music video keeps much closer step with the song, with a timing slider for videos cut differently.",
     "Fixed: when a song ended by itself, the words could stop and lamp could keep showing the old song.",
     "Scroll bars sit inside their panels: slim, rounded and clear of the corners.",
-    "Opening the library or queue is one smooth move, and the island folds down and opens out smoothly.",
-    "Tidied for sharing: long song names, the version line, a shorter what's-new card and a first-time welcome."
+    "Opening the library or queue is one smooth move, and the island folds down and opens out smoothly."
   ]
 }

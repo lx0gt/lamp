@@ -108,7 +108,7 @@ const X_STYLES = [
 const X_CSS = `
 .flow[data-cover=halo] .cv:not(.on){border-radius:50%;box-shadow:0 10px 26px -10px rgba(0,0,0,.8),0 0 0 2px rgba(255,255,255,.14)}
 .flow[data-cover=halo] .cv{-webkit-box-reflect:unset}
-.flow[data-cover=halo] .cv:not(.on):hover,.flow[data-cover=halo] .cv:not(.on):active{translate:0 0;scale:1.16}
+.flow[data-cover=halo] .cv:not(.on):hover,.flow[data-cover=halo] .cv:not(.on):active,.flow[data-cover=halo] .cv.hov:not(.on){translate:0 0;scale:1.16}
 .flow[data-cover=ferris] .cv,.flow[data-cover=tunnel] .cv,.flow[data-cover=cascade] .cv{-webkit-box-reflect:unset}
 .flow[data-cover=tunnel] .cv:not(.on){box-shadow:0 0 0 1px rgba(255,255,255,.14),0 0 40px -6px var(--accent)}
 .st-chrome .ln{font-family:"Audiowide",var(--f-display);font-size:calc(var(--lsz)*.86px);letter-spacing:.03em;color:rgba(255,255,255,.18)}
@@ -240,3 +240,12 @@ function setBg(id){ S.bg = id; save(); applyBg(); const b = BG_STYLES.find(x => 
     const t = cur(); if (t && t.cover !== lastCv){ lastCv = t.cover; document.documentElement.style.setProperty("--cv", `url("${t.cover}")`); }
     const m = el.dataset.bg;
     if (m === "spot" || m === "grid" || m === "waves" || m === "rings" || m === "halo"){ const b = Math.round(pulse*40)/40; if (b !== lastB){ lastB = b; el.style.setProperty("--b", b); } }
+  })();
+})();
+
+/* ---------- updates: lamp checks its own GitHub page, offers the new version, and says what changed ---------- */
+const LAMP_UPDATE = 48;
+const LAMP_NEW = [
+  "Covers hold steady under the mouse in every cover style, and the paused cover breathes slowly in the middle.",
+  "Quiet mode has its own switches now. Press the lamp, find \u201cwhen the mouse is still\u201d, and turn either one off or choose how long lamp waits: 3, 5, 10 or 30 seconds.",
+  "Fixed: in the halo cover style, the small covers shook when the mouse was near them.",

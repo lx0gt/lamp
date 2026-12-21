@@ -297,6 +297,25 @@
     }
     for (const k in node) collect(node[k], out, depth + 1);
   }
+  // the mood buttons from YouTube Music's home page: Podcasts, Energize, Workout, Relax and the rest
+  function chips(node, out, depth) {
+    if (!node || typeof node !== "object" || out.length >= 24 || depth > 40) return;
+    if (Array.isArray(node)) { for (const n of node) chips(n, out, depth + 1); return; }
+    const c = node.chipCloudChipRenderer;
+    if (c) {
+      try {
+        const b = c.navigationEndpoint && c.navigationEndpoint.browseEndpoint, title = runs(c.text);
+        if (b && b.browseId && title && !out.some((x) => x.title === title)) out.push({ title: title.slice(0, 40), browse: b.browseId, params: typeof b.params === "string" ? b.params : "" });
+      } catch (e) {}
+      return;
+    }
+    if (node.musicResponsiveListItemRenderer || node.musicTwoRowItemRenderer) return;
+    for (const k in node) chips(node[k], out, depth + 1);
+  }
+  async function moods(req) {
+    try { const out = []; chips(await api("browse", { browseId: "FEmusic_home" }), out, 0); emit("ytm-chips", { req, chips: out }); }
+    catch (e) { emit("ytm-chips", { req, chips: [], error: String((e && e.message) || e).slice(0, 120) }); }
+  }
   function moreToken(node, depth) {
     if (!node || typeof node !== "object" || depth > 40) return "";
     if (node.nextContinuationData && node.nextContinuationData.continuation) return node.nextContinuationData.continuation;
@@ -364,6 +383,8 @@
     else if (c.cmd === "playId") { const p = txt.split("|"); playId(p[0], p[1] || ""); }
     else if (c.cmd === "search" && txt) listFor(c.value, "search", { query: txt.slice(0, 120) }, "");
     else if (c.cmd === "browse" && /^[\w-]{2,80}$/.test(txt)) listFor(c.value, "browse", { browseId: txt }, /^VL/.test(txt) ? txt.slice(2) : "");
+    else if (c.cmd === "browseP") { const p = txt.split("|"); if (/^[\w-]{2,80}$/.test(p[0]) && /^[\w%.~=-]{1,600}$/.test(p[1] || "")) listFor(c.value, "browse", { browseId: p[0], params: p[1] }, ""); }
+    else if (c.cmd === "moods") moods(c.value);
     else if (c.cmd === "signin") { if (signedIn() === false) { const a = document.querySelector('a[href*="ServiceLogin"], a.sign-in-link'); if (a) a.click(); else location.assign("https://accounts.google.com/ServiceLogin?service=youtube&continue=" + encodeURIComponent("https://music.youtube.com/")); } }
   }
   const onCmd0 = onCmd;

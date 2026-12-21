@@ -1,4 +1,3 @@
-#islLogo{display:flex;align-items:center;gap:5px;margin-right:6px;font:600 11px/1 var(--f-ui,system-ui);letter-spacing:.04em;opacity:.7;color:var(--accent,#ff5fb8);filter:drop-shadow(0 0 calc(3px + var(--b)*7px) var(--accent,#ff5fb8));pointer-events:none}
 #islLogo svg{width:17px;height:17px}
 #islHome{color:var(--accent,#ff5fb8)!important;opacity:1!important}
 #islSet{position:absolute!important;inset:0;z-index:5!important;background:var(--bgs,#0a0a0f);border-radius:inherit;padding:14px 18px;display:grid;gap:9px;align-content:center;cursor:default;animation:islIn .35s cubic-bezier(.2,1.2,.3,1) both}
@@ -255,3 +254,4 @@ if (NATIVE){
 if (NATIVE){
   const st = document.createElement("style");
   st.textContent = "#winctl{position:fixed;top:11px;right:13px;z-index:70;display:flex;gap:6px}"
+    + "#winctl button{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;color:var(--muted);border:1px solid var(--line);background:rgba(255,255,255,.06);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);transition:background .25s,color .25s,transform .35s cubic-bezier(.2,1.5,.4,1),border-color .25s}"

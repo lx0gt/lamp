@@ -1,3 +1,25 @@
+.stCard.tall{grid-row:span 2}
+.stTop{margin-top:16px;display:grid;gap:2px}
+.stTop .r{display:grid;grid-template-columns:24px 44px minmax(0,1fr) auto;gap:11px;align-items:center;padding:6px 8px;border-radius:12px;transition:background .25s,transform .4s cubic-bezier(.2,1.5,.4,1);text-align:left;width:100%}
+.stTop .r:hover{background:rgba(255,255,255,.07);transform:translateX(4px)}
+.stTop .r i{font-style:normal;color:var(--muted);text-align:right}
+.stTop .r .th{width:44px;height:44px;border-radius:8px;background:#17171f center/cover}
+.stTop .r b{display:block;font-weight:400;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stTop .r span{display:block;color:var(--muted);font-size:13.500px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stTop .r em{font-style:normal;color:var(--muted);font-size:14px}
+.stWeeks{display:grid;gap:10px;margin-top:16px}
+.stWeek{display:grid;grid-template-columns:64px minmax(0,1fr) auto;gap:14px;align-items:center;padding:11px 14px;border-radius:18px;border:1px solid rgba(255,255,255,.08);background:rgba(255,255,255,.035);text-align:left;width:100%;transition:transform .45s cubic-bezier(.2,1.5,.4,1),background .25s,border-color .3s}
+.stWeek:not(.none):hover{transform:translateX(5px);background:rgba(255,255,255,.08);border-color:color-mix(in srgb,var(--accent) 55%,transparent)}
+.stWeek.none{opacity:.45;cursor:default}
+.stWeek[aria-pressed=true]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent)}
+.stWeek .th{width:64px;height:64px;border-radius:11px;background:#17171f center/cover;display:grid;place-items:center;color:rgba(255,255,255,.3)}
+.stWeek .th svg{width:40%;height:40%}
+.stWeek b{display:block;font-family:var(--f-hand);font-weight:400;font-size:21px}
+.stWeek span{display:block;color:var(--muted);font-size:14.500px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stWeek em{font-style:normal;font-size:17px;color:var(--accent)}
+`;
+const NOTE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4v11.500"/><circle cx="10.500" cy="16" r="3.500"/></svg>';
+function statsWeekKey(d){ const x = new Date(d); x.setHours(0, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x.getFullYear() + "-" + String(x.getMonth() + 1).padStart(2, "0") + "-" + String(x.getDate()).padStart(2, "0"); }
 function statsRange(key){
   const a = new Date(key + "T00:00:00"), b = new Date(a); b.setDate(a.getDate() + 6);
   const m = d => d.toLocaleDateString(undefined, { month: "short" });

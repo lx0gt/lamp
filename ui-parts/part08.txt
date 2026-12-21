@@ -1,44 +1,3 @@
-    "html.native .top{flex-wrap:wrap;row-gap:8px}",
-    "@media (max-width:1680px){html.native .brand small,html.native #status span{display:none}html.native #status{padding:0 9px}}",
-    "@media (max-width:1460px){html.native #addBtn .t,html.native #folderBtn .t,html.native #styleBtn .t,html.native #setBtn .t{display:none}}",
-    "@media (max-width:1180px){html.native .top .tbtn .t{display:none!important}html.native .seg button .t{display:none!important}html.native .tbtn{padding:0 11px}}",
-    // wide window: an open panel on the left pushes the covers and words to the right of it
-    "@media (min-aspect-ratio:11/10){html.lp-open .stage{padding-left:min(424px,40vw)}}",
-    "@media (min-aspect-ratio:11/10) and (max-width:1320px){html.lp-open .app[data-view=beside] .stage{grid-template-columns:minmax(0,1fr)}html.lp-open .app[data-view=beside] .lyrics{display:none}}",
-    // tall window: covers on top, words underneath; an open panel takes the top part and the music moves below it
-    "@media (max-aspect-ratio:11/10){html.native .app[data-view=beside] .stage{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1.15fr) minmax(0,1fr);gap:8px}"
-      + "html.native .app[data-view=beside] .flowWrap{-webkit-mask-image:none;mask-image:none}"
-      + "html.native .app[data-view=beside] .lyrics{text-align:center}"
-      + "html.lp-open .panel.left{max-height:42vh}html.lp-open .stage{padding-top:calc(42vh + 6px)}"
-      + "html.lp-open .app[data-view=beside] .stage{grid-template-rows:minmax(0,1fr)}html.lp-open .app[data-view=beside] .lyrics{display:none}}",
-    // short window: the covers shrink with it
-    "@media (max-height:720px){html.native .flow{--cw:min(30vh,240px)}}"
-  ].join("");
-  document.head.appendChild(st);
-  let fitT = 0;
-  const refit = () => { clearTimeout(fitT); fitT = setTimeout(() => { if (islOn) return; layoutFlow(); lyKey = null; updateTime(true); }, 600); };
-  const sync = () => { const open = ["ytmPanel", "queuePanel"].some(id => $(id) && !$(id).hidden); if (document.documentElement.classList.contains("lp-open") !== open){ document.documentElement.classList.toggle("lp-open", open); refit(); } };
-  ["ytmPanel", "queuePanel"].forEach(id => { const el = $(id); if (el) new MutationObserver(sync).observe(el, { attributes: true, attributeFilter: ["hidden"] }); });
-  addEventListener("resize", refit);
-  sync();
-}
-
-/* ---------- home: YouTube Music's front page inside lamp. Mood buttons along the top (Podcasts, Energize, Workout,
-   Relax...) and, under them, rows of covers to play, each row with its own heading. ---------- */
-const HOME_CSS = `
-#homeView{position:fixed;z-index:56;left:max(16px,env(safe-area-inset-left,0px));right:max(16px,env(safe-area-inset-right,0px));top:62px;bottom:118px;border-radius:26px;border:1px solid rgba(255,255,255,.13);background:rgba(20,20,28,.84);backdrop-filter:blur(50px) saturate(1.7);-webkit-backdrop-filter:blur(50px) saturate(1.7);box-shadow:0 40px 100px -30px rgba(0,0,0,.9);display:flex;flex-direction:column;overflow:hidden;animation:homeIn .5s cubic-bezier(.2,1.1,.3,1) both}
-#homeView[hidden]{display:none}
-@keyframes homeIn{from{opacity:0;transform:translateY(18px) scale(.985)}}
-html.island #homeView{display:none!important}
-#homeHead{display:flex;align-items:center;gap:14px;padding:18px 22px 6px}
-#homeHead h2{margin:0;font-family:var(--f-hand);font-weight:400;font-size:28px;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#homeBack{width:34px;height:34px;flex:none;border-radius:50%;display:grid;place-items:center;border:1px solid var(--line);color:var(--muted);transition:background .25s,color .25s,transform .35s cubic-bezier(.2,1.5,.4,1)}
-#homeBack[hidden]{display:none} #homeBack:hover{background:rgba(255,255,255,.12);color:var(--fg);transform:translateX(-3px)}
-#homeChips[hidden]{display:none}
-html.native .lk{cursor:pointer;transition:color .25s,text-shadow .3s} html.native .app.playing .lk:hover,html.native .lk:hover{color:var(--accent);text-shadow:0 0 18px color-mix(in srgb,var(--accent) 60%,transparent)}
-#pageHero{position:relative;margin:0 0 6px;padding:150px 26px 22px;overflow:hidden;animation:homeIn .6s cubic-bezier(.2,1.1,.3,1) both}
-#pageHero::before{content:'';position:absolute;inset:0;background:var(--hero,linear-gradient(120deg,var(--accent),var(--accent3))) center 22%/cover;filter:saturate(1.15);-webkit-mask-image:linear-gradient(#000 30%,transparent);mask-image:linear-gradient(#000 30%,transparent);opacity:.9}
-#pageHero::after{content:'';position:absolute;inset:0;background:linear-gradient(90deg,rgba(14,14,20,.82),rgba(14,14,20,.25) 60%,transparent),radial-gradient(60% 80% at 12% 100%,color-mix(in srgb,var(--accent) 34%,transparent),transparent 70%)}
 #pageHero>*{position:relative;z-index:1}
 #pageHero h1{margin:0;font-family:var(--f-hand);font-weight:400;font-size:clamp(40px,5.200vw,72px);line-height:1;text-shadow:0 4px 30px rgba(0,0,0,.6)}
 #pageHero small{display:block;margin-top:8px;color:var(--muted);font-size:16px}
@@ -84,12 +43,70 @@ html.native .lk{cursor:pointer;transition:color .25s,text-shadow .3s} html.nativ
 .hcard span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin-top:3px;color:var(--muted);font-size:13.500px;line-height:1.25}
 @media (max-width:1100px){.hcard,.hcard .im{width:132px}.hcard .im{height:132px}}
 `;
+const HOME2_CSS = `
+#lampDesk{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:22px 40px;margin:0 22px 8px;padding:26px 30px;border-radius:24px;overflow:hidden;border:1px solid rgba(255,255,255,.1);background:linear-gradient(135deg,rgba(255,255,255,.06),rgba(255,255,255,.015));animation:homeIn .6s cubic-bezier(.2,1.1,.3,1) both}
+#lampDesk::before{content:'';position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse 44% 130% at 76% -18%,color-mix(in srgb,var(--accent) 52%,transparent),transparent 70%),radial-gradient(ellipse 30% 60% at 8% 120%,color-mix(in srgb,var(--accent3,var(--accent)) 30%,transparent),transparent 70%);animation:deskGlow 7s ease-in-out infinite alternate}
+@keyframes deskGlow{from{opacity:.75}to{opacity:1}}
+#lampDesk>*{position:relative}
+#lampDesk .hi{flex:1 1 260px;min-width:0}
+#lampDesk h1{margin:0;font-family:var(--f-hand);font-weight:400;font-size:clamp(38px,4.6vw,64px);line-height:1;text-shadow:0 0 34px color-mix(in srgb,var(--accent) 55%,transparent)}
+#lampDesk small{display:block;margin-top:10px;color:var(--muted);font-family:var(--f-hand);font-size:20px}
+#lampDesk .spot{flex:0 1 430px;min-width:0;display:flex;align-items:center;gap:22px;text-align:left}
+#lampDesk .spot .im{flex:none;width:132px;height:132px;border-radius:12px;background:#15151c center/cover;rotate:-5deg;box-shadow:0 22px 40px -14px rgba(0,0,0,.9),0 0 46px -6px var(--accent);transition:rotate .5s cubic-bezier(.2,1.5,.35,1),scale .5s cubic-bezier(.2,1.5,.35,1)}
+#lampDesk .spot:hover .im{rotate:0deg;scale:1.06}
+#lampDesk .spot .t{min-width:0;display:grid;gap:3px}
+#lampDesk .spot i{font-style:normal;font-family:var(--f-hand);font-size:16px;color:var(--accent)}
+#lampDesk .spot b{font-weight:400;font-size:21px;line-height:1.15;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+#lampDesk .spot span{color:var(--muted);font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#lampDesk .spot em{justify-self:start;margin-top:9px;font-style:normal;font-family:var(--f-hand);font-size:18px;padding:5px 18px;border-radius:999px;background:var(--fg);color:#0b0b10;transition:transform .35s cubic-bezier(.2,1.5,.4,1),box-shadow .3s}
+#lampDesk .spot:hover em{transform:translateX(4px);box-shadow:0 0 22px -2px var(--accent)}
+#homeChips{gap:11px;padding:10px 22px 14px}
+#homeChips button{border-radius:999px;font-family:var(--f-hand);font-size:19px;height:38px;background:transparent;border:1px dashed rgba(255,255,255,.28)}
+#homeChips button:nth-child(odd){rotate:-1.6deg} #homeChips button:nth-child(even){rotate:1.3deg}
+#homeChips button:hover{rotate:0deg;border-style:solid;background:rgba(255,255,255,.08)}
+#homeChips button[aria-pressed=true]{rotate:0deg;border:1px solid var(--accent);background:color-mix(in srgb,var(--accent) 26%,transparent);color:var(--fg);box-shadow:0 0 22px -4px var(--accent)}
+.hsec .hh b::before{content:'';display:inline-block;width:9px;height:9px;margin-right:11px;border-radius:50%;vertical-align:middle;background:var(--accent);box-shadow:0 0 14px 3px var(--accent)}
+.hsec .hh b{font-size:27px}
+.hsec:nth-of-type(even) .hh b::before{background:var(--accent3,var(--accent));box-shadow:0 0 14px 3px var(--accent3,var(--accent))}
+.hrow.scatter{gap:10px;padding-top:16px;padding-bottom:20px}
+.hrow.scatter .hcard{width:176px;padding:8px 8px 10px;border-radius:5px;background:#f1ece2;color:#17171d;box-shadow:0 16px 28px -14px rgba(0,0,0,.9);transition:transform .45s cubic-bezier(.2,1.5,.35,1),rotate .45s cubic-bezier(.2,1.5,.35,1),box-shadow .4s}
+.hrow.scatter .hcard:nth-child(4n+1){rotate:-3.2deg}.hrow.scatter .hcard:nth-child(4n+2){rotate:2.1deg;margin-top:10px}.hrow.scatter .hcard:nth-child(4n+3){rotate:-1.2deg}.hrow.scatter .hcard:nth-child(4n){rotate:3.4deg;margin-top:6px}
+.hrow.scatter .hcard:hover{rotate:0deg;transform:translateY(-10px) scale(1.04);box-shadow:0 30px 44px -16px rgba(0,0,0,.95),0 0 34px -8px var(--accent);z-index:2;position:relative}
+.hrow.scatter .hcard .im{width:160px;height:160px;border-radius:2px;box-shadow:none}
+.hrow.scatter .hcard:hover .im{box-shadow:none}
+.hrow.scatter .hcard b{font-family:var(--f-hand);font-size:18px;margin-top:8px;-webkit-line-clamp:1}
+.hrow.scatter .hcard span{color:#5c5a63;-webkit-line-clamp:1}
+.hrow.crate{gap:0;scroll-snap-type:none;padding-top:10px}
+.hrow.crate .hcard{position:relative;margin-right:-84px;transform:perspective(800px) rotateY(40deg);transform-origin:left center;transition:transform .55s cubic-bezier(.2,1.2,.3,1),margin .55s cubic-bezier(.2,1.2,.3,1)}
+.hrow.crate .hcard:last-child{margin-right:0}
+.hrow.crate .hcard:hover,.hrow.crate .hcard:focus-visible{transform:perspective(800px) rotateY(0deg) translateY(-8px);margin-right:18px;z-index:2}
+.hrow.crate .hcard .im{box-shadow:-10px 14px 26px -12px rgba(0,0,0,.95),inset 3px 0 0 rgba(255,255,255,.22)}
+.hrow.crate .hcard b,.hrow.crate .hcard span{opacity:0;transition:opacity .35s}
+.hrow.crate .hcard:hover b,.hrow.crate .hcard:hover span,.hrow.crate .hcard:focus-visible b,.hrow.crate .hcard:focus-visible span{opacity:1}
+.hrow.spot{display:grid;grid-auto-flow:column;grid-template-rows:repeat(3,66px);grid-auto-columns:270px;gap:11px 16px;justify-content:start}
+.hrow.spot .hcard{width:auto;display:grid;grid-template-columns:66px minmax(0,1fr);grid-template-rows:1fr 1fr;column-gap:13px;padding-right:8px;border-radius:13px;transition:background .25s,transform .4s cubic-bezier(.2,1.5,.4,1)}
+.hrow.spot .hcard:hover{transform:translateX(5px);background:rgba(255,255,255,.07)}
+.hrow.spot .hcard .im{width:66px;height:66px;border-radius:10px;grid-row:1/3}
+.hrow.spot .hcard .im::after{width:28px;height:28px;right:19px;bottom:19px;background-size:16px}
+.hrow.spot .hcard b{margin:0;align-self:end;-webkit-line-clamp:1}.hrow.spot .hcard span{margin:0;align-self:start;-webkit-line-clamp:1}
+.hrow.spot .hcard:first-child{grid-row:1/4;width:100%;display:block;position:relative;padding:0;border-radius:18px;overflow:hidden;box-shadow:0 20px 40px -18px rgba(0,0,0,.95),0 0 40px -12px var(--accent)}
+.hrow.spot .hcard:first-child:hover{transform:translateY(-6px) scale(1.02);background:none}
+.hrow.spot .hcard:first-child .im{width:100%;height:220px;border-radius:0}
+.hrow.spot .hcard:first-child .im::after{width:44px;height:44px;right:12px;bottom:auto;top:12px;background-size:24px}
+.hrow.spot .hcard:first-child b,.hrow.spot .hcard:first-child span{position:absolute;left:0;right:0;padding:0 14px;text-shadow:0 2px 10px #000}
+.hrow.spot .hcard:first-child b{bottom:30px;font-family:var(--f-hand);font-size:22px}
+.hrow.spot .hcard:first-child span{bottom:11px;color:rgba(255,255,255,.8)}
+.hrow.spot .hcard:first-child::after{content:'';position:absolute;inset:45% 0 0;background:linear-gradient(transparent,rgba(8,8,12,.92));pointer-events:none}
+.hrow.spot .hcard:first-child b,.hrow.spot .hcard:first-child span{z-index:1}
+@media (max-width:1100px){.hrow.scatter .hcard{width:148px}.hrow.scatter .hcard .im{width:132px;height:132px}.hrow.crate .hcard{margin-right:-66px}}
+@media (prefers-reduced-motion:reduce){#lampDesk::before{animation:none}}
+`;
 var homeReq = 0, homeMood = "", homeChipsDone = false;
-function setHome(on){
+function setHome(on, page){
   const v = $("homeView"); if (!v || v._leaving || v.hidden === !on) return;
   if (!on){ lampLeave(v, () => { v.hidden = true; }); } else v.hidden = false;
   const b = $("homeBtn"); if (b){ b.classList.toggle("lit", on); b.setAttribute("aria-expanded", on); }
-  if (on){ PANELS.forEach(([p, bt]) => { $(p).hidden = true; $(bt).setAttribute("aria-expanded", false); }); if (!$("homeBody").children.length || $("homeBody").querySelector(".msg")) homeLoad(homeMood, homeMoodName); }
+  if (on){ PANELS.forEach(([p, bt]) => { $(p).hidden = true; $(bt).setAttribute("aria-expanded", false); }); if (!page && (v.dataset.mode !== "home" || !$("homeBody").children.length || $("homeBody").querySelector(".msg"))) homeLoad(homeMood, homeMoodName); }
 }
 var homeMoodName = "", pageReq = 0, ytmArtistId = "", ytmVid = "";
 function pageMode(m, title){
@@ -99,7 +116,7 @@ function pageMode(m, title){
 function pageWait(m, title, msg){
   pageMode(m, title); homeReq = 0; pageReq = (Date.now() % 1e9) + 1;
   const body = $("homeBody"); body.textContent = ""; const d = document.createElement("div"); d.className = "msg"; d.textContent = msg; body.appendChild(d);
-  setHome(true);
+  setHome(true, true);
   const r = pageReq; setTimeout(() => { if (r === pageReq && body.querySelector(".msg")) d.textContent = "YouTube Music didn't answer. try again in a moment."; }, 12000);
   return pageReq;
 }
@@ -154,20 +171,43 @@ function homeShow(d){
   cb.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", (b.dataset.p || "") === homeMood && !!homeMood));
   pageMode("home");
   const body = $("homeBody"); body.textContent = "";
+  if (!homeMood && !d.error) homeDesk(d);
   homeSecs(d, "");
+}
+// the top of lamp's home: a greeting in lamp's hand, and one pick sitting under the light
+function homeDesk(d){
+  const body = $("homeBody"), hr = new Date().getHours();
+  const hi = hr < 5 ? "still up?" : hr < 12 ? "good morning" : hr < 18 ? "good afternoon" : "good evening";
+  let pick = null; (Array.isArray(d.shelves) ? d.shelves : []).some(s => (s && Array.isArray(s.items) ? s.items : []).some(x => { if (x && typeof x.title === "string" && x.title && typeof x.id === "string" && /^[\w-]{6,20}$/.test(x.id) && ytmUrl(x.thumb)){ pick = x; return true; } return false; }));
+  const desk = document.createElement("div"); desk.id = "lampDesk";
+  const tx = document.createElement("div"); tx.className = "hi";
+  const h1 = document.createElement("h1"); h1.textContent = hi; const sm = document.createElement("small"); sm.textContent = "here is what's under the lamp right now."; tx.append(h1, sm); desk.appendChild(tx);
+  if (pick){
+    const sp = document.createElement("button"); sp.className = "spot"; sp.title = "Play " + pick.title.slice(0, 80);
+    const im = document.createElement("div"); im.className = "im"; im.style.backgroundImage = 'url("' + ytmUrl(pick.thumb) + '")';
+    const t = document.createElement("div"); t.className = "t"; const k = document.createElement("i"); k.textContent = "under the light";
+    const b = document.createElement("b"); b.textContent = pick.title.slice(0, 90); const a = document.createElement("span"); a.textContent = String(pick.sub || "").slice(0, 90);
+    const go = document.createElement("em"); go.textContent = "play it";
+    t.append(k, b, a, go); sp.append(im, t);
+    const pl = typeof pick.list === "string" && /^[\w-]{2,80}$/.test(pick.list) ? pick.list : "";
+    sp.onclick = () => { toast("starting " + b.textContent.slice(0, 60) + "\u2026"); ytmCtx = null; ytmCtxDraw(); ytmSend("playId", null, pick.id + "|" + pl).catch(() => {}); setHome(false); };
+    desk.appendChild(sp);
+  }
+  body.appendChild(desk);
 }
 function homeSecs(d, list0){
   const body = $("homeBody");
   const secs = Array.isArray(d.shelves) ? d.shelves.filter(s => s && Array.isArray(s.items) && s.items.length).slice(0, 14) : [];
   if (d.error || !secs.length){ const m = document.createElement("div"); m.className = "msg"; m.textContent = d.error ? "couldn't open this: " + String(d.error).slice(0, 140) : "nothing here right now."; body.appendChild(m); return; }
   const chev = p => '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round"><path d="' + p + '"/></svg>';
+  let lay = 0;
   secs.forEach((s, si) => {
     const sec = document.createElement("section"); sec.className = "hsec"; sec.style.animationDelay = Math.min(si, 6)*70 + "ms";
     const hh = document.createElement("div"); hh.className = "hh"; const tt = document.createElement("div");
     if (s.sub){ const sm = document.createElement("small"); sm.textContent = String(s.sub).slice(0, 80); tt.appendChild(sm); }
     const hb = document.createElement("b"); hb.textContent = String(s.title || "for you").slice(0, 80); tt.appendChild(hb);
     const sp = document.createElement("div"); sp.className = "sp";
-    const row = document.createElement("div"); row.className = s.kind === "list" ? "hlist" : "hrow"; if (s.kind === "list"){ }
+    const row = document.createElement("div"); row.className = s.kind === "list" ? "hlist" : "hrow";
     const lf = document.createElement("button"); lf.innerHTML = chev("M15 6l-6 6 6 6"); lf.title = "Back along the row"; lf.onclick = () => { row.scrollLeft -= row.clientWidth*.8; };
     const rt = document.createElement("button"); rt.innerHTML = chev("M9 6l6 6-6 6"); rt.title = "Further along the row"; rt.onclick = () => { row.scrollLeft += row.clientWidth*.8; };
     if (s.kind === "list") hh.append(tt, sp); else hh.append(tt, sp, lf, rt);
@@ -187,12 +227,14 @@ function homeSecs(d, list0){
       row.appendChild(c);
     });
     if (!row.children.length) return;
+    // lamp lays each row out its own way: one big pick with the rest beside it, photos tossed on a desk, records in a crate
+    if (s.kind !== "list"){ let L = ["spot", "scatter", "crate"][lay++ % 3]; const n = row.children.length; if (L === "spot" && n < 4) L = "scatter"; if (L === "crate" && n < 6) L = "scatter"; row.classList.add(L); }
     sec.append(hh, row); body.appendChild(sec);
   });
   if (!body.querySelector("#pageHero")) body.scrollTop = 0;
 }
 if (NATIVE){
-  const st = document.createElement("style"); st.textContent = HOME_CSS; document.head.appendChild(st);
+  const st = document.createElement("style"); st.textContent = HOME_CSS + HOME2_CSS; document.head.appendChild(st);
   const v = document.createElement("section"); v.id = "homeView"; v.hidden = true; v.setAttribute("aria-label", "Home");
   v.innerHTML = '<div id="homeHead"><button id="homeBack" hidden title="Back to home"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg></button><h2 id="homeTitle">home</h2><div class="sp"></div><button id="homeClose" title="Close home (Esc)"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div><div id="homeChips"></div><div id="homeBody"></div>';
   document.body.appendChild(v);
@@ -205,7 +247,7 @@ if (NATIVE){
     const el = $(id); if (!el) return; el.classList.add("lk"); el.title = tip;
     el.addEventListener("click", e => { if (!(cur() && cur().kind === "link")) return; e.stopPropagation(); if (id === "islA"){ setIsland(false); setTimeout(fn, 700); } else fn(); });
   });
-  const hb = document.createElement("button"); hb.className = "tbtn"; hb.id = "homeBtn"; hb.title = "Home: moods and things to play, like YouTube Music's front page (H)"; hb.setAttribute("aria-expanded", "false");
+  const hb = document.createElement("button"); hb.className = "tbtn"; hb.id = "homeBtn"; hb.title = "Home: moods and things to play, laid out lamp's way (H)"; hb.setAttribute("aria-expanded", "false");
   hb.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6h-6v6H5a1 1 0 0 1-1-1z"/></svg><span class="t">home</span>';
   ($("ytmBtn") || $("queueBtn")).before(hb);
   hb.onclick = () => { if (ytmSigned === false){ $("ytmBtn").click(); return; } setHome($("homeView").hidden); };
@@ -239,25 +281,3 @@ const STATS_CSS = `
 .stCard .art{margin-top:14px;width:100%;aspect-ratio:1;max-height:230px;border-radius:14px;background:#17171f center/cover;display:grid;place-items:center;color:rgba(255,255,255,.3)}
 .stCard .art.round{border-radius:50%;max-width:230px;margin-inline:auto}
 .stCard .art svg{width:34%;height:34%}
-.stCard.tall{grid-row:span 2}
-.stTop{margin-top:16px;display:grid;gap:2px}
-.stTop .r{display:grid;grid-template-columns:24px 44px minmax(0,1fr) auto;gap:11px;align-items:center;padding:6px 8px;border-radius:12px;transition:background .25s,transform .4s cubic-bezier(.2,1.5,.4,1);text-align:left;width:100%}
-.stTop .r:hover{background:rgba(255,255,255,.07);transform:translateX(4px)}
-.stTop .r i{font-style:normal;color:var(--muted);text-align:right}
-.stTop .r .th{width:44px;height:44px;border-radius:8px;background:#17171f center/cover}
-.stTop .r b{display:block;font-weight:400;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.stTop .r span{display:block;color:var(--muted);font-size:13.500px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.stTop .r em{font-style:normal;color:var(--muted);font-size:14px}
-.stWeeks{display:grid;gap:10px;margin-top:16px}
-.stWeek{display:grid;grid-template-columns:64px minmax(0,1fr) auto;gap:14px;align-items:center;padding:11px 14px;border-radius:18px;border:1px solid rgba(255,255,255,.08);background:rgba(255,255,255,.035);text-align:left;width:100%;transition:transform .45s cubic-bezier(.2,1.5,.4,1),background .25s,border-color .3s}
-.stWeek:not(.none):hover{transform:translateX(5px);background:rgba(255,255,255,.08);border-color:color-mix(in srgb,var(--accent) 55%,transparent)}
-.stWeek.none{opacity:.45;cursor:default}
-.stWeek[aria-pressed=true]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent)}
-.stWeek .th{width:64px;height:64px;border-radius:11px;background:#17171f center/cover;display:grid;place-items:center;color:rgba(255,255,255,.3)}
-.stWeek .th svg{width:40%;height:40%}
-.stWeek b{display:block;font-family:var(--f-hand);font-weight:400;font-size:21px}
-.stWeek span{display:block;color:var(--muted);font-size:14.500px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.stWeek em{font-style:normal;font-size:17px;color:var(--accent)}
-`;
-const NOTE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4v11.500"/><circle cx="10.500" cy="16" r="3.500"/></svg>';
-function statsWeekKey(d){ const x = new Date(d); x.setHours(0, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x.getFullYear() + "-" + String(x.getMonth() + 1).padStart(2, "0") + "-" + String(x.getDate()).padStart(2, "0"); }

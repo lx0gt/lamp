@@ -1,5 +1,3 @@
-html.mv-on[data-mv=backdrop] #wall,html.mv-on[data-mv=backdrop] #bgx{opacity:0!important}
-html[data-mv=stage] #mvLayer,html[data-mv=cinema] #mvLayer,html[data-mv=corner] #mvLayer{z-index:3;border-radius:22px;box-shadow:0 30px 80px -26px rgba(0,0,0,.9),0 0 0 1px rgba(255,255,255,.12),0 0 60px -18px var(--accent)}
 html.mv-on[data-mv=stage] #mvLayer,html.mv-on[data-mv=cinema] #mvLayer,html.mv-on[data-mv=corner] #mvLayer{pointer-events:auto}
 html[data-mv=corner] #mvLayer{z-index:58;border-radius:16px}
 html.mv-on[data-mv=stage] .flow,html.mv-on[data-mv=cinema] .flow,html.mv-on[data-mv=stage] #ctxBadge,html.mv-on[data-mv=cinema] #ctxBadge{opacity:0;pointer-events:none;transition:opacity .5s}

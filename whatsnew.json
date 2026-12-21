@@ -1,7 +1,7 @@
 {
-  "update": 45,
+  "update": 46,
   "notes": [
-    "Fixed: a new song could keep showing the last song's video.",
+    "Fixed: halo covers shaking under the mouse, and a new song keeping the last song's video.",
     "Squarer music videos fill their place, with no black bars and no subtitles.",
     "Paused and left alone: the room dims and the cover drifts to the middle.",
     "lamp fits every window shape, and the lamp logo opens settings."

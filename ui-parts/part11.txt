@@ -26,6 +26,7 @@ function mvSync(){
   if (mvReady){
     root.classList.add("mv-on");
     if (playing) mvPost("playVideo"); else mvPost("pauseVideo");
+    root.classList.toggle("mv-paused", !playing);
     if (mvTime >= 0){ const now = mvTime + (playing ? (Date.now() - mvTimeAt)/1000 : 0), pos = position(); if (Math.abs(now - pos) > 1.2){ mvPost("seekTo", [pos, true]); mvTime = pos; mvTimeAt = Date.now(); } }
   }
 }

@@ -1,3 +1,49 @@
+setInterval(() => {
+  const b = $("linkBtn"), on = !!(S.link && linkProc);
+  b.hidden = !(desk && desk.childProcess);
+  b.classList.toggle("lit", on);
+  const label = on ? (linkData ? "linked: " + linkApp() : "linked, waiting for music") : "link Spotify / YouTube Music";
+  if ($("linkLbl").textContent !== label) $("linkLbl").textContent = label;
+}, 1000);
+
+/* ---------- native lamp: YouTube Music runs inside the app ----------
+   In the native build a hidden YouTube Music window plays the music. Its bridge script tells lamp the song, cover, position,
+   upcoming queue and live sound levels, and lamp's buttons are passed back to it.
+   linkApp, linkCmd, upNext, renderLink and autoLink here replace the ones above. */
+const NATIVE = window.__TAURI__ || null;
+var ytmNext = [], ytmFreq = new Uint8Array(512), ytmLevelsAt = 0, realAn = null, ytmSeen = false, ytmQKey = "";
+const fakeAn = { getByteFrequencyData(arr){
+  if (cur() && cur().kind === "link"){
+    const quiet = Date.now() - ytmLevelsAt;
+    if (quiet > 1500 && linkLive){
+      // no sound levels are arriving: keep the lights alive with a steady pulse instead of leaving them still
+      const ph = (Date.now() % 500)/500, k = Math.pow(Math.max(0, 1 - ph*2.2), 2), m = 70 + 40*Math.sin(Date.now()/1700);
+      for (let i = 0; i < ytmFreq.length; i++) ytmFreq[i] = i < 8 ? 120 + 135*k : i < 160 ? m*(1 - i/260) + 60*k*(1 - i/160) : 0;
+    } else if (quiet > 400) ytmFreq.fill(0);
+    arr.set(ytmFreq.subarray(0, arr.length));
+  }
+  else if (realAn) realAn.getByteFrequencyData(arr); else arr.fill(0);
+} };
+function linkApp(){ return "YouTube Music"; }
+async function linkCmd(call){
+  if (!NATIVE) return;
+  const m = /^Try(Play|Pause|SkipNext|SkipPrevious|ChangePlaybackPosition)Async\((?:\[int64\](\d+))?/.exec(call); if (!m) return;
+  const cmd = {Play:"play", Pause:"pause", SkipNext:"next", SkipPrevious:"prev", ChangePlaybackPosition:"seek"}[m[1]];
+  try { await NATIVE.core.invoke("ytm_cmd", { cmd, value: m[2] ? +m[2]/1e7 : null, text: null }); }
+  catch(e){ toast("couldn't reach YouTube Music: " + String(e && e.message || e).slice(0,100)); }
+}
+function renderLink(){}
+async function autoLink(){}
+function upNext(){
+  const t = cur(), n = queue.length; let s = "";
+  if (t && t.kind === "link"){ const q = queue[idx + 1]; if (q) s = "next: " + q.title + (q.artist ? " \u00b7 " + q.artist : ""); }
+  else if (shuffle && n > 1) s = "next: shuffle picks";
+  else if (n > 1 && (repeat || idx < n - 1)){ const q = queue[(idx + 1) % n]; s = "next: " + q.title + (q.artist ? " \u00b7 " + q.artist : ""); }
+  if (nextEl.textContent !== s){ nextEl.textContent = s; $("nextBtn").title = s ? s + " (\u2192)" : "Next (\u2192)"; }
+}
+/* lamp's queue is YouTube Music's queue: the song playing now is the linked track, the songs around it are stand-ins
+   that show their covers and jump to that song when clicked. */
+var ytmKeys = [], ytmSel = -1, ytmSigned = null, ytmShown = false, ytmLyKey = "", ytmReq = 0, ytmListId = "", ytmCrumb = "";
 function ytmUrl(u){ return typeof u === "string" && /^https:\/\/[^"'()\\\s<>]+$/.test(u) ? u : ""; }
 function ytmStub(it){
   const title = String(it.title).slice(0,120), artist = String(it.artist || "").slice(0,120);
@@ -137,7 +183,7 @@ function ytmNote(){
   const t = linkTrack; if (!t || cur() !== t || t.sets.length) return;
   const n = document.querySelector("#lyr .ln.note"); if (n) n.textContent = ytmLyKey === linkKey && t._noWords ? "no words found for this one." : "finding the words\u2026";
 }
-var ytmTapN = -1, ytmLikeAt = 0, ytmStateAt = 0, ytmDiag = null, ytmNeed = false, ytmRebuilds = 0;
+var ytmLevelsN = 0, ytmTapN = -1, ytmLikeAt = 0, ytmStateAt = 0, ytmDiag = null, ytmNeed = false, ytmRebuilds = 0;
 function ytmMark(){ const t = linkTrack ? linkTrack.title : ""; document.querySelectorAll("#ytmRes .qi").forEach(b => b.classList.toggle("on", !!t && b.dataset.t === t)); }
 function ytmHeart(){
   const b = $("likeBtn"); if (!b) return; ytmLikeAt = Date.now();
@@ -207,7 +253,7 @@ if (NATIVE){
   yb.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M10 8.500v7l6-3.500z" fill="currentColor"/></svg><span class="t">library</span>';
   $("queueBtn").before(yb);
   const yp = document.createElement("aside"); yp.className = "panel left"; yp.id = "ytmPanel"; yp.hidden = true; yp.setAttribute("aria-label", "Your YouTube Music");
-  yp.innerHTML = '<h2>your YouTube Music</h2><input class="qsearch" id="ytmSearch" type="search" placeholder="search songs, artists, albums" aria-label="Search YouTube Music"><div class="btnrow"><button class="pbtn" id="ytmLiked">liked songs</button><button class="pbtn" id="ytmLists">playlists</button><button class="pbtn" id="ytmHome">for you</button><button class="pbtn" id="ytmSite" title="Open the full YouTube Music page, for anything lamp does not show yet">full site</button></div><div class="row" style="gap:8px;min-height:30px"><button class="pbtn" id="ytmBack" hidden title="Back to the list before">\u2039 back</button><b id="ytmCrumb" style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px"></b><button class="pbtn" id="ytmAll" hidden title="Play this whole list from the top">play all</button></div><p class="hint" id="ytmMsg">search above, or open your liked songs or playlists.</p><ul class="qlist" id="ytmRes"></ul><div class="btnrow"><button class="pbtn" id="ytmFix" title="Restart the hidden YouTube Music page if it gets stuck">restart YouTube Music</button><button class="pbtn" id="ytmStatBtn" title="Shows what lamp knows about YouTube Music right now, to send when something is wrong">status</button></div><p class="hint" id="ytmStat" hidden></p><p class="hint" style="opacity:.55">lamp update 4 \u00b7 press / to search</p>';
+  yp.innerHTML = '<h2>your YouTube Music</h2><input class="qsearch" id="ytmSearch" type="search" placeholder="search songs, artists, albums" aria-label="Search YouTube Music"><div class="btnrow"><button class="pbtn" id="ytmLiked">liked songs</button><button class="pbtn" id="ytmLists">playlists</button><button class="pbtn" id="ytmHome">for you</button><button class="pbtn" id="ytmSite" title="Open the full YouTube Music page, for anything lamp does not show yet">full site</button></div><div class="row" style="gap:8px;min-height:30px"><button class="pbtn" id="ytmBack" hidden title="Back to the list before">\u2039 back</button><b id="ytmCrumb" style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px"></b><button class="pbtn" id="ytmAll" hidden title="Play this whole list from the top">play all</button></div><p class="hint" id="ytmMsg">search above, or open your liked songs or playlists.</p><ul class="qlist" id="ytmRes"></ul><div class="btnrow"><button class="pbtn" id="ytmFix" title="Restart the hidden YouTube Music page if it gets stuck">restart YouTube Music</button><button class="pbtn" id="ytmStatBtn" title="Shows what lamp knows about YouTube Music right now, to send when something is wrong">status</button></div><p class="hint" id="ytmStat" hidden></p><p class="hint" style="opacity:.55">lamp update 5 \u00b7 press / to search</p>';
   document.body.appendChild(yp);
   PANELS.push(["ytmPanel", "ytmBtn"]);
   yb.onclick = () => {
@@ -223,9 +269,9 @@ if (NATIVE){
   $("ytmFix").onclick = () => { ytmSend("retap").catch(() => {}); ytmSend("reload").catch(() => {}); ytmSynced = false; toast("restarting YouTube Music. give it a few seconds, then pick a song."); };
   $("ytmStatBtn").onclick = () => {
     const el = $("ytmStat"), g = ytmDiag || {}, age = ytmStateAt ? Math.round((Date.now() - ytmStateAt)/1000) + "s ago" : "never";
-    const txt = "lamp update 4 | last word from YouTube Music: " + age + " | signed in: " + ytmSigned + " | song: " + (linkData ? "yes" : "no") + " playing: " + linkLive + " pos: " + Math.round(linkData ? linkData.pos : 0)
+    const txt = "lamp update 5 | last word from YouTube Music: " + age + " | signed in: " + ytmSigned + " | song: " + (linkData ? "yes" : "no") + " playing: " + linkLive + " pos: " + Math.round(linkData ? linkData.pos : 0)
       + " | queue: " + ytmKeys.length + " at " + ytmSel + " | sound engine: " + g.ctx + " taps: " + g.taps + " noTap: " + g.noTap + " | video paused: " + g.paused + " muted: " + g.muted + " vol: " + g.vol + " ready: " + g.rs
-      + " | blocked: " + g.blocked + " | window: " + g.vis + " | page: " + g.path + " | last error: " + (g.err || "-") + " | rebuilds: " + ytmRebuilds;
+      + " | blocked: " + g.blocked + " | window: " + g.vis + " | page: " + g.path + " | last error: " + (g.err || "-") + " | rebuilds: " + ytmRebuilds + " | levels: " + (ytmLevelsAt ? Math.round((Date.now() - ytmLevelsAt)/100)/10 + "s ago, " + ytmLevelsN + " in all" : "never") + " | background: " + bgMode();
     el.textContent = txt; el.hidden = false;
     if (navigator.clipboard) navigator.clipboard.writeText(txt).then(() => toast("status copied. paste it into the chat."), () => {});
   };
@@ -247,7 +293,7 @@ if (NATIVE){
   NATIVE.event.listen("ytm-levels", e => {
     const a = e.payload; if (!Array.isArray(a)) return;
     for (let i = 0; i < a.length && i < 512; i++) ytmFreq[i] = a[i];
-    ytmLevelsAt = Date.now();
+    ytmLevelsAt = Date.now(); ytmLevelsN++;
   });
   NATIVE.event.listen("ytm-state", e => { try { ytmState(e.payload || {}); } catch(err){ console.error(err); } });
   NATIVE.event.listen("ytm-list", e => { try { ytmShowList(e.payload); } catch(err){ console.error(err); } });
@@ -257,110 +303,16 @@ if (NATIVE){
   setTimeout(() => { if (!linkData) toast(ytmSigned === false ? "press sign in to YouTube Music to get started." : "press library to pick something to play."); }, 7000);
 }
 
-/* ---------- desktop app: float over the desktop ---------- */
-const OV = {frame:false, transparent:true, alwaysOnTop:true, hasShadow:false, resizable:false, dragHeight:0};
-let desk = null, deskState = "unavailable", overlayOn = false, ovB = null, ovPoll = null, ovHot = null, ovFail = 0, ovBusy = false;
-function appIcon(){
-  const c = document.createElement("canvas"); c.width = c.height = 256; const g = c.getContext("2d");
-  const bg = g.createLinearGradient(0,0,256,256); bg.addColorStop(0,"#1b1326"); bg.addColorStop(1,"#08080c");
-  g.fillStyle = bg; g.beginPath(); if (g.roundRect) g.roundRect(0,0,256,256,56); else g.rect(0,0,256,256); g.fill();
-  g.save(); g.clip(); const gl = g.createRadialGradient(128,96,10,128,110,150); gl.addColorStop(0,"rgba(255,95,184,.55)"); gl.addColorStop(1,"rgba(255,95,184,0)"); g.fillStyle = gl; g.fillRect(0,0,256,256); g.restore();
-  g.translate(32,30); g.scale(3,3); g.strokeStyle = "#f6f3ea"; g.lineCap = g.lineJoin = "round"; g.lineWidth = 4.2;
-  ["M22 9Q32 7 42 9L53 33Q32 37 11 33Z","M32 36V52","M20 56Q32 50 44 56Q32 59 20 56Z"].forEach(p => g.stroke(new Path2D(p)));
-  g.lineWidth = 3.4; g.stroke(new Path2D("M21 27L26 17L30 25L35 16L38 25Q42 23 45 19"));
-  return c.toDataURL("image/png");
-}
-async function applyOverlay(){
-  overlayOn = true; document.documentElement.classList.add("overlay");
-  $("ovBtn").classList.add("on"); $("ovBtn").setAttribute("aria-pressed", true); $("ovBtn").title = "Back to the window (Alt+Shift+L)";
-  try {
-    const [ds, wb] = await Promise.all([desk.screen.getAllDisplays(), desk.window.getBounds()]);
-    const mx = wb.x + wb.width/2, my = wb.y + wb.height/2;
-    const scr = ds.find(s => mx >= s.bounds.x && mx < s.bounds.x + s.bounds.width && my >= s.bounds.y && my < s.bounds.y + s.bounds.height) || ds[0];
-    await desk.window.setBounds(scr.bounds);
-    ovB = await desk.window.getBounds();
-    await desk.window.setIgnoreMouseEvents(true);
-  } catch(e){ toast("the overlay couldn't cover the screen: " + e.message); }
-  sizeEdge(); renderLyrics();
-  const pl = document.querySelector(".player");
-  clearInterval(ovPoll); ovHot = false; ovFail = 0;
-  // the window lets clicks through to the desktop; it only catches them while the pointer is over the player
-  ovPoll = setInterval(async () => {
-    if (ovBusy || !overlayOn || !ovB) return; ovBusy = true;
-    try {
-      const pt = await desk.screen.getCursorScreenPoint(), r = pl.getBoundingClientRect(), x = pt.x - ovB.x, y = pt.y - ovB.y, pad = 16;
-      const hot = x >= r.left - pad && x <= r.right + pad && y >= r.top - pad && y <= r.bottom + pad;
-      ovFail = 0;
-      if (hot !== ovHot){ ovHot = hot; pl.classList.toggle("hot", hot); await desk.window.setIgnoreMouseEvents(!hot); }
-    } catch(e){ if (++ovFail > 25){ ovBusy = false; exitOverlay(); return; } }
-    ovBusy = false;
-  }, 120);
-  toast("lamp is floating over your desktop. point at the player to use it.");
-}
-async function enterOverlay(fromClick){
-  if (!desk || !desk.window || overlayOn) return;
-  try {
-    const p = fromClick ? await desk.permissions.request(["overlay","shortcuts"]) : await desk.permissions.state();
-    if (p.overlay !== "granted"){ if (fromClick) toast(p.overlay === "denied" ? "floating is turned off for lamp. allow it in the app's permissions." : "floating over the desktop isn't available here."); return; }
-    S.overlay = true; S.ovTry = 1; save();
-    const r = await desk.window.setOptions(OV);
-    if (r.reloading) return;
-    if (r.applied === "now") applyOverlay(); else toast("quit lamp and open it again to start floating.");
-  } catch(e){ S.overlay = false; save(); toast("the overlay couldn't start: " + e.message); }
-}
-async function exitOverlay(){
-  clearInterval(ovPoll); ovPoll = null; S.overlay = false; S.ovTry = 0; save();
-  try { await desk.window.setIgnoreMouseEvents(false); } catch(e){}
-  try {
-    const r = await desk.window.setOptions({});
-    if (r.reloading) return;
-    if (r.applied !== "now") toast("quit lamp and open it again to get the window back.");
-  } catch(e){ toast("couldn't leave the overlay: " + e.message); }
-  overlayOn = false; document.documentElement.classList.remove("overlay");
-  $("ovBtn").classList.remove("on"); $("ovBtn").setAttribute("aria-pressed", false); $("ovBtn").title = "Float over the desktop";
-  sizeEdge(); layoutFlow(); renderLyrics();
-}
-async function initDesktop(){
-  let d = null;
-  try { d = window.claude && window.claude.use ? await window.claude.use("desktop") : null; } catch(e){}
-  desk = d; if (!d) return;
-  if (!d.window){ try { deskState = await d.install.state(); } catch(e){} return; }
-  d.app.dock.setIcon(appIcon()).catch(() => {});
-  let isOv = false, perm = "prompt";
-  try { const o = await d.window.getOptions(); isOv = !!(o.applied && o.applied.transparent); } catch(e){}
-  try { perm = await d.permissions.state("overlay"); } catch(e){}
-  try { if ((await d.permissions.state("shortcuts")) === "granted") await d.globalShortcut.register("Alt+Shift+L", () => { overlayOn ? exitOverlay() : enterOverlay(false); }); } catch(e){}
-  if (S.overlay && perm === "granted"){
-    if (isOv){ S.ovTry = 0; save(); applyOverlay(); }
-    else if ((S.ovTry|0) < 2){ S.ovTry = (S.ovTry|0) + 1; save(); try { await d.window.setOptions(OV); } catch(e){ S.overlay = false; save(); } }
-    else { S.overlay = false; S.ovTry = 0; save(); toast("the overlay couldn't start on this computer."); }
-  } else {
-    if (S.overlay){ S.overlay = false; save(); }
-    if (isOv){ try { await d.window.setOptions({}); } catch(e){} }
-  }
-}
-$("ovBtn").onclick = () => {
-  if (desk && desk.window) return overlayOn ? exitOverlay() : enterOverlay(true);
-  const ins = desk && desk.install;
-  if (ins && deskState === "installed" && ins.open) return ins.open().catch(() => {});
-  if (ins && deskState === "available") return ins.request().then(r => { if (r === "installed") toast("lamp is installing. open it from your apps, then press this button again."); }).catch(() => {});
-  toast("to float lamp over your desktop, open it in the Claude desktop app and choose Install as app.");
-};
-$("ovAdd").onclick = () => $("fileIn").click();
-initDesktop();
-
-/* ---------- boot ---------- */
-sizeEdge(); applyToggles(); setVol(S.vol); buildTiles(); renderFlow();
-$("app").dataset.view = S.view;
-document.querySelectorAll(".seg button").forEach(b => b.setAttribute("aria-pressed", b.dataset.view === S.view));
-$("lyrBtn").classList.toggle("on", S.view !== "cover");
-$("styleLbl").textContent = STYLES.find(s => s.id === S.style).name;
-document.querySelectorAll("#modeChips button").forEach(b => b.setAttribute("aria-pressed", b.dataset.mode === S.mode));
-renderTrack();
-if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { lyKey = null; updateTime(true); });
-energy = .55; setTimeout(() => { if (!playing){ energy = Math.max(energy, .85); wake(); } }, 1500); if (S.mode === "spectrum") for (let i=0;i<SPEC;i++) spec[i] = .25 + .5*Math.abs(Math.sin(i*.6));
-wake();
-})();
-</script>
-
-</body></html>
+/* ---------- backgrounds: nineteen rooms for the music, picked like the cover styles ----------
+   Each one is plain CSS painted from the cover (--cv) and its three colours, so it changes with every song.
+   A few of them breathe with the beat through --b. */
+const BG_STYLES = [
+  {id:"blur", note:"the cover, melted"}, {id:"aurora", note:"three colours drifting"}, {id:"mesh", note:"a slow colour wheel"},
+  {id:"spot", note:"one light from above"}, {id:"black", note:"lights off"}, {id:"zoom", note:"the cover, up close"},
+  {id:"mirror", note:"a wall of covers"}, {id:"grain", note:"film grain"}, {id:"stripes", note:"sliding bands"},
+  {id:"grid", note:"night drive"}, {id:"stars", note:"a clear sky"}, {id:"waves", note:"ripples on the beat"},
+  {id:"rings", note:"rings on the beat"}, {id:"dusk", note:"evening fade"}, {id:"halo", note:"a glow behind the cover"},
+  {id:"glass", note:"bright frosted glass"}, {id:"dots", note:"printed in dots"}, {id:"scan", note:"old screen lines"}, {id:"noir", note:"black and white"}
+];
+const BG_CSS = `
+.bgx{position:absolute;inset:0;overflow:hidden;pointer-events:none;background:#07070b;--bl:70px;--A:var(--accent,#ff5fb8);--B:var(--accent2,#5ee7ff);--C:var(--accent3,#9b6bff)}

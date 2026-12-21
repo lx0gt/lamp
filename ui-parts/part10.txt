@@ -1,4 +1,3 @@
-  if (d.error || !secs.length){ const m = document.createElement("div"); m.className = "msg"; m.textContent = d.error ? "couldn't open this: " + String(d.error).slice(0, 140) : "nothing here right now."; body.appendChild(m); return; }
   const chev = p => '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round"><path d="' + p + '"/></svg>';
   let lay = homeLay;
   secs.forEach((s, si) => {
@@ -244,6 +243,7 @@ html.mv-on[data-mv=tv] .flow,html.mv-on[data-mv=porthole] .flow,html.mv-on[data-
 html.mv-on #mvLayer{opacity:1}
 html.island #mvLayer,html.morph #mvLayer{display:none}
 html.mv-on[data-mv=backdrop] #mvLayer{filter:brightness(.5) saturate(1.15)}
+html.mv-soft[data-mv=backdrop] #mvLayer{background:transparent;-webkit-mask-image:linear-gradient(90deg,transparent 8%,#000 30%,#000 70%,transparent 92%);mask-image:linear-gradient(90deg,transparent 8%,#000 30%,#000 70%,transparent 92%)}
 html[data-mv=backdrop] #mvLayer iframe{width:max(100vw,calc(100vh*var(--mva,1.778)));height:max(100vh,calc(100vw/var(--mva,1.778)))}
 html.mv-on[data-mv=backdrop] #wall,html.mv-on[data-mv=backdrop] #bgx{opacity:0!important}
 html[data-mv=stage] #mvLayer,html[data-mv=cinema] #mvLayer,html[data-mv=corner] #mvLayer{z-index:3;border-radius:22px;box-shadow:0 30px 80px -26px rgba(0,0,0,.9),0 0 0 1px rgba(255,255,255,.12),0 0 60px -18px var(--accent)}
@@ -269,12 +269,17 @@ function mvMode(){ return MV_STYLES.some(m => m.id === S.mv) ? S.mv : "off"; }
 // the video's own shape (older videos are squarer than today's), so it fills its place with no black bars at the sides
 var mvA = 16/9, mvAFor = "";
 function mvShape(id){
-  if (mvAFor === id) return; mvAFor = id; mvA = 16/9; document.documentElement.style.setProperty("--mva", "1.778");
+  if (mvAFor === id) return; mvAFor = id; mvA = 16/9; const root = document.documentElement; root.style.setProperty("--mva", "1.778"); root.classList.remove("mv-soft");
   if (!/^[\w-]{6,20}$/.test(id)) return;
-  fetch("https://www.youtube.com/oembed?format=json&url=" + encodeURIComponent("https://www.youtube.com/watch?v=" + id)).then(r => r.ok ? r.json() : null).then(j => {
-    if (!j || mvAFor !== id) return; const a = (+j.width)/(+j.height);
-    if (a > .9 && a < 2.6){ mvA = Math.abs(a - 16/9) < .06 ? 16/9 : a; document.documentElement.style.setProperty("--mva", mvA.toFixed(3)); mvPlace(); }
-  }).catch(() => {});
+  const use = j => {
+    const a = j ? (+j.width)/(+j.height) : NaN; if (!(a > .9 && a < 2.6)) throw new Error("no shape");
+    if (mvAFor !== id) return;
+    mvA = Math.abs(a - 16/9) < .06 ? 16/9 : a; root.style.setProperty("--mva", mvA.toFixed(3)); mvPlace();
+  };
+  // the page asks first; if YouTube won't answer a page, the app itself asks; if neither works, the video's sides are faded out
+  fetch("https://www.youtube.com/oembed?format=json&url=" + encodeURIComponent("https://www.youtube.com/watch?v=" + id)).then(r => r.ok ? r.json() : Promise.reject(new Error("blocked"))).then(use)
+    .catch(() => (NATIVE ? NATIVE.core.invoke("video_shape", { id }).then(t => use(JSON.parse(String(t || "null")))) : Promise.reject(new Error("no app"))))
+    .catch(() => { if (mvAFor === id) root.classList.add("mv-soft"); });
 }
 function mvNoSubs(){ mvPost("unloadModule", ["captions"]); mvPost("unloadModule", ["cc"]); mvPost("setOption", ["captions", "track", {}]); mvPost("setOption", ["cc", "track", {}]); }
 function mvPost(func, args){ try { if (mvFrame && mvFrame.contentWindow) mvFrame.contentWindow.postMessage(JSON.stringify({ event: "command", func, args: args || [] }), "*"); } catch(e){} }
@@ -284,4 +289,3 @@ function mvPlace(){
   let r = null;
   if (m === "strip"){ const f = document.querySelector(".stage"); if (f){ const b = f.getBoundingClientRect(); r = [0, b.top + b.height*.12, innerWidth, b.height*.7]; } }
   else if (m === "split"){ const f = document.querySelector(".flowWrap"); if (f){ const b = f.getBoundingClientRect(); r = [b.left, b.top, b.width, b.height]; } }
-  else if (m === "porthole"){ const f = document.querySelector(".flow"); if (f){ const b = f.getBoundingClientRect(), z = Math.min(b.width - 30, b.height + 60); r = [b.left + (b.width - z)/2, b.top + (b.height - z)/2, z, z]; } }

@@ -82,7 +82,8 @@
       let at = items.findIndex((el) => el.hasAttribute("selected"));
       if (at < 0) at = items.findIndex((el) => /playing|paused|loading/.test(el.getAttribute("play-button-state") || ""));
       if (at < 0) return out;
-      const from = Math.max(0, at - 15), to = Math.min(items.length, at + 30);
+      // a steady window, so lamp's covers slide along instead of being rebuilt on every song
+      const from = at < 50 ? 0 : Math.floor((at - 10) / 20) * 20, to = Math.min(items.length, from + 80);
       for (let i = from; i < to; i++) {
         const el = items[i], d = el.data || {};
         const title = text(el.querySelector(".song-title")) || runs(d.title), artist = text(el.querySelector(".byline")) || runs(d.shortBylineText);

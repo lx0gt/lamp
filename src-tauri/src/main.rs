@@ -74,6 +74,48 @@ fn update_install(app: tauri::AppHandle, build: u32) {
     });
 }
 
+/// Island mode: turn lamp's window into a small borderless bar at the top of the screen that stays above other
+/// windows, or back into the normal window.
+#[tauri::command]
+fn island(app: tauri::AppHandle, on: bool) {
+    if let Some(w) = app.get_webview_window("main") {
+        if on {
+            let _ = w.unmaximize();
+            let _ = w.set_fullscreen(false);
+            let _ = w.set_decorations(false);
+            let _ = w.set_shadow(false);
+            let _ = w.set_resizable(false);
+            let _ = w.set_min_size(None::<tauri::LogicalSize<f64>>);
+            let (bar_w, bar_h) = (820.0_f64, 196.0_f64);
+            let _ = w.set_size(tauri::LogicalSize::new(bar_w, bar_h));
+            if let Ok(Some(m)) = w.current_monitor() {
+                let scale = m.scale_factor();
+                let x = m.position().x as f64 + (m.size().width as f64 - bar_w * scale) / 2.0;
+                let y = m.position().y as f64 + 6.0 * scale;
+                let _ = w.set_position(tauri::PhysicalPosition::new(x as i32, y as i32));
+            }
+            let _ = w.set_always_on_top(true);
+        } else {
+            let _ = w.set_always_on_top(false);
+            let _ = w.set_decorations(true);
+            let _ = w.set_shadow(true);
+            let _ = w.set_resizable(true);
+            let _ = w.set_min_size(Some(tauri::LogicalSize::new(900.0_f64, 600.0_f64)));
+            let _ = w.set_size(tauri::LogicalSize::new(1360.0_f64, 820.0_f64));
+            let _ = w.center();
+        }
+        let _ = w.set_focus();
+    }
+}
+
+/// Lets the island bar be dragged around by its empty parts.
+#[tauri::command]
+fn win_drag(app: tauri::AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.start_dragging();
+    }
+}
+
 fn main() {
     tauri::Builder::default()
         .setup(|app| {
@@ -99,7 +141,7 @@ fn main() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![ytm_show, ytm_cmd, update_install])
+        .invoke_handler(tauri::generate_handler![ytm_show, ytm_cmd, update_install, island, win_drag])
         .run(tauri::generate_context!())
         .expect("error while running midnite lamp");
 }

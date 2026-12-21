@@ -134,8 +134,9 @@ function setBg(id){ S.bg = id; save(); applyBg(); const b = BG_STYLES.find(x => 
 })();
 
 /* ---------- updates: lamp checks its own GitHub page, offers the new version, and says what changed ---------- */
-const LAMP_UPDATE = 12;
+const LAMP_UPDATE = 13;
 const LAMP_NEW = [
+  "Fixed the queue and library panels: long song names no longer push the list sideways and cut off the edges.",
   "Fixed: music going silent and the buttons doing nothing after closing a game. lamp now notices when the sound path breaks or YouTube Music stops answering, and restarts the same song by itself.",
   "The buttons answer straight away, even after the music has been paused for a long time.",
   "Fixed: turning the words off on the island no longer breaks its options. The bar widens while the options are open and narrows again after.",
@@ -243,9 +244,13 @@ html.native #islSet .k{font-family:var(--f-hand);font-size:14px;text-transform:n
 html.native #islSet .c{font-size:14.500px}
 html.native #islLogo{font:400 15px/1 var(--f-hand);letter-spacing:0}
 html.native #ytmStat{font-family:ui-monospace,Consolas,monospace}
+/* long song names stay inside their panel: the list can shrink, names end in "..." and nothing slides sideways */
+.panel{overflow-x:hidden}
+.qlist{grid-template-columns:minmax(0,1fr)}
+.qlist li{min-width:0}
+.qsearch{box-sizing:border-box;max-width:100%}
+.qi b,.qi span{max-width:100%}
 `;
 const ISL_CSS = `
 html.native body{transition:opacity .24s ease,transform .34s cubic-bezier(.2,1,.3,1)}
 html.morph body{opacity:0!important;transform:scale(.965)}
-html.island,html.island body{background:transparent!important;overflow:hidden!important}
-html.island body{position:fixed;inset:0;width:100%;height:100%}

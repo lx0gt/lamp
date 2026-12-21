@@ -18,8 +18,9 @@
 })();
 
 /* ---------- updates: lamp checks its own GitHub page, offers the new version, and says what changed ---------- */
-const LAMP_UPDATE = 43;
+const LAMP_UPDATE = 44;
 const LAMP_NEW = [
+  "Older, squarer music videos now fill their place instead of leaving black bars at the sides.",
   "Pause a song and leave the mouse still: the room dims a little, everything fades, and the cover drifts to the middle by itself. Move the mouse and it all comes back.",
   "lamp fits every window shape: very wide screens, normal ones, square, tall and small. Each one gets its own sizing so the covers and words fill the window.",
   "The lamp button in the top bar is gone. Press the lamp itself (the logo) instead: it gives a little nod and opens lamp settings.",
@@ -243,3 +244,4 @@ html.island #isl{display:block}
 #islLogo{display:flex;align-items:center;gap:5px;margin-right:6px;font:600 11px/1 var(--f-ui,system-ui);letter-spacing:.04em;opacity:.7;color:var(--accent,#ff5fb8);filter:drop-shadow(0 0 calc(3px + var(--b)*7px) var(--accent,#ff5fb8));pointer-events:none}
 #islLogo svg{width:17px;height:17px}
 #islHome{color:var(--accent,#ff5fb8)!important;opacity:1!important}
+#islSet{position:absolute!important;inset:0;z-index:5!important;background:var(--bgs,#0a0a0f);border-radius:inherit;padding:14px 18px;display:grid;gap:9px;align-content:center;cursor:default;animation:islIn .35s cubic-bezier(.2,1.2,.3,1) both}

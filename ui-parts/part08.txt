@@ -1,4 +1,3 @@
-#islSet{position:absolute!important;inset:0;z-index:5!important;background:var(--bgs,#0a0a0f);border-radius:inherit;padding:14px 18px;display:grid;gap:9px;align-content:center;cursor:default;animation:islIn .35s cubic-bezier(.2,1.2,.3,1) both}
 #islSet[hidden]{display:none}
 #islSet .r{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;min-width:0}
 #islSet{overflow:hidden}

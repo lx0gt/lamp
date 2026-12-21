@@ -1,10 +1,3 @@
-    + "#winctl button:hover{color:var(--fg);background:rgba(255,255,255,.14);transform:scale(1.1)}#winctl button:active{transform:scale(.9)}"
-    + "#winctl svg{width:13px;height:13px}#winX:hover{background:#e5484d!important;border-color:#e5484d!important;color:#fff!important}"
-    + "@media (max-width:1720px){html.native .top{padding-right:118px}}html.island #winctl{display:none}";
-  document.head.appendChild(st);
-  const O = d => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg>';
-  const wc = document.createElement("div"); wc.id = "winctl";
-  wc.innerHTML = '<button id="winMin" title="Minimise">' + O('<path d="M5 12h14"/>') + '</button><button id="winMax" title="Make the window fill the screen, or shrink it back">' + O('<rect x="5" y="5" width="14" height="14" rx="3"/>') + '</button><button id="winX" title="Close lamp">' + O('<path d="M6 6l12 12M18 6L6 18"/>') + '</button>';
   document.body.appendChild(wc);
   const ctl = a => NATIVE.core.invoke("win_ctl", { action: a }).catch(() => {});
   $("winMin").onclick = () => ctl("min"); $("winMax").onclick = () => ctl("max"); $("winX").onclick = () => ctl("close");
@@ -230,3 +223,14 @@ function pageShow(d){
     const mk = (label, w, ic) => { const t = ok(w); if (!t) return; const b = document.createElement("button"); b.className = "pbtn"; b.innerHTML = ic; const sp = document.createElement("span"); sp.textContent = label; b.appendChild(sp);
       b.onclick = () => { toast("starting " + label + " of " + name.slice(0, 40) + "\u2026"); ytmCtx = null; ytmCtxDraw(); ytmSend("playId", null, t).catch(() => {}); setHome(false); }; row.appendChild(b); };
     const O = p => '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round">' + p + '</svg>';
+    mk("shuffle", d.shuffle, O('<path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/>')); mk("mix", d.radio, O('<circle cx="12" cy="12" r="2.500"/><path d="M7.500 7.500a6.400 6.400 0 0 0 0 9M16.500 7.500a6.400 6.400 0 0 1 0 9M4.600 4.600a10.500 10.500 0 0 0 0 14.800M19.400 4.600a10.500 10.500 0 0 1 0 14.800"/>'));
+    hero.append(h1, sub); if (ab.textContent) hero.appendChild(ab); if (row.children.length) hero.appendChild(row);
+    body.appendChild(hero);
+  }
+  homeSecs(d, d.kind === "related" && typeof d.list === "string" ? d.list : "");
+  body.scrollTop = 0;
+}
+function homeLoad(params, name){
+  homeMood = params || ""; homeMoodName = name || ""; homeReq = (Date.now() % 1e9) + 1; pageReq = 0; pageMode("home");
+  const body = $("homeBody"); body.textContent = ""; const m = document.createElement("div"); m.className = "msg"; m.textContent = name ? "finding " + name.toLowerCase() + "\u2026" : "opening your home\u2026"; body.appendChild(m);
+  $("homeChips").querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", (b.dataset.p || "") === homeMood && !!homeMood));

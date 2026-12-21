@@ -1,0 +1,12 @@
+[package]
+name = "lamp-core"
+description = "lamp's player model: tracks, the queue, and the Source trait every music service implements"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+async-trait.workspace = true
+serde.workspace = true
+rand = "0.9"

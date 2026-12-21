@@ -1,0 +1,107 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>lamp: Apple Music test</title>
+<style>
+  body { background:#0b0b10; color:#e8e8ee; font:15px/1.5 system-ui, sans-serif; padding:24px; }
+  h1 { font-size:20px; margin:0 0 16px; }
+  .row { margin:4px 0; }
+  .ok { color:#6ee7a0; } .no { color:#f87171; } .dim { color:#8a8a99; }
+  #verdict { margin-top:20px; font-size:18px; font-weight:600; }
+</style>
+</head>
+<body>
+<h1>lamp · Apple Music on this webview</h1>
+<div id="log"></div>
+<div id="verdict"></div>
+<script>
+// Results go to the window and back to Rust, which prints them and saves apple-probe-result.txt.
+const logEl = document.getElementById("log");
+const results = {};
+function line(text, cls) {
+  const d = document.createElement("div"); d.className = "row " + (cls || ""); d.textContent = text; logEl.appendChild(d);
+}
+function report(key, value) {
+  results[key] = value;
+  try { window.ipc.postMessage(JSON.stringify({ key, value })); } catch (e) {}
+}
+
+// 1. Which DRM systems does this webview have? Apple Music on the web needs one of them to decrypt songs.
+const KEY_SYSTEMS = [
+  "com.widevine.alpha",
+  "com.microsoft.playready.recommendation",
+  "com.microsoft.playready",
+  "com.apple.fps",
+  "com.apple.fps.1_0",
+];
+const CONFIG = [{
+  initDataTypes: ["cenc", "sinf", "skd"],
+  audioCapabilities: [{ contentType: 'audio/mp4; codecs="mp4a.40.2"' }],
+}];
+
+async function drm() {
+  line("1 · DRM systems in this webview", "dim");
+  let any = false;
+  if (!navigator.requestMediaKeySystemAccess) {
+    line("  no EME at all (navigator.requestMediaKeySystemAccess missing)", "no");
+    report("eme", false); return false;
+  }
+  for (const ks of KEY_SYSTEMS) {
+    try {
+      await navigator.requestMediaKeySystemAccess(ks, CONFIG);
+      line("  ✔ " + ks, "ok"); report(ks, true); any = true;
+    } catch (e) {
+      line("  ✘ " + ks + "  (" + (e.name || e) + ")", "no"); report(ks, false);
+    }
+  }
+  return any;
+}
+
+// 2. With a developer token: sign in to Apple Music and play a real song for a few seconds.
+async function musickit(token) {
+  line("2 · MusicKit playback", "dim");
+  if (!token) {
+    line("  skipped: run with APPLE_DEV_TOKEN set to test real playback", "dim");
+    report("musickit", "skipped"); return null;
+  }
+  await new Promise((ok, fail) => {
+    const s = document.createElement("script");
+    s.src = "https://js-cdn.music.apple.com/musickit/v3/musickit.js";
+    s.onload = ok; s.onerror = () => fail(new Error("could not load musickit.js"));
+    document.head.appendChild(s);
+  });
+  await MusicKit.configure({ developerToken: token, app: { name: "midnite lamp", build: "probe" } });
+  const music = MusicKit.getInstance();
+  line("  signing in (a sign-in window opens)…");
+  await music.authorize();
+  line("  signed in ✔", "ok");
+  const r = await music.api.music("/v1/catalog/{{storefrontId}}/search", { term: "midnight city m83", types: "songs", limit: 1 });
+  const song = r.data.results.songs.data[0];
+  line("  playing: " + song.attributes.name + " – " + song.attributes.artistName);
+  await music.setQueue({ song: song.id, startPlaying: true });
+  await new Promise((ok) => setTimeout(ok, 8000));
+  const t = music.currentPlaybackTime || 0;
+  const playing = music.isPlaying && t > 2;
+  line("  after 8s: " + (playing ? "playing at " + t.toFixed(1) + "s ✔" : "not playing (state " + music.playbackState + ", " + t + "s) ✘"), playing ? "ok" : "no");
+  music.stop();
+  report("musickit", playing ? "plays" : "fails");
+  return playing;
+}
+
+(async () => {
+  const token = new URLSearchParams(location.search).get("token") || "";
+  let hasDrm = false, plays = null;
+  try { hasDrm = await drm(); } catch (e) { line("DRM check crashed: " + e, "no"); }
+  try { plays = await musickit(token); } catch (e) { line("  MusicKit error: " + (e.message || e), "no"); report("musickit", "error: " + (e.message || e)); plays = false; }
+  const v = document.getElementById("verdict");
+  if (plays === true) { v.textContent = "PASS · Apple Music plays in this webview"; v.className = "ok"; }
+  else if (plays === false) { v.textContent = "FAIL · Apple Music won't play here"; v.className = "no"; }
+  else if (hasDrm) { v.textContent = "LIKELY · DRM is there; set APPLE_DEV_TOKEN for the full test"; v.className = "ok"; }
+  else { v.textContent = "FAIL · this webview has no DRM, so Apple Music can't play"; v.className = "no"; }
+  report("verdict", v.textContent);
+  report("done", true);
+})();
+</script>
+</body>
+</html>

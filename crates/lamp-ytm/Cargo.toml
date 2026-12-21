@@ -1,0 +1,13 @@
+[package]
+name = "lamp-ytm"
+description = "YouTube Music for lamp, in pure Rust (rustypipe): no browser window"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+lamp-core.workspace = true
+anyhow.workspace = true
+async-trait.workspace = true
+tracing.workspace = true
+rustypipe = "0.11"

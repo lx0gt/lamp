@@ -1,0 +1,15 @@
+[package]
+name = "ytm-probe"
+description = "Phase 0 test: search YouTube Music in pure Rust and play the first result"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+lamp-core.workspace = true
+lamp-ytm.workspace = true
+lamp-audio.workspace = true
+anyhow.workspace = true
+tokio.workspace = true
+tracing-subscriber.workspace = true

@@ -5,3 +5,4 @@ src-tauri/icons/
 ui/
 build.log
 body.md
+target/

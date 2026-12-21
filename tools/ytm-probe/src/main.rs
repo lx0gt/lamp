@@ -1,0 +1,57 @@
+//! Phase 0 test: YouTube Music in pure Rust, no browser.
+//!
+//!     ytm-probe "song name"           search, then play the first result through your speakers
+//!     ytm-probe --check "song name"   search, then download and decode it without playing (no sound card needed)
+
+use lamp_core::{Source, Stream};
+use std::io::Write;
+use std::time::Duration;
+
+#[tokio::main]
+async fn main() -> anyhow::Result<()> {
+    tracing_subscriber::fmt().with_env_filter("warn").init();
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    let check = args.first().is_some_and(|a| a == "--check");
+    if check {
+        args.remove(0);
+    }
+    let query = if args.is_empty() { "midnight city m83".to_string() } else { args.join(" ") };
+
+    let ytm = lamp_ytm::YouTubeMusic::new(None)?;
+    let t0 = std::time::Instant::now();
+    let results = ytm.search_tracks(&query).await?;
+    println!("search \"{query}\": {} tracks in {:?}", results.len(), t0.elapsed());
+    for (i, t) in results.iter().take(5).enumerate() {
+        println!("  {}. {} - {} ({})", i + 1, t.title, t.artist_line(), t.id);
+    }
+    let track = results.first().ok_or_else(|| anyhow::anyhow!("nothing found"))?.clone();
+
+    let t0 = std::time::Instant::now();
+    let Stream::Url { url, mime, loudness_db } = ytm.stream(&track).await? else { unreachable!() };
+    println!("stream: {} (loudness {:?} dB) in {:?}", mime.unwrap_or_default(), loudness_db, t0.elapsed());
+
+    let mix = ytm.mix(&track).await.map(|m| m.len()).unwrap_or(0);
+    println!("endless mix from this song: {mix} tracks");
+
+    if check {
+        let t0 = std::time::Instant::now();
+        let url2 = url.clone();
+        let (rate, ch, secs) = tokio::task::spawn_blocking(move || lamp_audio::decode_check_url(&url2)).await??;
+        println!("decoded OK: {rate} Hz, {ch} ch, {secs:.1}s of audio, in {:?}", t0.elapsed());
+        println!("PASS");
+        return Ok(());
+    }
+
+    println!("playing {} - {} ... (Ctrl+C to stop)", track.title, track.artist_line());
+    // cpal streams stay on the thread that made them, so this blocks right here
+    let pb = tokio::task::block_in_place(|| lamp_audio::play_url(&url))?;
+    let total = track.duration_ms.map(|ms| ms / 1000).unwrap_or(0);
+    while !pb.finished() {
+        let p = pb.position().as_secs();
+        print!("\r  {}:{:02} / {}:{:02}   ", p / 60, p % 60, total / 60, total % 60);
+        std::io::stdout().flush().ok();
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    println!("\nPASS");
+    Ok(())
+}

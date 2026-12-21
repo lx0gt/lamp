@@ -1,0 +1,35 @@
+# midnite lamp, Rust rewrite (branch rust-rewrite).
+# The old Tauri app in src-tauri/ is untouched and keeps building from main until the rewrite replaces it.
+[workspace]
+resolver = "2"
+members = [
+    "crates/lamp-core",
+    "crates/lamp-audio",
+    "crates/lamp-ytm",
+    "crates/lamp-app",
+    "tools/ytm-probe",
+    "tools/apple-probe",
+]
+exclude = ["src-tauri"]
+
+[workspace.package]
+edition = "2021"
+version = "0.1.0"
+license = "MIT"
+
+[workspace.dependencies]
+lamp-core = { path = "crates/lamp-core" }
+lamp-audio = { path = "crates/lamp-audio" }
+lamp-ytm = { path = "crates/lamp-ytm" }
+anyhow = "1"
+async-trait = "0.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = true

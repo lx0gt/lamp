@@ -1,0 +1,15 @@
+[package]
+name = "lamp-app"
+description = "midnite lamp, the GPUI app"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "lamp"
+path = "src/main.rs"
+
+[dependencies]
+lamp-core.workspace = true
+gpui = "0.3"
+gpui_platform = "0.3"

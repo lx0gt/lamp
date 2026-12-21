@@ -1,0 +1,246 @@
+//! lamp's player model, shared by every part of the app.
+//!
+//! Each music service (YouTube Music, Spotify, Apple Music) implements [`Source`]. The UI only ever talks to
+//! `Source`, `Track` and `Queue`, so it never needs to know which service a song came from.
+
+use async_trait::async_trait;
+use serde::{Deserialize, Serialize};
+
+/// Which service a track belongs to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Service {
+    YouTubeMusic,
+    Spotify,
+    AppleMusic,
+}
+
+impl Service {
+    pub fn name(self) -> &'static str {
+        match self {
+            Service::YouTubeMusic => "YouTube Music",
+            Service::Spotify => "Spotify",
+            Service::AppleMusic => "Apple Music",
+        }
+    }
+}
+
+/// One song, as lamp shows it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Track {
+    /// The service's own id for the song (a video id on YouTube Music, a track id on Spotify, ...).
+    pub id: String,
+    pub service: Service,
+    pub title: String,
+    pub artists: Vec<String>,
+    pub album: Option<String>,
+    pub duration_ms: Option<u64>,
+    /// The largest cover picture the service offers.
+    pub artwork: Option<String>,
+}
+
+impl Track {
+    /// "Artist A, Artist B", as shown under the title.
+    pub fn artist_line(&self) -> String {
+        self.artists.join(", ")
+    }
+}
+
+/// Where the audio for a track comes from.
+#[derive(Debug, Clone)]
+pub enum Stream {
+    /// An encoded file at a URL that lamp-audio fetches and decodes (YouTube Music).
+    Url {
+        url: String,
+        /// e.g. `audio/mp4; codecs="mp4a.40.2"`
+        mime: Option<String>,
+        /// Loudness relative to the service's target, for volume levelling.
+        loudness_db: Option<f32>,
+    },
+    /// The service plays the audio itself (librespot for Spotify, MusicKit for Apple Music);
+    /// lamp only sends it commands.
+    Managed,
+}
+
+/// Everything a music service has to provide.
+#[async_trait]
+pub trait Source: Send + Sync {
+    fn service(&self) -> Service;
+    async fn search_tracks(&self, query: &str) -> anyhow::Result<Vec<Track>>;
+    async fn stream(&self, track: &Track) -> anyhow::Result<Stream>;
+    /// An endless mix that starts from this track ("radio").
+    async fn mix(&self, track: &Track) -> anyhow::Result<Vec<Track>>;
+}
+
+/// What the player is doing right now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PlayState {
+    #[default]
+    Stopped,
+    Loading,
+    Playing,
+    Paused,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Repeat {
+    #[default]
+    Off,
+    All,
+    One,
+}
+
+/// The play queue: a list of tracks and the one that is playing.
+#[derive(Debug, Clone, Default)]
+pub struct Queue {
+    tracks: Vec<Track>,
+    current: Option<usize>,
+    pub repeat: Repeat,
+}
+
+impl Queue {
+    pub fn new(tracks: Vec<Track>) -> Self {
+        let current = if tracks.is_empty() { None } else { Some(0) };
+        Self { tracks, current, repeat: Repeat::Off }
+    }
+
+    pub fn tracks(&self) -> &[Track] {
+        &self.tracks
+    }
+
+    pub fn current(&self) -> Option<&Track> {
+        self.current.and_then(|i| self.tracks.get(i))
+    }
+
+    pub fn current_index(&self) -> Option<usize> {
+        self.current
+    }
+
+    pub fn len(&self) -> usize {
+        self.tracks.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.tracks.is_empty()
+    }
+
+    /// Jump straight to a song in the queue.
+    pub fn jump(&mut self, index: usize) -> Option<&Track> {
+        if index < self.tracks.len() {
+            self.current = Some(index);
+        }
+        self.current()
+    }
+
+    /// Add to the end (an endless mix keeps calling this).
+    pub fn extend(&mut self, more: impl IntoIterator<Item = Track>) {
+        self.tracks.extend(more);
+        if self.current.is_none() && !self.tracks.is_empty() {
+            self.current = Some(0);
+        }
+    }
+
+    /// Play this one next, right after the current song.
+    pub fn play_next(&mut self, track: Track) {
+        let at = self.current.map_or(0, |i| i + 1);
+        self.tracks.insert(at, track);
+        if self.current.is_none() {
+            self.current = Some(0);
+        }
+    }
+
+    /// Move to the next song. `ended` is true when the song finished by itself, so "repeat one" replays it;
+    /// pressing next always moves on.
+    pub fn advance(&mut self, ended: bool) -> Option<&Track> {
+        let i = self.current?;
+        if ended && self.repeat == Repeat::One {
+            return self.current();
+        }
+        self.current = if i + 1 < self.tracks.len() {
+            Some(i + 1)
+        } else if self.repeat != Repeat::Off {
+            Some(0)
+        } else {
+            None
+        };
+        self.current()
+    }
+
+    pub fn back(&mut self) -> Option<&Track> {
+        let i = self.current?;
+        self.current = Some(i.saturating_sub(1));
+        self.current()
+    }
+
+    /// Shuffle everything after the current song, so what is playing keeps playing.
+    pub fn shuffle(&mut self) {
+        use rand::seq::SliceRandom;
+        let from = self.current.map_or(0, |i| i + 1);
+        if from < self.tracks.len() {
+            self.tracks[from..].shuffle(&mut rand::rng());
+        }
+    }
+
+    pub fn remove(&mut self, index: usize) {
+        if index >= self.tracks.len() {
+            return;
+        }
+        self.tracks.remove(index);
+        self.current = match self.current {
+            _ if self.tracks.is_empty() => None,
+            Some(c) if index < c => Some(c - 1),
+            Some(c) if c >= self.tracks.len() => Some(self.tracks.len() - 1),
+            other => other,
+        };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn t(id: &str) -> Track {
+        Track {
+            id: id.into(),
+            service: Service::YouTubeMusic,
+            title: id.into(),
+            artists: vec![],
+            album: None,
+            duration_ms: None,
+            artwork: None,
+        }
+    }
+
+    #[test]
+    fn advance_and_repeat() {
+        let mut q = Queue::new(vec![t("a"), t("b")]);
+        assert_eq!(q.advance(true).unwrap().id, "b");
+        assert!(q.advance(true).is_none());
+        let mut q = Queue::new(vec![t("a"), t("b")]);
+        q.repeat = Repeat::One;
+        assert_eq!(q.advance(true).unwrap().id, "a");
+        assert_eq!(q.advance(false).unwrap().id, "b");
+        q.repeat = Repeat::All;
+        assert_eq!(q.advance(false).unwrap().id, "a");
+    }
+
+    #[test]
+    fn play_next_and_remove() {
+        let mut q = Queue::new(vec![t("a"), t("c")]);
+        q.play_next(t("b"));
+        assert_eq!(q.tracks().iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), ["a", "b", "c"]);
+        q.jump(2);
+        q.remove(0);
+        assert_eq!(q.current().unwrap().id, "c");
+        q.remove(1);
+        assert_eq!(q.current().unwrap().id, "b");
+    }
+
+    #[test]
+    fn shuffle_keeps_current() {
+        let mut q = Queue::new((0..20).map(|i| t(&i.to_string())).collect());
+        q.jump(5);
+        q.shuffle();
+        assert_eq!(q.current().unwrap().id, "5");
+        assert_eq!(q.len(), 20);
+    }
+}

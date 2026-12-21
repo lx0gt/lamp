@@ -355,6 +355,16 @@
       const res = await api("browse", body), cs = [], sh = [];
       chips(res, cs, 0); shelves(res, sh, 0);
       emit("ytm-home", { req, chips: cs, shelves: sh });
+      // home goes on below what first arrives: fetch the rest of its rows and add them underneath
+      try {
+        let r = res, seen = sh.length;
+        for (let page = 0; page < 6 && seen < 40; page++) {
+          const tok = moreToken(r, 0); if (!tok || tok.length < 10 || tok.length > 4000) break;
+          r = await more("browse", tok);
+          const extra = []; shelves(r, extra, 0); if (!extra.length) break;
+          seen += extra.length; emit("ytm-home", { req, shelves: extra, append: true });
+        }
+      } catch (e) {}
     } catch (e) { emit("ytm-home", { req, chips: [], shelves: [], error: String((e && e.message) || e).slice(0, 140) }); }
   }
   // an artist's page: picture, a few words about them, shuffle and mix, top songs, albums and the rest
@@ -429,6 +439,14 @@
     return "";
   }
   let listReq = 0;
+  // the next page of anything: asked the way the site asks now, and the older way if that comes back empty
+  async function more(endpoint, tok) {
+    let res = null;
+    try { res = await api(endpoint, { continuation: tok }); } catch (e) { res = null; }
+    const any = (r) => { const o = []; try { collect(r, o, 0); if (!o.length) shelves(r, o, 0); } catch (e) {} return o.length > 0; };
+    if (!res || !any(res)) res = await api(endpoint + "?ctoken=" + encodeURIComponent(tok) + "&continuation=" + encodeURIComponent(tok) + "&type=next", { continuation: tok });
+    return res;
+  }
   async function listFor(req, endpoint, body, list) {
     listReq = req;
     try {
@@ -437,11 +455,12 @@
       // a long playlist comes in pages: fetch a few more and add them to the end
       let total = out.length;
       try {
-        for (let page = 0; page < 3 && list && out.length && total < 400 && listReq === req; page++) {
+        // every page of it, however long: all your liked songs, the whole playlist, all your albums
+        for (let page = 0; page < 40 && out.length && total < 3000 && listReq === req; page++) {
           const tok = moreToken(res, 0); if (!tok || tok.length < 10 || tok.length > 4000) break;
-          res = await api(endpoint + "?ctoken=" + encodeURIComponent(tok) + "&continuation=" + encodeURIComponent(tok) + "&type=next", { continuation: tok });
+          res = await more(endpoint, tok);
           out = []; collect(res, out, 0); if (!out.length) break;
-          total += out.length; emit("ytm-list", { req, items: out, list, append: true });
+          total += out.length; emit("ytm-list", { req, items: out, list: list || "", append: true });
         }
       } catch (e) {} // the first page is already showing: a failed later page just ends the list there
     } catch (e) { if (listReq === req) emit("ytm-list", { req, error: String((e && e.message) || e).slice(0, 160) }); }
@@ -470,7 +489,9 @@
     if (!/^[\w-]{6,20}$/.test(id)) return;
     try { sessionStorage.setItem(WANT, String(Date.now())); } catch (e) {}
     try { window.onbeforeunload = null; } catch (e) {}
-    location.assign("https://music.youtube.com/watch?v=" + id + (/^[\w-]{2,80}$/.test(list || "") ? "&list=" + list : ""));
+    // a song started on its own gets its own endless mix of songs with the same feel, instead of a short or empty queue
+    const pl = /^[\w-]{2,80}$/.test(list || "") ? list : "RDAMVM" + id;
+    location.assign("https://music.youtube.com/watch?v=" + id + "&list=" + pl);
   }
   let jumpGen = 0;
   function jump(i, id) {

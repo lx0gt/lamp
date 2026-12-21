@@ -1,9 +1,9 @@
 {
-  "update": 67,
+  "update": 68,
   "notes": [
+    "Every liked song, whole playlists and a longer home, plus an endless mix from any song you start.",
     "The music video keeps much closer step with the song, with a timing slider for videos cut differently.",
     "Fixed: when a song ended by itself, the words could stop and lamp could keep showing the old song.",
-    "Scroll bars sit inside their panels: slim, rounded and clear of the corners.",
-    "Opening the library or queue is one smooth move, and the island folds down and opens out smoothly."
+    "Scroll bars sit inside their panels, and panels and the island move smoothly."
   ]
 }

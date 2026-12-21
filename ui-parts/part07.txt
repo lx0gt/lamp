@@ -8,8 +8,9 @@
 })();
 
 /* ---------- updates: lamp checks its own GitHub page, offers the new version, and says what changed ---------- */
-const LAMP_UPDATE = 51;
+const LAMP_UPDATE = 52;
 const LAMP_NEW = [
+  "Fixed: one press on the lamp now opens lamp settings. Before, the press was taken as dragging the window, and a double press shrank the window.",
   "The \u201cfrom YouTube Music\u201d line under the song is gone. The highlighter lyric style is readable now: dark words on the highlight (it clashed with the older marker style, so the new one is called highlighter, and the new handwriting one is called cursive).",
   "Search puts the real song first. Type a song and the studio version by the artist comes at the top, before live uploads, covers and slowed versions.",
   "A lights timing slider in lamp settings, to nudge the lights earlier or later against the bass. Two new island looks, aurora and candle. And a new song\u2019s name now rises into place.",
@@ -249,4 +250,3 @@ html.island #isl{display:block}
 #islSet .c{height:27px;padding:0 11px;border-radius:999px;border:1px solid color-mix(in srgb,var(--ink) 18%,transparent);font-size:12px;white-space:nowrap}
 #islSet .c:hover{background:color-mix(in srgb,var(--ink) 10%,transparent)}
 #islSet .c[aria-pressed=true]{background:var(--ink);color:#0b0b10;border-color:transparent}
-#isl.s-paper #islSet .c[aria-pressed=true]{color:#f4f1ea}

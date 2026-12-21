@@ -1,8 +1,8 @@
 {
-  "update": 9,
+  "update": 10,
   "notes": [
+    "All of lamp's text is in lamp's own handwriting.",
     "Island options: six looks, three sizes, words on or off, stay on top or not.",
-    "An arrow puts a moved island back in its place.",
-    "Smoother change between the island and the full window."
+    "An arrow puts a moved island back in its place; smoother change between island and window."
   ]
 }

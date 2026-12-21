@@ -1,4 +1,3 @@
-    sec.append(hh, row); body.appendChild(sec);
   });
   if (!body.querySelector("#pageHero")) body.scrollTop = 0;
 }

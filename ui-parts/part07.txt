@@ -8,8 +8,9 @@
 })();
 
 /* ---------- updates: lamp checks its own GitHub page, offers the new version, and says what changed ---------- */
-const LAMP_UPDATE = 57;
+const LAMP_UPDATE = 58;
 const LAMP_NEW = [
+  "YouTube\u2019s own title and pause button no longer appear on the music video. The video ignores the mouse, and when the song is paused the picture goes soft so nothing YouTube writes on it can be read.",
   "The porthole video look zooms in a little, so black bands that are part of a video no longer show at the top and bottom of the circle.",
   "Fixed: skipping several songs quickly could throw away the queue and start over on a different song.",
   "A background video that is narrower than the window now fills it. If lamp cannot find out the video\u2019s shape, its sides fade out softly instead of ending in a hard line.",
@@ -252,4 +253,3 @@ html.island #isl{display:block}
 #islSet .r{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;min-width:0}
 #islSet{overflow:hidden}
 #islSet .k{font:600 10.5px/1 var(--f-ui,system-ui);letter-spacing:.06em;text-transform:uppercase;opacity:.5;width:46px;flex:none}
-#islSet .c{height:27px;padding:0 11px;border-radius:999px;border:1px solid color-mix(in srgb,var(--ink) 18%,transparent);font-size:12px;white-space:nowrap}

@@ -1,30 +1,18 @@
-  if (want !== mvShown){
-    mvClose();
-    if (want){
-      mvShown = want; mvShape(want); const f = document.createElement("iframe"); mvFrame = f;
-      f.allow = "autoplay; encrypted-media; picture-in-picture"; f.referrerPolicy = "strict-origin-when-cross-origin"; f.setAttribute("tabindex", "-1"); f.title = "Music video";
-      f.src = "https://www.youtube-nocookie.com/embed/" + want + "?autoplay=1&mute=1&controls=0&disablekb=1&fs=0&playsinline=1&rel=0&iv_load_policy=3&cc_load_policy=0&enablejsapi=1&start=" + Math.max(0, Math.floor(position())) + "&origin=" + encodeURIComponent(location.origin);
-      f.onload = () => { if (mvFrame !== f) return; try { f.contentWindow.postMessage(JSON.stringify({ event: "listening", id: "lampmv", channel: "widget" }), "*"); } catch(e){} mvPost("mute"); mvNoSubs(); };
-      $("mvLayer").appendChild(f);
-    }
-  }
-  mvPlace();
-  if (!mvFrame) return;
-  // keep the picture in step with the music
-  if (mvReady){
-    root.classList.add("mv-on");
-    if (playing) mvPost("playVideo"); else mvPost("pauseVideo");
-    root.classList.toggle("mv-paused", !playing);
-    // keep the picture in step, but never chase it in circles: no jumping to the very end of a video (that ends it, and
-    // starting it again would loop), and after a few corrections in a row the video is left to run by itself
-    if (mvTime >= 0 && mvLoose !== mvShown){
-      const now = mvTime + (playing ? (Date.now() - mvTimeAt)/1000 : 0), pos = position(), end = mvLen > 5 ? mvLen - 2 : Infinity, songEnd = cur() && cur().duration > 5 ? cur().duration - 1 : Infinity;
-      if (Math.abs(now - pos) > 1.2 && pos < end && pos < songEnd){
-        const t = Date.now(); mvSeeks = mvSeeks.filter(x => t - x < 15000); mvSeeks.push(t);
-        if (mvSeeks.length > 4){ mvLoose = mvShown; } else { mvPost("seekTo", [pos, true]); mvTime = pos; mvTimeAt = t; }
-      }
-    }
-  }
+function mvNudge(){ const m = S.mvOff && typeof S.mvOff === "object" ? +S.mvOff[mvShown] : 0; return isFinite(m) ? Math.max(-15, Math.min(15, m)) : 0; }
+function mvTune(){
+  if (!mvFrame || !mvReady || mvTime < 0) return;
+  if (!playing){ mvRate(1); return; }
+  const now = mvTime + (Date.now() - mvTimeAt)/1000*mvRateNow, pos = position() + mvNudge();
+  const end = mvLen > 5 ? mvLen - 2 : Infinity, songEnd = cur() && cur().duration > 5 ? cur().duration - 1 : Infinity;
+  if (pos < 0 || pos >= end || position() >= songEnd){ mvRate(1); return; }
+  const d = pos - now;   // more than zero: the video is behind the song
+  if (Math.abs(d) > 1.6 && mvLoose !== mvShown){
+    const t = Date.now(); mvSeeks = mvSeeks.filter(x => t - x < 15000); mvSeeks.push(t);
+    if (mvSeeks.length > 4){ mvLoose = mvShown; mvRate(1); return; }
+    mvRate(1); mvPost("seekTo", [pos + .25, true]); mvTime = pos; mvTimeAt = t;
+  } else if (d > .14) mvRate(1.25);
+  else if (d < -.14) mvRate(.75);
+  else mvRate(1);
 }
 function setMv(id){
   S.mv = id; save(); document.querySelectorAll("#mvTiles .tile").forEach(b => b.setAttribute("aria-pressed", b.dataset.mv === id)); mvSync();
@@ -54,7 +42,7 @@ if (NATIVE){
     if (song !== mvSong){ mvSong = song; mvLeft = mvId && id === mvId ? id : ""; mvDone = ""; mvLoose = ""; mvSeeks = []; }
     if (mvLeft && id === mvLeft) id = ""; else if (id) mvLeft = "";
     if (id !== mvId){ mvId = id; mvSync(); } });
-  setInterval(mvSync, 1500); addEventListener("resize", () => setTimeout(mvPlace, 60));
+  setInterval(mvSync, 1500); setInterval(mvTune, 350); addEventListener("resize", () => setTimeout(mvPlace, 60));
   // a button by the lyrics button, and tiles in the styles panel
   const mb = document.createElement("button"); mb.className = "ib tog"; mb.id = "mvBtn"; mb.hidden = true;
   mb.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5.500" width="13" height="13" rx="3"/><path d="M16 10.500l5-3v9l-5-3z"/></svg>';
@@ -63,6 +51,14 @@ if (NATIVE){
   const grp = document.createElement("div"); grp.className = "grp";
   const lab = document.createElement("div"); lab.className = "lab"; lab.textContent = "the music video";
   const box = document.createElement("div"); box.className = "tiles"; box.id = "mvTiles"; grp.append(lab, box);
+  // some videos are cut differently from the song (a spoken start, an extra scene): this slides the picture earlier or later for that one video
+  const vt = document.createElement("div"); vt.className = "sl"; vt.id = "mvOffRow";
+  vt.innerHTML = '<div class="row"><label for="oMvOff">Video timing, this song</label><span id="vMvOff"></span></div><input type="range" id="oMvOff" min="-15" max="15" step="0.25" value="0">';
+  grp.appendChild(vt);
+  const offShow = () => { const v = mvNudge(), el = vt.querySelector("#oMvOff"); if (document.activeElement !== el) el.value = v; vt.querySelector("#vMvOff").textContent = !mvShown ? "no video playing" : v === 0 ? "in step" : v > 0 ? "video " + v + " s ahead" : "video " + Math.abs(v) + " s behind"; el.disabled = !mvShown; };
+  vt.querySelector("#oMvOff").oninput = e => { if (!mvShown) return; const o = S.mvOff && typeof S.mvOff === "object" ? S.mvOff : {}; const v = +e.target.value; if (v) o[mvShown] = v; else delete o[mvShown]; const ks = Object.keys(o); if (ks.length > 300) delete o[ks[0]]; S.mvOff = o; save(); offShow(); };
+  vt.querySelector("#oMvOff").ondblclick = () => { if (S.mvOff && mvShown) delete S.mvOff[mvShown]; save(); offShow(); };
+  setInterval(offShow, 1000); offShow();
   const bg = $("bgTiles") && $("bgTiles").closest(".grp"); if (bg) bg.after(grp); else $("stylePanel").appendChild(grp);
   MV_STYLES.forEach(m => {
     const t = document.createElement("button"); t.className = "tile"; t.dataset.mv = m.id; t.setAttribute("aria-pressed", m.id === mvMode());

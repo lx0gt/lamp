@@ -1,9 +1,9 @@
 {
-  "update": 19,
+  "update": 20,
   "notes": [
+    "Covers lift and glow when you point at them.",
     "lamp opens on your music: recent or liked songs.",
     "No more Leave or stay question when you pick a song.",
-    "The island's words use the lyric style you picked.",
-    "Labelled view switch; vinyl with neighbours; Discord status."
+    "The island's words use the lyric style you picked."
   ]
 }

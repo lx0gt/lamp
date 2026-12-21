@@ -247,7 +247,7 @@ function ytmShowList(d){
   if (!d || d.req !== ytmReq) return;
   const ul = $("ytmRes"), msg = $("ytmMsg"); if (!d.append) ul.textContent = "";
   if (d.error){ if (d.append) return; msg.hidden = false; msg.textContent = "couldn't load " + ytmCrumb + ": " + String(d.error).slice(0,140); return; }
-  const items = Array.isArray(d.items) ? d.items.filter(x => x && typeof x.title === "string" && x.title && (x.id || x.browse)).slice(0, Math.max(0, 400 - ytmRows)) : [];
+  const items = Array.isArray(d.items) ? d.items.filter(x => x && typeof x.title === "string" && x.title && (x.id || x.browse)).slice(0, Math.max(0, 3000 - ytmRows)) : [];
   if (d.append){ if (!items.length) return; }
   else {
     ytmListId = typeof d.list === "string" && /^[\w-]{2,80}$/.test(d.list) ? d.list : "";
@@ -294,3 +294,12 @@ if (NATIVE){
   const ytmFind = q => { clearTimeout(ytmTypeT); if (!q || q === ytmLastQ) return; ytmLastQ = q; ytmAsk("search", q.slice(0,120), '"' + q.slice(0,40) + '"'); };
   $("ytmSearch").addEventListener("keydown", e => { if (e.key === "Enter"){ ytmLastQ = ""; ytmFind(e.target.value.trim()); } });
   $("ytmLiked").onclick = () => ytmAsk("browse", "VLLM", "liked songs");
+  $("ytmLists").onclick = () => ytmAsk("browse", "FEmusic_liked_playlists", "playlists");
+  $("ytmHome").onclick = () => { homeLoad("", ""); setHome(true); };
+  $("ytmAlbums").onclick = () => ytmAsk("browse", "FEmusic_liked_albums", "albums");
+  $("ytmRecent").onclick = () => {
+    ytmCrumb = "recent"; $("ytmCrumb").textContent = "recent"; $("ytmBack").hidden = ytmTrail.length < 1; $("ytmAll").hidden = true; ytmRows = 0;
+    const items = ytmRecents().map(x => ({ title: x.title, sub: x.artist, thumb: x.thumb, id: x.id }));
+    ytmShowList({ req: ++ytmReq, items, list: "" }); if (!items.length){ $("ytmMsg").hidden = false; $("ytmMsg").textContent = "nothing yet. songs you play show up here."; }
+  };
+  $("ytmSearch").addEventListener("input", e => { clearTimeout(ytmTypeT); const q = e.target.value.trim(); if (q.length < 2){ ytmLastQ = ""; return; } ytmTypeT = setTimeout(() => ytmFind(q), 550); });

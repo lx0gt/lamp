@@ -1,12 +1,3 @@
-  $("ytmLists").onclick = () => ytmAsk("browse", "FEmusic_liked_playlists", "playlists");
-  $("ytmHome").onclick = () => { homeLoad("", ""); setHome(true); };
-  $("ytmAlbums").onclick = () => ytmAsk("browse", "FEmusic_liked_albums", "albums");
-  $("ytmRecent").onclick = () => {
-    ytmCrumb = "recent"; $("ytmCrumb").textContent = "recent"; $("ytmBack").hidden = ytmTrail.length < 1; $("ytmAll").hidden = true; ytmRows = 0;
-    const items = ytmRecents().map(x => ({ title: x.title, sub: x.artist, thumb: x.thumb, id: x.id }));
-    ytmShowList({ req: ++ytmReq, items, list: "" }); if (!items.length){ $("ytmMsg").hidden = false; $("ytmMsg").textContent = "nothing yet. songs you play show up here."; }
-  };
-  $("ytmSearch").addEventListener("input", e => { clearTimeout(ytmTypeT); const q = e.target.value.trim(); if (q.length < 2){ ytmLastQ = ""; return; } ytmTypeT = setTimeout(() => ytmFind(q), 550); });
   $("ytmSite").onclick = () => { NATIVE.core.invoke("ytm_show", { show: true }).catch(() => {}); };
   $("ytmFix").onclick = () => { ytmSend("retap").catch(() => {}); ytmSend("reload").catch(() => {}); ytmSynced = false; toast("restarting YouTube Music. give it a few seconds, then pick a song."); };
   $("ytmStatBtn").onclick = () => {
@@ -264,3 +255,20 @@ function setBg(id){ S.bg = id; save(); applyBg(); const b = BG_STYLES.find(x => 
     const t = cur(); if (t && t.cover !== lastCv){ lastCv = t.cover; document.documentElement.style.setProperty("--cv", `url("${t.cover}")`); }
     const m = el.dataset.bg;
     if (m === "spot" || m === "grid" || m === "waves" || m === "rings" || m === "halo"){ const b = Math.round(pulse*40)/40; if (b !== lastB){ lastB = b; el.style.setProperty("--b", b); } }
+  })();
+})();
+
+/* ---------- updates: lamp checks its own GitHub page, offers the new version, and says what changed ---------- */
+const LAMP_UPDATE = 68;
+// what someone sees the very first time lamp opens
+const LAMP_WELCOME = [
+  "lamp plays your YouTube Music. Open the library, sign in once, and your liked songs, playlists and albums are here.",
+  "Make it yours: the Aa button has cover styles, lyric styles, backgrounds and music video looks.",
+  "home has moods and picks for you, and search puts the real song first.",
+  "island turns lamp into a small bar that stays on top while you do other things.",
+  "Leave the mouse still and lamp goes quiet, so only the covers and the words stay.",
+  "Press the lamp in the corner for settings. When there is an update, an update button appears at the top."
+];
+const LAMP_NEW = [
+  "All of it now: every liked song, whole playlists and all your albums load, not only the first part, and home keeps going with the rest of its rows. A song you start on its own gets an endless mix with the same feel.",
+  "The music video keeps much closer step with the song: lamp checks three times a second and closes small slips by running the video a touch faster or slower. For a video cut differently from the song, a new Video timing slider under the video looks slides the picture earlier or later for that song.",

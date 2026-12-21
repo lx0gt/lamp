@@ -1,3 +1,207 @@
+  $("ytmSite").onclick = () => { NATIVE.core.invoke("ytm_show", { show: true }).catch(() => {}); };
+  $("ytmFix").onclick = () => { ytmSend("retap").catch(() => {}); ytmSend("reload").catch(() => {}); ytmSynced = false; toast("restarting YouTube Music. give it a few seconds, then pick a song."); };
+  $("ytmStatBtn").onclick = () => {
+    const el = $("ytmStat"), g = ytmDiag || {}, age = ytmStateAt ? Math.round((Date.now() - ytmStateAt)/1000) + "s ago" : "never";
+    const txt = "lamp update " + LAMP_UPDATE + " | last word from YouTube Music: " + age + " | signed in: " + ytmSigned + " | song: " + (linkData ? "yes" : "no") + " playing: " + linkLive + " pos: " + Math.round(linkData ? linkData.pos : 0)
+      + " | queue: " + ytmKeys.length + " at " + ytmSel + " | sound engine: " + g.ctx + " taps: " + g.taps + " noTap: " + g.noTap + " | video paused: " + g.paused + " muted: " + g.muted + " vol: " + g.vol + " player vol: " + g.pvol + " ready: " + g.rs
+      + " | blocked: " + g.blocked + " | window: " + g.vis + " | page: " + g.path + " | last error: " + (g.err || "-") + " | rebuilds: " + ytmRebuilds + " | levels: " + (ytmLevelsAt ? Math.round((Date.now() - ytmLevelsAt)/100)/10 + "s ago, " + ytmLevelsN + " in all" : "never") + " | beats: " + (ytmBeatAt ? Math.round((Date.now() - ytmBeatAt)/100)/10 + "s ago" : "none") + " | background: " + bgMode();
+    el.textContent = txt; el.hidden = false;
+    if (navigator.clipboard) navigator.clipboard.writeText(txt).then(() => toast("status copied. paste it into the chat."), () => {});
+  };
+  $("ytmBack").onclick = () => { if (ytmTrail.length < 2) return; ytmTrail.pop(); const t = ytmTrail[ytmTrail.length - 1]; ytmAsk(t.cmd, t.text, t.crumb, true); };
+  $("ytmAll").onclick = () => { if (ytmFirst && ytmListId) ytmCtxSet(ytmListId, "");
+    if (ytmFirst && ytmListId){ toast("starting " + ytmCrumb + "\u2026"); ytmSend("playId", null, ytmFirst + "|" + ytmListId).catch(() => {}); } };
+  document.addEventListener("keydown", e => {
+    if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey || e.target.matches("textarea,input")) return;
+    e.preventDefault(); if ($("ytmPanel").hidden) yb.click(); if (!$("ytmPanel").hidden) $("ytmSearch").select();
+  });
+  // the "in the album ..." line above the covers, with the album's songs under the pointer
+  const cb = document.createElement("div"); cb.id = "ctxBadge"; cb.hidden = true; cb.tabIndex = 0;
+  cb.innerHTML = '<span id="ctxKind"></span><b id="ctxName"></b><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round"><path d="M6 10l6 6 6-6"/></svg><div id="ctxPop"><div class="lab" id="ctxCount"></div><ul class="qlist" id="ctxList"></ul></div>';
+  $("flow").before(cb);
+  // a heart for the song that is playing, and shuffle and repeat that act on YouTube Music's own queue
+  const hb = document.createElement("button"); hb.className = "ib tog"; hb.id = "likeBtn"; hb.title = "Like this song in YouTube Music"; hb.setAttribute("aria-pressed", "false"); hb.hidden = true;
+  hb.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 20.500s-7.500-4.600-7.500-10.200A4.300 4.300 0 0 1 12 7.600a4.300 4.300 0 0 1 7.500 2.700c0 5.600-7.500 10.200-7.500 10.200z"/></svg>';
+  $("lyrBtn").before(hb);
+  hb.onclick = () => { if (!(cur() && cur().kind === "link")) return; ytmLiked = !ytmLiked; ytmHeart(); ytmSend("like").catch(() => {}); toast(ytmLiked ? "added to your liked songs." : "taken out of your liked songs."); if (hb.animate) hb.animate([{transform:"scale(1)"},{transform:"scale(1.35)"},{transform:"scale(1)"}], {duration:420, easing:"cubic-bezier(.22,1,.36,1)"}); };
+  const shuf0 = $("shufBtn").onclick, rep0 = $("repBtn").onclick;
+  $("shufBtn").onclick = e => { if (cur() && cur().kind === "link"){ ytmSend("shuffle").catch(() => {}); toast("shuffled what comes next."); } else shuf0.call(e.currentTarget, e); };
+  $("repBtn").onclick = e => { if (cur() && cur().kind === "link") ytmSend("repeat").catch(() => {}); else rep0.call(e.currentTarget, e); };
+  ytmLabel();
+  NATIVE.event.listen("ytm-levels", e => {
+    const pl = e.payload, a = Array.isArray(pl) ? pl : pl && Array.isArray(pl.l) ? pl.l : null; if (!a) return;
+    if (pl && pl.b){
+      // the kick was heard inside YouTube Music: light the lamp when that sound reaches the speakers
+      ytmBeatAt = Date.now();
+      const wait = Math.max(0, Math.min(260, (+pl.lat || 0) - 12 + (S.beatLag|0)));
+      setTimeout(() => { pulseT = 1; lastBeat = performance.now()/1000; }, wait);
+    }
+    for (let i = 0; i < a.length && i < 512; i++) ytmFreq[i] = a[i];
+    ytmLevelsAt = Date.now(); ytmLevelsN++;
+  });
+  NATIVE.event.listen("ytm-state", e => { try { ytmState(e.payload || {}); } catch(err){ console.error(err); } });
+  // if YouTube Music stops answering while a song should be playing, open a fresh one and carry on with the same song
+  let ytmFixAt = 0, ytmResume = null;
+  setInterval(() => {
+    if (!ytmSeen || !ytmStateAt || ytmSigned !== true || ytmNeed || ytmShown) return;
+    const quiet = Date.now() - ytmStateAt;
+    if (quiet > 5000 && Date.now() - ytmPingAt > 5000){ ytmPingAt = Date.now(); ytmSend("ping").catch(() => {}); }
+    if (!(linkLive && quiet > 25000) || Date.now() - ytmFixAt < 120000 || document.documentElement.classList.contains("ytmwait")) return;
+    ytmFixAt = Date.now(); const last = ytmRecents()[0];
+    ytmResume = last && linkTrack && last.title === linkTrack.title ? last.id : null; ytmSynced = false;
+    toast("YouTube Music stopped answering. starting it again\u2026");
+    NATIVE.core.invoke("ytm_restart").catch(() => { ytmSend("reload").catch(() => {}); });
+  }, 3000);
+  NATIVE.event.listen("ytm-state", e => { const d = e.payload || {}; if (ytmResume && d.ready && Date.now() - ytmFixAt > 2500){ const id = ytmResume; ytmResume = null; ytmSend("playId", null, id + "|").catch(() => {}); } });
+  // the mood buttons from YouTube Music's home page (Podcasts, Energize, Workout, Relax...)
+  let ytmMoodReq = 0, ytmMoodAt = 0;
+  function ytmMoodsAsk(){ if (Date.now() - ytmMoodAt < 20000 || $("ytmMoods").children.length) return; ytmMoodAt = Date.now(); ytmMoodReq = Date.now() % 1e9; ytmSend("moods", ytmMoodReq).catch(() => {}); }
+  NATIVE.event.listen("ytm-chips", e => {
+    const d = e.payload || {}; if (d.req !== ytmMoodReq) return;
+    const box = $("ytmMoods"), list = Array.isArray(d.chips) ? d.chips.filter(c => c && typeof c.title === "string" && /^[\w-]{2,80}$/.test(c.browse || "")).slice(0, 20) : [];
+    box.textContent = ""; box.hidden = !list.length;
+    list.forEach(c => {
+      const b = document.createElement("button"); b.textContent = c.title.slice(0, 40); b.setAttribute("aria-pressed", "false");
+      b.onclick = () => {
+        box.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === b));
+        if (c.params && /^[\w%.~=-]{1,600}$/.test(c.params)){ homeLoad(c.params, b.textContent); setHome(true); } else ytmAsk("browse", c.browse, b.textContent);
+      };
+      box.appendChild(b);
+    });
+  });
+  box0: { const ob = new MutationObserver(() => { if (!$("ytmPanel").hidden && ytmSigned) ytmMoodsAsk(); }); ob.observe($("ytmPanel"), { attributes: true, attributeFilter: ["hidden"] }); }
+  // sideways mouse wheel over the mood row scrolls it
+  $("ytmMoods").addEventListener("wheel", e => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX)){ e.currentTarget.scrollLeft += e.deltaY; e.preventDefault(); } }, { passive: false });
+  NATIVE.event.listen("ytm-list", e => { try { ytmShowList(e.payload); } catch(err){ console.error(err); } });
+  // the lamp reads its sound levels through one meter: YouTube Music's while a linked song plays, lamp's own otherwise
+  setInterval(() => { if (analyser !== fakeAn){ if (analyser) realAn = analyser; analyser = fakeAn; } if (!freq) freq = new Uint8Array(512); }, 300);
+  vol.addEventListener("input", () => { if (cur() && cur().kind === "link") ytmSend("volume", vol.value/100).catch(() => {}); });
+  // when lamp opens with nothing playing, it opens on your music: the songs you played last, or your liked songs
+  let ytmGreeted = false;
+  const ytmGreet = setInterval(() => {
+    if (ytmGreeted || linkData){ clearInterval(ytmGreet); return; }
+    if (ytmSigned === false){ ytmGreeted = true; clearInterval(ytmGreet); toast("press sign in to YouTube Music to get started."); return; }
+    if (ytmSigned !== true || islOn || $("newsCard") || !$("ytmPanel").hidden || !$("homeView")) return;
+    ytmGreeted = true; clearInterval(ytmGreet);
+    setHome(true);
+    toast("welcome back. pick something to play.");
+  }, 1500);
+}
+
+/* ---------- more of everything to choose from: six new cover styles, six new lyric styles ---------- */
+const X_COVERS = {
+  ferris:  { note: "a wheel turning toward you", hide: ad => ad > 2, x: (d, i, w, ad) => `translateY(${d*w*.6}px) translateZ(${-ad*w*.42}px) rotateX(${-d*34}deg)` },
+  domino:  { note: "standing in a line", hide: ad => ad > 4, x: (d, i, w, ad) => d === 0 ? `translateZ(${w*.12}px)` : `translateX(${Math.sign(d)*(w*.5 + (ad - 1)*w*.2)}px) translateZ(${-ad*w*.16}px) rotateY(${-Math.sign(d)*64}deg)` },
+  wave:    { note: "riding a wave", hide: ad => ad > 3, x: (d, i, w, ad) => `translateX(${d*w*.7}px) translateY(${Math.sin(d*1.15)*w*.2}px) rotate(${d*7}deg) scale(${Math.max(.5, 1 - ad*.1)})` },
+  tunnel:  { note: "falling into the next one", hide: (ad, d) => d < 0 || ad > 5, x: (d, i, w, ad) => `translate(${d*w*.2}px,${-d*w*.17}px) translateZ(${-ad*w*.45}px) rotate(${d*5}deg)` },
+  cascade: { note: "tumbling down the page", hide: ad => ad > 3, x: (d, i, w, ad) => `translate(${d*w*.44}px,${d*w*.17}px) rotate(${d*-7}deg) rotateY(${d === 0 ? 0 : -18}deg) scale(${Math.max(.55, 1 - ad*.09)})` },
+  halo:    { note: "in a ring around the song", hide: ad => ad > 4, x: (d, i, w, ad) => { if (d === 0) return "scale(.86)"; const a = (d > 0 ? -90 + (d - .5)*36 : -90 + (d + .5)*36)*Math.PI/180; return `translate(${Math.cos(a)*w*1.02}px,${Math.sin(a)*w*.94 + w*.34}px) scale(.3)`; } }
+};
+const X_STYLES = [
+  {id:"chrome",  name:"chrome",  note:"polished metal", font:"Audiowide"},
+  {id:"marker",  name:"marker",  note:"a highlighter on the line", font:"Permanent+Marker"},
+  {id:"pixel",   name:"pixel",   note:"an old arcade screen", font:"Press+Start+2P"},
+  {id:"royal",   name:"royal",   note:"gold on velvet", font:"Cinzel+Decorative:wght@700"},
+  {id:"sticker", name:"sticker", note:"peeled and stuck on", font:"Bagel+Fat+One"},
+  {id:"script",  name:"script",  note:"written by hand", font:"Caveat:wght@700"}
+];
+const X_CSS = `
+.flow[data-cover=halo] .cv:not(.on){border-radius:50%;box-shadow:0 10px 26px -10px rgba(0,0,0,.8),0 0 0 2px rgba(255,255,255,.14)}
+.flow[data-cover=halo] .cv{-webkit-box-reflect:unset}
+.flow[data-cover=ferris] .cv,.flow[data-cover=tunnel] .cv,.flow[data-cover=cascade] .cv{-webkit-box-reflect:unset}
+.flow[data-cover=tunnel] .cv:not(.on){box-shadow:0 0 0 1px rgba(255,255,255,.14),0 0 40px -6px var(--accent)}
+.st-chrome .ln{font-family:"Audiowide",var(--f-display);font-size:calc(var(--lsz)*.86px);letter-spacing:.03em;color:rgba(255,255,255,.18)}
+.st-chrome .ln.past{color:rgba(255,255,255,.1)}
+.st-chrome .ln.on{background:linear-gradient(180deg,#fff 0,#d8dde6 38%,#7d8796 52%,#f4f6fa 60%,color-mix(in srgb,var(--accent) 55%,#fff) 100%);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 2px 0 rgba(0,0,0,.55)) drop-shadow(0 0 16px color-mix(in srgb,var(--accent) 50%,transparent))}
+.st-marker .ln{font-family:"Permanent Marker",var(--f-hand);font-size:calc(var(--lsz)*.95px);color:rgba(255,255,255,.22);transform:rotate(-.6deg)}
+.st-marker .ln.past{color:rgba(255,255,255,.12)}
+.st-marker .ln.on{color:#0c0c10;transform:rotate(-1.4deg) scale(1.03);background:linear-gradient(100deg,transparent .4em,var(--accent) .4em,color-mix(in srgb,var(--accent) 80%,#fff) calc(100% - .5em),transparent calc(100% - .5em)) 0 55%/100% 78% no-repeat;-webkit-box-decoration-break:clone;box-decoration-break:clone;padding:.05em .55em}
+.st-pixel .ln{font-family:"Press Start 2P",monospace;font-size:calc(var(--lsz)*.5px);line-height:1.9;color:rgba(255,255,255,.2);image-rendering:pixelated}
+.st-pixel .ln.past{color:rgba(255,255,255,.1)}
+.st-pixel .ln.on{color:var(--accent);text-shadow:.12em .12em 0 #000,.24em .24em 0 color-mix(in srgb,var(--accent3) 70%,#000);animation:blink 1.6s steps(2) infinite reverse}
+.st-royal .ln{font-family:"Cinzel Decorative",serif;font-weight:700;font-size:calc(var(--lsz)*.82px);letter-spacing:.04em;color:rgba(255,255,255,.16)}
+.st-royal .ln.past{color:rgba(255,255,255,.09)}
+.st-royal .ln.on{background:linear-gradient(100deg,#8a6a1f,#f6e27a 28%,#fffbe0 45%,#d4a63a 62%,#8a6a1f);background-size:220% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:royalShine 3.600s linear infinite;filter:drop-shadow(0 0 14px rgba(246,214,110,.35))}
+@keyframes royalShine{to{background-position:-220% 0}}
+.st-sticker .ln{font-family:"Bagel Fat One",var(--f-display);font-size:calc(var(--lsz)*1.02px);color:rgba(255,255,255,.2)}
+.st-sticker .ln.past{color:rgba(255,255,255,.1)}
+.st-sticker .ln.on{color:var(--accent);-webkit-text-stroke:.14em #fff;paint-order:stroke fill;transform:rotate(-2.200deg) scale(1.05);filter:drop-shadow(0 .16em 0 rgba(0,0,0,.5)) drop-shadow(0 .5em .7em rgba(0,0,0,.4))}
+.st-script .ln{font-family:"Caveat",var(--f-hand);font-weight:700;font-size:calc(var(--lsz)*1.22px);line-height:1.05;color:rgba(255,255,255,.2)}
+.st-script .ln.past{color:rgba(255,255,255,.1);filter:blur(.6px)}
+.st-script .ln.on{color:var(--fg);transform:rotate(-1.200deg) translateX(.2em);text-shadow:0 0 22px color-mix(in srgb,var(--accent) 70%,transparent)}
+`;
+(function addMore(){
+  const st = document.createElement("style"); st.textContent = X_CSS; document.head.appendChild(st);
+  const lk = document.createElement("link"); lk.rel = "stylesheet"; lk.href = "https://fonts.googleapis.com/css2?" + X_STYLES.map(s => "family=" + s.font).join("&") + "&display=swap"; document.head.appendChild(lk);
+  X_STYLES.forEach(s => { if (!STYLES.some(x => x.id === s.id)) STYLES.push({ id: s.id, name: s.name, note: s.note }); });
+  // the new cover styles join the old ones: same list, same tiles, same hover and click
+  Object.keys(X_COVERS).forEach(id => { if (!COVER_STYLES.some(c => c.id === id)) COVER_STYLES.push({ id, note: X_COVERS[id].note }); });
+  const cx0 = coverXform, ch0 = coverHidden;
+  coverXform = function(m, d, i, w){ const x = X_COVERS[m]; return x ? x.x(d, i, w, Math.abs(d)) + " translate(-50%,-50%)" : cx0(m, d, i, w); };
+  coverHidden = function(m, d){ const x = X_COVERS[m]; return x ? x.hide(Math.abs(d), d) : ch0(m, d); };
+  try { buildCoverTiles(); } catch(e){}
+  // picking a lyric style used to un-tick the cover, background and video choices on screen: keep each group's own tick
+  const ss0 = setStyle;
+  setStyle = function(id){
+    ss0(id);
+    document.querySelectorAll("#tiles .tile").forEach(b => b.setAttribute("aria-pressed", b.dataset.style === id));
+    const cm = coverMode(); document.querySelectorAll("#coverTiles .tile").forEach(b => b.setAttribute("aria-pressed", b.dataset.cover === cm));
+    try { applyBg(); } catch(e){}
+    const mm = typeof mvMode === "function" ? mvMode() : ""; document.querySelectorAll("#mvTiles .tile").forEach(b => b.setAttribute("aria-pressed", b.dataset.mv === mm));
+  };
+})();
+
+/* ---------- backgrounds: nineteen rooms for the music, picked like the cover styles ----------
+   Each one is plain CSS painted from the cover (--cv) and its three colours, so it changes with every song.
+   A few of them breathe with the beat through --b. */
+const BG_STYLES = [
+  {id:"blur", note:"the cover, melted"}, {id:"aurora", note:"three colours drifting"}, {id:"mesh", note:"a slow colour wheel"},
+  {id:"spot", note:"one light from above"}, {id:"black", note:"lights off"}, {id:"zoom", note:"the cover, up close"},
+  {id:"mirror", note:"a wall of covers"}, {id:"grain", note:"film grain"}, {id:"stripes", note:"sliding bands"},
+  {id:"grid", note:"night drive"}, {id:"stars", note:"a clear sky"}, {id:"waves", note:"ripples on the beat"},
+  {id:"rings", note:"rings on the beat"}, {id:"dusk", note:"evening fade"}, {id:"halo", note:"a glow behind the cover"},
+  {id:"glass", note:"bright frosted glass"}, {id:"dots", note:"printed in dots"}, {id:"scan", note:"old screen lines"}, {id:"noir", note:"black and white"}
+];
+const BG_CSS = `
+.bgx{position:absolute;inset:0;overflow:hidden;pointer-events:none;background:#07070b;--bl:70px;--A:var(--accent,#ff5fb8);--B:var(--accent2,#5ee7ff);--C:var(--accent3,#9b6bff)}
+#bgx{position:fixed;z-index:0;opacity:1;transition:opacity 1.2s var(--ease,ease)}
+#bgx[data-bg=blur]{display:none}
+#wall.off~#bgx{opacity:0}
+html.overlay #bgx{display:none}
+html[data-bg]:not([data-bg=blur]) #wall{opacity:0!important}
+.tile .bgx{position:relative;height:92px;--bl:11px}
+.tile .bgx::before,.tile .bgx::after{animation-play-state:paused!important}
+.bgx::before,.bgx::after{content:"";position:absolute;inset:0;transition:opacity .8s}
+@keyframes bgSpin{to{transform:rotate(360deg) scale(1.15)}}
+@keyframes bgPan{to{background-position:100% 60%}}
+@keyframes bgSlide{to{background-position:240px 0}}
+@keyframes bgRoad{to{background-position:0 16%,0 0}}
+@keyframes bgTwinkle{50%{opacity:.35}}
+@keyframes bgKen{from{transform:scale(1.05) translate(-1.5%,-1%)}to{transform:scale(1.22) translate(1.5%,1%)}}
+.bgx[data-bg=blur]::before{inset:-20%;background:var(--cv) center/cover;filter:blur(var(--bl)) saturate(1.7);opacity:.6}
+.bgx[data-bg=aurora]::before{inset:-30%;background:radial-gradient(38% 46% at 22% 30%,var(--A),transparent 70%),radial-gradient(42% 50% at 78% 26%,var(--B),transparent 70%),radial-gradient(48% 46% at 52% 82%,var(--C),transparent 70%);filter:blur(var(--bl));opacity:.6;animation:bgSpin 46s linear infinite}
+.bgx[data-bg=mesh]::before{inset:-30%;background:conic-gradient(from 200deg at 50% 58%,var(--A),var(--B),var(--C),var(--A));filter:blur(var(--bl));opacity:.42;animation:bgSpin 90s linear infinite reverse}
+.bgx[data-bg=spot]::before{background:radial-gradient(62% 74% at 50% -4%,color-mix(in srgb,var(--A) 60%,transparent),transparent 72%);transform-origin:50% 0;transform:scale(calc(1 + var(--b,0)*.1))}
+.bgx[data-bg=spot]::after{background:radial-gradient(40% 30% at 50% 104%,color-mix(in srgb,var(--C) 30%,transparent),transparent 70%)}
+.bgx[data-bg=black]::before{background:radial-gradient(90% 90% at 50% 45%,#101018,#030305)}
+.bgx[data-bg=zoom]::before{inset:-6%;background:var(--cv) center/cover;filter:blur(calc(var(--bl)*.16)) brightness(.42) saturate(1.3);animation:bgKen 48s ease-in-out infinite alternate}
+.bgx[data-bg=zoom]::after{background:radial-gradient(80% 80% at 50% 45%,transparent,rgba(0,0,0,.6))}
+.bgx[data-bg=mirror]::before{inset:-4%;background:var(--cv) 0 0/19% auto;filter:blur(calc(var(--bl)*.04)) brightness(.34) saturate(1.2);animation:bgPan 120s linear infinite alternate}
+.bgx[data-bg=mirror]::after{background:radial-gradient(75% 75% at 50% 45%,transparent,rgba(0,0,0,.72))}
+.bgx[data-bg=grain]::before{background:linear-gradient(135deg,color-mix(in srgb,var(--A) 46%,#06060a),color-mix(in srgb,var(--C) 30%,#06060a) 55%,#050508)}
+.bgx[data-bg=grain]::after{background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .55 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");opacity:.2;mix-blend-mode:overlay}
+.bgx[data-bg=stripes]::before{inset:0 -240px 0 0;background:repeating-linear-gradient(115deg,color-mix(in srgb,var(--A) 60%,#000) 0 40px,color-mix(in srgb,var(--B) 50%,#000) 40px 80px,color-mix(in srgb,var(--C) 55%,#000) 80px 120px);background-size:240px 100%;opacity:.34;animation:bgSlide 14s linear infinite}
+.bgx[data-bg=stripes]::after{background:linear-gradient(180deg,rgba(5,5,8,.2),rgba(5,5,8,.75))}
+.bgx[data-bg=grid]::before{background:linear-gradient(180deg,#05040c 0,color-mix(in srgb,var(--C) 38%,#05040c) 46%,color-mix(in srgb,var(--A) 55%,#05040c) 58%,#05040c 58.4%)}
+.bgx[data-bg=grid]::after{inset:58% -60% -12% -60%;background:linear-gradient(color-mix(in srgb,var(--B) 80%,transparent) 2px,transparent 2px) 0 0/100% 16%,linear-gradient(90deg,color-mix(in srgb,var(--B) 80%,transparent) 2px,transparent 2px) 0 0/4% 100%;transform:perspective(420px) rotateX(64deg);transform-origin:50% 0;opacity:calc(.4 + var(--b,0)*.35);animation:bgRoad 1.6s linear infinite}
+.bgx[data-bg=stars]::before{background:radial-gradient(1.6px 1.6px at 8% 18%,#fff,transparent),radial-gradient(1.2px 1.2px at 21% 62%,#fff,transparent),radial-gradient(1.8px 1.8px at 33% 30%,#fff,transparent),radial-gradient(1.2px 1.2px at 44% 78%,#fff,transparent),radial-gradient(1.5px 1.5px at 57% 14%,#fff,transparent),radial-gradient(1.2px 1.2px at 66% 52%,#fff,transparent),radial-gradient(1.9px 1.9px at 76% 26%,#fff,transparent),radial-gradient(1.2px 1.2px at 87% 70%,#fff,transparent),radial-gradient(1.4px 1.4px at 93% 40%,#fff,transparent),radial-gradient(1.2px 1.2px at 14% 88%,#fff,transparent),radial-gradient(1.5px 1.5px at 51% 46%,#fff,transparent),radial-gradient(1.1px 1.1px at 72% 90%,#fff,transparent);background-size:50% 50%;opacity:.8;animation:bgTwinkle 5s ease-in-out infinite}
+.bgx[data-bg=stars]::after{background:radial-gradient(60% 50% at 30% 20%,color-mix(in srgb,var(--C) 30%,transparent),transparent 70%),radial-gradient(50% 50% at 80% 80%,color-mix(in srgb,var(--A) 22%,transparent),transparent 70%)}
+.bgx[data-bg=waves]::before{inset:-10%;background:repeating-radial-gradient(130% 62% at 50% 118%,transparent 0 5.4%,color-mix(in srgb,var(--A) 34%,transparent) 5.4% 6%,transparent 6% 11%,color-mix(in srgb,var(--B) 26%,transparent) 11% 11.5%);transform-origin:50% 100%;transform:scale(calc(1 + var(--b,0)*.07));transition:transform .12s}
+.bgx[data-bg=waves]::after{background:linear-gradient(180deg,rgba(5,5,8,.85),transparent 60%)}
+.bgx[data-bg=rings]::before{inset:-20%;background:repeating-radial-gradient(circle at 50% 46%,transparent 0 6.4%,color-mix(in srgb,var(--B) 38%,transparent) 6.4% 6.8%);transform:scale(calc(1 + var(--b,0)*.14));transition:transform .12s;opacity:.8}
+.bgx[data-bg=rings]::after{background:radial-gradient(34% 34% at 50% 46%,color-mix(in srgb,var(--A) 26%,transparent),transparent 70%)}
+.bgx[data-bg=dusk]::before{background:linear-gradient(180deg,color-mix(in srgb,var(--A) 52%,#000) 0,color-mix(in srgb,var(--C) 34%,#000) 55%,#050508)}
+.bgx[data-bg=halo]::before{inset:-10%;background:radial-gradient(circle at 50% 44%,transparent 0 17%,color-mix(in srgb,var(--A) 70%,transparent) 22%,color-mix(in srgb,var(--B) 40%,transparent) 30%,transparent 44%);filter:blur(calc(var(--bl)*.42));opacity:calc(.5 + var(--b,0)*.45)}
 .bgx[data-bg=glass]::before{inset:-20%;background:var(--cv) center/cover;filter:blur(var(--bl)) saturate(2.1) brightness(1.2);opacity:.9}
 .bgx[data-bg=glass]::after{background:linear-gradient(160deg,rgba(255,255,255,.1),rgba(255,255,255,0) 40%,rgba(0,0,0,.25))}
 .bgx[data-bg=dots]::before{inset:-20%;background:var(--cv) center/cover;filter:blur(calc(var(--bl)*.5)) saturate(1.8) brightness(.8)}
@@ -39,8 +243,9 @@ function setBg(id){ S.bg = id; save(); applyBg(); const b = BG_STYLES.find(x => 
 })();
 
 /* ---------- updates: lamp checks its own GitHub page, offers the new version, and says what changed ---------- */
-const LAMP_UPDATE = 36;
+const LAMP_UPDATE = 37;
 const LAMP_NEW = [
+  "lamp fills a big window now: covers, words and the song name grow with the window instead of staying small in the middle. Beside the covers, the words sit a little lower and further right. The music video no longer shows its own subtitles.",
   "A refresh button on home (the round arrow, or press R): it asks for picks again and deals them out in a new order.",
   "Home is lamp's own now: a greeting with one pick under the light, then rows laid out three ways (one big pick with the rest beside it, photos tossed on a desk, records standing in a crate). And pressing an artist's name opens their page again, instead of home.",
   "Updates show up by themselves now. lamp looks for a new one every few minutes while it is open, and when you come back to it, so you no longer have to close and reopen it to see the update button.",
@@ -51,183 +256,3 @@ const LAMP_NEW = [
   "Smoother all round: things that close now fade and settle instead of vanishing (this card, home, the island's options), lists arrive row by row, and buttons and rows respond when you point at them. Opening \u201cwhat\u2019s new\u201d no longer closes the library behind it.",
   "Home: a new home button opens YouTube Music's front page inside lamp. The mood buttons run along the top (Podcasts, Energize, Workout, Relax and the rest) and under them are rows of covers to play, each with its own heading, just like on YouTube Music. Press a mood and the whole page changes to match. lamp now opens here.",
   "Albums: a new albums button in the library shows the albums you saved. Play a song from an album or a playlist and a line above the covers says where you are (\u201cin the album \u2026\u201d). Point at that line and every song in it drops down, ready to click.",
-  "lamp fits its window now. Open the library or the queue and the covers and words move aside instead of hiding behind it. In a tall window the covers sit on top with the words underneath, and the top bar drops its labels before it runs out of room.",
-  "Moods in the library: the same buttons YouTube Music has on its home page, like Podcasts, Energize, Workout and Relax. Press one and lamp lists what YouTube Music suggests for it.",
-  "The grey Windows title bar is gone. lamp has its own minimise, maximise and close buttons in the top right corner, and you move the window by dragging the strip along the top (double-click it to fill the screen).",
-  "The lights hit with the bass now. The kick is caught inside YouTube Music the instant it happens and timed to when you hear it, instead of being guessed from a slower reading.",
-  "Fixed: hearing the song from before while lamp showed a different one. Only the song on screen is allowed to make sound.",
-  "The island can hide: point at it and a small arrow appears on its edge. Press it and the island slips away to the top of the screen, leaving a little tab with the song's name. Press the tab's arrow and the island comes back (the big window only returns with the corner arrows). In the island's options you can choose whether it hides to the top or the bottom.",
-  "Picking a song feels alive: while it loads, a light runs along the progress bar and the play button breathes, so you can tell lamp is working.",
-  "Covers lift and glow when you point at them, and vinyl shows the songs before and after as records.",
-  "lamp opens on your music, with recent songs, search as you type, liked songs and playlists in the library.",
-  "The island: six looks, three sizes, your lyric style, options under its gear, and an arrow to send it back to its place.",
-  "lamp looks after itself: it updates from the button up here, and restarts the music by itself if the sound breaks.",
-  "Discord: show your song on your profile, with an off switch, in the lamp settings panel.",
-  "Missed this card? \u201cwhat\u2019s new\u201d at the bottom of the library panel opens it again."
-];
-/* nothing in lamp just vanishes: things that close fade and settle first */
-function lampLeave(el, done, lift){
-  if (!el || el._leaving) return; el._leaving = true;
-  const end = () => { el._leaving = false; done(); };
-  if (!el.animate || matchMedia("(prefers-reduced-motion:reduce)").matches){ end(); return; }
-  const a = el.animate([{ opacity: 1, transform: "none", filter: "blur(0)" }, { opacity: 0, transform: "translateY(" + (lift == null ? 12 : lift) + "px) scale(.985)", filter: "blur(3px)" }], { duration: 260, easing: "cubic-bezier(.4,0,.6,1)", fill: "forwards" });
-  let over = false; const fin = () => { if (over) return; over = true; clearTimeout(t); end(); a.cancel(); };
-  // the fade normally ends itself; the timer makes sure a busy PC can never leave something half-closed
-  const t = setTimeout(fin, 420); a.onfinish = fin;
-}
-function lampNews(title, lines, foot){
-  const old = $("newsCard"); if (old) old.remove();
-  const w = document.createElement("div"); w.id = "newsCard";
-  w.style.cssText = "position:fixed;inset:0;z-index:200;display:grid;place-items:center;background:rgba(4,4,8,.55);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);padding:24px;animation:inFade .5s both";
-  const c = document.createElement("div");
-  c.style.cssText = "width:min(480px,100%);max-height:80vh;overflow:auto;border-radius:24px;padding:26px 28px 22px;background:rgba(30,30,38,.9);border:1px solid rgba(255,255,255,.14);box-shadow:0 30px 90px -20px rgba(0,0,0,.85),0 0 60px -20px var(--accent)";
-  const h = document.createElement("h2"); h.textContent = title; h.style.cssText = "margin:0 0 14px;font-size:22px";
-  const ul = document.createElement("ul"); ul.style.cssText = "margin:0 0 18px;padding-left:20px;display:grid;gap:9px;line-height:1.45;font-size:14px";
-  lines.forEach(t => { const li = document.createElement("li"); li.textContent = String(t).slice(0, 300); ul.appendChild(li); });
-  const row = document.createElement("div"); row.style.cssText = "display:flex;justify-content:space-between;align-items:center;gap:12px";
-  const sm = document.createElement("span"); sm.textContent = foot || ""; sm.style.cssText = "font-size:12px;opacity:.55";
-  const ok = document.createElement("button"); ok.className = "pbtn"; ok.textContent = "nice"; ok.style.cssText = "padding:0 22px;height:36px";
-  const bye = () => lampLeave(w, () => w.remove(), 0);
-  ok.onclick = bye; w.addEventListener("click", e => { if (e.target === w) bye(); });
-  // pressing things on this card is not "clicking away" from the panel behind it, so that panel stays open
-  w.addEventListener("pointerdown", e => e.stopPropagation());
-  c.style.animation = "homeIn .5s cubic-bezier(.2,1.2,.3,1) both";
-  row.append(sm, ok); c.append(h, ul, row); w.appendChild(c); document.body.appendChild(w); ok.focus();
-}
-if (NATIVE){
-  const REPO = "lx0gt/lamp", IS_MAC = /Macintosh|Mac OS X/.test(navigator.userAgent);
-  let upd = null, updBusy = false;
-  const ub = document.createElement("button"); ub.className = "tbtn lit"; ub.id = "updBtn"; ub.hidden = true;
-  ub.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg><span class="t">update</span>';
-  ub.style.cssText = "border-color:var(--accent);box-shadow:0 0 18px -4px var(--accent)";
-  const anchor = $("ytmBtn") || $("queueBtn"); anchor.before(ub);
-  const label = t => { ub.querySelector(".t").textContent = t; };
-  let updAt = 0;
-  async function checkUpdate(){
-    if (updBusy) return;
-    updAt = Date.now();
-    try {
-      const j = async u => { const r = await fetch(u, { cache: "no-store" }); if (!r.ok) throw new Error(r.status); return r.json(); };
-      // a light look first, so lamp can look often without bothering GitHub
-      const peek = await j("https://raw.githubusercontent.com/" + REPO + "/main/whatsnew.json");
-      if (!peek || !(+peek.update > LAMP_UPDATE)){ upd = null; ub.hidden = true; return; }
-      const commits = await j("https://api.github.com/repos/" + REPO + "/commits?path=whatsnew.json&per_page=1");
-      const sha = commits && commits[0] && commits[0].sha; if (!/^[0-9a-f]{40}$/.test(sha || "")) return;
-      const news = await j("https://raw.githubusercontent.com/" + REPO + "/" + sha + "/whatsnew.json");
-      if (!news || !(+news.update > LAMP_UPDATE)){ upd = null; ub.hidden = true; return; }
-      // only offer it once the installer for exactly that version has finished building
-      const rels = await j("https://api.github.com/repos/" + REPO + "/releases?per_page=12");
-      const rel = Array.isArray(rels) && rels.find(r => r && typeof r.body === "string" && r.body.includes(sha) && (IS_MAC ? /^mac-\d+$/ : /^build-\d+$/).test(r.tag_name || ""));
-      if (!rel){ upd = null; ub.hidden = true; return; }
-      upd = { build: +rel.tag_name.replace(/^\D+/, ""), update: +news.update, notes: Array.isArray(news.notes) ? news.notes.slice(0, 12).map(String) : [] };
-      if (ub.hidden) toast("lamp update " + upd.update + " is ready. press update when you like.");
-      ub.hidden = false; label("update"); ub.title = "lamp update " + upd.update + " is ready. Press to install it.";
-    } catch(e){}
-  }
-  ub.onclick = () => {
-    if (!upd || updBusy) return;
-    updBusy = true; label("downloading\u2026");
-    NATIVE.core.invoke("update_install", { build: upd.build }).catch(e => { updBusy = false; label("update"); toast("couldn't start the update: " + String(e && e.message || e).slice(0,100)); });
-  };
-  NATIVE.event.listen("update-state", e => {
-    const s = String(e.payload || "");
-    if (s === "installing"){ label("installing\u2026"); toast(IS_MAC ? "the new lamp is opening in Finder. drag it onto Applications, then open it." : "installing the update. lamp closes and opens again by itself."); }
-    else if (s === "failed"){ updBusy = false; label("update"); toast("the update didn't download. check your internet and press update again."); }
-  });
-  // keep looking while lamp is open, so a new update shows up without closing and reopening
-  const updLook = gap => { if (Date.now() - updAt > gap) checkUpdate(); };
-  setTimeout(checkUpdate, 6000);
-  setInterval(() => updLook(upd ? 20*60*1000 : 3*60*1000), 30*1000);
-  addEventListener("focus", () => updLook(upd ? 20*60*1000 : 90*1000));
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) updLook(upd ? 20*60*1000 : 90*1000); });
-  // after an update (or a first install), say what's new once
-  let seen = 0; try { seen = +localStorage.getItem("midnite.lamp.seenUpdate") || 0; } catch(e){}
-  if (seen !== LAMP_UPDATE){
-    try { localStorage.setItem("midnite.lamp.seenUpdate", String(LAMP_UPDATE)); } catch(e){}
-    setTimeout(() => lampNews(seen ? "lamp is updated" : "welcome to lamp", LAMP_NEW, "lamp update " + LAMP_UPDATE), 3600);
-  }
-}
-
-/* ---------- island: lamp as a small bar at the top of the screen ----------
-   Same app, same music; the window shrinks to a rounded bar with the cover, the controls and the line being sung.
-   It has its own looks, sizes and options, kept in S.isl. */
-var islOn = false, islT = null, islKey = "", islBusy = false, islMoved = false, islLyK = null, islTucked = false;
-const ISL_STYLES = [["glow","glow"],["mono","mono"],["cover","cover"],["glass","glass"],["neon","neon"],["paper","paper"]];
-const ISL_SIZES = { s:.74, m:1, l:1.22 };
-const LAMP_SVG = '<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 9Q32 7 42 9L53 33Q32 37 11 33Z"/><path d="M32 36V52"/><path d="M20 56Q32 50 44 56Q32 59 20 56Z"/><path d="M21 27L26 17L30 25L35 16L38 25Q42 23 45 19" stroke-width="3.400"/></svg>';
-function islCfg(){ const c = S.isl && typeof S.isl === "object" ? S.isl : {}; return { style: ISL_STYLES.some(s => s[0] === c.style) ? c.style : "glow", size: ISL_SIZES[c.size] ? c.size : "m", words: c.words !== false, top: c.top !== false, extra: c.extra !== false, hide: c.hide === "bottom" ? "bottom" : "top" }; }
-function islDims(){ const c = islCfg(), z = ISL_SIZES[c.size]; return { z, w: Math.round((c.words ? 820 : 452)*z), h: Math.round(196*z) }; }
-const HAND_CSS = `
-/* everything written in lamp's own hand, like the "by midnite" on the top bar. The lyric fonts stay as you picked them. */
-html.native{--f-ui:var(--f-hand);--f-body:var(--f-hand)}
-html.native body{font-family:var(--f-hand);font-size:16.500px;letter-spacing:.01em}
-html.native button,html.native input,html.native select,html.native textarea{font-family:var(--f-hand)}
-html.native .meta h1,html.native .panel h2,html.native .sheet h2,html.native .drop b,html.native #newsCard h2{font-family:var(--f-hand);font-weight:400;letter-spacing:0}
-html.native .meta h1{font-size:clamp(28px,3vw,40px);line-height:1.02}
-html.native .panel h2,html.native .sheet h2{font-size:25px}
-html.native .tbtn{font-size:16.500px;font-weight:400}
-html.native .pbtn{font-size:16px;font-weight:400}
-html.native .lab{font-family:var(--f-hand);font-size:16.500px;font-weight:400;letter-spacing:0;text-transform:none}
-html.native .qi b,html.native .rp b{font-size:16px;font-weight:400}
-html.native .qi span,html.native .rp span{font-size:14px}
-html.native .hint{font-size:14.500px}
-html.native .tile .cap b{font-family:var(--f-hand);font-size:18px;font-weight:400}
-html.native .tile .cap span{font-size:13px}
-html.native .meta p,html.native #mArtist{font-size:17px}
-html.native .np b,html.native #npTitle{font-size:16.500px;font-weight:400}
-html.native #toast{font-family:var(--f-hand);font-size:16px}
-html.native #newsCard ul{font-size:16.500px!important}
-html.native #isl{font-family:var(--f-hand)}
-html.native #islT{font-size:21px;font-weight:400} html.native #islA{font-size:15.500px} html.native #islBar{font-size:13px}
-html.native #islR p{font-family:var(--il-font,var(--f-display));font-style:var(--il-style,normal);text-transform:var(--il-case,none);letter-spacing:var(--il-space,0);font-weight:var(--il-weight,400);font-size:calc(13.500px*var(--il-scale,1));transform-origin:0 50%} html.native #islR p.on{font-size:calc(16px*var(--il-scale,1));font-weight:var(--il-weight,700)}
-html.native #islSet .k{font-family:var(--f-hand);font-size:14px;text-transform:none;letter-spacing:0;font-weight:400;width:52px}
-html.native #islSet .c{font-size:14.500px}
-html.native #islLogo{font:400 15px/1 var(--f-hand);letter-spacing:0}
-html.native #ytmStat{font-family:ui-monospace,Consolas,monospace}
-/* while a picked song is loading, a soft light runs along the progress bar and the play button breathes */
-@keyframes ytmRun{from{background-position:-40% 0}to{background-position:140% 0}}
-@keyframes ytmBreathe{50%{box-shadow:0 0 0 7px color-mix(in srgb,var(--accent) 28%,transparent),0 0 26px -2px var(--accent)}}
-html.ytmwait #seek{background-image:linear-gradient(90deg,transparent 0,color-mix(in srgb,var(--accent) 85%,#fff) 50%,transparent 100%);background-size:36% 100%;background-repeat:no-repeat;animation:ytmRun 1.1s linear infinite;border-radius:99px}
-html.ytmwait #playBtn{animation:ytmBreathe 1.2s ease-in-out infinite}
-html.ytmwait #islSeek i{background-image:linear-gradient(90deg,transparent 0,var(--accent,#ff5fb8) 50%,transparent 100%);background-size:36% 100%;background-repeat:no-repeat;animation:ytmRun 1.1s linear infinite}
-/* each cover is its own object: the one under the pointer lifts off the row, grows a little and catches the light */
-.flow .cv:not(.on){transition:transform 1.2s cubic-bezier(.16,1,.3,1),translate .55s cubic-bezier(.2,1.5,.35,1),scale .55s cubic-bezier(.2,1.5,.35,1),opacity .8s var(--ease),filter .45s var(--ease),box-shadow .45s var(--ease),border-radius .7s var(--ease)}
-.flow .cv:not(.on):hover{translate:0 -18px;scale:1.08;z-index:300!important;filter:brightness(1.1) saturate(1.1)!important;box-shadow:0 46px 70px -24px rgba(0,0,0,.9),0 0 0 1px rgba(255,255,255,.22),0 0 38px -6px var(--accent)}
-.flow .cv:not(.on):active{translate:0 -8px;scale:1.02;transition-duration:1.2s,.12s,.12s,.8s,.45s,.45s,.7s}
-.flow .cv.on:hover{box-shadow:0 34px 70px -22px rgba(0,0,0,.85),0 0 0 1px rgba(255,255,255,.2),0 0 46px -8px var(--accent)}
-.flow[data-cover=vinyl] .cv.on:hover{box-shadow:0 24px 70px -18px var(--accent),0 0 0 6px rgba(0,0,0,.55),0 0 0 7px rgba(255,255,255,.2)}
-/* vinyl: every cover is a record, the one playing spins */
-.flow[data-cover=vinyl] .cv{border-radius:50%;background-color:#0c0c10;box-shadow:0 18px 44px -16px rgba(0,0,0,.8),0 0 0 5px rgba(0,0,0,.55),0 0 0 6px rgba(255,255,255,.08)}
-.flow[data-cover=vinyl] .cv::before{content:"";position:absolute;inset:0;border-radius:50%;background:repeating-radial-gradient(circle,transparent 0 3px,rgba(0,0,0,.14) 3px 4px)}
-.flow[data-cover=vinyl] .cv::after{content:"";position:absolute;left:50%;top:50%;width:17%;aspect-ratio:1;translate:-50% -50%;border-radius:50%;background:var(--ink);box-shadow:0 0 0 .5em rgba(12,12,16,.55),0 0 0 calc(.5em + 2px) rgba(255,255,255,.14),inset 0 0 0 2px rgba(255,255,255,.18)}
-.flow[data-cover=vinyl] .cv:not(.on){filter:saturate(.85) brightness(.8)}
-.flow[data-cover=vinyl] .cv:not(.on):hover{filter:none}
-@keyframes rowIn{from{opacity:0;transform:translateY(10px)}}
-#ctxList li{animation:rowIn .4s cubic-bezier(.2,1,.3,1) both}
-#toast{transition:opacity .35s var(--ease),transform .5s cubic-bezier(.2,1.4,.4,1)}
-html.native .tile{transition:border-color .3s var(--ease),transform .5s cubic-bezier(.2,1.5,.4,1),box-shadow .3s var(--ease)}
-html.native .pbtn,html.native .tbtn{transition:background .3s var(--ease),border-color .3s var(--ease),color .3s var(--ease),transform .45s cubic-bezier(.2,1.5,.4,1),box-shadow .3s var(--ease)}
-html.native .pbtn:hover,html.native .tbtn:hover{transform:translateY(-1.500px)} html.native .pbtn:active,html.native .tbtn:active{transform:scale(.95)}
-html.native .qi{transition:background .3s var(--ease),transform .4s cubic-bezier(.2,1.5,.4,1)} html.native .qi:hover{transform:translateX(3px)}
-/* long song names stay inside their panel: the list can shrink, names end in "..." and nothing slides sideways */
-.panel{overflow-x:hidden}
-.qlist{grid-template-columns:minmax(0,1fr)}
-.qlist li{min-width:0}
-.qsearch{box-sizing:border-box;max-width:100%}
-.qi b,.qi span{max-width:100%}
-`;
-const ISL_CSS = `
-html.native body{transition:opacity .24s ease,transform .34s cubic-bezier(.2,1,.3,1)}
-html.morph body{opacity:0!important;transform:scale(.965)}
-html.island,html.island body{background:transparent!important;overflow:hidden!important}
-html.island body{position:fixed;inset:0;width:100%;height:100%}
-html.island .app,html.island #wall,html.island #bgx,html.island #shade,html.island #edge,html.island #glow,html.island .panel,html.island #splash,html.island #toast{display:none!important}
-#isl{position:fixed;inset:0;z-index:300;display:none;zoom:var(--z,1);padding:9px;--b:0;cursor:grab;user-select:none;-webkit-user-select:none;
-  --ink:#f4f1ea;--bg:rgba(7,7,11,.95);--line:rgba(255,255,255,.08);color:var(--ink)}
-html.island #isl{display:block}
-#islBox{position:relative;height:100%;border-radius:30px;background:var(--bg);overflow:hidden;display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);
-  box-shadow:0 0 0 1px var(--line),0 0 calc(10px + var(--b)*10px) -2px var(--accent,#ff5fb8);animation:islIn .6s cubic-bezier(.2,1.25,.3,1) both}
-#isl.nowords #islBox{grid-template-columns:minmax(0,1fr)} #isl.nowords #islR{display:none}
-@keyframes islIn{from{opacity:0;transform:scale(.9) translateY(-10px)}}
-#islBox::before{content:"";position:absolute;inset:-40%;background:radial-gradient(40% 50% at 18% 40%,var(--accent,#ff5fb8),transparent 70%),radial-gradient(40% 50% at 82% 60%,var(--accent2,#5ee7ff),transparent 70%);filter:blur(46px);opacity:calc(.2 + var(--b)*.16);animation:bgSpin 40s linear infinite;pointer-events:none}
-#islBox::after{content:"";position:absolute;inset:0;border-radius:inherit;padding:1.5px;background:conic-gradient(from var(--ia,0deg),var(--accent,#ff5fb8),var(--accent2,#5ee7ff),var(--accent3,#9b6bff),var(--accent,#ff5fb8));-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;opacity:calc(.45 + var(--b)*.5);pointer-events:none}

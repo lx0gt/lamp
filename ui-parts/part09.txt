@@ -1,3 +1,4 @@
+    // very wide screens (21:9, 32:9) spread the covers and the words further apart instead of leaving the sides empty
     "@media (min-aspect-ratio:21/10){html.native .stage,html.native .top{max-width:min(92vw,calc(1800px*var(--fit,1)))}}",
     // a small window keeps the same layout as a big one, only smaller, and never scrolls
     "@media (max-width:900px){html.native body{overflow:hidden}html.native .app{height:100%;min-height:0}html.native .lyrics{height:auto}}",

@@ -1,3 +1,10 @@
+  let lay = homeLay;
+  secs.forEach((s, si) => {
+    const sec = document.createElement("section"); sec.className = "hsec"; sec.style.animationDelay = Math.min(si, 6)*70 + "ms";
+    const hh = document.createElement("div"); hh.className = "hh"; const tt = document.createElement("div");
+    if (s.sub){ const sm = document.createElement("small"); sm.textContent = String(s.sub).slice(0, 80); tt.appendChild(sm); }
+    const hb = document.createElement("b"); hb.textContent = String(s.title || "for you").slice(0, 80); tt.appendChild(hb);
+    const sp = document.createElement("div"); sp.className = "sp";
     const row = document.createElement("div"); row.className = s.kind === "list" ? "hlist" : "hrow";
     const lf = document.createElement("button"); lf.innerHTML = chev("M15 6l-6 6 6 6"); lf.title = "Back along the row"; lf.onclick = () => { row.scrollLeft -= row.clientWidth*.8; };
     const rt = document.createElement("button"); rt.innerHTML = chev("M9 6l6 6-6 6"); rt.title = "Further along the row"; rt.onclick = () => { row.scrollLeft += row.clientWidth*.8; };

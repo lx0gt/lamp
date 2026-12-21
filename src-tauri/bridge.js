@@ -50,9 +50,14 @@
       const mid = ctx.createBiquadFilter(); mid.type = "peaking"; mid.frequency.value = 2200; mid.Q.value = 0.9;
       const hi = ctx.createBiquadFilter(); hi.type = "highshelf"; hi.frequency.value = 7500;
       const pan = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
-      src.connect(lo); lo.connect(mid); mid.connect(hi);
+      // The sound arrives already turned down by the volume setting. It is turned back up before it is measured and
+      // down again after, so the lights follow the music the same at any volume, and what you hear is unchanged.
+      const pre = ctx.createGain(), post = ctx.createGain();
+      const level = () => { const g = Math.max(0.02, Math.min(1, v.volume || 0)); pre.gain.value = 1 / g; post.gain.value = g; };
+      level(); v.addEventListener("volumechange", level);
+      src.connect(pre); pre.connect(lo); lo.connect(mid); mid.connect(hi);
       if (pan) { hi.connect(pan); pan.connect(analyser); } else hi.connect(analyser);
-      analyser.connect(ctx.destination);
+      analyser.connect(post); post.connect(ctx.destination);
       fx = { lo, mid, hi, pan }; taps++; setMix(mixNow);
       bins = new Uint8Array(analyser.frequencyBinCount);
       tapped = v; silentSince = 0;
@@ -106,6 +111,18 @@
   function thumbOf(t) {
     try { const a = t && (t.musicThumbnailRenderer ? t.musicThumbnailRenderer.thumbnail.thumbnails : t.thumbnails); return a && a.length ? big(a[a.length - 1].url) : ""; } catch (e) { return ""; }
   }
+  // volume goes through YouTube Music's own player, so it sticks from song to song
+  const player = () => { const p = document.getElementById("movie_player"); return p && typeof p.setVolume === "function" ? p : null; };
+  function volumeNow() {
+    const p = player(), v = video();
+    try { if (p && typeof p.getVolume === "function") { const n = +p.getVolume(); if (isFinite(n)) return Math.round(n); } } catch (e) {}
+    return v ? Math.round(v.volume * 100) : null;
+  }
+  function setVolume(x) {
+    const n = Math.round(x * 100), p = player(), v = video();
+    try { const sl = document.querySelector("ytmusic-player-bar #volume-slider"); if (sl && "value" in sl) { sl.value = n; sl.dispatchEvent(new Event("change", { bubbles: true })); } } catch (e) { note("slider", e); }
+    try { if (p) { p.setVolume(n); if (n > 0 && typeof p.unMute === "function") p.unMute(); } else if (v) v.volume = x; } catch (e) { note("volume", e); if (v) v.volume = x; }
+  }
   function likedNow() {
     const el = document.querySelector("ytmusic-player-bar ytmusic-like-button-renderer"); if (!el) return null;
     const st = el.getAttribute("like-status") || (el.data && el.data.likeStatus) || ""; return st ? st === "LIKE" : null;
@@ -136,7 +153,7 @@
   let wantTried = 0, blocked = false;
   function diag(v) {
     return { ctx: ctx ? ctx.state : "none", taps, noTap, paused: v ? v.paused : null, muted: v ? v.muted : null, vol: v ? Math.round(v.volume * 100) : null,
-      rs: v ? v.readyState : null, err: lastErr, path: (location.pathname + location.search).slice(0, 60), vis: document.visibilityState, blocked };
+      pvol: volumeNow(), rs: v ? v.readyState : null, err: lastErr, path: (location.pathname + location.search).slice(0, 60), vis: document.visibilityState, blocked };
   }
   function startWatch(v) {
     // after lamp asked for a song: if the page loaded but the song sits paused, press play; if the browser refuses, tell lamp
@@ -266,7 +283,7 @@
     else if (c.cmd === "next") click("ytmusic-player-bar .next-button");
     else if (c.cmd === "prev") click("ytmusic-player-bar .previous-button");
     else if (c.cmd === "seek" && v && isFinite(+c.value)) v.currentTime = Math.max(0, +c.value);
-    else if (c.cmd === "volume" && v && isFinite(+c.value)) v.volume = Math.max(0, Math.min(1, +c.value));
+    else if (c.cmd === "volume" && isFinite(+c.value)) setVolume(Math.max(0, Math.min(1, +c.value)));
     else if (c.cmd === "jump" && Number.isInteger(c.value)) jump(c.value, txt);
     else if (c.cmd === "mix") setMix(txt.split(",").map(Number));
     else if (c.cmd === "like") click("ytmusic-player-bar ytmusic-like-button-renderer #button-shape-like button") || click("ytmusic-player-bar ytmusic-like-button-renderer .like");

@@ -1,8 +1,8 @@
 {
-  "update": 8,
+  "update": 9,
   "notes": [
-    "Island: lamp as a small bar at the top of your screen, above everything.",
-    "lamp updates itself from now on.",
-    "Lights follow the music at any volume; 19 backgrounds."
+    "Island options: six looks, three sizes, words on or off, stay on top or not.",
+    "An arrow puts a moved island back in its place.",
+    "Smoother change between the island and the full window."
   ]
 }

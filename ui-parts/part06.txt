@@ -1,0 +1,247 @@
+#islBox::after{content:"";position:absolute;inset:0;border-radius:inherit;padding:1.5px;background:conic-gradient(from var(--ia,0deg),var(--accent,#ff5fb8),var(--accent2,#5ee7ff),var(--accent3,#9b6bff),var(--accent,#ff5fb8));-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;opacity:calc(.45 + var(--b)*.5);pointer-events:none}
+#islBox>*{position:relative;z-index:1}
+#islL{display:grid;grid-template-columns:auto minmax(0,1fr);gap:16px;align-items:center;padding:16px 10px 16px 18px}
+#islArt{width:112px;height:112px;border-radius:16px;background:#111 center/cover;box-shadow:0 10px 26px -10px #000;transform:scale(calc(1 + var(--b)*.035));transition:background-image .5s}
+#islT{font-weight:700;font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-right:6px}
+#isl.nowords #islT,#isl.nowords #islA{padding-right:96px}
+#islA{font-size:13px;opacity:.6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+#islBar{display:grid;grid-template-columns:auto 1fr auto;gap:9px;align-items:center;font-size:11px;opacity:.75;margin-top:10px;font-variant-numeric:tabular-nums}
+#islSeek{height:14px;display:grid;align-items:center;cursor:pointer}
+#islSeek i{display:block;height:4px;border-radius:4px;background:color-mix(in srgb,var(--ink) 16%,transparent);overflow:hidden}
+#islSeek b{display:block;height:100%;width:0;border-radius:4px;background:linear-gradient(90deg,var(--accent,#ff5fb8),var(--accent2,#5ee7ff))}
+#islC{display:flex;align-items:center;gap:4px;margin-top:8px}
+#isl button{color:inherit;cursor:pointer;transition:background .25s,transform .3s cubic-bezier(.2,1.4,.4,1),opacity .25s,color .25s}
+#islC button,.islTop button{width:34px;height:34px;border-radius:50%;display:grid;place-items:center}
+#islC button:hover,.islTop button:hover{background:color-mix(in srgb,var(--ink) 12%,transparent)} #isl button:active{transform:scale(.88)}
+#islC svg{width:20px;height:20px} .islTop svg{width:17px;height:17px}
+#islC .x{opacity:.5} #islC .x.on{opacity:1;color:var(--accent,#ff5fb8)} #isl.noextra #islC .x{display:none}
+#islPlay{width:40px!important;height:40px!important;background:var(--ink);color:#0b0b10!important}
+#islLike.on{color:var(--accent,#ff5fb8)}
+#islR{display:grid;align-content:center;gap:7px;padding:30px 20px 14px 16px;border-left:1px solid var(--line);min-width:0}
+#islR p{margin:0;font-size:13.5px;line-height:1.3;opacity:.38;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:opacity .4s}
+#islR p.on{opacity:1;font-weight:700;font-size:16px;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;text-shadow:0 0 18px color-mix(in srgb,var(--accent,#ff5fb8) 70%,transparent)}
+.islTop{position:absolute!important;top:9px;right:12px;z-index:3!important;display:flex;align-items:center;gap:0}
+.islTop button{width:28px;height:28px;opacity:.55} .islTop button:hover{opacity:1}
+#islLogo{display:flex;align-items:center;gap:5px;margin-right:6px;font:600 11px/1 var(--f-ui,system-ui);letter-spacing:.04em;opacity:.7;color:var(--accent,#ff5fb8);filter:drop-shadow(0 0 calc(3px + var(--b)*7px) var(--accent,#ff5fb8));pointer-events:none}
+#islLogo svg{width:17px;height:17px}
+#islHome{color:var(--accent,#ff5fb8)!important;opacity:1!important}
+#islSet{position:absolute!important;inset:0;z-index:5!important;background:var(--bgs,#0a0a0f);border-radius:inherit;padding:14px 18px;display:grid;gap:9px;align-content:center;cursor:default;animation:islIn .35s cubic-bezier(.2,1.2,.3,1) both}
+#islSet[hidden]{display:none}
+#islSet .r{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;min-width:0}
+#islSet .k{font:600 10.5px/1 var(--f-ui,system-ui);letter-spacing:.06em;text-transform:uppercase;opacity:.5;width:46px;flex:none}
+#islSet .c{height:27px;padding:0 11px;border-radius:999px;border:1px solid color-mix(in srgb,var(--ink) 18%,transparent);font-size:12px;white-space:nowrap}
+#islSet .c:hover{background:color-mix(in srgb,var(--ink) 10%,transparent)}
+#islSet .c[aria-pressed=true]{background:var(--ink);color:#0b0b10;border-color:transparent}
+#isl.s-paper #islSet .c[aria-pressed=true]{color:#f4f1ea}
+#islVol{flex:1;min-width:60px;accent-color:var(--accent,#ff5fb8);height:4px}
+#islDone{margin-left:auto}
+/* looks */
+#isl.s-mono{--bg:#000} #isl.s-mono #islBox::before,#isl.s-mono #islBox::after{display:none} #isl.s-mono #islBox{box-shadow:0 0 0 1px rgba(255,255,255,.14)} #isl.s-mono #islSeek b{background:var(--ink)} #isl.s-mono #islLogo{color:var(--ink);filter:none} #isl.s-mono #islR p.on{text-shadow:none}
+#isl.s-cover #islBox::before{inset:-12%;background:var(--cv) center/cover;filter:blur(26px) saturate(1.6) brightness(.5);opacity:1;animation:none}
+#isl.s-cover{--bg:#0a0a0e}
+#isl.s-glass{--bg:rgba(34,34,44,.62);--line:rgba(255,255,255,.2)} #isl.s-glass #islBox{backdrop-filter:blur(24px) saturate(1.6);-webkit-backdrop-filter:blur(24px) saturate(1.6)} #isl.s-glass #islBox::before{opacity:calc(.3 + var(--b)*.2)}
+#isl.s-neon{--bg:rgba(3,3,6,.97)} #isl.s-neon #islBox::after{padding:2.5px;opacity:1;filter:saturate(1.4)} #isl.s-neon #islBox{box-shadow:0 0 calc(8px + var(--b)*8px) 0 var(--accent,#ff5fb8),inset 0 0 26px -8px var(--accent2,#5ee7ff)} #isl.s-neon #islBox::before{opacity:.1}
+#isl.s-glass{--bgs:#23232d} #isl.s-mono{--bgs:#000}
+#isl.s-paper{--ink:#17161c;--bg:#f3efe4;--bgs:#f3efe4;--line:rgba(0,0,0,.12)} #isl.s-paper #islBox::before{opacity:calc(.16 + var(--b)*.1)} #isl.s-paper #islPlay{color:#f3efe4!important} #isl.s-paper #islR p.on{text-shadow:none} #isl.s-paper #islArt{box-shadow:0 8px 20px -10px rgba(0,0,0,.5)}
+`;
+function islLine(){
+  const L = lines(); if (!L.length) return null;
+  const lp = position() - (cur().offset || 0); let k = -1;
+  for (let i = 0; i < L.length; i++){ if (L[i].t <= lp + .1) k = i; else break; }
+  return { L, k };
+}
+function islTick(){
+  const t = cur(); if (!t) return;
+  const key = t.title + "|" + t.artist + "|" + t.cover.length;
+  if (key !== islKey){ islKey = key; $("islT").textContent = t.title; $("islA").textContent = t.artist; $("islArt").style.backgroundImage = `url("${t.cover}")`; }
+  const pos = position(), dur = t.duration || 0;
+  $("islCur").textContent = fmt(pos); $("islDur").textContent = dur ? "-" + fmt(Math.max(0, dur - pos)) : "";
+  $("islFill").style.width = (dur ? Math.min(100, pos/dur*100) : 0) + "%";
+  const pi = playing ? '<path d="M7 5h4v14H7zM13 5h4v14h-4z"/>' : '<path d="M8 5v14l11-7z"/>'; if ($("islPlayI")._p !== playing){ $("islPlayI")._p = playing; $("islPlayI").innerHTML = pi; }
+  const lk = $("islLike"); lk.hidden = !(t.kind === "link" && ytmLiked != null); lk.classList.toggle("on", !!ytmLiked); lk.querySelector("path").setAttribute("fill", ytmLiked ? "currentColor" : "none");
+  $("islRep").classList.toggle("on", $("repBtn").classList.contains("on")); $("islShuf").classList.toggle("on", $("shufBtn").classList.contains("on"));
+  if (document.activeElement !== $("islVol")) $("islVol").value = vol.value;
+  const r = islLine(), ps = $("islR").querySelectorAll("p");
+  const set = (el, s, on) => { if (el.textContent !== s) el.textContent = s; el.classList.toggle("on", !!on); };
+  if (!r){ set(ps[0], "", false); set(ps[1], t.kind === "link" && !t._noWords ? "finding the words\u2026" : "\u266a", true); set(ps[2], "", false); }
+  else { const g = i => (r.L[i] && r.L[i].text) || ""; set(ps[0], r.k > 0 ? g(r.k - 1) : "", false); set(ps[1], r.k >= 0 ? (g(r.k) || "\u266a") : "\u266a", true); set(ps[2], g(r.k + 1), false); }
+}
+function islBeat(){ if (!islOn) return; requestAnimationFrame(islBeat); const el = $("isl"); el.style.setProperty("--b", (Math.round(pulse*30)/30).toFixed(3)); el.style.setProperty("--ia", ((Date.now()/60) % 360).toFixed(0) + "deg"); }
+function islApply(){
+  const c = islCfg(), el = $("isl"), d = islDims();
+  el.className = "s-" + c.style + (c.words ? "" : " nowords") + (c.extra ? "" : " noextra"); el.style.setProperty("--z", d.z);
+  el.querySelectorAll("#islSet [data-style]").forEach(b => b.setAttribute("aria-pressed", b.dataset.style === c.style));
+  el.querySelectorAll("#islSet [data-size]").forEach(b => b.setAttribute("aria-pressed", b.dataset.size === c.size));
+  [["islWords", c.words], ["islTopT", c.top], ["islExtra", c.extra]].forEach(([id, v]) => $(id).setAttribute("aria-pressed", !!v));
+  $("islHome").hidden = !islMoved;
+}
+function islSet(k, v){ S.isl = Object.assign({}, islCfg(), { [k]: v }); save(); islApply(); }
+const islWait = ms => new Promise(r => setTimeout(r, ms));
+async function setIsland(on){
+  if (!NATIVE || on === islOn || islBusy) return; islBusy = true;
+  const root = document.documentElement, c = islCfg(), d = islDims();
+  // fade everything out, change the window while nothing is showing, then let the new shape spring in
+  root.classList.add("morph"); await islWait(250);
+  islOn = on; root.classList.toggle("island", on); $("islSet").hidden = true;
+  if (on){ islMoved = false; islApply(); islKey = ""; islTick(); }
+  try { await NATIVE.core.invoke("island", { on, top: c.top, w: d.w, h: d.h }); } catch(e){ toast("couldn't change the window: " + String(e && e.message || e).slice(0,100)); }
+  await islWait(110);
+  clearInterval(islT);
+  if (on){ islT = setInterval(islTick, 250); islBeat(); const bx = $("islBox"); bx.style.animation = "none"; void bx.offsetWidth; bx.style.animation = ""; }
+  else { sizeEdge(); layoutFlow(); renderLyrics(); lyKey = null; updateTime(true); }
+  root.classList.remove("morph"); islBusy = false;
+}
+async function islResize(){
+  if (!islOn) return; const d = islDims();
+  try { await NATIVE.core.invoke("island_size", { w: d.w, h: d.h }); if (!islMoved) await NATIVE.core.invoke("island_home", { w: d.w }); } catch(e){}
+}
+if (NATIVE){
+  const st = document.createElement("style"); st.textContent = ISL_CSS; document.head.appendChild(st);
+  const el = document.createElement("div"); el.id = "isl";
+  const I = d => '<svg viewBox="0 0 24 24" fill="currentColor">' + d + '</svg>', O = d => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg>';
+  el.innerHTML = '<div id="islBox"><div id="islL"><div id="islArt"></div><div style="min-width:0"><div id="islT"></div><div id="islA"></div>'
+    + '<div id="islBar"><span id="islCur">0:00</span><div id="islSeek"><i><b id="islFill"></b></i></div><span id="islDur"></span></div>'
+    + '<div id="islC"><button id="islShuf" class="x" title="Shuffle">' + O('<path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/>') + '</button><button id="islPrev" title="Previous">' + I('<path d="M6 5h2v14H6zM20 5v14L9.500 12z"/>') + '</button><button id="islPlay" title="Play or pause"><svg viewBox="0 0 24 24" fill="currentColor" id="islPlayI"></svg></button><button id="islNext" title="Next">' + I('<path d="M16 5h2v14h-2zM4 5v14l10.500-7z"/>') + '</button>'
+    + '<button id="islRep" class="x" title="Repeat">' + O('<path d="M17 2l4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14M7 22l-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>') + '</button>'
+    + '<button id="islLike" title="Like this song" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 20.500s-7.500-4.600-7.500-10.200A4.300 4.300 0 0 1 12 7.600a4.300 4.300 0 0 1 7.500 2.700c0 5.600-7.500 10.200-7.500 10.200z"/></svg></button></div></div></div>'
+    + '<div id="islR"><p></p><p class="on"></p><p></p></div>'
+    + '<div class="islTop"><span id="islLogo">' + LAMP_SVG + 'lamp</span><button id="islHome" hidden title="Put the bar back in its place at the top">' + O('<path d="M12 19V6M6 11l6-6 6 6"/>') + '</button><button id="islGear" title="Island options">' + O('<circle cx="12" cy="12" r="3"/><path d="M12 3v2.500M12 18.500V21M3 12h2.500M18.500 12H21M5.600 5.600l1.800 1.800M16.600 16.600l1.800 1.800M5.600 18.400l1.800-1.800M16.600 7.400l1.800-1.800"/>') + '</button><button id="islX" title="Back to the full lamp window">' + O('<path d="M9 4H4v5M15 20h5v-5M4 4l6 6M20 20l-6-6"/>') + '</button></div>'
+    + '<div id="islSet" hidden><div class="r"><span class="k">look</span>' + ISL_STYLES.map(s => '<button class="c" data-style="' + s[0] + '">' + s[1] + '</button>').join("") + '</div>'
+    + '<div class="r"><span class="k">size</span><button class="c" data-size="s">small</button><button class="c" data-size="m">medium</button><button class="c" data-size="l">large</button><span class="k" style="margin-left:10px;width:auto">show</span><button class="c" id="islWords" title="Show the line being sung">words</button><button class="c" id="islExtra" title="Show shuffle and repeat">more buttons</button></div>'
+    + '<div class="r"><span class="k">window</span><button class="c" id="islTopT" title="Keep the bar above every other window">stay on top</button><button class="c" id="islHome2" title="Put the bar back in its place at the top of the screen">back to its place</button><span class="k" style="margin-left:10px;width:auto">volume</span><input type="range" id="islVol" min="0" max="100" aria-label="Volume"><button class="c" id="islDone" aria-pressed="true">done</button></div></div></div>';
+  document.body.appendChild(el);
+  $("islPrev").onclick = () => prev(); $("islNext").onclick = () => next(); $("islPlay").onclick = () => toggle();
+  $("islLike").onclick = () => { const h = $("likeBtn"); if (h) h.click(); };
+  $("islShuf").onclick = () => $("shufBtn").click(); $("islRep").onclick = () => $("repBtn").click();
+  $("islX").onclick = () => setIsland(false);
+  $("islGear").onclick = () => { $("islSet").hidden = !$("islSet").hidden; }; $("islDone").onclick = () => { $("islSet").hidden = true; };
+  el.querySelectorAll("#islSet [data-style]").forEach(b => b.onclick = () => islSet("style", b.dataset.style));
+  el.querySelectorAll("#islSet [data-size]").forEach(b => b.onclick = () => { islSet("size", b.dataset.size); islResize(); });
+  $("islWords").onclick = () => { islSet("words", !islCfg().words); islResize(); };
+  $("islExtra").onclick = () => islSet("extra", !islCfg().extra);
+  $("islTopT").onclick = () => { const v = !islCfg().top; islSet("top", v); NATIVE.core.invoke("island_top", { top: v }).catch(() => {}); };
+  const home = () => { islMoved = false; islApply(); NATIVE.core.invoke("island_home", { w: islDims().w }).catch(() => {}); };
+  $("islHome").onclick = home; $("islHome2").onclick = home;
+  $("islVol").oninput = e => { vol.value = e.target.value; vol.dispatchEvent(new Event("input", { bubbles: true })); };
+  $("islSeek").onclick = e => { const r = e.currentTarget.getBoundingClientRect(), d = cur().duration || 0; if (d) seekTo(Math.max(0, Math.min(1, (e.clientX - r.left)/r.width))*d); };
+  // drag the bar anywhere on the screen by its empty parts; the arrow that appears puts it back
+  el.addEventListener("mousedown", e => { if (e.button !== 0 || e.target.closest("button,input,#islSeek,#islSet")) return; islMoved = true; $("islHome").hidden = false; NATIVE.core.invoke("win_drag").catch(() => {}); });
+  el.addEventListener("dblclick", e => { if (!e.target.closest("button,input,#islSeek,#islSet")) setIsland(false); });
+  islApply();
+  const ib = document.createElement("button"); ib.className = "tbtn"; ib.id = "islBtn"; ib.title = "Shrink lamp to a small bar at the top of the screen (I)";
+  ib.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="5" y="4" width="14" height="7" rx="3.500"/><path d="M8 16h8M10 20h4" opacity=".5"/></svg><span class="t">island</span>';
+  $("queueBtn").after(ib); ib.onclick = () => setIsland(true);
+  document.addEventListener("keydown", e => {
+    if (e.ctrlKey || e.metaKey || e.altKey || e.target.matches("textarea,input")) return;
+    if (e.key.toLowerCase() === "i") setIsland(!islOn); else if (e.key === "Escape" && islOn){ if (!$("islSet").hidden) $("islSet").hidden = true; else setIsland(false); }
+  });
+  const nb = $("ytmNewsBtn"); if (nb) nb.onclick = () => lampNews("what's new in lamp", LAMP_NEW, "lamp update " + LAMP_UPDATE);
+}
+
+/* ---------- desktop app: float over the desktop ---------- */
+const OV = {frame:false, transparent:true, alwaysOnTop:true, hasShadow:false, resizable:false, dragHeight:0};
+let desk = null, deskState = "unavailable", overlayOn = false, ovB = null, ovPoll = null, ovHot = null, ovFail = 0, ovBusy = false;
+function appIcon(){
+  const c = document.createElement("canvas"); c.width = c.height = 256; const g = c.getContext("2d");
+  const bg = g.createLinearGradient(0,0,256,256); bg.addColorStop(0,"#1b1326"); bg.addColorStop(1,"#08080c");
+  g.fillStyle = bg; g.beginPath(); if (g.roundRect) g.roundRect(0,0,256,256,56); else g.rect(0,0,256,256); g.fill();
+  g.save(); g.clip(); const gl = g.createRadialGradient(128,96,10,128,110,150); gl.addColorStop(0,"rgba(255,95,184,.55)"); gl.addColorStop(1,"rgba(255,95,184,0)"); g.fillStyle = gl; g.fillRect(0,0,256,256); g.restore();
+  g.translate(32,30); g.scale(3,3); g.strokeStyle = "#f6f3ea"; g.lineCap = g.lineJoin = "round"; g.lineWidth = 4.2;
+  ["M22 9Q32 7 42 9L53 33Q32 37 11 33Z","M32 36V52","M20 56Q32 50 44 56Q32 59 20 56Z"].forEach(p => g.stroke(new Path2D(p)));
+  g.lineWidth = 3.4; g.stroke(new Path2D("M21 27L26 17L30 25L35 16L38 25Q42 23 45 19"));
+  return c.toDataURL("image/png");
+}
+async function applyOverlay(){
+  overlayOn = true; document.documentElement.classList.add("overlay");
+  $("ovBtn").classList.add("on"); $("ovBtn").setAttribute("aria-pressed", true); $("ovBtn").title = "Back to the window (Alt+Shift+L)";
+  try {
+    const [ds, wb] = await Promise.all([desk.screen.getAllDisplays(), desk.window.getBounds()]);
+    const mx = wb.x + wb.width/2, my = wb.y + wb.height/2;
+    const scr = ds.find(s => mx >= s.bounds.x && mx < s.bounds.x + s.bounds.width && my >= s.bounds.y && my < s.bounds.y + s.bounds.height) || ds[0];
+    await desk.window.setBounds(scr.bounds);
+    ovB = await desk.window.getBounds();
+    await desk.window.setIgnoreMouseEvents(true);
+  } catch(e){ toast("the overlay couldn't cover the screen: " + e.message); }
+  sizeEdge(); renderLyrics();
+  const pl = document.querySelector(".player");
+  clearInterval(ovPoll); ovHot = false; ovFail = 0;
+  // the window lets clicks through to the desktop; it only catches them while the pointer is over the player
+  ovPoll = setInterval(async () => {
+    if (ovBusy || !overlayOn || !ovB) return; ovBusy = true;
+    try {
+      const pt = await desk.screen.getCursorScreenPoint(), r = pl.getBoundingClientRect(), x = pt.x - ovB.x, y = pt.y - ovB.y, pad = 16;
+      const hot = x >= r.left - pad && x <= r.right + pad && y >= r.top - pad && y <= r.bottom + pad;
+      ovFail = 0;
+      if (hot !== ovHot){ ovHot = hot; pl.classList.toggle("hot", hot); await desk.window.setIgnoreMouseEvents(!hot); }
+    } catch(e){ if (++ovFail > 25){ ovBusy = false; exitOverlay(); return; } }
+    ovBusy = false;
+  }, 120);
+  toast("lamp is floating over your desktop. point at the player to use it.");
+}
+async function enterOverlay(fromClick){
+  if (!desk || !desk.window || overlayOn) return;
+  try {
+    const p = fromClick ? await desk.permissions.request(["overlay","shortcuts"]) : await desk.permissions.state();
+    if (p.overlay !== "granted"){ if (fromClick) toast(p.overlay === "denied" ? "floating is turned off for lamp. allow it in the app's permissions." : "floating over the desktop isn't available here."); return; }
+    S.overlay = true; S.ovTry = 1; save();
+    const r = await desk.window.setOptions(OV);
+    if (r.reloading) return;
+    if (r.applied === "now") applyOverlay(); else toast("quit lamp and open it again to start floating.");
+  } catch(e){ S.overlay = false; save(); toast("the overlay couldn't start: " + e.message); }
+}
+async function exitOverlay(){
+  clearInterval(ovPoll); ovPoll = null; S.overlay = false; S.ovTry = 0; save();
+  try { await desk.window.setIgnoreMouseEvents(false); } catch(e){}
+  try {
+    const r = await desk.window.setOptions({});
+    if (r.reloading) return;
+    if (r.applied !== "now") toast("quit lamp and open it again to get the window back.");
+  } catch(e){ toast("couldn't leave the overlay: " + e.message); }
+  overlayOn = false; document.documentElement.classList.remove("overlay");
+  $("ovBtn").classList.remove("on"); $("ovBtn").setAttribute("aria-pressed", false); $("ovBtn").title = "Float over the desktop";
+  sizeEdge(); layoutFlow(); renderLyrics();
+}
+async function initDesktop(){
+  let d = null;
+  try { d = window.claude && window.claude.use ? await window.claude.use("desktop") : null; } catch(e){}
+  desk = d; if (!d) return;
+  if (!d.window){ try { deskState = await d.install.state(); } catch(e){} return; }
+  d.app.dock.setIcon(appIcon()).catch(() => {});
+  let isOv = false, perm = "prompt";
+  try { const o = await d.window.getOptions(); isOv = !!(o.applied && o.applied.transparent); } catch(e){}
+  try { perm = await d.permissions.state("overlay"); } catch(e){}
+  try { if ((await d.permissions.state("shortcuts")) === "granted") await d.globalShortcut.register("Alt+Shift+L", () => { overlayOn ? exitOverlay() : enterOverlay(false); }); } catch(e){}
+  if (S.overlay && perm === "granted"){
+    if (isOv){ S.ovTry = 0; save(); applyOverlay(); }
+    else if ((S.ovTry|0) < 2){ S.ovTry = (S.ovTry|0) + 1; save(); try { await d.window.setOptions(OV); } catch(e){ S.overlay = false; save(); } }
+    else { S.overlay = false; S.ovTry = 0; save(); toast("the overlay couldn't start on this computer."); }
+  } else {
+    if (S.overlay){ S.overlay = false; save(); }
+    if (isOv){ try { await d.window.setOptions({}); } catch(e){} }
+  }
+}
+$("ovBtn").onclick = () => {
+  if (desk && desk.window) return overlayOn ? exitOverlay() : enterOverlay(true);
+  const ins = desk && desk.install;
+  if (ins && deskState === "installed" && ins.open) return ins.open().catch(() => {});
+  if (ins && deskState === "available") return ins.request().then(r => { if (r === "installed") toast("lamp is installing. open it from your apps, then press this button again."); }).catch(() => {});
+  toast("to float lamp over your desktop, open it in the Claude desktop app and choose Install as app.");
+};
+$("ovAdd").onclick = () => $("fileIn").click();
+initDesktop();
+
+/* ---------- boot ---------- */
+sizeEdge(); applyToggles(); setVol(S.vol); buildTiles(); renderFlow();
+$("app").dataset.view = S.view;
+document.querySelectorAll(".seg button").forEach(b => b.setAttribute("aria-pressed", b.dataset.view === S.view));
+$("lyrBtn").classList.toggle("on", S.view !== "cover");
+$("styleLbl").textContent = STYLES.find(s => s.id === S.style).name;
+document.querySelectorAll("#modeChips button").forEach(b => b.setAttribute("aria-pressed", b.dataset.mode === S.mode));
+renderTrack();
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { lyKey = null; updateTime(true); });
+energy = .55; setTimeout(() => { if (!playing){ energy = Math.max(energy, .85); wake(); } }, 1500); if (S.mode === "spectrum") for (let i=0;i<SPEC;i++) spec[i] = .25 + .5*Math.abs(Math.sin(i*.6));
+wake();
+})();
+</script>
+
+</body></html>

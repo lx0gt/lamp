@@ -180,6 +180,37 @@ impl Queue {
         }
     }
 
+    pub fn insert(&mut self, index: usize, track: Track) {
+        let at = index.min(self.tracks.len());
+        self.tracks.insert(at, track);
+        self.current = match self.current {
+            Some(c) if at <= c => Some(c + 1),
+            None => Some(0),
+            c => c,
+        };
+    }
+
+    /// Drag a song from one place to another; what's playing keeps playing.
+    pub fn move_to(&mut self, from: usize, to: usize) {
+        if from >= self.tracks.len() || to >= self.tracks.len() || from == to {
+            return;
+        }
+        let t = self.tracks.remove(from);
+        self.tracks.insert(to, t);
+        self.current = self.current.map(|c| match c {
+            c if c == from => to,
+            c if from < c && to >= c => c - 1,
+            c if from > c && to <= c => c + 1,
+            c => c,
+        });
+    }
+
+    /// Forget everything after the current song.
+    pub fn clear_upcoming(&mut self) {
+        let n = self.current.map_or(0, |c| c + 1);
+        self.tracks.truncate(n);
+    }
+
     pub fn remove(&mut self, index: usize) {
         if index >= self.tracks.len() {
             return;
@@ -233,6 +264,20 @@ mod tests {
         assert_eq!(q.current().unwrap().id, "c");
         q.remove(1);
         assert_eq!(q.current().unwrap().id, "b");
+    }
+
+    #[test]
+    fn moving_keeps_the_song() {
+        for (from, to) in [(0, 3), (3, 0), (2, 0), (2, 4), (4, 2), (1, 1)] {
+            let mut q = Queue::new((0..5).map(|i| t(&i.to_string())).collect());
+            q.jump(2);
+            q.move_to(from, to);
+            assert_eq!(q.current().unwrap().id, "2", "{from} -> {to}");
+            assert_eq!(q.tracks()[to].id, from.to_string());
+        }
+        let mut q = Queue::new(vec![t("a")]);
+        q.insert(0, t("b"));
+        assert_eq!(q.current().unwrap().id, "a");
     }
 
     #[test]

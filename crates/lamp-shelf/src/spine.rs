@@ -1,100 +1,92 @@
 //! Printed spines (title and artist down the edge, like a real sleeve), placeholder covers, and small image helpers.
 
+use crate::canvas::{self, bold, hand, sans, Align, Canvas};
 use crate::Album;
-
-/// A bold sans from the system, for spine lettering.
-pub fn load_font() -> Option<fontdue::Font> {
-    let candidates = [
-        r"C:\Windows\Fonts\arialbd.ttf",
-        r"C:\Windows\Fonts\segoeuib.ttf",
-        r"C:\Windows\Fonts\arial.ttf",
-        "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
-        "/System/Library/Fonts/Supplemental/Arial.ttf",
-        "/Library/Fonts/Arial Bold.ttf",
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-        "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf",
-    ];
-    for p in candidates {
-        if let Ok(bytes) = std::fs::read(p) {
-            if let Ok(f) = fontdue::Font::from_bytes(bytes, fontdue::FontSettings::default()) {
-                return Some(f);
-            }
-        }
-    }
-    None
-}
 
 fn lum(c: [u8; 3]) -> f32 {
     (0.299 * c[0] as f32 + 0.587 * c[1] as f32 + 0.114 * c[2] as f32) / 255.
 }
 
-/// RGBA, `w`×`h`: the spine read left to right (the shader turns it to run down the edge).
-pub fn render(font: Option<&fontdue::Font>, a: &Album, index: usize, w: u32, h: u32) -> Vec<u8> {
-    let bg = a.color;
-    let ink: [u8; 3] = if lum(bg) > 0.55 { [22, 20, 18] } else { [238, 234, 226] };
-    let mut px = vec![0u8; (w * h * 4) as usize];
-    for i in 0..(w * h) as usize {
-        // printed card: a faint vertical shading so it never looks flat
-        let y = (i as u32 / w) as f32 / h as f32;
-        let shade = 0.92 + 0.08 * (1.0 - (y - 0.5).abs() * 2.0);
-        px[i * 4] = (bg[0] as f32 * shade) as u8;
-        px[i * 4 + 1] = (bg[1] as f32 * shade) as u8;
-        px[i * 4 + 2] = (bg[2] as f32 * shade) as u8;
-        px[i * 4 + 3] = 255;
-    }
-    let Some(font) = font else { return px };
-    let mut draw = |text: &str, size: f32, x0: f32, alpha: f32, px: &mut Vec<u8>| -> f32 {
-        let mut x = x0;
-        let base = h as f32 * 0.5 + size * 0.36;
-        for ch in text.chars() {
-            let (m, bmp) = font.rasterize(ch, size);
-            let gx = x + m.xmin as f32;
-            let gy = base - m.height as f32 - m.ymin as f32;
-            for yy in 0..m.height {
-                for xx in 0..m.width {
-                    let (tx, ty) = (gx as i32 + xx as i32, gy as i32 + yy as i32);
-                    if tx < 0 || ty < 0 || tx >= w as i32 - 8 || ty >= h as i32 {
-                        continue;
-                    }
-                    let cov = bmp[yy * m.width + xx] as f32 / 255. * alpha;
-                    let o = ((ty as u32 * w + tx as u32) * 4) as usize;
-                    for c in 0..3 {
-                        px[o + c] = (px[o + c] as f32 * (1. - cov) + ink[c] as f32 * cov) as u8;
-                    }
-                }
-            }
-            x += m.advance_width;
-            if x > w as f32 - 140. {
-                break;
-            }
-        }
-        x
-    };
-    let x = draw(&a.artist.to_uppercase(), h as f32 * 0.50, 34., 1.0, &mut px);
-    let x = draw("  ·  ", h as f32 * 0.46, x, 0.7, &mut px);
-    draw(&a.title, h as f32 * 0.46, x, 0.92, &mut px);
-    // catalogue number at the far end, like a label's
-    let cat = format!("LMP-{:04}", 1000 + index);
-    let width: f32 = cat.chars().map(|c| font.metrics(c, h as f32 * 0.32).advance_width).sum();
-    draw(&cat, h as f32 * 0.32, w as f32 - 24. - width, 0.75, &mut px);
-    px
+fn hex(c: [u8; 3]) -> u32 {
+    (c[0] as u32) << 16 | (c[1] as u32) << 8 | c[2] as u32
 }
 
-/// Before the art arrives: the colour of the spine with the title set large, like a plain label sleeve.
-pub fn placeholder_cover(a: &Album, size: u32) -> Vec<u8> {
-    let mut px = vec![0u8; (size * size * 4) as usize];
-    let c = a.color;
-    for y in 0..size {
-        for x in 0..size {
-            let o = ((y * size + x) * 4) as usize;
-            let t = 0.75 + 0.25 * (1. - (x as f32 / size as f32 * 0.6 + y as f32 / size as f32 * 0.4));
-            px[o] = (c[0] as f32 * t) as u8;
-            px[o + 1] = (c[1] as f32 * t) as u8;
-            px[o + 2] = (c[2] as f32 * t) as u8;
-            px[o + 3] = 255;
+/// RGBA, `w`×`h`: the spine read left to right (the shader turns it to run down the edge).
+pub fn render(a: &Album, index: usize, w: u32, h: u32) -> Vec<u8> {
+    let bg = hex(a.color);
+    let ink = if lum(a.color) > 0.55 { 0x161412 } else { 0xeeeae2 };
+    let (wf, hf) = (w as f32, h as f32);
+    let mut c = Canvas::new(wf, hf, 1.);
+    c.clear(canvas::rgb(bg, 1.));
+    // labels print their spines differently: a colour band, a hairline, or nothing
+    match index % 5 {
+        0 => c.rect(0., 0., 26., hf, 0., canvas::rgb(ink, 0.85)),
+        2 => {
+            c.rect(20., 0., 2., hf, 0., canvas::rgb(ink, 0.6));
+            c.rect(wf - 150., 0., 2., hf, 0., canvas::rgb(ink, 0.6));
         }
+        _ => {}
     }
-    px
+    let end = wf - 160.;
+    let by_hand = index % 7 == 3;
+    let f = if by_hand { hand(hf * 0.66) } else { bold(hf * 0.47) };
+    let y = |size: f32| (hf - size * 1.24) / 2.;
+    let artist = if by_hand { a.artist.to_lowercase() } else { a.artist.to_uppercase() };
+    let used = c.text(&artist, 40., y(f.size), (end - 40.).min(wf * 0.45), f, canvas::rgb(ink, 1.), Align::Left, 0.).min(wf * 0.45);
+    let f2 = if by_hand { hand(hf * 0.62) } else { sans(hf * 0.45) };
+    let x = 40. + used + 26.;
+    c.text(&a.title, x, y(f2.size), (end - x).max(10.), f2, canvas::rgb(ink, 0.88), Align::Left, 0.);
+    // catalogue number at the far end
+    c.text(&format!("LMP {:04}", 1000 + index), wf - 140., y(hf * 0.28), 120., sans(hf * 0.28), canvas::rgb(ink, 0.75), Align::Right, 0.);
+    c.rgba()
+}
+
+/// Before the art arrives: the title set large on plain card, with lamp's mark in the corner.
+pub fn placeholder_cover(a: &Album, size: u32) -> Vec<u8> {
+    let mut c = Canvas::new(300., 300., size as f32 / 300.);
+    let ink = if lum(a.color) > 0.55 { 0x161412 } else { 0xeeeae2 };
+    c.clear(canvas::rgb(hex(a.color), 1.));
+    c.grad(0., 0., 300., 300., 0., canvas::rgb(0xffffff, 0.08), canvas::rgb(0, 0.18));
+    c.lines(&a.title.to_lowercase(), 22., 20., 256., 4, hand(40.), canvas::rgb(ink, 0.95), Align::Left, 0.);
+    c.text(&a.artist, 22., 262., 200., sans(14.), canvas::rgb(ink, 0.7), Align::Left, 0.);
+    c.icon(canvas::LAMP_MARK, 64., 244., 244., 36., ink, 0.7);
+    c.rgba()
+}
+
+/// The neon sign: lamp's own mark and name. Red = the glass tube, green = its close glow, blue = its wide glow.
+pub fn sign(size: u32) -> Vec<u8> {
+    let mut c = Canvas::new(512., 512., size as f32 / 512.);
+    let thin = canvas::LAMP_MARK.replace("4.2", "2.0").replace("3.4", "1.8").replace("\"3\"", "\"1.6\"");
+    c.icon(&thin, 64., 60., 146., 220., 0xffffff, 1.);
+    c.text("lamp", 262., 208., 240., hand(92.), canvas::rgb(0xffffff, 1.), Align::Left, 0.);
+    let core: Vec<f32> = c.rgba().chunks_exact(4).map(|p| p[3] as f32 / 255.).collect();
+    let n = size as usize;
+    let blur = |src: &[f32], r: usize| {
+        // two passes of a box each way: close enough to a gaussian
+        let mut a = src.to_vec();
+        for _ in 0..2 {
+            for flip in [false, true] {
+                let at = |i: usize, j: usize| if flip { j * n + i } else { i * n + j };
+                let mut b = vec![0f32; n * n];
+                for i in 0..n {
+                    let mut sum: f32 = (0..=r).map(|j| a[at(i, j)]).sum();
+                    for j in 0..n {
+                        b[at(i, j)] = sum / (2 * r + 1) as f32;
+                        if j + r + 1 < n {
+                            sum += a[at(i, j + r + 1)];
+                        }
+                        if j >= r {
+                            sum -= a[at(i, j - r)];
+                        }
+                    }
+                }
+                a = b;
+            }
+        }
+        a
+    };
+    let (near, far) = (blur(&core, size as usize / 120), blur(&core, size as usize / 16));
+    (0..n * n).flat_map(|i| [(core[i] * 255.) as u8, (near[i] * 255.).min(255.) as u8, (far[i] * 5. * 255.).min(255.) as u8, 255]).collect()
 }
 
 /// Bilinear resize of RGBA8.

@@ -163,7 +163,7 @@ impl Source for YouTubeMusic {
 }
 
 /// A playlist in the user's library.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct PlaylistSummary {
     pub id: String,
     pub name: String,
@@ -172,7 +172,7 @@ pub struct PlaylistSummary {
 }
 
 /// What the Home page shows.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct Home {
     pub recent: Vec<Track>,
     pub top: Vec<Track>,

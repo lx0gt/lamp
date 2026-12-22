@@ -67,21 +67,22 @@ fn main() {
     sh.set_look(Look::Clean);
     save(&mut sh, 1. / 60., 30, &format!("{out}/1_clean.png"));
     println!("frame time ~{:?}", start.elapsed() / 30);
-    // hover a spine
-    sh.input(Input::Move { x: 470., y: 300. });
+    // hover a spine: walk along until something is under the mouse
+    sh.set_accent(0xff5fb8);
+    let mut x = 300.;
+    while sh.hovered().is_none() && x < 700. {
+        x += 6.;
+        sh.input(Input::Move { x, y: 330. });
+        sh.render(1. / 60.).unwrap();
+    }
     save(&mut sh, 1. / 60., 40, &format!("{out}/2_hover.png"));
-    // pull it out
-    sh.input(Input::Click { x: 470., y: 300. });
-    sh.set_playing(true);
+    sh.input(Input::Click { x, y: 330. });
     save(&mut sh, 1. / 60., 25, &format!("{out}/3_opening.png"));
     save(&mut sh, 1. / 60., 70, &format!("{out}/4_held.png"));
     println!("held rect {:?} events {:?}", sh.held_rect_px(), sh.take_events());
     sh.set_look(Look::Vhs);
     save(&mut sh, 1. / 60., 1, &format!("{out}/5_held_vhs.png"));
-    sh.set_look(Look::Digicam);
-    save(&mut sh, 1. / 60., 1, &format!("{out}/6_held_digicam.png"));
     sh.input(Input::Back);
-    sh.set_look(Look::Vhs);
     save(&mut sh, 1. / 60., 80, &format!("{out}/7_shelf_vhs.png"));
     sh.set_look(Look::Digicam);
     save(&mut sh, 1. / 60., 1, &format!("{out}/8_shelf_digicam.png"));

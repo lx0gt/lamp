@@ -1,42 +1,19 @@
-//! The pocket player: lamp's mini player as a little 2000s music player that lives at the edge of your screen.
+//! The pocket player: lamp's mini player as a little 3D music player that lives at the edge of your screen.
 //!
 //! It tucks away with just its side showing; point at it and it peeks, click and it slides out. Turn the wheel for
-//! volume (or to move through a list), click its edges for menu / back / skip / play, and the middle to select.
-//! Four bodies of lamp's own design, eight finishes, five screens. Same state as the main window.
+//! volume (or to move through a list), press its edges for screens / back / skip / play, press the lamp to select.
+//! Grab the case and push it sideways to spin it around; drag it up or down to move it along the edge.
 
-use crate::{clock, lyrics, scene_spring::Spring, theme, tick, ArtSlot, Lamp};
-use gpui::{
-    canvas, div, img, linear_color_stop, linear_gradient, point, prelude::*, px, relative, rgb, rgba, size, AnyElement, App, Bounds,
-    BoxShadow, Context, Entity, Hsla, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, SharedString,
-    Subscription, Task, Window, WindowBackgroundAppearance, WindowBounds, WindowDecorations, WindowHandle, WindowKind,
-    WindowOptions,
-};
-use std::cell::Cell;
-use std::rc::Rc;
-use std::time::{Duration, Instant};
+use crate::theme::a;
+use crate::*;
+use gpui::{AnyElement, MouseUpEvent, Subscription, Task, WindowKind};
+use lamp_shelf::canvas::{self, bold, hand, sans, Align, Canvas, Picture};
+use lamp_shelf::pocket::{Body, Paint, Pocket, MARGIN, PRINT};
+use lamp_shelf::Spring;
 
-#[derive(Clone, Copy, PartialEq)]
-enum Body {
-    Tall,
-    Wide,
-    Stick,
-    Tile,
-}
-const BODIES: [(Body, &str, &str); 4] = [(Body::Tall, "tall", "Tall"), (Body::Wide, "wide", "Wide"), (Body::Stick, "stick", "Stick"), (Body::Tile, "tile", "Tile")];
+const BODIES: [(Body, &str, &str); 4] = [(Body::Tall, "tall", "tall"), (Body::Wide, "wide", "wide"), (Body::Stick, "stick", "stick"), (Body::Tile, "tile", "tile")];
 
-impl Body {
-    /// Case size, screen size, wheel diameter.
-    fn dims(self) -> ((f32, f32), (f32, f32), f32) {
-        match self {
-            Body::Tall => ((190., 420.), (166., 208.), 150.),
-            Body::Wide => ((270., 318.), (246., 156.), 126.),
-            Body::Stick => ((440., 128.), (296., 104.), 104.),
-            Body::Tile => ((232., 232.), (212., 212.), 0.),
-        }
-    }
-}
-
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 enum Screen {
     Now,
     Cover,
@@ -46,41 +23,75 @@ enum Screen {
 }
 const SCREENS: [(Screen, &str); 5] = [(Screen::Now, "now"), (Screen::Cover, "cover"), (Screen::Lyrics, "lyrics"), (Screen::Queue, "queue"), (Screen::Style, "style")];
 
-/// Finishes: name, metal colour. "match" follows the album art.
-const COLORS: [(&str, u32); 8] = [
-    ("graphite", 0x55575c), ("silver", 0xc9cbce), ("rose", 0xd98a9b), ("cobalt", 0x3a63b8), ("lime", 0x9cc04a), ("amber", 0xe09a3c), ("violet", 0x8162b5), ("match", 0),
+/// Finishes: name, metal, roughness, wheel. "match" follows the cover.
+const COLORS: [(&str, u32, f32, u32); 8] = [
+    ("graphite", 0x55575c, 0.30, 0x1b1b20),
+    ("silver", 0xc9cbce, 0.26, 0xf1ece2),
+    ("rose", 0xd98a9b, 0.30, 0xf1ece2),
+    ("cobalt", 0x3a63b8, 0.30, 0xf1ece2),
+    ("lime", 0x9cc04a, 0.32, 0xf1ece2),
+    ("amber", 0xe09a3c, 0.30, 0xf1ece2),
+    ("violet", 0x8162b5, 0.30, 0x211a2c),
+    ("match", 0, 0.28, 0xf1ece2),
 ];
 
-const MARGIN: f32 = 22.; // room for the shadow
-const SHOWING: f32 = 15.; // how much stays on screen when tucked
+const SHOWING: f32 = 17.; // how much stays on screen when tucked
 
+/// What the mouse button went down on.
 #[derive(Clone, Copy)]
-struct Turn {
-    last: f32,
-    total: f32,
-    carry: f32,
-    start: (f32, f32),
+enum Grip {
+    Wheel { last: f32, total: f32, carry: f32, start: (f32, f32) },
+    Hub,
+    Screen { x: f32, y: f32 },
+    Case { from: (f32, f32), last: (f32, f32), at: Instant, moved: f32, way: Option<bool>, y0: f32 },
+}
+
+/// Everything the front shows. When this is the same, the picture is the same.
+#[derive(PartialEq, Clone, Default)]
+struct Face {
+    body: usize,
+    screen: usize,
+    color: String,
+    accent: u32,
+    ink: u32,
+    title: String,
+    artist: String,
+    playing: bool,
+    secs: (u32, u32),
+    art: usize,
+    lines: Vec<(String, bool)>,
+    rows: Vec<(String, bool, bool)>,
+    vol: Option<u32>,
+    lights: u32,
+    click: bool,
+    slide: (i32, i32),
 }
 
 pub struct Island {
     lamp: Entity<Lamp>,
     _watch: Subscription,
+    pocket: Option<Pocket>,
+    error: Option<String>,
+    frame: Option<Arc<gpui::RenderImage>>,
+    face: Face,
+    art: Option<(usize, Picture)>,
     out: bool,
     hover: bool,
     /// 0 = fully out, 1 = tucked
     slide: Spring,
     last: Instant,
-    turn: Option<Turn>,
-    wheel: Rc<Cell<Bounds<Pixels>>>,
+    grip: Option<Grip>,
     sel: usize,
-    /// shows the volume bar for a moment after turning
+    /// shows the volume for a moment after turning
     vol_until: Option<Instant>,
     /// bumps whenever the mouse comes or goes, so an old "tuck away" timer does nothing
     visit: u64,
-    press: Spring,
-    pressed: bool,
+    /// long titles slide across, like they used to
+    marquee: (f32, Instant),
+    y: f32,
+    full: bool,
     #[cfg(windows)]
-    right_edge: Option<(i32, i32)>,
+    right_edge: Option<(i32, i32, i32)>,
 }
 
 fn body_of(l: &Lamp) -> Body {
@@ -90,20 +101,21 @@ fn screen_of(l: &Lamp) -> Screen {
     SCREENS.iter().find(|s| s.1 == l.settings.pocket_screen).map(|s| s.0).unwrap_or(Screen::Now)
 }
 fn win_size(b: Body) -> (f32, f32) {
-    let ((w, h), _, _) = b.dims();
-    (w + MARGIN * 2., h + MARGIN * 2.)
+    let s = b.shape();
+    (s.w + MARGIN * 2., s.h + MARGIN * 2.)
 }
 
 /// `body` is passed in because lamp is mid-update when it opens this (so it can't be read here).
-pub fn open(lamp: Entity<Lamp>, body: &str, cx: &mut App) -> Task<anyhow::Result<WindowHandle<Island>>> {
-    let (w, h) = win_size(BODIES.iter().find(|b| b.1 == body).map(|b| b.0).unwrap_or(Body::Tall));
+pub fn open(lamp: Entity<Lamp>, body: &str, y: f32, cx: &mut App) -> Task<anyhow::Result<WindowHandle<Island>>> {
+    let body = BODIES.iter().find(|b| b.1 == body).map(|b| b.0).unwrap_or(Body::Tall);
+    let (w, h) = win_size(body);
     let origin = cx
         .primary_display()
         .map(|d| {
             let b = d.bounds();
-            point(b.origin.x + b.size.width - px(w), b.origin.y + (b.size.height - px(h)) * 0.42)
+            gpui::point(b.origin.x + b.size.width - px(w), b.origin.y + (b.size.height - px(h)) * y.clamp(0., 1.))
         })
-        .unwrap_or_else(|| point(px(800.), px(200.)));
+        .unwrap_or_else(|| gpui::point(px(800.), px(200.)));
     cx.open_window(
         WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds { origin, size: size(px(w), px(h)) })),
@@ -120,28 +132,48 @@ pub fn open(lamp: Entity<Lamp>, body: &str, cx: &mut App) -> Task<anyhow::Result
         move |_, cx| {
             cx.new(|cx| {
                 let watch = cx.observe(&lamp, |_, _, cx| cx.notify());
+                let (pocket, error) = match Pocket::new(body) {
+                    Ok(p) => (Some(p), None),
+                    Err(e) => (None, Some(format!("{e:#}"))),
+                };
                 let mut me = Island {
                     lamp,
                     _watch: watch,
+                    pocket,
+                    error,
+                    frame: None,
+                    face: Face::default(),
+                    art: None,
                     out: true,
                     hover: false,
                     slide: Spring { x: 1., v: 0. },
                     last: Instant::now(),
-                    turn: None,
-                    wheel: Rc::default(),
+                    grip: None,
                     sel: 0,
                     vol_until: None,
                     visit: 0,
-                    press: Spring::default(),
-                    pressed: false,
+                    marquee: (0., Instant::now()),
+                    y,
+                    full: false,
                     #[cfg(windows)]
                     right_edge: None,
                 };
+                me.new_back();
                 me.tuck_later(cx); // it says hello, then gets out of the way
-                // look now and then whether the mouse has gone (see render)
+                // now and then: has the mouse gone, is a game full screen
                 cx.spawn(async move |this, cx| loop {
                     cx.background_executor().timer(Duration::from_millis(600)).await;
-                    if this.update(cx, |m: &mut Island, cx| if m.hover { cx.notify() }).is_err() {
+                    let ok = this.update(cx, |m: &mut Island, cx| {
+                        let full = m.lamp.read(cx).settings.pocket_hide_full && something_is_full_screen();
+                        if full != m.full {
+                            m.full = full;
+                            cx.notify();
+                        }
+                        if m.hover {
+                            cx.notify();
+                        }
+                    });
+                    if ok.is_err() {
                         break;
                     }
                 })
@@ -152,20 +184,17 @@ pub fn open(lamp: Entity<Lamp>, body: &str, cx: &mut App) -> Task<anyhow::Result
     )
 }
 
-/// Mix a colour toward white (k > 0) or black (k < 0).
-fn shade(c: u32, k: f32) -> u32 {
-    let t = if k > 0. { 255. } else { 0. };
-    let f = |s: u32| {
-        let v = ((c >> s) & 0xff) as f32;
-        ((v + (t - v) * k.abs()) as u32) << s
-    };
-    f(16) | f(8) | f(0)
+/// A game, a film or a presentation has the whole screen.
+#[cfg(windows)]
+fn something_is_full_screen() -> bool {
+    use windows_sys::Win32::UI::Shell::{SHQueryUserNotificationState, QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN};
+    let mut s = 0;
+    // SAFETY: writes one value into s, which outlives the call.
+    unsafe { SHQueryUserNotificationState(&mut s) == 0 && matches!(s, QUNS_BUSY | QUNS_RUNNING_D3D_FULL_SCREEN | QUNS_PRESENTATION_MODE) }
 }
-fn grad(angle: f32, a: u32, b: u32) -> gpui::Background {
-    linear_gradient(angle, linear_color_stop(rgb(a), 0.), linear_color_stop(rgb(b), 1.))
-}
-fn shadow(color: u32, y: f32, blur: f32, inset: bool) -> BoxShadow {
-    BoxShadow { color: Hsla::from(rgba(color)), offset: point(px(0.), px(y)), blur_radius: px(blur), spread_radius: px(0.), inset }
+#[cfg(not(windows))]
+fn something_is_full_screen() -> bool {
+    false
 }
 
 impl Island {
@@ -175,7 +204,7 @@ impl Island {
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(Duration::from_millis(3500)).await;
             let _ = this.update(cx, |this, cx| {
-                if this.visit == visit && !this.hover && this.turn.is_none() {
+                if this.visit == visit && !this.hover && this.grip.is_none() {
                     this.out = false;
                     cx.notify();
                 }
@@ -197,11 +226,9 @@ impl Island {
             l.settings.save();
             cx.notify();
         });
-        self.sel = self.lamp.read(cx).queue.current_index().unwrap_or(0);
-        if screen_of(self.lamp.read(cx)) == Screen::Style {
-            let c = &self.lamp.read(cx).settings.pocket_color;
-            self.sel = COLORS.iter().position(|x| x.0 == c).unwrap_or(0);
-        }
+        let l = self.lamp.read(cx);
+        self.sel = if screen_of(l) == Screen::Style { COLORS.iter().position(|x| x.0 == l.settings.pocket_color).unwrap_or(0) } else { l.queue.current_index().unwrap_or(0) };
+        self.marquee = (0., Instant::now());
     }
 
     fn menu(&mut self, cx: &mut Context<Self>) {
@@ -211,14 +238,40 @@ impl Island {
     }
 
     fn set_body(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let name = name.to_string();
+        let n = name.to_string();
         self.lamp.update(cx, |l, cx| {
-            l.settings.pocket_body = name;
+            l.settings.pocket_body = n;
             l.settings.save();
             cx.notify();
         });
-        let (w, h) = win_size(body_of(self.lamp.read(cx)));
+        let body = body_of(self.lamp.read(cx));
+        match Pocket::new(body) {
+            Ok(mut p) => {
+                p.yaw.x = -1.4; // the new one turns to face you
+                self.pocket = Some(p);
+            }
+            Err(e) => self.error = Some(format!("{e:#}")),
+        }
+        self.face = Face::default();
+        self.new_back();
+        let (w, h) = win_size(body);
         window.resize(size(px(w), px(h)));
+    }
+
+    /// The engraving on the back.
+    fn new_back(&mut self) {
+        let Some(p) = &self.pocket else { return };
+        let s = p.body.shape();
+        let mut c = Canvas::new(s.w, s.h, PRINT);
+        let m = if s.h < 160. { 46. } else { 66. };
+        let y = if s.h < 160. { 16. } else { s.h * 0.24 };
+        c.icon(canvas::LAMP_MARK, 64., s.w / 2. - m / 2., y, m, 0, 1.);
+        if s.h >= 160. {
+            c.text("lamp", 0., y + m + 4., s.w, hand(36.), canvas::rgb(0, 1.), Align::Center, 0.);
+            c.text("by midnite, ft. eggnite", 0., s.h - 52., s.w, sans(9.), canvas::rgb(0, 0.9), Align::Center, 0.);
+        }
+        c.text("made of light. do not open.", 0., s.h - 36., s.w, sans(8.), canvas::rgb(0, 0.8), Align::Center, 0.);
+        p.set_back(&c.rgba());
     }
 
     /// One notch of the wheel.
@@ -231,12 +284,7 @@ impl Island {
             }
             Screen::Style => {
                 self.sel = (self.sel as i32 + dir).rem_euclid(COLORS.len() as i32) as usize;
-                let c = COLORS[self.sel].0.to_string();
-                self.lamp.update(cx, |l, cx| {
-                    l.settings.pocket_color = c;
-                    l.settings.save();
-                    cx.notify();
-                });
+                self.set_color(cx);
             }
             _ => {
                 self.lamp.update(cx, |l, cx| {
@@ -254,10 +302,20 @@ impl Island {
         }
         cx.notify();
     }
+    fn set_color(&mut self, cx: &mut Context<Self>) {
+        let c = COLORS[self.sel.min(COLORS.len() - 1)].0.to_string();
+        self.lamp.update(cx, |l, cx| {
+            l.settings.pocket_color = c;
+            l.save_soon = true;
+            cx.notify();
+        });
+    }
 
     fn select(&mut self, cx: &mut Context<Self>) {
         self.click_sound(cx);
-        self.press.x = 1.;
+        if let Some(p) = &mut self.pocket {
+            p.press_hub();
+        }
         let (screen, sel) = (screen_of(self.lamp.read(cx)), self.sel);
         self.lamp.update(cx, |l, cx| {
             if screen == Screen::Queue && l.queue.current_index() != Some(sel) && sel < l.queue.len() {
@@ -269,489 +327,647 @@ impl Island {
         });
     }
 
-    /// Mouse relative to the wheel's centre.
-    fn from_center(&self, p: gpui::Point<Pixels>) -> (f32, f32) {
-        let b = self.wheel.get();
-        (f32::from(p.x - b.origin.x) - f32::from(b.size.width) / 2., f32::from(p.y - b.origin.y) - f32::from(b.size.height) / 2.)
-    }
+    // ---------- the mouse ----------
 
-    fn wheel_down(&mut self, e: &MouseDownEvent, cx: &mut Context<Self>) {
-        let (x, y) = self.from_center(e.position);
-        self.turn = Some(Turn { last: y.atan2(x), total: 0., carry: 0., start: (x, y) });
-        cx.notify();
-    }
-
-    fn wheel_move(&mut self, e: &MouseMoveEvent, cx: &mut Context<Self>) {
-        let Some(mut t) = self.turn else { return };
-        if e.pressed_button != Some(MouseButton::Left) {
-            self.turn = None; // let go outside the window
+    fn down(&mut self, e: &MouseDownEvent, cx: &mut Context<Self>) {
+        if !self.out {
+            self.out = true;
+            self.visit += 1;
+            self.click_sound(cx);
+            cx.notify();
             return;
         }
-        let (x, y) = self.from_center(e.position);
-        let a = y.atan2(x);
-        let mut d = a - t.last;
-        if d > std::f32::consts::PI {
-            d -= std::f32::consts::TAU;
-        }
-        if d < -std::f32::consts::PI {
-            d += std::f32::consts::TAU;
-        }
-        t.last = a;
-        t.total += d.abs();
-        t.carry += d;
-        let step = 16f32.to_radians();
-        // a small dead zone, so a click never nudges the volume
-        while t.total > 0.12 && t.carry.abs() >= step {
-            let dir = t.carry.signum();
-            t.carry -= dir * step;
-            self.notch(dir as i32, cx);
-        }
-        self.turn = Some(t);
+        let (mx, my) = (f32::from(e.position.x), f32::from(e.position.y));
+        let Some(p) = &mut self.pocket else { return };
+        let s = p.body.shape();
+        let Some(h) = p.hit(mx, my) else { return };
+        self.grip = Some('g: {
+            if h.front {
+                let (cx_, cy, r, hr) = s.wheel;
+                let (dx, dy) = (h.x - cx_, h.y - cy);
+                let d = dx.hypot(dy);
+                if r > 0. && d < hr {
+                    break 'g Grip::Hub;
+                }
+                if r > 0. && d < r {
+                    p.press_wheel(Some((dx, dy)));
+                    break 'g Grip::Wheel { last: dy.atan2(dx), total: 0., carry: 0., start: (dx, dy) };
+                }
+                let (x, y, w, hh, _) = s.screen;
+                if h.x > x && h.x < x + w && h.y > y && h.y < y + hh {
+                    break 'g Grip::Screen { x: h.x - x, y: h.y - y };
+                }
+            }
+            Grip::Case { from: (mx, my), last: (mx, my), at: Instant::now(), moved: 0., way: None, y0: self.y }
+        });
+        cx.notify();
     }
 
-    fn wheel_up(&mut self, cx: &mut Context<Self>) {
-        let Some(t) = self.turn.take() else { return };
-        if t.total < 0.12 {
-            // a click on the ring: which edge?
-            self.click_sound(cx);
-            let (x, y) = t.start;
-            if y.abs() > x.abs() {
-                if y < 0. {
-                    self.menu(cx);
-                } else {
-                    self.lamp.update(cx, |l, cx| l.toggle(cx));
-                }
-            } else if x < 0. {
-                self.lamp.update(cx, |l, cx| l.previous(cx));
-            } else {
-                self.lamp.update(cx, |l, cx| l.next(false, cx));
+    fn moved(&mut self, e: &MouseMoveEvent, window: &Window, cx: &mut Context<Self>) {
+        let (mx, my) = (f32::from(e.position.x), f32::from(e.position.y));
+        if self.out {
+            if let Some(p) = &mut self.pocket {
+                let (w, h) = p.window();
+                p.look(Some((mx / w * 2. - 1., my / h * 2. - 1.)));
+                cx.notify();
             }
+        }
+        let Some(mut g) = self.grip else { return };
+        if e.pressed_button != Some(MouseButton::Left) {
+            return self.up(None, window, cx); // let go outside the window
+        }
+        match &mut g {
+            Grip::Wheel { last, total, carry, .. } => {
+                let Some(p) = &mut self.pocket else { return };
+                let s = p.body.shape();
+                // keep reading the angle even when the mouse wanders off the wheel
+                let (dx, dy) = p.hit(mx, my).map(|h| (h.x - s.wheel.0, h.y - s.wheel.1)).unwrap_or((mx - MARGIN - s.wheel.0, my - MARGIN - s.wheel.1));
+                let ang = dy.atan2(dx);
+                let mut d = ang - *last;
+                if d > std::f32::consts::PI {
+                    d -= std::f32::consts::TAU;
+                }
+                if d < -std::f32::consts::PI {
+                    d += std::f32::consts::TAU;
+                }
+                (*last, *total, *carry) = (ang, *total + d.abs(), *carry + d);
+                p.press_wheel(Some((dx, dy)));
+                let step = 15f32.to_radians();
+                // a small dead zone, so a click never nudges the volume
+                let mut notches = Vec::new();
+                while *total > 0.12 && carry.abs() >= step {
+                    let dir = carry.signum();
+                    *carry -= dir * step;
+                    notches.push(dir as i32);
+                }
+                self.grip = Some(g);
+                for d in notches {
+                    self.notch(d, cx);
+                }
+                return;
+            }
+            Grip::Case { from, last, at, moved, way, y0 } => {
+                let (dx, dy) = (mx - last.0, my - last.1);
+                let dt = at.elapsed().as_secs_f32();
+                *at = Instant::now();
+                *moved += dx.abs() + dy.abs();
+                if way.is_none() && *moved > 7. {
+                    *way = Some((mx - from.0).abs() >= (my - from.1).abs()); // sideways spins, up and down moves
+                }
+                match way {
+                    Some(true) => {
+                        if let Some(p) = &mut self.pocket {
+                            p.turn(dx, dt);
+                        }
+                        *last = (mx, my);
+                    }
+                    Some(false) => {
+                        // the window itself moves, so the mouse's place inside it is always the same
+                        let (_, h) = win_size(body_of(self.lamp.read(cx)));
+                        let room = window.display(cx).map(|d| f32::from(d.bounds().size.height)).unwrap_or(1080.) - h;
+                        let d = my - from.1;
+                        if cfg!(windows) {
+                            self.y = (self.y + d / room.max(1.)).clamp(0., 1.);
+                        } else {
+                            self.y = (*y0 + d / room.max(1.)).clamp(0., 1.);
+                        }
+                    }
+                    None => {}
+                }
+            }
+            _ => {}
+        }
+        self.grip = Some(g);
+        cx.notify();
+    }
+
+    fn up(&mut self, at: Option<&MouseUpEvent>, window: &Window, cx: &mut Context<Self>) {
+        let _ = window;
+        let Some(g) = self.grip.take() else { return };
+        if let Some(p) = &mut self.pocket {
+            p.press_wheel(None);
+        }
+        match g {
+            Grip::Hub if at.is_some() => self.select(cx),
+            Grip::Wheel { total, start: (x, y), .. } if total < 0.12 && at.is_some() => {
+                self.click_sound(cx);
+                if y.abs() > x.abs() {
+                    if y < 0. {
+                        self.menu(cx);
+                    } else {
+                        self.lamp.update(cx, |l, cx| l.toggle(cx));
+                    }
+                } else if x < 0. {
+                    self.lamp.update(cx, |l, cx| l.previous(cx));
+                } else {
+                    self.lamp.update(cx, |l, cx| l.next(false, cx));
+                }
+            }
+            Grip::Case { way, moved, .. } => match way {
+                Some(true) => {
+                    if let Some(p) = &mut self.pocket {
+                        p.let_go();
+                    }
+                    self.click_sound(cx);
+                }
+                Some(false) => {
+                    let y = self.y;
+                    self.lamp.update(cx, |l, _| {
+                        l.settings.pocket_y = y;
+                        l.save_soon = true;
+                    });
+                }
+                None => {
+                    // a tap on the back turns it to face you again
+                    if let Some(p) = self.pocket.as_mut().filter(|p| !p.facing_front() && moved < 4.) {
+                        p.flip();
+                    }
+                }
+            },
+            _ => {}
         }
         cx.notify();
     }
 
-    /// Slide the real window along the screen edge (so the part that's hidden never blocks your clicks).
-    #[cfg(windows)]
-    fn place(&mut self, window: &Window, width: f32) -> f32 {
-        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-        use windows_sys::Win32::Foundation::{HWND, RECT};
-        use windows_sys::Win32::UI::WindowsAndMessaging::{GetWindowRect, SetWindowPos, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER};
-        let Ok(h) = HasWindowHandle::window_handle(window) else { return 0. };
-        let RawWindowHandle::Win32(h) = h.as_raw() else { return 0. };
-        let hwnd = h.hwnd.get() as HWND;
-        let (right, top) = *self.right_edge.get_or_insert_with(|| {
-            let mut r = RECT { left: 0, top: 0, right: 0, bottom: 0 };
-            // SAFETY: hwnd is this live window's own handle, and r outlives the call.
-            unsafe { GetWindowRect(hwnd, &mut r) };
-            (r.right, r.top)
-        });
-        let sf = window.scale_factor();
-        let hidden = (width - MARGIN - SHOWING) * self.slide.x;
-        let x = right - ((width - hidden) * sf).round() as i32;
-        // SAFETY: moves this process's own window; no pointers are passed.
-        unsafe { SetWindowPos(hwnd, std::ptr::null_mut(), x, top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE) };
-        0.
-    }
-    /// Elsewhere the window stays put and the player slides inside it.
-    #[cfg(not(windows))]
-    fn place(&mut self, _window: &Window, width: f32) -> f32 {
-        (width - MARGIN - SHOWING) * self.slide.x
-    }
-
-    fn screen(&self, body: Body, cx: &mut Context<Self>) -> AnyElement {
-        let l = self.lamp.read(cx);
-        let accent = l.accent;
-        let which = screen_of(l);
-        let (_, (sw, sh), _) = body.dims();
-        let t = l.queue.current();
-        let art = t.and_then(|t| t.artwork.as_ref()).and_then(|u| l.art.get(u)).and_then(|a| match a {
-            ArtSlot::Ready(i, _) => Some(i.clone()),
-            _ => None,
-        });
-        let frac = if l.dur > 0. { (l.pos / l.dur).clamp(0., 1.) as f32 } else { 0. };
-        let title: SharedString = t.map(|t| t.title.clone()).unwrap_or_else(|| "midnite lamp".into()).into();
-        let artist: SharedString = t.map(|t| t.artist_line()).unwrap_or_else(|| "pick a song".into()).into();
-        let bar = |f: f32, c: u32| div().w_full().h(px(4.)).rounded(px(2.)).bg(rgba(0xffffff26)).child(div().h_full().rounded(px(2.)).w(relative(f)).bg(rgb(c)));
-        let cover = |s: f32| div().size(px(s)).flex_none().rounded(px(5.)).overflow_hidden().bg(rgba(0xffffff14)).when_some(art.clone(), |d, a| d.child(img(a).size_full()));
-        let words = || {
-            div()
-                .min_w_0()
-                .w_full()
-                .flex()
-                .flex_col()
-                .child(div().truncate().text_sm().text_color(rgb(theme::TEXT)).child(title.clone()))
-                .child(div().truncate().text_xs().text_color(rgb(theme::DIM)).child(artist.clone()))
+    /// A press on the glass.
+    fn tap_screen(&mut self, x: f32, y: f32, clicks: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let (screen, body) = {
+            let l = self.lamp.read(cx);
+            (screen_of(l), body_of(l))
         };
-        let times = || div().flex().justify_between().text_xs().text_color(rgb(theme::DIM)).child(clock(l.pos)).child(format!("-{}", clock((l.dur - l.pos).max(0.))));
-
-        let inner: AnyElement = match which {
-            Screen::Now if body == Body::Tall => {
-                div().size_full().p(px(10.)).flex().flex_col().justify_between().child(div().flex().justify_center().child(cover(112.))).child(words()).child(bar(frac, accent)).child(times()).into_any_element()
-            }
-            Screen::Now => div()
-                .size_full()
-                .p(px(10.))
-                .flex()
-                .flex_col()
-                .justify_between()
-                .child(div().flex().gap(px(10.)).items_center().child(cover(if body == Body::Stick { 48. } else { 84. })).child(words()))
-                .child(div().flex().flex_col().gap(px(4.)).child(bar(frac, accent)).child(times()))
-                .into_any_element(),
-            Screen::Cover => div()
-                .relative()
-                .size_full()
-                .overflow_hidden()
-                .when_some(art.clone(), |d, a| d.child(img(a).absolute().size_full().object_fit(gpui::ObjectFit::Cover)))
-                .child(
-                    div()
-                        .absolute()
-                        .bottom_0()
-                        .w_full()
-                        .p(px(10.))
-                        .pt(px(30.))
-                        .bg(linear_gradient(180., linear_color_stop(rgba(0x00000000), 0.), linear_color_stop(rgba(0x000000d8), 0.75)))
-                        .child(words()),
-                )
-                .into_any_element(),
-            Screen::Lyrics => {
-                let lines: Vec<(String, bool)> = match l.lyrics.as_ref().map(|(_, y)| y) {
-                    Some(y @ lyrics::Lyrics::Synced(v)) => {
-                        let c = y.current(l.pos).unwrap_or(0);
-                        let n = if body == Body::Tall { 6 } else { 3 };
-                        let from = c.saturating_sub(1);
-                        v.iter().enumerate().skip(from).take(n).map(|(i, x)| (if x.text.is_empty() { "♪".into() } else { x.text.clone() }, i == c)).collect()
-                    }
-                    Some(lyrics::Lyrics::Plain(p)) => p.lines().take(5).map(|x| (x.to_string(), false)).collect(),
-                    _ => vec![(if t.is_some() { "No lyrics for this one" } else { "Nothing playing" }.into(), false)],
-                };
-                div()
-                    .size_full()
-                    .p(px(10.))
-                    .overflow_hidden()
-                    .flex()
-                    .flex_col()
-                    .gap(px(6.))
-                    .children(lines.into_iter().map(|(s, on)| div().text_sm().text_color(rgb(if on { accent } else { theme::DIM })).child(s)))
-                    .into_any_element()
-            }
+        let (_, _, w, h, _) = body.shape().screen;
+        match screen {
             Screen::Queue => {
-                let row = 26.;
-                let fit = ((sh - 8.) / row) as usize;
-                let n = l.queue.len();
-                let from = self.sel.saturating_sub(fit / 2).min(n.saturating_sub(fit));
-                let cur = l.queue.current_index();
-                let me = cx.entity();
-                if n == 0 {
-                    div().p(px(12.)).text_sm().text_color(rgb(theme::DIM)).child("Queue is empty").into_any_element()
-                } else {
-                    div()
-                        .size_full()
-                        .p(px(4.))
-                        .flex()
-                        .flex_col()
-                        .children(l.queue.tracks().iter().enumerate().skip(from).take(fit).map(|(i, t)| {
-                            let on = i == self.sel;
-                            let me = me.clone();
-                            div()
-                                .id(SharedString::from(format!("pq{i}")))
-                                .h(px(row))
-                                .px(px(8.))
-                                .flex()
-                                .items_center()
-                                .rounded(px(4.))
-                                .text_xs()
-                                .cursor_pointer()
-                                .when(on, |d| d.bg(grad(180., shade(accent, 0.08), shade(accent, -0.18))).text_color(rgb(0x101015)))
-                                .when(!on, |d| d.text_color(rgb(if cur == Some(i) { accent } else { theme::TEXT })))
-                                .on_click(move |_, _, cx| {
-                                    me.update(cx, |m, cx| {
-                                        m.sel = i;
-                                        m.select(cx);
-                                    })
-                                })
-                                .child(div().truncate().child(t.title.clone()))
-                        }))
-                        .into_any_element()
+                let (from, row, _) = self.queue_window(h, cx);
+                let i = from + ((y - 6.) / row).max(0.) as usize;
+                if i < self.lamp.read(cx).queue.len() {
+                    self.sel = i;
+                    self.select(cx);
                 }
             }
             Screen::Style => {
-                let me = cx.entity();
-                let cur_c = l.settings.pocket_color.clone();
-                let click_on = l.settings.pocket_click;
-                div()
-                    .size_full()
-                    .p(px(9.))
-                    .flex()
-                    .flex_col()
-                    .gap(px(8.))
-                    .child(div().flex().flex_wrap().gap(px(3.)).children(BODIES.iter().map(|(b, id, name)| {
-                        let (me, on) = (me.clone(), *b == body);
-                        div()
-                            .id(SharedString::from(format!("pb-{id}")))
-                            .px(px(7.))
-                            .py(px(3.))
-                            .rounded(px(5.))
-                            .text_xs()
-                            .cursor_pointer()
-                            .text_color(rgb(if on { 0x101015 } else { theme::TEXT }))
-                            .bg(if on { rgb(accent) } else { rgba(0xffffff14) })
-                            .on_click(move |_, w, cx| me.update(cx, |m, cx| m.set_body(id, w, cx)))
-                            .child(*name)
-                    })))
-                    .child(div().flex().flex_wrap().gap(px(7.)).children(COLORS.iter().enumerate().map(|(i, (id, c))| {
-                        let me = me.clone();
-                        let c = if *c == 0 { accent } else { *c };
-                        div()
-                            .id(SharedString::from(format!("pc-{id}")))
-                            .size(px(24.))
-                            .rounded(px(6.))
-                            .cursor_pointer()
-                            .bg(grad(150., shade(c, 0.25), shade(c, -0.2)))
-                            .border_2()
-                            .border_color(if *id == cur_c { rgb(theme::TEXT) } else { rgba(0xffffff1a) })
-                            .on_click(move |_, _, cx| {
-                                me.update(cx, |m, cx| {
-                                    m.sel = i;
-                                    m.notch(0, cx);
-                                })
-                            })
-                    })))
-                    .when(body != Body::Stick, |d| {
-                        let me = me.clone();
-                        d.child(
-                            div()
-                                .id("p-click")
-                                .text_xs()
-                                .cursor_pointer()
-                                .text_color(rgb(theme::DIM))
-                                .hover(|s| s.text_color(rgb(theme::TEXT)))
-                                .on_click(move |_, _, cx| {
-                                    me.update(cx, |m, cx| {
-                                        m.lamp.update(cx, |l, cx| {
-                                            l.settings.pocket_click = !l.settings.pocket_click;
-                                            l.settings.save();
-                                            cx.notify();
-                                        });
-                                        m.click_sound(cx);
-                                    })
-                                })
-                                .child(if click_on { "Click sound: on" } else { "Click sound: off" }),
-                        )
-                    })
-                    .into_any_element()
+                for (r, what) in style_spots(w, h) {
+                    if x >= r.0 && x <= r.0 + r.2 && y >= r.1 && y <= r.1 + r.3 {
+                        self.click_sound(cx);
+                        match what {
+                            Spot::Body(i) => self.set_body(BODIES[i].1, window, cx),
+                            Spot::Color(i) => {
+                                self.sel = i;
+                                self.set_color(cx);
+                            }
+                        }
+                        break;
+                    }
+                }
             }
-        };
-        let vol = self.vol_until.is_some_and(|u| Instant::now() < u).then_some(l.volume as f32);
-        div()
-            .relative()
-            .w(px(sw))
-            .h(px(sh))
-            .flex_none()
-            .rounded(px(9.))
-            .overflow_hidden()
-            .bg(rgb(0x07070a))
-            .border_1()
-            .border_color(rgba(0x000000c0))
-            .child(inner)
-            .when_some(vol, |d, v| {
-                d.child(
-                    div()
-                        .absolute()
-                        .bottom_0()
-                        .w_full()
-                        .h(px(34.))
-                        .px(px(12.))
-                        .flex()
-                        .items_center()
-                        .gap(px(8.))
-                        .bg(rgba(0x07070af0))
-                        .child(bar(v, accent))
-                        .child(div().w(px(24.)).flex_none().text_xs().text_color(rgb(theme::TEXT)).child(format!("{}", (v * 100.).round()))),
-                )
-            })
-            // a soft reflection across the glass
-            .child(
-                div()
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .w_full()
-                    .h(relative(0.42))
-                    .bg(linear_gradient(180., linear_color_stop(rgba(0xffffff14), 0.), linear_color_stop(rgba(0xffffff03), 1.))),
-            )
-            .into_any_element()
+            _ if body == Body::Tile => {
+                // no wheel here: one press plays, two change the screen
+                if clicks == 2 {
+                    self.lamp.update(cx, |l, cx| l.toggle(cx)); // undo the first press
+                    self.menu(cx);
+                } else {
+                    self.select(cx);
+                }
+            }
+            _ => self.menu(cx),
+        }
+        if body == Body::Tile && clicks == 2 && matches!(screen, Screen::Queue | Screen::Style) {
+            self.menu(cx);
+        }
     }
 
-    /// lamp's dial: a dark machined ring with a run of small lights for the volume, and a lamp in the middle that
-    /// glows in the song's colour while it plays.
-    fn wheel_view(&self, d: f32, playing: bool, cx: &mut Context<Self>) -> AnyElement {
-        let (accent, volume) = {
-            let l = self.lamp.read(cx);
-            (l.accent, l.volume as f32)
-        };
-        let b = self.wheel.clone();
-        let hub = d * 0.34 * (1. - 0.07 * self.press.x);
-        const LIGHTS: usize = 31;
-        // from lower left, over the top, to lower right: like a volume knob
-        let lights = (0..LIGHTS).map(|i| {
-            let f = i as f32 / (LIGHTS - 1) as f32;
-            let a = (135. + 270. * f).to_radians();
-            let (r, s) = (d * 0.445, d * 0.024);
-            let on = volume > 0.001 && f <= volume + 0.004;
-            div()
-                .absolute()
-                .left(px(d / 2. + a.cos() * r - s / 2.))
-                .top(px(d / 2. + a.sin() * r - s / 2.))
-                .size(px(s))
-                .rounded_full()
-                .bg(if on { rgb(accent) } else { rgba(0xffffff24) })
-        });
-        let mark = |s: &'static str, x: f32, y: f32| {
-            div()
-                .absolute()
-                .left(px(d / 2. + x * d - 12.))
-                .top(px(d / 2. + y * d - 10.))
-                .w(px(24.))
-                .h(px(20.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .text_sm()
-                .text_color(rgb(0xb4b5bb))
-                .child(s)
-        };
-        let (h1, h2, glow) = if playing { (shade(accent, 0.45), shade(accent, -0.10), 0xaa) } else { (0x4a4b51, 0x2c2d31, 0x00) };
-        div()
-            .id("wheel")
-            .relative()
-            .size(px(d))
-            .flex_none()
-            .rounded_full()
-            .cursor_pointer()
-            .bg(grad(165., 0x33343a, 0x17181b))
-            .border_1()
-            .border_color(rgba(0x00000099))
-            .shadow(vec![shadow(0x00000077, 1., 3., false), shadow(0xffffff2e, 1., 1., true)])
-            .child(canvas(move |r, _, _| b.set(r), |_, _, _, _| {}).absolute().size_full())
-            .on_mouse_down(MouseButton::Left, cx.listener(|this, e: &MouseDownEvent, _, cx| this.wheel_down(e, cx)))
-            .children(lights)
-            .child(mark("≡", 0., -0.295))
-            .child(mark("⏮", -0.295, 0.))
-            .child(mark("⏭", 0.295, 0.))
-            .child(mark(if playing { "⏸" } else { "▶" }, 0., 0.295))
-            .child(
-                div()
-                    .id("hub")
-                    .absolute()
-                    .left(px((d - hub) / 2.))
-                    .top(px((d - hub) / 2.))
-                    .size(px(hub))
-                    .rounded_full()
-                    .bg(grad(170., h1, h2))
-                    .shadow(vec![shadow((accent << 8) | glow, 0., 16., false), shadow(0x00000088, 0., 2., false)])
-                    .occlude()
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_click(cx.listener(|this, _, _, cx| this.select(cx))),
-            )
-            .into_any_element()
+    /// First row shown, row height, rows that fit.
+    fn queue_window(&self, h: f32, cx: &App) -> (usize, f32, usize) {
+        let row = 25.;
+        let fit = ((h - 12.) / row) as usize;
+        let n = self.lamp.read(cx).queue.len();
+        (self.sel.saturating_sub(fit / 2).min(n.saturating_sub(fit)), row, fit)
     }
+
+    // ---------- where it is ----------
+
+    /// Slide the real window along the screen edge (so the part that's hidden never blocks your clicks).
+    #[cfg(windows)]
+    fn place(&mut self, window: &Window, width: f32) -> (f32, f32) {
+        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        use windows_sys::Win32::Foundation::{HWND, RECT};
+        use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST};
+        use windows_sys::Win32::UI::WindowsAndMessaging::{GetWindowRect, SetWindowPos, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER};
+        let Ok(h) = HasWindowHandle::window_handle(window) else { return (0., 0.) };
+        let RawWindowHandle::Win32(h) = h.as_raw() else { return (0., 0.) };
+        let hwnd = h.hwnd.get() as HWND;
+        let (right, top, bottom) = *self.right_edge.get_or_insert_with(|| {
+            let mut m = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, rcMonitor: RECT { left: 0, top: 0, right: 0, bottom: 0 }, rcWork: RECT { left: 0, top: 0, right: 0, bottom: 0 }, dwFlags: 0 };
+            // SAFETY: hwnd is this live window's own handle; m is sized and outlives the call.
+            unsafe { GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mut m) };
+            (m.rcWork.right, m.rcWork.top, m.rcWork.bottom)
+        });
+        let mut r = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+        // SAFETY: as above; r outlives the call.
+        unsafe { GetWindowRect(hwnd, &mut r) };
+        let sf = window.scale_factor();
+        let hidden = (width - MARGIN - SHOWING) * self.slide.x + if self.full { MARGIN + SHOWING + 8. } else { 0. };
+        let x = right - ((width - hidden) * sf).round() as i32;
+        let y = top + ((bottom - top - (r.bottom - r.top)) as f32 * self.y) as i32;
+        if (r.left, r.top) != (x, y) {
+            // SAFETY: moves this process's own window; no pointers are passed.
+            unsafe { SetWindowPos(hwnd, std::ptr::null_mut(), x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE) };
+        }
+        (0., 0.)
+    }
+    /// Elsewhere the window stays put and the player slides inside it.
+    #[cfg(not(windows))]
+    fn place(&mut self, _window: &Window, width: f32) -> (f32, f32) {
+        ((width - MARGIN - SHOWING) * self.slide.x, 0.)
+    }
+
+    // ---------- what the front shows ----------
+
+    fn read_face(&mut self, cx: &App) -> Face {
+        let sel = self.sel;
+        let l = self.lamp.read(cx);
+        let body = body_of(l);
+        let screen = screen_of(l);
+        let (_, _, w, h, _) = body.shape().screen;
+        let t = l.queue.current();
+        let title = t.map(|t| t.title.clone()).unwrap_or_else(|| "the lamp is off".into());
+        let artist = t.map(|t| t.artist_line()).unwrap_or_else(|| "pick a song".into());
+        let c = COLORS.iter().find(|c| c.0 == l.settings.pocket_color).unwrap_or(&COLORS[0]);
+        let light_wheel = (c.3 >> 8 & 0xff) > 0x80;
+        let mut f = Face {
+            body: body as usize,
+            screen: screen as usize,
+            color: l.settings.pocket_color.clone(),
+            accent: l.accent,
+            ink: if light_wheel { 0x2b2733 } else { 0xb9b4c4 },
+            playing: l.playing,
+            art: l.now_art().map(|n| n.0.id.0).unwrap_or(0),
+            vol: self.vol_until.is_some_and(|u| Instant::now() < u).then_some((l.volume * 100.).round() as u32),
+            lights: (l.volume * 30.).round() as u32,
+            click: l.settings.pocket_click,
+            ..Default::default()
+        };
+        let pos = l.clock();
+        match screen {
+            Screen::Lyrics => {
+                let n = ((h - 14.) / 21.) as usize;
+                f.lines = match l.lyrics.as_ref().map(|(_, y)| y) {
+                    Some(y @ lyrics::Lyrics::Synced(v)) => {
+                        let c = y.current(l.lyric_clock());
+                        let from = c.unwrap_or(0).saturating_sub(1);
+                        v.iter().enumerate().skip(from).take(n).map(|(i, x)| (if x.text.is_empty() { "\u{266a}".into() } else { x.text.clone() }, Some(i) == c)).collect()
+                    }
+                    Some(lyrics::Lyrics::Plain(p)) => p.lines().filter(|l| !l.trim().is_empty()).take(n).map(|x| (x.to_string(), false)).collect(),
+                    _ => vec![(if t.is_some() { "no words for this one" } else { "nothing playing" }.into(), false)],
+                };
+            }
+            Screen::Queue => {
+                let (from, _, fit) = self.queue_window(h, cx);
+                let cur = l.queue.current_index();
+                f.rows = l.queue.tracks().iter().enumerate().skip(from).take(fit).map(|(i, t)| (t.title.clone(), i == sel, Some(i) == cur)).collect();
+            }
+            Screen::Style => {}
+            _ => {
+                f.secs = (pos as u32, l.dur as u32);
+                // the line being sung, under the title
+                if let Some((_, y @ lyrics::Lyrics::Synced(v))) = &l.lyrics {
+                    f.lines = y.current(l.lyric_clock()).map(|i| vec![(v[i].text.clone(), true)]).unwrap_or_default();
+                }
+                // a title that doesn't fit slides across
+                let tw = match (screen, body) {
+                    (Screen::Now, Body::Wide) => w - 118.,
+                    (Screen::Now, Body::Stick) => w - 106.,
+                    _ => w - 24.,
+                };
+                let full = Canvas::measure(&title, bold(15.));
+                if full > tw && self.out {
+                    let run = full - tw + 14.;
+                    let t = self.marquee.1.elapsed().as_secs_f32();
+                    let cycle = 2.2 + run / 26. + 1.6;
+                    let p = t % cycle;
+                    f.slide = (((p - 2.2).clamp(0., run / 26.) * 26.) as i32, 1);
+                }
+            }
+        }
+        f.title = title;
+        f.artist = artist;
+        f
+    }
+
+    fn draw_face(&mut self, f: &Face, cx: &App) {
+        let (Some(p), l) = (&self.pocket, self.lamp.read(cx)) else { return };
+        // the cover, once per song
+        match l.now_art() {
+            Some((i, ..)) if self.art.as_ref().map(|a| a.0) != Some(i.id.0) => {
+                let s = i.size(0);
+                if let Some(b) = i.as_bytes(0) {
+                    let rgba: Vec<u8> = b.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0], 255]).collect();
+                    self.art = Picture::from_rgba(&rgba, s.width.0 as u32, s.height.0 as u32).map(|p| (i.id.0, p));
+                }
+            }
+            None => self.art = None,
+            _ => {}
+        }
+        let shape = p.body.shape();
+        let mut c = Canvas::new(shape.w, shape.h, PRINT);
+        let (sx, sy, w, h, r) = shape.screen;
+        let rgb_ = canvas::rgb;
+        let (fg, muted, dim) = (rgb_(theme::FG, 1.), rgb_(0xb5b1c2, 1.), rgb_(0x7d7889, 1.));
+        let ac = f.accent;
+        // the screen's own background: dark, warmed by the song
+        c.grad(sx, sy, w, h, r, rgb_(theme::mix(0x0e0c14, ac, 0.20), 1.), rgb_(0x0a0910, 1.));
+        let art_ = |c: &mut Canvas, me: &Self, x: f32, y: f32, s: f32, r: f32| match &me.art {
+            Some((_, p)) => c.image(p, x, y, s, s, r),
+            None => {
+                c.rect(x, y, s, s, r, rgb_(0xffffff, 0.07));
+                c.icon(canvas::LAMP_MARK, 64., x + s * 0.25, y + s * 0.25, s * 0.5, 0xffffff, 0.25);
+            }
+        };
+        let bar = |c: &mut Canvas, x: f32, y: f32, w: f32| {
+            let k = if f.secs.1 > 0 { (f.secs.0 as f32 / f.secs.1 as f32).clamp(0., 1.) } else { 0. };
+            c.rect(x, y, w, 4., 2., rgb_(0xffffff, 0.17));
+            c.rect(x, y, (w * k).max(4.), 4., 2., rgb_(ac, 1.));
+            c.dot(x + (w * k).max(4.), y + 2., 4., rgb_(0xffffff, 1.));
+        };
+        let left = |f: &Face| format!("-{}", view::clock(f.secs.1.saturating_sub(f.secs.0) as f64));
+        let slide = f.slide.0 as f32;
+        let line = f.lines.first().map(|l| l.0.clone()).unwrap_or_default();
+        match (SCREENS[f.screen].0, p.body) {
+            (Screen::Now, Body::Tall) => {
+                art_(&mut c, self, sx + 32., sy + 11., w - 64., 8.);
+                let y = sy + 118.;
+                c.text(&f.title, sx + 12., y, w - 24., bold(15.), fg, Align::Left, slide);
+                c.text(&f.artist, sx + 12., y + 20., w - 24., sans(11.5), muted, Align::Left, 0.);
+                c.text(&line, sx + 12., y + 37., w - 24., hand(13.5), rgb_(ac, 1.), Align::Left, 0.);
+                bar(&mut c, sx + 12., y + 60., w - 24.);
+                c.text(&view::clock(f.secs.0 as f64), sx + 12., y + 67., 60., sans(9.5), dim, Align::Left, 0.);
+                c.text(&left(f), sx + w - 72., y + 67., 60., sans(9.5), dim, Align::Right, 0.);
+            }
+            (Screen::Now, Body::Tile) => {
+                art_(&mut c, self, sx + 14., sy + 14., 84., 9.);
+                c.icon(canvas::LAMP_MARK, 64., sx + w - 48., sy + 14., 34., ac, if f.playing { 1. } else { 0.35 });
+                c.text(&f.title, sx + 14., sy + 108., w - 28., bold(16.), fg, Align::Left, slide);
+                c.text(&f.artist, sx + 14., sy + 129., w - 28., sans(12.), muted, Align::Left, 0.);
+                c.text(&line, sx + 14., sy + 146., w - 28., hand(14.5), rgb_(ac, 1.), Align::Left, 0.);
+                bar(&mut c, sx + 14., sy + 174., w - 28.);
+            }
+            (Screen::Now, b) => {
+                let s = if b == Body::Stick { 58. } else { 84. };
+                art_(&mut c, self, sx + 12., sy + 12., s, 8.);
+                let x = sx + s + 24.;
+                let tw = w - s - 36.;
+                c.text(&f.title, x, sy + 14., tw, bold(15.), fg, Align::Left, slide);
+                c.text(&f.artist, x, sy + 34., tw, sans(11.5), muted, Align::Left, 0.);
+                c.lines(&line, x, sy + 52., tw, if b == Body::Stick { 1 } else { 2 }, hand(14.), rgb_(ac, 1.), Align::Left, 0.);
+                let y = sy + h - 26.;
+                bar(&mut c, sx + 12., y, w - 24.);
+                c.text(&view::clock(f.secs.0 as f64), sx + 12., y + 7., 60., sans(9.5), dim, Align::Left, 0.);
+                c.text(&left(f), sx + w - 72., y + 7., 60., sans(9.5), dim, Align::Right, 0.);
+            }
+            (Screen::Cover, _) => {
+                match &self.art {
+                    Some((_, p)) => c.image(p, sx, sy, w, h, r),
+                    None => c.icon(canvas::LAMP_MARK, 64., sx + w / 2. - 35., sy + h / 2. - 40., 70., 0xffffff, 0.3),
+                }
+                c.grad(sx, sy + h * 0.45, w, h * 0.55, r, rgb_(0, 0.), rgb_(0, 0.88));
+                c.text(&f.title, sx + 12., sy + h - 44., w - 24., bold(15.), fg, Align::Left, slide);
+                c.text(&f.artist, sx + 12., sy + h - 25., w - 24., sans(11.5), muted, Align::Left, 0.);
+            }
+            (Screen::Lyrics, _) => {
+                let mut y = sy + 11.;
+                for (t, on) in &f.lines {
+                    let room = sy + h - 8. - y;
+                    if room < 16. {
+                        break;
+                    }
+                    if *on {
+                        let two = Canvas::measure(t, bold(14.5)) > w - 24. && room > 36.;
+                        c.lines(t, sx + 12., y, w - 24., if two { 2 } else { 1 }, bold(14.5), rgb_(theme::mix(ac, 0xffffff, 0.15), 1.), Align::Left, 0.);
+                        y += if two { 40. } else { 23. };
+                    } else {
+                        c.text(t, sx + 12., y, w - 24., sans(12.5), rgb_(0xffffff, 0.42), Align::Left, 0.);
+                        y += 20.;
+                    }
+                }
+            }
+            (Screen::Queue, _) => {
+                if f.rows.is_empty() {
+                    c.text("the queue is empty", sx + 14., sy + 14., w - 28., hand(17.), muted, Align::Left, 0.);
+                }
+                for (k, (t, on, now)) in f.rows.iter().enumerate() {
+                    let y = sy + 6. + k as f32 * 25.;
+                    if *on {
+                        c.grad(sx + 5., y, w - 10., 25., 6., rgb_(theme::mix(ac, 0xffffff, 0.12), 1.), rgb_(theme::mix(ac, 0, 0.14), 1.));
+                    }
+                    let ink = if *on { rgb_(theme::INK, 1.) } else if *now { rgb_(ac, 1.) } else { fg };
+                    c.text(t, sx + 14., y + 4.5, w - 40., if *on { bold(12.) } else { sans(12.) }, ink, Align::Left, 0.);
+                    if *now {
+                        c.dot(sx + w - 17., y + 12.5, 2.6, ink);
+                    }
+                }
+            }
+            (Screen::Style, _) => {
+                if h > 120. {
+                    c.text("make it yours", sx + 12., sy + 8., w - 24., hand(18.), fg, Align::Left, 0.);
+                }
+                for ((x, y, ww, hh), what) in style_spots(w, h) {
+                    let (x, y) = (sx + x, sy + y);
+                    match what {
+                        Spot::Body(i) => {
+                            let on = i == f.body;
+                            c.rect(x, y, ww, hh, 7., if on { rgb_(ac, 1.) } else { rgb_(0xffffff, 0.12) });
+                            c.text(BODIES[i].2, x, y + (hh - 14.) / 2., ww, sans(11.5), if on { rgb_(theme::INK, 1.) } else { fg }, Align::Center, 0.);
+                        }
+                        Spot::Color(i) => {
+                            let m = if COLORS[i].1 == 0 { ac } else { COLORS[i].1 };
+                            c.grad(x, y, ww, hh, 8., rgb_(theme::mix(m, 0xffffff, 0.3), 1.), rgb_(theme::mix(m, 0, 0.2), 1.));
+                            if COLORS[i].0 == f.color {
+                                c.stroke_rect(x - 2.5, y - 2.5, ww + 5., hh + 5., 10., 2., fg);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(v) = f.vol {
+            let y = sy + h - 38.;
+            c.rect(sx + 7., y, w - 14., 31., 9., rgb_(0x16131e, 0.96));
+            c.icon(&icons::shapes("volume").unwrap().0, 24., sx + 15., y + 8., 15., theme::FG, 1.);
+            c.rect(sx + 38., y + 13.5, w - 84., 4., 2., rgb_(0xffffff, 0.2));
+            c.rect(sx + 38., y + 13.5, (w - 84.) * v as f32 / 100., 4., 2., rgb_(ac, 1.));
+            c.text(&v.to_string(), sx + w - 42., y + 8., 28., sans(12.), fg, Align::Right, 0.);
+        }
+        // the wheel's markings, its run of volume lights, and the lamp on the button
+        let (wx, wy, wr, hr) = shape.wheel;
+        if wr > 0. {
+            for i in 0..=30 {
+                let ang = (135f32 + 270. * i as f32 / 30.).to_radians();
+                let on = f.lights > 0 && i <= f.lights;
+                let rr = wr * 0.90;
+                c.dot(wx + ang.cos() * rr, wy + ang.sin() * rr, wr * 0.021, if on { rgb_(ac, 1.) } else { rgb_(f.ink, 0.25) });
+            }
+            let k = wr * 0.60;
+            let sz = wr * 0.26;
+            for (name, x, y) in [("words", 0., -k), ("prev", -k, 0.), ("next", k, 0.), (if f.playing { "pause" } else { "play" }, 0., k)] {
+                if let Some((b, v)) = icons::shapes(name) {
+                    c.icon(&b, v, wx + x - sz / 2., wy + y - sz / 2., sz, f.ink, 0.95);
+                }
+            }
+            c.icon(canvas::LAMP_MARK, 64., wx - hr * 0.62, wy - hr * 0.64, hr * 1.24, 0xffffff, 1.);
+        }
+        p.set_front(&c.rgba());
+    }
+}
+
+enum Spot {
+    Body(usize),
+    Color(usize),
+}
+/// Where the choices sit on the style screen: ((x, y, w, h), what).
+fn style_spots(w: f32, h: f32) -> Vec<((f32, f32, f32, f32), Spot)> {
+    let mut v = Vec::new();
+    let (top, per) = if h < 120. { (10., 4) } else if w > 220. { (36., 4) } else { (36., 2) };
+    let bw = (w - 24. - (per as f32 - 1.) * 6.) / per as f32;
+    for i in 0..4 {
+        v.push(((12. + (i % per) as f32 * (bw + 6.), top + (i / per) as f32 * 30., bw, 24.), Spot::Body(i)));
+    }
+    let y = top + (4 / per) as f32 * 30. + 8.;
+    let per = if h < 120. { 8 } else { 4 };
+    let s = if h < 120. { 27. } else { ((h - y - 14. - 10.) / 2.).min((w - 24. - 30.) / 4.).min(34.) };
+    let gap = (w - 24. - per as f32 * s) / (per as f32 - 1.);
+    for i in 0..COLORS.len() {
+        v.push(((12. + (i % per) as f32 * (s + gap), y + (i / per) as f32 * (s + 10.), s, s), Spot::Color(i)));
+    }
+    v
 }
 
 impl Render for Island {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // a fast mouse can leave without its element hearing about it; the window always knows
-        if self.hover && !window.is_window_hovered() && self.turn.is_none() {
+        if self.hover && !window.is_window_hovered() && self.grip.is_none() {
             self.hover = false;
+            if let Some(p) = &mut self.pocket {
+                p.look(None);
+            }
             self.tuck_later(cx);
         }
         let dt = self.last.elapsed().as_secs_f32().min(0.05);
         self.last = Instant::now();
-        let target = if self.out { 0. } else if self.hover { 0.86 } else { 1. };
+        let target = if self.full { 1. } else if self.out { 0. } else if self.hover { 0.84 } else { 1. };
         self.slide.step(target, 13., dt);
-        self.press.step(0., 22., dt);
-        if (self.slide.x - target).abs() > 0.002 || self.slide.v.abs() > 0.01 || self.press.x > 0.01 {
-            window.request_animation_frame();
-        } else {
+        let sliding = (self.slide.x - target).abs() > 0.002 || self.slide.v.abs() > 0.01;
+        if !sliding {
             self.slide = Spring { x: target, v: 0. };
         }
+        if let Some(e) = &self.error {
+            return div().p(px(20.)).text_color(rgb(theme::FG)).child(format!("The pocket player can't draw here: {e}")).into_any_element();
+        }
 
-        let (body, metal, playing) = {
+        let (body, paint, playing, energy) = {
             let l = self.lamp.read(cx);
-            let c = COLORS.iter().find(|c| c.0 == l.settings.pocket_color).map(|c| c.1).unwrap_or(COLORS[0].1);
-            (body_of(l), if c == 0 { l.accent } else { c }, l.playing)
+            let c = COLORS.iter().find(|c| c.0 == l.settings.pocket_color).unwrap_or(&COLORS[0]);
+            (body_of(l), Paint { metal: if c.1 == 0 { l.accent } else { c.1 }, rough: c.2, wheel: c.3, accent: l.accent }, l.playing, l.pulse)
         };
-        let ((w, h), _, wheel_d) = body.dims();
-        let shift = self.place(window, w + MARGIN * 2.);
-        let screen = self.screen(body, cx);
-        let wheel = (wheel_d > 0.).then(|| self.wheel_view(wheel_d, playing, cx));
-        let out = self.out;
-
-        let case = div()
-            .id("case")
-            .relative()
+        let away = self.slide.x > 0.995;
+        // out of sight, only the edge shows: no need to keep its screen up to date
+        let mut dirty = false;
+        if !away || self.frame.is_none() {
+            let f = self.read_face(cx);
+            if f != self.face {
+                self.draw_face(&f, cx);
+                self.face = f;
+                dirty = true;
+            }
+        }
+        let moving = {
+            let p = self.pocket.as_mut().unwrap();
+            p.paint = paint;
+            p.set_glow(playing);
+            let e = if away { 0. } else { (energy * 20.).round() / 20. };
+            dirty |= (p.energy - e).abs() > 0.01;
+            p.energy = e;
+            p.step(dt)
+        };
+        if dirty || moving || self.frame.is_none() {
+            let scale = (window.scale_factor() * 1.25).min(2.);
+            if let Some(i) = self.pocket.as_mut().unwrap().render(scale).ok().and_then(|(px, w, h)| art::from_bgra(px, w, h)) {
+                if let Some(old) = self.frame.replace(i) {
+                    let _ = window.drop_image(old);
+                }
+            }
+        }
+        if sliding || moving {
+            window.request_animation_frame();
+        } else if self.face.slide.1 > 0 && !away {
+            // a sliding title needs a steady tick, not sixty frames
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(Duration::from_millis(38)).await;
+                let _ = this.update(cx, |_, cx| cx.notify());
+            })
+            .detach();
+        }
+        let (w, h) = win_size(body);
+        let shift = self.place(window, w);
+        let hint = !self.out && self.hover;
+        let _ = a;
+        let view: AnyElement = div()
+            .id("pocket")
+            .absolute()
+            .left(px(shift.0))
+            .top(px(shift.1))
             .w(px(w))
             .h(px(h))
-            .flex_none()
-            .rounded(px(if body == Body::Tile { 26. } else { 20. }))
-            .overflow_hidden()
-            // brushed metal: a broad sheen across the case, a bright top edge and a shaded lower one
-            .bg(grad(112., shade(metal, 0.30), shade(metal, -0.20)))
-            .border_1()
-            .border_color(rgb(shade(metal, 0.42)))
-            .shadow(vec![shadow(0x00000088, 6., 16., false)])
-            .flex()
-            .items_center()
-            .justify_between()
-            .p(px(11.))
-            .when(body != Body::Stick, |d| d.flex_col())
-            .child(screen)
-            .when_some(wheel, |d, w| d.child(w))
-            .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, cx| this.wheel_move(e, cx)))
-            .on_mouse_up(MouseButton::Left, cx.listener(|this, _: &MouseUpEvent, _, cx| this.wheel_up(cx)))
-            .on_mouse_up_out(MouseButton::Left, cx.listener(|this, _: &MouseUpEvent, _, _| this.turn = None))
-            .when(body == Body::Tile, |d| {
-                // no wheel: click for play, scroll for volume, double-click for the next screen
-                d.on_click(cx.listener(|this, e: &gpui::ClickEvent, _, cx| {
-                    if screen_of(this.lamp.read(cx)) == Screen::Style || screen_of(this.lamp.read(cx)) == Screen::Queue {
-                        if e.click_count() == 2 {
-                            this.menu(cx);
-                        }
-                    } else if e.click_count() == 2 {
-                        this.lamp.update(cx, |l, cx| l.toggle(cx)); // undo the first click's toggle
-                        this.menu(cx);
-                    } else {
-                        this.select(cx);
-                    }
-                }))
-            })
-            .on_scroll_wheel(cx.listener(|this, e: &gpui::ScrollWheelEvent, _, cx| {
-                let d = f32::from(e.delta.pixel_delta(px(20.)).y);
-                if d != 0. {
-                    let list = matches!(screen_of(this.lamp.read(cx)), Screen::Queue | Screen::Style);
-                    this.notch(if (d > 0.) != list { 1 } else { -1 }, cx);
-                }
-            }))
-            // tucked away: the whole thing is one big "come here" button
-            .when(!out, |d| {
-                d.child(div().id("pull").absolute().top_0().left_0().size_full().occlude().cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
-                    this.out = true;
-                    this.click_sound(cx);
-                    cx.notify();
-                })))
-            });
-
-        div()
-            .id("pocket")
-            .size_full()
-            .overflow_hidden()
+            .cursor_pointer()
+            .when_some(self.frame.clone(), |d, f| d.child(img(f).size_full().object_fit(gpui::ObjectFit::Fill)))
+            .opacity(if hint { 0.96 } else { 1. })
             .on_hover(cx.listener(|this, over: &bool, _, cx| {
                 this.hover = *over;
-                this.visit += 1;
-                if !*over && this.out {
+                if *over {
+                    this.visit += 1;
+                } else if this.grip.is_none() {
+                    if let Some(p) = &mut this.pocket {
+                        p.look(None);
+                    }
                     this.tuck_later(cx);
                 }
                 cx.notify();
             }))
-            .child(div().pl(px(MARGIN + shift)).pt(px(MARGIN)).child(case))
+            .on_mouse_down(MouseButton::Left, cx.listener(|this, e: &MouseDownEvent, _, cx| this.down(e, cx)))
+            .on_mouse_up(MouseButton::Left, cx.listener(|this, e: &MouseUpEvent, window, cx| {
+                if let Some(Grip::Screen { x, y }) = this.grip {
+                    this.grip = None;
+                    this.tap_screen(x, y, e.click_count, window, cx);
+                    cx.notify();
+                } else {
+                    this.up(Some(e), window, cx);
+                }
+            }))
+            .on_mouse_up_out(MouseButton::Left, cx.listener(|this, e: &MouseUpEvent, window, cx| this.up(Some(e), window, cx)))
+            .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, window, cx| this.moved(e, window, cx)))
+            .on_scroll(cx.listener(|this, e: &gpui::ScrollEvent, _, cx| {
+                let d = f32::from(e.delta.pixel_delta(px(20.)).y);
+                if d != 0. && this.out {
+                    let list = matches!(screen_of(this.lamp.read(cx)), Screen::Queue | Screen::Style);
+                    this.notch(if (d > 0.) != list { 1 } else { -1 }, cx);
+                }
+            }))
+            .into_any_element();
+        div().size_full().relative().overflow_hidden().child(view).into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn style_choices_fit_every_screen() {
+        for (b, ..) in BODIES {
+            let (_, _, w, h, _) = b.shape().screen;
+            let spots = style_spots(w, h);
+            assert_eq!(spots.len(), BODIES.len() + COLORS.len());
+            for ((x, y, sw, sh), _) in spots {
+                assert!(x >= 0. && y >= 0. && x + sw <= w + 0.5 && y + sh <= h + 0.5, "{b:?}: {x} {y} {sw} {sh} in {w}x{h}");
+            }
+        }
     }
 }

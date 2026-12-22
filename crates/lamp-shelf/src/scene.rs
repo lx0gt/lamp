@@ -5,16 +5,29 @@ use glam::{Mat4, Quat, Vec3};
 
 // Real sizes, lightly exaggerated where it helps (sleeves are a touch thicker so each one is easy to point at).
 pub const SLEEVE: f32 = 0.315;
-pub const SLEEVE_T: f32 = 0.0105;
-pub const PITCH: f32 = 0.0158; // record-to-record, including a little air
+pub const SLEEVE_T: f32 = 0.0136;
+pub const PITCH: f32 = 0.0174; // record-to-record, including a little air
 pub const CUBE: f32 = 0.335; // inner opening of one cube
 pub const BOARD: f32 = 0.038; // outer frame board
 pub const SHELF_IN: f32 = 0.016; // inner dividers are thinner
 pub const DEPTH: f32 = 0.39;
-pub const COLS: usize = 4;
+pub const COLS: usize = 5;
 pub const ROWS: usize = 2;
 pub const PER_CUBE: usize = 19;
 pub const DISC_R: f32 = 0.150;
+/// Cubes with one record turned to show its cover.
+pub const SHOWN: [usize; 2] = [3, 6];
+// things on top, left to right (metres from the middle of the first unit; the lamp from its left end)
+pub const LAMP_X: f32 = 0.150;
+pub const SPEAKER_L: f32 = -0.480;
+pub const DECK_X: f32 = -0.130;
+pub const STAND_X: f32 = 0.275;
+pub const SPEAKER_R: f32 = 0.565;
+pub const EGG: [f32; 3] = [0.722, 0.0, -0.115];
+/// The neon sign on the wall.
+pub const SIGN_X: f32 = -0.13;
+pub const SIGN_Y: f32 = 0.375;
+pub const SIGN_SIZE: f32 = 0.52;
 
 pub fn unit_width() -> f32 {
     BOARD * 2. + CUBE * COLS as f32 + SHELF_IN * (COLS as f32 - 1.)
@@ -56,6 +69,8 @@ pub struct Record {
     pub disc_out: Spring,
     pub spin: f32, // disc angle
     pub jitter: f32,
+    /// turned to show its cover
+    pub shown: bool,
 }
 
 pub struct Scene {
@@ -84,32 +99,55 @@ fn hash(i: usize) -> f32 {
 
 impl Scene {
     pub fn new(count: usize) -> Self {
-        let per_unit = COLS * ROWS * PER_CUBE;
+        let cubes = COLS * ROWS;
+        let per_unit = (cubes - SHOWN.len()) * PER_CUBE + SHOWN.len();
         let units = count.div_ceil(per_unit).max(1);
+        // spread them over every cube, so a small library fills the shelf loosely instead of one corner of it
+        let mut fill = vec![0usize; units * cubes];
+        let mut left = count;
+        let mut round = 0;
+        while left > 0 {
+            for (c, n) in fill.iter_mut().enumerate() {
+                let cap = if SHOWN.contains(&(c % cubes)) { 1 } else { PER_CUBE };
+                // a few cubes get a head start, so they don't all hold the same number
+                let want = if cap == 1 { 1 } else { round + 1 + (hash(c * 31 + count) * 3.) as usize };
+                while left > 0 && *n < want.min(cap) {
+                    *n += 1;
+                    left -= 1;
+                }
+            }
+            round += 1;
+        }
         let mut records = Vec::with_capacity(count);
-        for i in 0..count {
-            let unit = i / per_unit;
-            let in_unit = i % per_unit;
-            let cube = in_unit / PER_CUBE;
-            let slot = in_unit % PER_CUBE;
-            // fill top row left to right, then bottom row
+        for (c, &n) in fill.iter().enumerate() {
+            let (unit, cube) = (c / cubes, c % cubes);
             let (col, row) = (cube % COLS, ROWS - 1 - cube / COLS);
-            let in_this_cube = (count - (i - slot)).min(PER_CUBE);
             let (cx, cy) = cube_origin(unit, col, row);
-            // records gather against the left wall of the cube; a part-full cube leaves the last few leaning
-            let x = cx + SLEEVE_T / 2. + 0.002 + slot as f32 * PITCH + (hash(i) - 0.5) * 0.0016;
-            let leaning = in_this_cube < PER_CUBE && slot + 3 >= in_this_cube;
-            let lean = if leaning { -0.06 - 0.05 * (slot + 3 - in_this_cube) as f32 / 3. } else { (hash(i + 7) - 0.5) * 0.012 };
-            let z = DEPTH / 2. - SLEEVE / 2. - 0.012 + (hash(i + 3) - 0.5) * 0.006;
-            records.push(Record {
-                home: Vec3::new(x, cy + SLEEVE / 2. + 0.001, z - DEPTH / 2.),
-                lean,
-                pull: Spring::default(),
-                open: Spring::default(),
-                disc_out: Spring::default(),
-                spin: hash(i + 11) * 6.28,
-                jitter: hash(i + 5),
-            });
+            let shown = SHOWN.contains(&cube);
+            for slot in 0..n {
+                let i = records.len();
+                // records gather against one wall of the cube; the last few of a part-full cube lean on the rest
+                let leaning = n < PER_CUBE - 1 && slot + 3 >= n && n > 1;
+                let k = if leaning { (slot + 4 - n.max(3)) as f32 / 3. } else { 0. };
+                let lean = if leaning { 0.055 * k + 0.02 } else { (hash(i + 7) - 0.5) * 0.010 };
+                let x = cx + SLEEVE_T / 2. + 0.002 + slot as f32 * PITCH + (hash(i) - 0.5) * 0.0016 + if leaning { SLEEVE / 2. * lean.sin() + 0.006 * k } else { 0. };
+                let z = DEPTH / 2. - SLEEVE / 2. - 0.012 + (hash(i + 3) - 0.5) * 0.006;
+                let home = if shown {
+                    Vec3::new(cx + CUBE / 2., cy + SLEEVE / 2. + 0.002, -DEPTH * 0.62)
+                } else {
+                    Vec3::new(x, cy + SLEEVE / 2. + 0.001, z - DEPTH / 2.)
+                };
+                records.push(Record {
+                    home,
+                    lean: if shown { 0. } else { lean },
+                    pull: Spring::default(),
+                    open: Spring::default(),
+                    disc_out: Spring::default(),
+                    spin: hash(i + 11) * 6.28,
+                    jitter: hash(i + 5),
+                    shown,
+                });
+            }
         }
         Self {
             records,
@@ -156,9 +194,13 @@ impl Scene {
         let base_x = -unit_width() / 2. + unit_width() / 2.; // unit 0 centred at x = 0
         let x = base_x + self.cam_x.x;
         let (px, py) = (self.parallax.0.x, self.parallax.1.x);
-        let eye = Vec3::new(x + 0.10 + px * 0.06, unit_height() + 0.10 + py * 0.035, 1.66);
-        let target = Vec3::new(x + px * 0.02, unit_height() * 0.66, -0.05);
-        let fov = 40f32.to_radians();
+        let fov = 38f32.to_radians();
+        // far enough back to see the whole shelf, however wide the window is
+        let back = (unit_width() * 0.60 / ((fov / 2.).tan() * aspect)).max(1.84);
+        // held in a hand that isn't perfectly still
+        let (sx, sy) = ((self.time * 0.37).sin() * 0.006 + (self.time * 0.83).sin() * 0.0025, (self.time * 0.29).sin() * 0.004);
+        let eye = Vec3::new(x + 0.06 + px * 0.07 + sx, unit_height() + 0.17 + py * 0.04 + sy, back);
+        let target = Vec3::new(x + px * 0.02, unit_height() * 0.80, -0.10);
         let view = Mat4::look_at_rh(eye, target, Vec3::Y);
         let proj = Mat4::perspective_rh(fov, aspect, 0.05, 30.);
         Camera { eye, target, view, proj, fov }
@@ -169,8 +211,14 @@ impl Scene {
         let r = &self.records[i];
         let pull = r.pull.x;
         // on the shelf: pull it toward you, tipping it back a little as it comes
-        let shelf_pos = r.home + Vec3::new(0., 0.004 * pull, 0.085 * pull);
-        let shelf_rot = Quat::from_rotation_z(r.lean * (1. - pull)) * Quat::from_rotation_x(-0.05 * pull);
+        let (shelf_pos, shelf_rot) = if r.shown {
+            (
+                r.home + Vec3::new(0., 0.006 * pull, 0.13 * pull),
+                Quat::from_rotation_x(-0.15 * (1. - pull) - 0.03) * Quat::from_rotation_y(-std::f32::consts::FRAC_PI_2),
+            )
+        } else {
+            (r.home + Vec3::new(0., 0.004 * pull, 0.085 * pull), Quat::from_rotation_z(r.lean * (1. - pull)) * Quat::from_rotation_x(-0.05 * pull))
+        };
         // held up: in front of the camera, cover toward you
         let fwd = (cam.target - cam.eye).normalize();
         let right = fwd.cross(Vec3::Y).normalize();
@@ -215,6 +263,16 @@ impl Scene {
             }
         }
         best.map(|(_, i)| i)
+    }
+
+    /// Is the mouse on the egg?
+    pub fn on_egg(&self, ndc: (f32, f32), aspect: f32) -> bool {
+        let cam = self.camera(aspect);
+        let c = Vec3::from(EGG) + Vec3::new(0., unit_height() + 0.05, 0.);
+        let vp = cam.proj * cam.view;
+        let (a, b) = (vp.project_point3(c), vp.project_point3(c + Vec3::new(0., 0.045, 0.)));
+        let r = (b.y - a.y).abs();
+        ((ndc.0 - a.x) * aspect).hypot(ndc.1 - a.y) < r
     }
 
     /// Where the held record's cover sits on screen (ndc rect), so the app can put its buttons beside it.
@@ -282,6 +340,7 @@ mod tests {
         // pointing at a record's spine picks it
         let cam = s.camera(16. / 9.);
         let (m, _) = s.record_mats(5, &cam);
+        assert!(!s.records[5].shown);
         let spine = m.transform_point3(Vec3::new(0., 0., SLEEVE / 2.));
         let ndc = (cam.proj * cam.view).project_point3(spine);
         assert_eq!(s.pick((ndc.x, ndc.y), 16. / 9.), Some(5));

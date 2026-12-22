@@ -25,6 +25,11 @@ gpui = "0.3"
 gpui_platform = { version = "0.3", features = ["x11", "font-kit"] }
 async-channel = "2"
 ureq = "3"
+unicode-segmentation = "1"
+base64 = "0.22"
+chacha20poly1305 = "0.10"
+sha2 = "0.10"
+rand = "0.9"
 serde.workspace = true
 serde_json.workspace = true
 discord-rich-presence = "1"
@@ -35,4 +40,5 @@ souvlaki = "0.8"
 raw-window-handle = "0.6"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_UI_HiDpi"] }
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_UI_HiDpi", "Win32_UI_Shell", "Win32_Graphics_Gdi"] }
+tray-icon = { version = "0.21", default-features = false }

@@ -12,6 +12,7 @@ struct Post {
 @group(0) @binding(2) var blur_tex: texture_2d<f32>;
 @group(0) @binding(3) var fg_tex: texture_2d<f32>;
 @group(0) @binding(4) var smp: sampler;
+@group(0) @binding(5) var wide_tex: texture_2d<f32>;
 
 struct VOut {
     @builtin(position) pos: vec4<f32>,
@@ -67,22 +68,28 @@ fn from_yiq(c: vec3<f32>) -> vec3<f32> {
     return vec3<f32>(c.x + 0.956 * c.y + 0.621 * c.z, c.x - 0.272 * c.y - 0.647 * c.z, c.x - 1.106 * c.y + 1.703 * c.z);
 }
 
-/// Everything in linear HDR: the room (blurred when a record is held), with the held record on top.
+/// Everything in linear HDR: the room through a real lens (soft where it's out of focus, and all of it when a record
+/// is held up), light blooming off the lamp and the sign, and the held record on top.
 fn hdr_at(uv: vec2<f32>) -> vec3<f32> {
     let open = p.misc.y;
-    let sharp = textureSampleLevel(scene_tex, smp, uv, 0.0).rgb;
-    let soft = textureSampleLevel(blur_tex, smp, uv, 0.0).rgb;
-    var c = mix(sharp, soft, smoothstep(0.0, 0.6, open)) * mix(1.0, 0.42, smoothstep(0.0, 1.0, open));
+    let sharp = textureSampleLevel(scene_tex, smp, uv, 0.0);
+    let soft = textureSampleLevel(blur_tex, smp, uv, 0.0);
+    let wide = textureSampleLevel(wide_tex, smp, uv, 0.0).rgb;
+    let focus = p.blur.z;
+    let coc = clamp((abs(sharp.a - focus) - 0.16) / focus * 1.35, 0.0, 0.7);
+    var c = mix(sharp.rgb, soft.rgb, max(coc, smoothstep(0.0, 0.5, open)));
+    c = mix(c, wide, 0.45 * smoothstep(0.3, 1.0, open));
+    c *= mix(1.0, 0.50, smoothstep(0.0, 1.0, open));
+    c += (max(soft.rgb - vec3<f32>(0.9), vec3<f32>(0.0)) * 0.30 + wide * 0.075) * mix(1.0, 0.5, open);
     let fg = textureSampleLevel(fg_tex, smp, uv, 0.0);
-    c = c * (1.0 - fg.a) + fg.rgb;
-    return c;
+    return c * (1.0 - fg.a) + fg.rgb;
 }
 
 fn barrel(uv: vec2<f32>, k: f32) -> vec2<f32> {
     let aspect = p.res.x / p.res.y;
     var c = (uv - 0.5) * vec2<f32>(aspect, 1.0);
     let r2 = dot(c, c);
-    c = c * (1.0 + k * r2) / (1.0 + k * 0.25 * (aspect * aspect + 1.0)) * (1.0 - 0.10 * k);
+    c = c * (1.0 + k * r2) / (1.0 + k * 0.215 * (aspect * aspect + 1.0));
     return c / vec2<f32>(aspect, 1.0) + 0.5;
 }
 
@@ -111,7 +118,7 @@ fn fs_post(i: VOut) -> @location(0) vec4<f32> {
         // colour bleeds sideways: tape keeps much less colour detail than brightness
         var chroma = vec2<f32>(0.0);
         for (var s = -4; s <= 4; s++) {
-            chroma += to_yiq(disp(hdr_at(uv + vec2<f32>(f32(s) * 2.2 * px.x + 3.0 * px.x, 0.0)))).yz;
+            chroma += to_yiq(disp(hdr_at(uv + vec2<f32>(f32(s) * 1.5 * px.x + 2.0 * px.x, 0.0)))).yz;
         }
         y = vec3<f32>(y.x, chroma / 9.0 * 0.82);
         // sharpening halo on brightness (camcorders over-sharpened)
@@ -120,7 +127,7 @@ fn fs_post(i: VOut) -> @location(0) vec4<f32> {
         y.x += (y.x - (yl + yr) * 0.5) * 0.42 * k;
         col = from_yiq(y);
         // lifted blacks, a slight warm-green cast
-        col = col * vec3<f32>(0.97, 0.99, 0.91) * 0.93 + vec3<f32>(0.050, 0.048, 0.062);
+        col = col * vec3<f32>(0.99, 0.98, 0.94) * 0.94 + vec3<f32>(0.040, 0.034, 0.052);
         // scanlines and tape noise
         let sl = 0.5 + 0.5 * sin(i.uv.y * p.res.y * 3.14159);
         col *= mix(1.0, 0.90 + 0.10 * sl, k);
@@ -165,7 +172,7 @@ fn fs_post(i: VOut) -> @location(0) vec4<f32> {
     }
 
     // vignette (lens fall-off), stronger on the cheap lenses
-    let vstr = select(select(0.22, 0.5, look == 2), 0.42, look == 1);
+    let vstr = select(select(0.30, 0.5, look == 2), 0.40, look == 1);
     let d = distance(i.uv, vec2<f32>(0.5));
     col *= 1.0 - vstr * smoothstep(0.35, 0.85, d);
     // outside the bent picture: black, like the edge of a lens

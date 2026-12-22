@@ -1,61 +1,153 @@
-//! Album art: fetch, hand to GPUI, and pick lamp's accent colour from it.
+//! Covers: fetch once, keep on disk, shrink to the size they're shown at, and pick three colours for the room.
 
+use crate::room::{Tiny, TINY};
+use crate::store;
+use gpui::RenderImage;
 use std::sync::Arc;
 
 pub struct Art {
-    pub image: Arc<gpui::Image>,
-    /// 0xRRGGBB
-    pub accent: u32,
+    pub image: Arc<RenderImage>,
+    pub palette: [u32; 3],
+    pub tiny: Tiny,
+}
+
+/// The same picture at about `px` pixels: services will send any size, and a list doesn't need the big one.
+pub fn sized(url: &str, px: u32) -> String {
+    if url.contains("googleusercontent.com") || url.contains("ggpht.com") {
+        if let Some(i) = url.rfind('=') {
+            if url[i..].starts_with("=w") || url[i..].starts_with("=s") {
+                return format!("{}=w{px}-h{px}-l90-rj", &url[..i]);
+            }
+        }
+    }
+    // Apple: …/600x600bb.jpg
+    if url.contains("mzstatic.com") {
+        if let Some(i) = url.rfind('/') {
+            if url[i + 1..].contains('x') && url[i + 1..].contains("bb.") {
+                return format!("{}/{px}x{px}bb.jpg", &url[..i]);
+            }
+        }
+    }
+    url.to_string()
+}
+
+/// The picture's bytes, from disk if lamp has seen it before. Runs on a blocking thread.
+pub fn bytes(url: &str) -> anyhow::Result<Vec<u8>> {
+    if let Some(b) = store::get_bytes("art", url) {
+        return Ok(b);
+    }
+    let b = ureq::get(url).call()?.into_body().with_config().limit(8 * 1024 * 1024).read_to_vec()?;
+    image::guess_format(&b)?;
+    store::put_bytes("art", url, &b);
+    Ok(b)
+}
+
+/// The middle square of a cover (video thumbnails are wide), at `px` pixels, RGBA.
+pub fn square(b: &[u8], px: u32) -> anyhow::Result<image::RgbaImage> {
+    let img = image::load_from_memory(b)?;
+    let s = img.width().min(img.height());
+    let sq = img.crop_imm((img.width() - s) / 2, (img.height() - s) / 2, s, s);
+    Ok(if s == px { sq.to_rgba8() } else { sq.resize_exact(px, px, image::imageops::FilterType::Triangle).to_rgba8() })
+}
+
+pub fn to_image(mut rgba: image::RgbaImage) -> Arc<RenderImage> {
+    for p in rgba.pixels_mut() {
+        p.0.swap(0, 2);
+    }
+    Arc::new(RenderImage::new(vec![image::Frame::new(rgba)]))
+}
+pub fn from_bgra(px: Vec<u8>, w: u32, h: u32) -> Option<Arc<RenderImage>> {
+    Some(Arc::new(RenderImage::new(vec![image::Frame::new(image::RgbaImage::from_raw(w, h, px)?)])))
 }
 
 /// Runs on a blocking thread.
-pub fn fetch(url: &str) -> anyhow::Result<Art> {
-    let bytes = ureq::get(url).call()?.into_body().with_config().limit(8 * 1024 * 1024).read_to_vec()?;
-    let fmt = image::guess_format(&bytes)?;
-    let gfmt = match fmt {
-        image::ImageFormat::Png => gpui::ImageFormat::Png,
-        image::ImageFormat::WebP => gpui::ImageFormat::Webp,
-        _ => gpui::ImageFormat::Jpeg,
-    };
-    let accent = image::load_from_memory_with_format(&bytes, fmt).map(|i| accent_of(&i)).unwrap_or(super::theme::ACCENT);
-    Ok(Art { image: Arc::new(gpui::Image::from_bytes(gfmt, bytes)), accent })
+pub fn load(url: &str, px: u32) -> anyhow::Result<Art> {
+    let rgba = square(&bytes(&sized(url, px.max(120)))?, px)?;
+    let small = image::imageops::resize(&rgba, TINY, TINY, image::imageops::FilterType::Triangle);
+    let mut tiny: Vec<[f32; 3]> = small.pixels().map(|p| [p[0] as f32, p[1] as f32, p[2] as f32]).collect();
+    soften(&mut tiny);
+    let palette = palette(&image::imageops::resize(&rgba, 32, 32, image::imageops::FilterType::Triangle));
+    Ok(Art { image: to_image(rgba), palette, tiny: Arc::new(tiny) })
 }
 
-/// The most vivid colour in the picture, lifted so it reads on lamp's dark panels.
-fn accent_of(img: &image::DynamicImage) -> u32 {
-    let small = img.thumbnail(32, 32).to_rgb8();
-    let (mut best, mut best_score) = ([255u8, 184, 107], -1.0f32);
-    // average colour of each 6-bit bucket, scored by how vivid and how common it is
-    let mut buckets = std::collections::HashMap::<u16, (u32, u32, u32, u32)>::new();
+/// Just the main colour.
+pub fn palette_of(img: &image::RgbaImage) -> u32 {
+    palette(&image::imageops::resize(img, 32, 32, image::imageops::FilterType::Triangle))[0]
+}
+
+fn soften(t: &mut Vec<[f32; 3]>) {
+    let n = TINY as i32;
+    for _ in 0..3 {
+        let src = t.clone();
+        for y in 0..n {
+            for x in 0..n {
+                let mut s = [0f32; 3];
+                for (dx, dy) in [(0, 0), (0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)] {
+                    let p = src[((y + dy).clamp(0, n - 1) * n + (x + dx).clamp(0, n - 1)) as usize];
+                    for k in 0..3 {
+                        s[k] += p[k] / 6.;
+                    }
+                }
+                t[(y * n + x) as usize] = s;
+            }
+        }
+    }
+}
+
+/// The cover's three most telling colours, different from each other and bright enough to glow.
+fn palette(small: &image::RgbaImage) -> [u32; 3] {
+    let mut buckets = std::collections::HashMap::<u16, [u32; 4]>::new();
     for p in small.pixels() {
         let key = ((p[0] as u16 >> 4) << 8) | ((p[1] as u16 >> 4) << 4) | (p[2] as u16 >> 4);
         let e = buckets.entry(key).or_default();
-        e.0 += p[0] as u32;
-        e.1 += p[1] as u32;
-        e.2 += p[2] as u32;
-        e.3 += 1;
+        for k in 0..3 {
+            e[k] += p[k] as u32;
+        }
+        e[3] += 1;
     }
-    for (_, (r, g, b, n)) in buckets {
-        let c = [(r / n) as u8, (g / n) as u8, (b / n) as u8];
-        let (h, s, v) = hsv(c);
-        let _ = h;
-        let score = s * v * (n as f32).sqrt() * if v < 0.2 { 0.1 } else { 1.0 };
-        if score > best_score {
-            best_score = score;
-            best = c;
+    let mut c: Vec<(f32, f32, f32, f32)> = buckets
+        .values()
+        .map(|e| {
+            let (h, s, v) = hsv([(e[0] / e[3]) as u8, (e[1] / e[3]) as u8, (e[2] / e[3]) as u8]);
+            (s * v * (e[3] as f32).sqrt() * if v < 0.2 { 0.1 } else { 1. }, h, s, v)
+        })
+        .collect();
+    c.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let mut out: Vec<(f32, f32, f32)> = Vec::new();
+    for &(score, h, s, v) in &c {
+        let far = out.iter().all(|o| {
+            let d = (o.0 - h).abs();
+            d.min(360. - d) > 32.
+        });
+        if out.is_empty() || (far && score > c[0].0 * 0.08) {
+            out.push((h, s, v));
+        }
+        if out.len() == 3 {
+            break;
         }
     }
-    // keep it bright enough to read on a dark background
-    let (h, s, v) = hsv(best);
-    let c = from_hsv(h, s.clamp(0.35, 0.85), v.max(0.75));
-    ((c[0] as u32) << 16) | ((c[1] as u32) << 8) | c[2] as u32
+    let first = out.first().copied().unwrap_or((30., 0.5, 1.));
+    // a black and white cover gets lamplight, not a made-up colour
+    if first.1 < 0.12 {
+        return [0xffc98a, 0xf3e3c8, 0xb9a6d8];
+    }
+    while out.len() < 3 {
+        let k = out.len() as f32;
+        out.push(((first.0 + 28. * if out.len() == 1 { 1. } else { -1.3 } + 360.) % 360., first.1 * 0.9, first.2 * (1. - 0.05 * k)));
+    }
+    std::array::from_fn(|i| {
+        let c = from_hsv(out[i].0, out[i].1.clamp(0.35, 0.85), out[i].2.max(0.78));
+        // blue and violet read darker than they measure: lift them so text in that colour is legible
+        let l = (0.3 * c[0] as f32 + 0.59 * c[1] as f32 + 0.11 * c[2] as f32) / 255.;
+        let hex = ((c[0] as u32) << 16) | ((c[1] as u32) << 8) | c[2] as u32;
+        crate::theme::mix(hex, 0xffffff, ((0.52 - l) * 1.1).clamp(0., 0.5))
+    })
 }
 
 fn hsv([r, g, b]: [u8; 3]) -> (f32, f32, f32) {
     let (r, g, b) = (r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0);
     let max = r.max(g).max(b);
-    let min = r.min(g).min(b);
-    let d = max - min;
+    let d = max - r.min(g).min(b);
     let h = if d == 0.0 {
         0.0
     } else if max == r {
@@ -81,4 +173,23 @@ fn from_hsv(h: f32, s: f32, v: f32) -> [u8; 3] {
         _ => (c, 0.0, x),
     };
     [((r + m) * 255.0) as u8, ((g + m) * 255.0) as u8, ((b + m) * 255.0) as u8]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn sizes() {
+        assert_eq!(sized("https://lh3.googleusercontent.com/abc=w544-h544-l90-rj", 120), "https://lh3.googleusercontent.com/abc=w120-h120-l90-rj");
+        assert_eq!(sized("https://i.scdn.co/image/ab67", 120), "https://i.scdn.co/image/ab67");
+        assert_eq!(sized("https://is1-ssl.mzstatic.com/image/thumb/x/600x600bb.jpg", 226), "https://is1-ssl.mzstatic.com/image/thumb/x/226x226bb.jpg");
+    }
+    #[test]
+    fn grey_covers_get_lamplight() {
+        let img = image::RgbaImage::from_pixel(32, 32, image::Rgba([90, 90, 90, 255]));
+        assert_eq!(palette(&img)[0], 0xffc98a);
+        let red = image::RgbaImage::from_fn(32, 32, |x, _| if x < 20 { image::Rgba([220, 30, 40, 255]) } else { image::Rgba([30, 60, 220, 255]) });
+        let p = palette(&red);
+        assert!(p[0] != p[1] && p[1] != p[2]);
+    }
 }

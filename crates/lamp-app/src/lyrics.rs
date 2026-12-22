@@ -35,7 +35,7 @@ fn enc(s: &str) -> String {
 }
 
 /// Runs on a blocking thread. `None` if lrclib has nothing synced for the song.
-pub fn lrclib(title: &str, artist: &str, album: Option<&str>, secs: Option<f64>) -> Option<Lyrics> {
+pub fn lrclib(title: &str, artist: &str, album: Option<&str>, secs: Option<f64>) -> Option<(Lyrics, String)> {
     let mut url = format!("https://lrclib.net/api/get?track_name={}&artist_name={}", enc(title), enc(artist));
     if let Some(a) = album {
         url.push_str(&format!("&album_name={}", enc(a)));
@@ -54,10 +54,10 @@ pub fn lrclib(title: &str, artist: &str, album: Option<&str>, secs: Option<f64>)
     if let Some(s) = v["syncedLyrics"].as_str() {
         let lines = parse_lrc(s);
         if !lines.is_empty() {
-            return Some(Lyrics::Synced(lines));
+            return Some((Lyrics::Synced(lines), s.to_string()));
         }
     }
-    v["plainLyrics"].as_str().filter(|s| !s.trim().is_empty()).map(|s| Lyrics::Plain(s.to_string()))
+    v["plainLyrics"].as_str().filter(|s| !s.trim().is_empty()).map(|s| (Lyrics::Plain(s.to_string()), String::new()))
 }
 
 /// "[01:23.45] words" lines.

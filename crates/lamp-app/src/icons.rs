@@ -1,0 +1,78 @@
+//! lamp's icons: the original app's own strokes, plus a few in the same hand. 24-unit square unless noted.
+
+use gpui::{AssetSource, SharedString};
+use std::borrow::Cow;
+
+fn body(name: &str) -> Option<(&'static str, f32, &'static str)> {
+    // (extra attributes, view size, shapes)
+    const O: &str = r#"fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round""#;
+    const F: &str = r#"fill="black""#;
+    Some(match name {
+        "lamp" => (r#"fill="none" stroke="black" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round""#, 64., r#"<path d="M22 9Q32 7 42 9L53 33Q32 37 11 33Z"/><path d="M21 27L26 17L30 25L35 16L38 25Q42 23 45 19" stroke-width="3.4"/><path d="M32 36V52"/><path d="M20 56Q32 50 44 56Q32 59 20 56Z"/><path d="M42 36V43" stroke-width="3"/>"#),
+        "squiggle" => (r#"fill="none" stroke="black" stroke-width="5" stroke-linecap="round""#, 200., r#"<path d="M3 102Q20 92 38 101T76 100T114 102T152 99T197 101"/>"#),
+        "play" => (F, 24., r#"<path d="M8.2 5.6c0-.9 1-1.4 1.7-.9l9 6.4c.6.4.6 1.4 0 1.8l-9 6.4c-.7.5-1.700 0-1.700-.9z"/>"#),
+        "pause" => (F, 24., r#"<rect x="6.500" y="5" width="4" height="14" rx="1.300"/><rect x="13.500" y="5" width="4" height="14" rx="1.300"/>"#),
+        "prev" => (F, 24., r#"<path d="M6 5h2v14H6zM20 5v14L9.500 12z"/>"#),
+        "next" => (F, 24., r#"<path d="M16 5h2v14h-2zM4 5v14l10.500-7z"/>"#),
+        "shuffle" => (O, 24., r#"<path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/>"#),
+        "repeat" => (O, 24., r#"<path d="M17 2l4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14M7 22l-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>"#),
+        "repeat1" => (O, 24., r#"<path d="M17 2l4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14M7 22l-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/><path d="M11 10.500l1.500-1v5"/>"#),
+        "queue" => (O, 24., r#"<path d="M4 6h12M4 12h12M4 18h8M19 14v6M16 17h6"/>"#),
+        "words" => (O, 24., r#"<path d="M4 6h16M4 12h10M4 18h13"/>"#),
+        "volume" => (O, 24., r#"<path d="M11 5 6 9H3v6h3l5 4z" fill="black"/><path d="M15.500 8.500a5 5 0 0 1 0 7M18.500 5.500a9 9 0 0 1 0 13"/>"#),
+        "volume1" => (O, 24., r#"<path d="M11 5 6 9H3v6h3l5 4z" fill="black"/><path d="M15.500 8.500a5 5 0 0 1 0 7"/>"#),
+        "mute" => (O, 24., r#"<path d="M11 5 6 9H3v6h3l5 4z" fill="black"/><path d="M16 9.500l5 5M21 9.500l-5 5"/>"#),
+        "home" => (O, 24., r#"<path d="M4 11l8-7 8 7v8a1.500 1.500 0 0 1-1.500 1.500h-13A1.500 1.500 0 0 1 4 19z"/><path d="M9.500 20.500v-6h5v6"/>"#),
+        "search" => (O, 24., r#"<circle cx="11" cy="11" r="6.500"/><path d="M16 16l4.500 4.500"/>"#),
+        "records" => (O, 24., r#"<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/><path d="M12 6.200a5.800 5.800 0 0 1 5.800 5.800" stroke-width="1.500"/>"#),
+        "library" => (O, 24., r#"<path d="M5 4v16M10 4v16M14.500 4.800l4.800 15"/>"#),
+        "heart" => (O, 24., r#"<path d="M12 20.500s-7.500-4.600-7.500-10.200A4.300 4.300 0 0 1 12 7.600a4.300 4.300 0 0 1 7.500 2.700c0 5.600-7.500 10.200-7.500 10.200z"/>"#),
+        "settings" => (O, 24., r#"<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>"#),
+        "pocket" => (O, 24., r#"<rect x="6.500" y="2.500" width="11" height="19" rx="2.500"/><path d="M9 5.500h6v4.500H9z"/><circle cx="12" cy="15.800" r="2.700"/>"#),
+        "people" => (O, 24., r#"<circle cx="9" cy="8" r="3"/><path d="M3 19c0-3 2.700-5 6-5s6 2 6 5"/><path d="M16 5.500a3 3 0 0 1 0 5.500M17.500 14.500c2.200.6 3.500 2.300 3.500 4.500"/>"#),
+        "moon" => (O, 24., r#"<path d="M19.500 14.200A8 8 0 0 1 9.800 4.500a8 8 0 1 0 9.700 9.700z"/>"#),
+        "bulb" => (O, 24., r#"<path d="M9 18h6M10 21h4M8.500 15c-1.700-1.200-2.700-3-2.700-5a6.200 6.200 0 0 1 12.400 0c0 2-1 3.800-2.700 5z"/>"#),
+        "chart" => (O, 24., r#"<path d="M5 20v-7M12 20V5M19 20v-10"/>"#),
+        "video" => (O, 24., r#"<rect x="3" y="5.500" width="18" height="13" rx="3"/><path d="M10.500 9.500v5l4-2.500z" fill="black"/>"#),
+        "beside" => (O, 24., r#"<rect x="3" y="6" width="8" height="8" rx="1.500"/><path d="M14 7h7M14 11h5M14 15h7"/>"#),
+        "cover" => (O, 24., r#"<rect x="5" y="5" width="14" height="14" rx="2.500"/>"#),
+        "plus" => (O, 24., r#"<path d="M12 5v14M5 12h14"/>"#),
+        "x" => (O, 24., r#"<path d="M6 6l12 12M18 6L6 18"/>"#),
+        "min" => (O, 24., r#"<path d="M6 12h12"/>"#),
+        "max" => (O, 24., r#"<rect x="6" y="6" width="12" height="12" rx="2"/>"#),
+        "left" => (O, 24., r#"<path d="M14.500 6l-6 6 6 6"/>"#),
+        "right" => (O, 24., r#"<path d="M9.500 6l6 6-6 6"/>"#),
+        "down" => (O, 24., r#"<path d="M6 9.500l6 6 6-6"/>"#),
+        "more" => (F, 24., r#"<circle cx="5.500" cy="12" r="1.800"/><circle cx="12" cy="12" r="1.800"/><circle cx="18.500" cy="12" r="1.800"/>"#),
+        "radio" => (O, 24., r#"<circle cx="12" cy="12" r="2"/><path d="M7.800 16.200a6 6 0 0 1 0-8.400M16.200 7.800a6 6 0 0 1 0 8.400M5 19a10 10 0 0 1 0-14M19 5a10 10 0 0 1 0 14"/>"#),
+        "copy" => (O, 24., r#"<rect x="8.500" y="8.500" width="11" height="11" rx="2.500"/><path d="M15.500 5.500a1 1 0 0 0-1-1h-8a2 2 0 0 0-2 2v8a1 1 0 0 0 1 1"/>"#),
+        "next-up" => (O, 24., r#"<path d="M4 6h16M4 12h8M4 18h8M16 11v6l5-3z"/>"#),
+        "drag" => (F, 24., r#"<circle cx="9" cy="6" r="1.500"/><circle cx="15" cy="6" r="1.500"/><circle cx="9" cy="12" r="1.500"/><circle cx="15" cy="12" r="1.500"/><circle cx="9" cy="18" r="1.500"/><circle cx="15" cy="18" r="1.500"/>"#),
+        "check" => (O, 24., r#"<path d="M5 12.500l4.500 4.500L19 7.500"/>"#),
+        "side" => (O, 24., r#"<rect x="3.500" y="5" width="17" height="14" rx="3"/><path d="M9.500 5v14"/>"#),
+        "full" => (O, 24., r#"<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>"#),
+        "style" => (O, 24., r#"<path d="M4 19l5-14 5 14M6 14h6M17 10v9M14.500 12.500c3-3 6-1 5 2.500s-5 4-5 0"/>"#),
+        "keys" => (O, 24., r#"<path d="M9 6v12M15 6v12M6 9h12M6 15h12"/>"#),
+        _ => return None,
+    })
+}
+
+/// The shapes of an icon for lamp-shelf's canvas ("currentColor" where the ink goes), and its view size.
+pub fn shapes(name: &str) -> Option<(String, f32)> {
+    body(name).map(|(attr, v, b)| (format!("<g {}>{}</g>", attr.replace("black", "currentColor"), b.replace("black", "currentColor")), v))
+}
+
+/// Hands icons to GPUI as "i/<name>.svg".
+pub struct Assets;
+impl AssetSource for Assets {
+    fn load(&self, path: &str) -> gpui::Result<Option<Cow<'static, [u8]>>> {
+        let Some(name) = path.strip_prefix("i/").and_then(|p| p.strip_suffix(".svg")) else { return Ok(None) };
+        Ok(body(name).map(|(attr, v, b)| {
+            let (y, h) = if name == "squiggle" { (88., 26.) } else { (0., v) };
+            Cow::Owned(format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 {y} {v} {h}" width="{v}" height="{h}"><g {attr}>{b}</g></svg>"#).into_bytes())
+        }))
+    }
+    fn list(&self, _: &str) -> gpui::Result<Vec<SharedString>> {
+        Ok(vec![])
+    }
+}

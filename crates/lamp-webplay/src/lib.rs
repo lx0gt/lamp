@@ -41,6 +41,12 @@ pub enum Event {
     },
     /// The song finished by itself.
     Ended { id: Option<String> },
+    /// How loud the music is right now (0..1), whether a beat just hit, and 24 bands from bass to treble (0..255).
+    Levels {
+        e: f32,
+        b: bool,
+        s: Vec<u8>,
+    },
 }
 
 pub struct YtmWebPlayer {

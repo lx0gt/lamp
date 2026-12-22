@@ -1,9 +1,8 @@
 //! The Records page: lamp-shelf's 3D shelf, run on its own thread and shown as frames in lamp's window.
 
 use gpui::RenderImage;
-use lamp_core::{Service, Track};
+use lamp_core::Track;
 use lamp_shelf::{Album, Event, Input, Look, Shelf};
-use lamp_ytm::PlaylistSummary;
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -14,21 +13,24 @@ pub struct Rec {
     pub artist: String,
     pub art: Option<String>,
     pub tracks: Vec<Track>,
-    pub playlist: Option<PlaylistSummary>,
-    pub service: Service,
+    pub playlist: Option<crate::List>,
     /// its songs couldn't be loaded
     pub failed: bool,
 }
 
 pub enum Cmd {
     Albums(Vec<Album>),
-    Art { i: usize, bytes: Vec<u8>, color: [u8; 3] },
+    Art { i: usize, bytes: image::RgbaImage, color: [u8; 3] },
     Input(Input),
     Size(u32, u32),
     Look(Look),
     Playing(bool),
     Deck(Option<usize>),
     Active(bool),
+    Accent(u32),
+    Beat(f32),
+    /// the window is behind others
+    Behind(bool),
 }
 
 #[derive(Clone)]
@@ -45,13 +47,14 @@ pub struct ShelfThread {
 }
 
 impl ShelfThread {
-    pub fn start(on_event: impl Fn(Event) + Send + 'static) -> Self {
+    /// `on_frame` is called when a new frame is waiting and the last one has been taken.
+    pub fn start(on_event: impl Fn(Event) + Send + 'static, on_frame: impl Fn() + Send + 'static) -> Self {
         let (tx, rx) = mpsc::channel::<Cmd>();
         let latest: Arc<Mutex<Option<Frame>>> = Arc::default();
         let error: Arc<Mutex<Option<String>>> = Arc::default();
         let (out, err) = (latest.clone(), error.clone());
         let _ = std::thread::Builder::new().name("lamp-shelf".into()).spawn(move || {
-            if let Err(e) = run(rx, out, on_event) {
+            if let Err(e) = run(rx, out, on_event, on_frame) {
                 tracing::error!("record shelf: {e:#}");
                 *err.lock().unwrap() = Some(format!("{e:#}"));
             }
@@ -70,9 +73,10 @@ impl ShelfThread {
     }
 }
 
-fn run(rx: mpsc::Receiver<Cmd>, out: Arc<Mutex<Option<Frame>>>, on_event: impl Fn(Event)) -> anyhow::Result<()> {
+fn run(rx: mpsc::Receiver<Cmd>, out: Arc<Mutex<Option<Frame>>>, on_event: impl Fn(Event), on_frame: impl Fn()) -> anyhow::Result<()> {
     let mut shelf = Shelf::new(960, 540)?;
     let mut active = false;
+    let mut behind = false;
     let mut last = Instant::now();
     loop {
         // asleep while the page is closed; otherwise take whatever is waiting
@@ -81,19 +85,17 @@ fn run(rx: mpsc::Receiver<Cmd>, out: Arc<Mutex<Option<Frame>>>, on_event: impl F
             match c {
                 Cmd::Albums(a) => shelf.set_albums(a),
                 Cmd::Art { i, bytes, color } => {
-                    if let Ok(img) = image::load_from_memory(&bytes) {
-                        // covers from video thumbnails are wide: use the middle square
-                        let s = img.width().min(img.height());
-                        let sq = img.crop_imm((img.width() - s) / 2, (img.height() - s) / 2, s, s).to_rgba8();
-                        shelf.set_color(i, color);
-                        shelf.set_art(i, sq.as_raw(), s, s);
-                    }
+                    shelf.set_color(i, color);
+                    shelf.set_art(i, bytes.as_raw(), bytes.width(), bytes.height());
                 }
                 Cmd::Input(i) => shelf.input(i),
                 Cmd::Size(w, h) => shelf.resize(w, h),
                 Cmd::Look(l) => shelf.set_look(l),
                 Cmd::Playing(p) => shelf.set_playing(p),
                 Cmd::Deck(d) => shelf.set_on_deck(d),
+                Cmd::Accent(c) => shelf.set_accent(c),
+                Cmd::Beat(b) => shelf.set_beat(b),
+                Cmd::Behind(b) => behind = b,
                 Cmd::Active(a) => {
                     if a && !active {
                         last = Instant::now();
@@ -116,9 +118,16 @@ fn run(rx: mpsc::Receiver<Cmd>, out: Arc<Mutex<Option<Frame>>>, on_event: impl F
         }
         let buf = image::RgbaImage::from_raw(size.0, size.1, px).ok_or_else(|| anyhow::anyhow!("frame size mismatch"))?;
         let image = Arc::new(RenderImage::new(vec![image::Frame::new(buf)]));
-        *out.lock().unwrap() = Some(Frame { image, size, hovered: shelf.hovered() });
-        // 60 frames a second is plenty
-        if let Some(rest) = Duration::from_micros(16_400).checked_sub(t0.elapsed()) {
+        if out.lock().unwrap().replace(Frame { image, size, hovered: shelf.hovered() }).is_none() {
+            on_frame();
+        }
+        // smooth while things move; when it's just the room breathing, a third of that is plenty
+        let pace = match (behind, shelf.animating()) {
+            (true, _) => 120_000,
+            (_, true) => 16_400,
+            _ => 45_000,
+        };
+        if let Some(rest) = Duration::from_micros(pace).checked_sub(t0.elapsed()) {
             std::thread::sleep(rest);
         }
     }
@@ -140,7 +149,7 @@ pub fn albums_of<'a>(tracks: impl Iterator<Item = &'a Track>) -> Vec<Rec> {
             }
             None => {
                 at.insert(key, out.len());
-                out.push(Rec { title, artist, art: t.artwork.clone(), tracks: vec![t.clone()], playlist: None, service: t.service, failed: false });
+                out.push(Rec { title, artist, art: t.artwork.clone(), tracks: vec![t.clone()], playlist: None, failed: false });
             }
         }
     }
@@ -150,6 +159,7 @@ pub fn albums_of<'a>(tracks: impl Iterator<Item = &'a Track>) -> Vec<Rec> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use lamp_core::Service;
     fn t(id: &str, album: Option<&str>) -> Track {
         Track { id: id.into(), service: Service::YouTubeMusic, title: format!("song {id}"), artists: vec!["A".into()], album: album.map(Into::into), duration_ms: None, artwork: None }
     }

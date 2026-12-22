@@ -6,8 +6,6 @@ use serde::{Deserialize, Serialize};
 #[serde(default)]
 pub struct Settings {
     pub volume: f64,
-    /// Your own Discord application's ID (discord.com/developers/applications). Empty = off.
-    pub discord_app_id: String,
     pub discord_on: bool,
     pub island_on: bool,
     /// the welcome was shown
@@ -68,7 +66,6 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             volume: 1.0,
-            discord_app_id: String::new(),
             discord_on: false,
             island_on: false,
             welcomed: false,

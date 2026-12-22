@@ -363,15 +363,6 @@ impl Lamp {
 
     // ---------- settings ----------
 
-    pub(crate) fn save_discord(&mut self, cx: &mut Context<Self>) {
-        self.settings.discord_app_id = self.f.dc_id.read(cx).text().chars().filter(|c| c.is_ascii_digit()).collect();
-        self.save_soon = true;
-        if self.settings.discord_on {
-            let _ = self.discord.send(discord::Cmd::App(self.settings.discord_app_id.clone()));
-            self.tell_discord();
-        }
-    }
-
     pub(crate) fn pair_hue(&mut self, cx: &mut Context<Self>) {
         let typed = self.f.hue_ip.read(cx).text().trim().to_string();
         self.toast("looking for the bridge\u{2026}", cx);
@@ -419,7 +410,7 @@ impl Lamp {
             "play" => self.set_play(window, cx),
             "look" => self.set_look(cx),
             "lights" => self.set_lights(window, cx),
-            "discord" => self.set_discord(window, cx),
+            "discord" => self.set_discord(cx),
             "keys" => self.set_keys(),
             "new" => self.set_new(accent),
             _ => self.set_accounts(window, cx),
@@ -545,16 +536,14 @@ impl Lamp {
             .into_any_element()]
     }
 
-    fn set_discord(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let id = self.boxed(&self.f.dc_id.clone(), window, cx).w(px(320.));
+    fn set_discord(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let on = self.settings.discord_on;
         vec![self
-            .card("Discord status", "Needs an Application ID from discord.com/developers/applications.", Some(if on { ("on", true) } else { ("off", false) }))
-            .child(id)
+            .card("Discord status", "Shows what you're playing on your profile.", Some(if on { ("on", true) } else { ("off", false) }))
             .child(div().flex().child(button("dc", if on { "turn off" } else { "turn on" }).on_click(cx.listener(|this, _, _, cx| {
                 this.settings.discord_on = !this.settings.discord_on;
                 this.settings.save();
-                let id = if this.settings.discord_on { this.settings.discord_app_id.clone() } else { String::new() };
+                let id = if this.settings.discord_on { discord::APP.into() } else { String::new() };
                 let _ = this.discord.send(discord::Cmd::App(id));
                 this.tell_discord();
                 cx.notify();

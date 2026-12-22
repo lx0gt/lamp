@@ -34,7 +34,9 @@ pub struct AmPlaylist {
 pub enum AppleEvent {
     Ready { authorized: bool },
     Failed(String),
-    Time { id: Option<String>, pos: f64, dur: f64, playing: bool, authorized: bool, asking: bool, preview: bool },
+    Time { id: Option<String>, pos: f64, dur: f64, playing: bool, authorized: bool, asking: bool, preview: bool, active: Option<bool> },
+    /// for the log: how the account and the page stand
+    Note(String),
     Ended { id: Option<String> },
     /// this song wouldn't play
     Trouble { id: Option<String>, error: String },
@@ -47,7 +49,8 @@ pub enum AppleEvent {
 enum Raw {
     Ready { authorized: bool },
     Failed { error: String },
-    Time { id: Option<String>, pos: f64, dur: f64, playing: bool, #[serde(default)] authorized: bool, #[serde(default)] asking: bool, #[serde(default)] preview: bool },
+    Time { id: Option<String>, pos: f64, dur: f64, playing: bool, #[serde(default)] authorized: bool, #[serde(default)] asking: bool, #[serde(default)] preview: bool, #[serde(default)] active: Option<bool> },
+    Note { text: String },
     Ended { id: Option<String> },
     Trouble { id: Option<String>, error: String },
     Refused { error: String },
@@ -102,7 +105,8 @@ impl ApplePlayer {
                     }
                     Raw::Ready { authorized } => on_event(AppleEvent::Ready { authorized }),
                     Raw::Failed { error } => on_event(AppleEvent::Failed(error)),
-                    Raw::Time { id, pos, dur, playing, authorized, asking, preview } => on_event(AppleEvent::Time { id, pos, dur, playing, authorized, asking, preview }),
+                    Raw::Time { id, pos, dur, playing, authorized, asking, preview, active } => on_event(AppleEvent::Time { id, pos, dur, playing, authorized, asking, preview, active }),
+                    Raw::Note { text } => on_event(AppleEvent::Note(text)),
                     Raw::Trouble { id, error } => on_event(AppleEvent::Trouble { id, error }),
                     Raw::Refused { error } => on_event(AppleEvent::Refused(error)),
                     Raw::Ended { id } => on_event(AppleEvent::Ended { id }),

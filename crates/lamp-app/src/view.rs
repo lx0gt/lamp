@@ -859,7 +859,6 @@ impl Lamp {
             }
         });
         on(&f.code, cx, |this, e, cx| if let E::Submit = e { this.join_typed(cx) });
-        on(&f.dc_id, cx, |this, e, cx| if let E::Changed | E::Submit = e { this.save_discord(cx) });
         on(&f.hue_ip, cx, |this, e, cx| if let E::Submit = e { this.pair_hue(cx) });
         on(&f.name, cx, |this, e, cx| {
             if let (E::Submit, Some(connect::Connect::Pick)) = (e, this.connect) {

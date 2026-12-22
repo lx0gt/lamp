@@ -81,6 +81,41 @@
     if (seen && Date.now() - seen > 6000) { signing = 0; send({ ev: "refused", error: "Apple's sign-in was closed before it finished." }); }
   }
 
+  // Who you are comes in after the sign-in itself: until then the page takes you for someone in the US without a
+  // subscription, and Apple hands out previews or refuses the song. So nothing plays or loads before this is done.
+  const mark = (k, v) => { try { if (v === undefined) return sessionStorage.getItem(k); sessionStorage.setItem(k, v); } catch (e) {} return null; };
+  const systems = async () => {
+    const got = [];
+    for (const [n, k] of [["widevine", "com.widevine.alpha"], ["playready", "com.microsoft.playready"], ["fairplay", "com.apple.fps"]]) {
+      try { await navigator.requestMediaKeySystemAccess(k, [{ initDataTypes: ["cenc", "skd"], audioCapabilities: [{ contentType: 'audio/mp4; codecs="mp4a.40.2"' }] }]); got.push(n); } catch (e) {}
+    }
+    return got;
+  };
+  let settled = false, settling = false, active = null;
+  async function settle() {
+    if (settled || settling) return;
+    settling = true;
+    let me = null, why = "";
+    for (let i = 0; i < 4 && !me; i++) {
+      try { me = await music.me(); } catch (e) { why = String((e && (e.message || e.name)) || e); await new Promise((r) => setTimeout(r, 1200)); }
+    }
+    const sub = (me && me.subscription) || {}, store = String(sub.storefront || "").toLowerCase(), here = (location.pathname.split("/")[1] || "").toLowerCase();
+    active = me ? !!sub.active : null;
+    const drm = await systems();
+    send({ ev: "note", text: `account: ${me ? (sub.active ? "subscribed" : "no active subscription") : "didn't load (" + why + ")"}, store ${store || "?"}, page ${here || "?"}, unlocks with ${drm.join(" ") || "nothing"}, player ${music.browserSupportsVideoDrm ? "can" : "can't"} play full songs` });
+    // the page belongs to another country, missed your account, or looked for the unlocking part before it was there: once more
+    const move = /^[a-z]{2}$/.test(store) && store !== here, again = !me || (drm.length > 0 && music.browserSupportsVideoDrm === false);
+    if ((move && mark("lamp-store") !== store) || (again && !mark("lamp-again"))) {
+      if (move) mark("lamp-store", store);
+      if (again) mark("lamp-again", "1");
+      location.replace(`https://music.apple.com/${/^[a-z]{2}$/.test(store) ? store : here || "us"}/new`);
+      return; // still settling, on purpose
+    }
+    if (store && music.storefrontId !== store) { try { music.storefrontId = store; } catch (e) {} }
+    settling = false;
+    settled = true;
+  }
+
   let want = null, ended = false, volume = null;
   window.__lamp = async (c) => {
     const answer = (o) => { if (c.req) send({ ev: "result", req: c.req, ...o }); };
@@ -113,7 +148,7 @@
     }
   };
 
-  function found() {
+  async function found() {
     let lastState = null;
     music.addEventListener("playbackStateDidChange", (e) => {
       const s = e && e.state !== undefined ? e.state : music.playbackState;
@@ -125,16 +160,20 @@
     setInterval(() => {
       const asking = !!signing && !!panel();
       watchSignIn(asking);
-      const it = music.nowPlayingItem, full = ((it && it.attributes && it.attributes.durationInMillis) || 0) / 1000, dur = music.currentPlaybackDuration || 0;
+      if (music.isAuthorized) settle(); else if (!settling) settled = false;
+      const it = music.nowPlayingItem, dur = music.currentPlaybackDuration || 0;
       send({
-        ev: "time", id: want, pos: music.currentPlaybackTime || 0, dur, playing: !!music.isPlaying, authorized: !!music.isAuthorized, asking,
-        // without a subscription Apple only gives a taste of each song
-        preview: !!(music.isPlaying && idOf(it) === want && dur > 0 && full > dur + 15),
+        ev: "time", id: want, pos: music.currentPlaybackTime || 0, dur, playing: !!music.isPlaying, authorized: !!music.isAuthorized && settled, asking,
+        // what the player itself says it got: 1 is a preview, 2 and 3 are the whole song
+        preview: !!(music.isPlaying && it && want && it.playbackType === 1), active,
       });
     }, 500);
     if (kept.get() && !music.isAuthorized) { kept.set(null); window.__lamp({ cmd: "signIn" }); return; }
     kept.set(null);
-    send({ ev: "ready", authorized: !!music.isAuthorized });
+    systems().then((d) => send({ ev: "note", text: `page: unlocks with ${d.join(" ") || "nothing"}, player ${music.browserSupportsVideoDrm ? "can" : "can't"} play full songs` }));
+    if (music.isAuthorized) await settle();
+    if (settling) return; // going to the right page first
+    send({ ev: "ready", authorized: !!music.isAuthorized && settled });
   }
   const began = Date.now();
   const look = setInterval(() => {

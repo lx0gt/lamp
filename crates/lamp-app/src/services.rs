@@ -347,6 +347,7 @@ impl Lamp {
 
     pub(crate) fn make_apple(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.apple_pending = false;
+        self.am_error = None;
         self.am_ready = false;
         let old = (self.apple.take(), self._apple_ctx.take());
         let parent = lamp_webplay::Parent::of(window);

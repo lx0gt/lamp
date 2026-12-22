@@ -1,9 +1,12 @@
 //! "Listening to …" on your Discord profile, through the Discord app on this PC (nothing goes over the internet
-//! from lamp). Uses your own Discord application's ID; its name is what friends see.
+//! from lamp). The application's name is what friends see.
 
 use discord_rich_presence::activity::{Activity, ActivityType, Assets, StatusDisplayType, Timestamps};
 use discord_rich_presence::{DiscordIpc, DiscordIpcClient};
 use std::sync::mpsc;
+
+/// The "midnite lamp" application on Discord. Public, not a secret.
+pub const APP: &str = "1585045608354287650";
 
 pub struct NowPlaying {
     pub title: String,

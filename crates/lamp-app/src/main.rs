@@ -117,7 +117,6 @@ pub(crate) struct Fields {
     pub bar: Entity<input::TextInput>,
     pub filter: Entity<input::TextInput>,
     /// Apple Team ID (or a whole pass, for whoever has one)
-    pub dc_id: Entity<input::TextInput>,
     pub hue_ip: Entity<input::TextInput>,
     pub name: Entity<input::TextInput>,
     pub relay: Entity<input::TextInput>,
@@ -157,6 +156,8 @@ pub(crate) struct Lamp {
     am_taste: bool,
     /// just disconnected: the page takes a moment to agree
     am_left: Option<Instant>,
+    /// a song waits for Apple's page
+    am_next: bool,
     player: Option<Rc<lamp_webplay::YtmWebPlayer>>,
     _web_ctx: Option<lamp_webplay::WebContextHolder>,
     web_wanted: bool,
@@ -305,7 +306,7 @@ impl Lamp {
 
         let discord = discord::start();
         if settings.discord_on {
-            let _ = discord.send(discord::Cmd::App(settings.discord_app_id.clone()));
+            let _ = discord.send(discord::Cmd::App(discord::APP.into()));
         }
         let say = tx.clone();
         let hue = hue::start(move |s| {
@@ -324,7 +325,6 @@ impl Lamp {
             search: field("songs, artists, lyrics", ""),
             bar: field("search songs or commands", ""),
             filter: field("find in your library", ""),
-            dc_id: field("Application ID", &settings.discord_app_id),
             hue_ip: field("192.168.1.20", &settings.hue_ip),
             name: field("your name", &settings.name),
             relay: field(together::RELAY, &settings.relay),
@@ -371,6 +371,7 @@ impl Lamp {
             am_out: false,
             am_taste: false,
             am_left: None,
+            am_next: false,
             player: None,
             _web_ctx: None,
             web_wanted: false,
@@ -665,6 +666,9 @@ impl Lamp {
                             let _ = a.set_volume(self.volume);
                         }
                         self.apple_account(authorized, cx);
+                        if std::mem::take(&mut self.am_next) {
+                            self.start_current(cx);
+                        }
                         if !authorized && self.connect == Some(connect::Connect::With(Service::AppleMusic)) {
                             self.sign_in_apple(cx);
                         }
@@ -673,16 +677,23 @@ impl Lamp {
                         tracing::warn!("Apple Music: {e}");
                         self.am_asking = false;
                         self.am_error = Some(e);
+                        if std::mem::take(&mut self.am_next) {
+                            self.start_current(cx);
+                        }
                     }
                     lamp_webplay::AppleEvent::Trouble { id, error } => {
                         tracing::warn!("Apple Music couldn't play {id:?}: {error}");
                         self.not_on_apple(id, "playing from YouTube Music instead", cx);
                     }
-                    lamp_webplay::AppleEvent::Time { id, preview: true, .. } => {
+                    lamp_webplay::AppleEvent::Note(n) => tracing::info!("Apple Music {n}"),
+                    lamp_webplay::AppleEvent::Time { id, preview: true, active, .. } => {
                         if let (Some(a), true) = (&self.apple, voice == Some(Service::AppleMusic)) {
                             let _ = a.pause();
-                            self.am_taste = true;
-                            self.not_on_apple(id, "no Apple Music subscription, playing from YouTube Music", cx);
+                            tracing::warn!("Apple only gave a preview of {id:?} (subscribed: {active:?})");
+                            // without a subscription it's the same for every song; otherwise only this one
+                            self.am_taste = active == Some(false);
+                            let why = if self.am_taste { "no Apple Music subscription, playing from YouTube Music" } else { "Apple only gave a preview, playing from YouTube Music" };
+                            self.not_on_apple(id, why, cx);
                         }
                     }
                     lamp_webplay::AppleEvent::Time { pos, dur, playing, authorized, asking, .. } => {

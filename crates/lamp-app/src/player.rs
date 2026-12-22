@@ -159,6 +159,14 @@ impl Lamp {
                 return;
             }
             Service::Spotify => true,
+            // Apple's page is still starting: play as soon as it knows you
+            Service::AppleMusic if self.settings.apple_linked && !self.am_ready && self.am_error.is_none() => {
+                self.apple_pending |= self.apple.is_none();
+                self.am_next = true;
+                self.hush_others(Service::AppleMusic);
+                cx.notify();
+                return;
+            }
             Service::AppleMusic => match self.apple.as_ref().filter(|_| self.am_signed_in && !self.am_taste) {
                 Some(a) => {
                     let _ = a.set_volume(self.volume);

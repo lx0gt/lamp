@@ -13,6 +13,7 @@ path = "src/main.rs"
 lamp-core.workspace = true
 lamp-ytm.workspace = true
 lamp-webplay.workspace = true
+lamp-spotify.workspace = true
 anyhow.workspace = true
 tokio.workspace = true
 tracing.workspace = true

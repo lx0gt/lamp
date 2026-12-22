@@ -54,7 +54,9 @@ pub(crate) enum Page {
 
 enum Msg {
     Web(lamp_webplay::Event),
+    Sp(lamp_spotify::Event),
     Key(media::Key),
+    Tick,
 }
 
 pub(crate) enum ArtSlot {
@@ -65,6 +67,18 @@ pub(crate) enum ArtSlot {
 
 pub(crate) struct Lamp {
     ytm: Arc<YouTubeMusic>,
+    msg_tx: async_channel::Sender<Msg>,
+    /// Where Search and Library look.
+    source: Service,
+    spotify: Option<Arc<lamp_spotify::Spotify>>,
+    sp_signed_in: bool,
+    sp_playback: bool,
+    sp_connecting: bool,
+    sp_error: Option<String>,
+    sp_field: TextField,
+    sp_focus: FocusHandle,
+    /// Spotify reports the clock only when it changes state; lamp counts from here.
+    sp_anchor: Option<(std::time::Instant, f64)>,
     settings: settings::Settings,
     discord: std::sync::mpsc::Sender<discord::Cmd>,
     discord_field: TextField,
@@ -154,8 +168,34 @@ impl Lamp {
         if settings.discord_on {
             let _ = discord.send(discord::Cmd::App(settings.discord_app_id.clone()));
         }
+        // a clock for Spotify's position between its reports
+        let tick_tx = tx.clone();
+        let ex = cx.background_executor().clone();
+        cx.background_executor()
+            .spawn(async move {
+                loop {
+                    ex.timer(std::time::Duration::from_millis(500)).await;
+                    if tick_tx.send(Msg::Tick).await.is_err() {
+                        break;
+                    }
+                }
+            })
+            .detach();
+        let source = if settings.source == "spotify" && !settings.spotify_client_id.is_empty() { Service::Spotify } else { Service::YouTubeMusic };
+        let spotify = (!settings.spotify_client_id.is_empty())
+            .then(|| Arc::new(lamp_spotify::Spotify::new(&settings.spotify_client_id, &lamp_spotify::Spotify::default_dir())));
         let mut me = Self {
             ytm,
+            msg_tx: tx.clone(),
+            source,
+            spotify,
+            sp_signed_in: false,
+            sp_playback: false,
+            sp_connecting: false,
+            sp_error: None,
+            sp_field: TextField { text: settings.spotify_client_id.clone() },
+            sp_focus: cx.focus_handle(),
+            sp_anchor: None,
             discord_field: TextField { text: settings.discord_app_id.clone() },
             discord_focus: cx.focus_handle(),
             settings,
@@ -202,6 +242,7 @@ impl Lamp {
         me.volume = me.settings.volume;
         me.load_home(cx);
         me.check_sign_in(cx);
+        me.check_spotify(cx);
         if me.settings.island_on {
             me.toggle_island(cx);
             me.settings.island_on = true;
@@ -302,7 +343,17 @@ impl Lamp {
     fn load_library(&mut self, cx: &mut Context<Self>) {
         self.library_loading = true;
         let ytm = self.ytm.clone();
+        let sp = (self.source == Service::Spotify).then(|| self.spotify.clone()).flatten();
         let job = rt().spawn(async move {
+            if let Some(sp) = sp {
+                let liked = sp.liked(500).await;
+                let lists = sp.playlists().await.map(|v| {
+                    v.into_iter()
+                        .map(|p| PlaylistSummary { id: p.id, name: p.name, artwork: p.artwork, track_count: p.track_count })
+                        .collect::<Vec<_>>()
+                });
+                return (liked, lists);
+            }
             let liked = ytm.liked(500).await;
             let lists = ytm.playlists().await;
             (liked, lists)
@@ -346,8 +397,14 @@ impl Lamp {
         self.open_playlist = Some((p.clone(), Vec::new()));
         self.page = Page::Playlist;
         let ytm = self.ytm.clone();
+        let sp = (self.source == Service::Spotify).then(|| self.spotify.clone()).flatten();
         let id = p.id.clone();
-        let job = rt().spawn(async move { ytm.playlist_tracks(&id, 500).await });
+        let job = rt().spawn(async move {
+            match sp {
+                Some(sp) => sp.playlist_tracks(&id, 500).await,
+                None => ytm.playlist_tracks(&id, 500).await,
+            }
+        });
         cx.spawn(async move |this, cx| {
             let res = job.await;
             let _ = this.update(cx, |this, cx| {
@@ -375,6 +432,139 @@ impl Lamp {
         self.queue = Queue::new(tracks);
         self.queue.jump(i);
         self.start_current(cx);
+    }
+
+    // ---------- Spotify ----------
+
+    fn check_spotify(&mut self, cx: &mut Context<Self>) {
+        let Some(sp) = self.spotify.clone() else { return };
+        let job = rt().spawn(async move { sp.library_signed_in().await });
+        cx.spawn(async move |this, cx| {
+            let ok = job.await.unwrap_or(false);
+            let _ = this.update(cx, |this, cx| {
+                this.sp_signed_in = ok;
+                if ok && this.source == Service::Spotify {
+                    this.load_library(cx);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn set_spotify_id(&mut self, cx: &mut Context<Self>) {
+        let id = self.sp_field.text.trim().to_string();
+        self.settings.spotify_client_id = id.clone();
+        self.settings.save();
+        self.spotify = (!id.is_empty()).then(|| Arc::new(lamp_spotify::Spotify::new(&id, &lamp_spotify::Spotify::default_dir())));
+        self.sp_signed_in = false;
+        self.sp_playback = false;
+        self.check_spotify(cx);
+        cx.notify();
+    }
+
+    fn sign_in_spotify(&mut self, cx: &mut Context<Self>) {
+        let Some(sp) = self.spotify.clone() else {
+            self.sp_error = Some("Paste your Spotify Client ID first.".into());
+            cx.notify();
+            return;
+        };
+        self.sp_error = None;
+        self.sp_connecting = true;
+        let job = rt().spawn(async move { sp.sign_in_library().await });
+        cx.spawn(async move |this, cx| {
+            let res = job.await;
+            let _ = this.update(cx, |this, cx| {
+                this.sp_connecting = false;
+                match res {
+                    Ok(Ok(())) => {
+                        this.sp_signed_in = true;
+                        if this.source == Service::Spotify {
+                            this.load_library(cx);
+                        }
+                    }
+                    Ok(Err(e)) => this.sp_error = Some(e.to_string()),
+                    Err(e) => this.sp_error = Some(e.to_string()),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// Playback has its own one-time approval; after it, songs play through librespot.
+    fn connect_spotify_playback(&mut self, then_play: bool, cx: &mut Context<Self>) {
+        let Some(sp) = self.spotify.clone() else { return };
+        if self.sp_connecting {
+            return;
+        }
+        self.sp_connecting = true;
+        self.sp_error = None;
+        let tx = self.msg_tx.clone();
+        let job = rt().spawn(async move {
+            sp.connect_playback(move |e| {
+                let _ = tx.try_send(Msg::Sp(e));
+            })
+            .await
+        });
+        cx.spawn(async move |this, cx| {
+            let res = job.await;
+            let _ = this.update(cx, |this, cx| {
+                this.sp_connecting = false;
+                match res {
+                    Ok(Ok(())) => {
+                        this.sp_playback = true;
+                        if let Some(sp) = this.spotify.clone() {
+                            let v = this.volume;
+                            rt().spawn(async move { sp.set_volume(v).await });
+                        }
+                        if then_play {
+                            this.start_current(cx);
+                        }
+                    }
+                    Ok(Err(e)) => {
+                        this.sp_error = Some(e.to_string());
+                        this.loading = false;
+                    }
+                    Err(e) => this.sp_error = Some(e.to_string()),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn set_source(&mut self, s: Service, cx: &mut Context<Self>) {
+        if self.source == s {
+            return;
+        }
+        self.source = s;
+        self.settings.source = if s == Service::Spotify { "spotify".into() } else { "youtube".into() };
+        self.settings.save();
+        self.results.clear();
+        self.liked.clear();
+        self.playlists.clear();
+        self.library_error = None;
+        let signed = if s == Service::Spotify { self.sp_signed_in } else { self.signed_in };
+        if signed {
+            self.load_library(cx);
+        }
+        cx.notify();
+    }
+
+    fn on_sp_key(&mut self, e: &KeyDownEvent, cx: &mut Context<Self>) {
+        let clip = cx.read_from_clipboard().and_then(|c| c.text());
+        match self.sp_field.key(e, || clip, false) {
+            Outcome::Submit => self.set_spotify_id(cx),
+            Outcome::Changed => cx.notify(),
+            Outcome::Ignored => {}
+        }
+    }
+
+    fn current_is_spotify(&self) -> bool {
+        self.queue.current().is_some_and(|t| t.service == Service::Spotify)
     }
 
     // ---------- island, discord, lyrics ----------
@@ -463,8 +653,11 @@ impl Lamp {
         self.searching = true;
         self.search_error = None;
         self.page = Page::Search;
-        let ytm = self.ytm.clone();
-        let job = rt().spawn(async move { ytm.search_tracks(&q).await });
+        let src: Arc<dyn Source> = match (&self.source, &self.spotify) {
+            (Service::Spotify, Some(sp)) => sp.clone(),
+            _ => self.ytm.clone(),
+        };
+        let job = rt().spawn(async move { src.search_tracks(&q).await });
         cx.spawn(async move |this, cx| {
             let res = job.await;
             let _ = this.update(cx, |this, cx| {
@@ -503,8 +696,11 @@ impl Lamp {
             return;
         }
         self.fetching_mix = true;
-        let ytm = self.ytm.clone();
-        let job = rt().spawn(async move { ytm.mix(&seed).await });
+        let src: Arc<dyn Source> = match (&seed.service, &self.spotify) {
+            (Service::Spotify, Some(sp)) => sp.clone(),
+            _ => self.ytm.clone(),
+        };
+        let job = rt().spawn(async move { src.mix(&seed).await });
         cx.spawn(async move |this, cx| {
             let res = job.await;
             let _ = this.update(cx, |this, cx| {
@@ -535,9 +731,36 @@ impl Lamp {
         self.av_switched = false;
         self.pos = 0.;
         self.dur = t.duration_ms.map(|ms| ms as f64 / 1000.).unwrap_or(0.);
-        if let Some(p) = &self.player {
-            if let Err(e) = p.load(&t.id) {
-                self.player_error = Some(e.to_string());
+        self.sp_anchor = None;
+        if t.service == Service::Spotify {
+            if let Some(p) = &self.player {
+                let _ = p.pause();
+            }
+            match self.spotify.clone() {
+                Some(sp) if self.sp_playback => {
+                    let id = t.id.clone();
+                    rt().spawn(async move {
+                        let _ = sp.load(&id).await;
+                    });
+                }
+                Some(_) => {
+                    // first Spotify song: connect playback (one-time approval), then play
+                    self.connect_spotify_playback(true, cx);
+                    cx.notify();
+                    return;
+                }
+                None => self.player_error = Some("Spotify isn't set up (Accounts & settings)".into()),
+            }
+        } else {
+            if let Some(sp) = self.spotify.clone() {
+                if self.sp_playback {
+                    rt().spawn(async move { sp.pause().await });
+                }
+            }
+            if let Some(p) = &self.player {
+                if let Err(e) = p.load(&t.id) {
+                    self.player_error = Some(e.to_string());
+                }
             }
         }
         if let Some(u) = t.artwork.clone() {
@@ -575,13 +798,21 @@ impl Lamp {
     }
 
     pub(crate) fn toggle(&mut self, cx: &mut Context<Self>) {
-        let Some(p) = &self.player else { return };
-        if self.playing {
-            let _ = p.pause();
-            self.playing = false;
+        if self.current_is_spotify() {
+            let Some(sp) = self.spotify.clone() else { return };
+            let play = !self.playing;
+            rt().spawn(async move { if play { sp.play().await } else { sp.pause().await } });
+            self.playing = play;
+            self.sp_anchor = play.then(|| (std::time::Instant::now(), self.pos));
         } else {
-            let _ = p.play();
-            self.playing = true;
+            let Some(p) = &self.player else { return };
+            if self.playing {
+                let _ = p.pause();
+                self.playing = false;
+            } else {
+                let _ = p.play();
+                self.playing = true;
+            }
         }
         if let Some(m) = &mut self.media {
             m.state(self.playing, self.pos);
@@ -591,7 +822,14 @@ impl Lamp {
     }
 
     fn seek(&mut self, secs: f64) {
-        if let Some(p) = &self.player {
+        if self.current_is_spotify() {
+            if let Some(sp) = self.spotify.clone() {
+                rt().spawn(async move { sp.seek(secs).await });
+            }
+            if self.playing {
+                self.sp_anchor = Some((std::time::Instant::now(), secs));
+            }
+        } else if let Some(p) = &self.player {
             let _ = p.seek(secs);
         }
         self.pos = secs;
@@ -603,6 +841,10 @@ impl Lamp {
         self.settings.save();
         if let Some(p) = &self.player {
             let _ = p.set_volume(self.volume);
+        }
+        if let (Some(sp), true) = (self.spotify.clone(), self.sp_playback) {
+            let v = self.volume;
+            rt().spawn(async move { sp.set_volume(v).await });
         }
     }
 
@@ -638,6 +880,48 @@ impl Lamp {
 
     fn on_msg(&mut self, msg: Msg, cx: &mut Context<Self>) {
         match msg {
+            Msg::Web(lamp_webplay::Event::Time { .. }) | Msg::Web(lamp_webplay::Event::Ended { .. }) if self.current_is_spotify() => {}
+            Msg::Sp(ev) => {
+                let cur = self.queue.current().map(|t| t.id.clone()).unwrap_or_default();
+                match ev {
+                    lamp_spotify::Event::Playing { id, pos_ms } if id == cur => {
+                        self.loading = false;
+                        self.playing = true;
+                        self.pos = pos_ms as f64 / 1000.;
+                        self.sp_anchor = Some((std::time::Instant::now(), self.pos));
+                        self.tell_discord();
+                    }
+                    lamp_spotify::Event::Paused { id, pos_ms } if id == cur => {
+                        self.playing = false;
+                        self.pos = pos_ms as f64 / 1000.;
+                        self.sp_anchor = None;
+                        self.tell_discord();
+                    }
+                    lamp_spotify::Event::Position { id, pos_ms } if id == cur => {
+                        self.pos = pos_ms as f64 / 1000.;
+                        if self.playing {
+                            self.sp_anchor = Some((std::time::Instant::now(), self.pos));
+                        }
+                    }
+                    lamp_spotify::Event::Ended { id } if id == cur => self.next(true, cx),
+                    lamp_spotify::Event::Unavailable { id } if id == cur => {
+                        self.player_error = Some("Spotify can't play this song here; skipping.".into());
+                        self.next(false, cx);
+                    }
+                    _ => {}
+                }
+                if let Some(m) = &mut self.media {
+                    m.state(self.playing, self.pos);
+                }
+                cx.notify();
+            }
+            Msg::Tick => {
+                if let (Some((at, from)), true) = (self.sp_anchor, self.current_is_spotify()) {
+                    self.pos = (from + at.elapsed().as_secs_f64()).min(if self.dur > 0. { self.dur } else { f64::MAX });
+                    self.follow_lyrics();
+                    cx.notify();
+                }
+            }
             Msg::Web(lamp_webplay::Event::Time { id, pos, dur, playing, ready, av, .. }) => {
                 // a report from a page that's already been replaced (after Song/Video the id changes on purpose)
                 if !self.av_switched && id.is_some() && id.as_deref() != self.queue.current().map(|t| t.id.as_str()) {
@@ -661,16 +945,7 @@ impl Lamp {
                     }
                     self.tell_discord();
                 }
-                if let Some((_, l)) = &self.lyrics {
-                    let cur = l.current(pos);
-                    if cur != self.last_lyric {
-                        self.last_lyric = cur;
-                        if let Some(i) = cur {
-                            // keep the sung line a few lines down from the top
-                            self.lyrics_scroll.scroll_to_item(i.saturating_sub(3));
-                        }
-                    }
-                }
+                self.follow_lyrics();
                 cx.notify();
             }
             Msg::Web(lamp_webplay::Event::Ended { id }) => {
@@ -687,6 +962,19 @@ impl Lamp {
                 media::Key::Previous => self.previous(cx),
                 _ => {}
             },
+        }
+    }
+
+    fn follow_lyrics(&mut self) {
+        if let Some((_, l)) = &self.lyrics {
+            let cur = l.current(self.pos);
+            if cur != self.last_lyric {
+                self.last_lyric = cur;
+                if let Some(i) = cur {
+                    // keep the sung line a few lines down from the top
+                    self.lyrics_scroll.scroll_to_item(i.saturating_sub(3));
+                }
+            }
         }
     }
 
@@ -808,11 +1096,33 @@ impl Lamp {
             .child(nav(self, "video", Page::Video, "Video".into(), cx))
             .child(div().h(px(20.)))
             .child(div().px(px(12.)).text_xs().text_color(rgb(theme::DIM)).child("SOURCE"))
-            .child(div().px(px(12.)).py(px(6.)).text_sm().text_color(rgb(accent)).child(Service::YouTubeMusic.name()))
-            .child(div().px(px(12.)).py(px(6.)).text_sm().text_color(rgb(theme::DIM)).child("Spotify · Phase 3"))
-            .child(div().px(px(12.)).py(px(6.)).text_sm().text_color(rgb(theme::DIM)).child("Apple Music · Phase 4"))
+            .child(self.source_item("src-ytm", Service::YouTubeMusic, true, accent, cx))
+            .child(self.source_item("src-sp", Service::Spotify, self.spotify.is_some(), accent, cx))
+            .child(self.source_item("src-am", Service::AppleMusic, false, accent, cx))
             .child(div().flex_1())
             .child(nav(self, "account", Page::Account, "Accounts & settings".into(), cx))
+    }
+
+    fn source_item(&self, id: &'static str, s: Service, ready: bool, accent: u32, cx: &mut Context<Self>) -> impl IntoElement {
+        let active = self.source == s;
+        div()
+            .id(id)
+            .px(px(12.))
+            .py(px(6.))
+            .rounded(px(8.))
+            .flex()
+            .justify_between()
+            .text_sm()
+            .text_color(rgb(if active { accent } else { theme::DIM }))
+            .when(ready, |d| d.cursor_pointer().hover(|h| h.text_color(rgb(theme::TEXT))).on_click(cx.listener(move |this, _, _, cx| this.set_source(s, cx))))
+            .when(!ready, |d| {
+                d.cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
+                    this.page = Page::Account;
+                    cx.notify();
+                }))
+            })
+            .child(s.name())
+            .when(!ready, |d| d.child(div().text_xs().child("set up")))
     }
 
     fn art_box(&self, url: Option<&String>, size_px: f32) -> gpui::AnyElement {
@@ -1043,8 +1353,16 @@ impl Lamp {
     }
 
     fn library_page(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let page = div().id("library").flex_1().min_w_0().h_full().overflow_y_scroll().p(px(24.)).flex().flex_col().gap(px(16.)).child(Self::heading("Library"));
-        if !self.signed_in {
+        let page = div().id("library").flex_1().min_w_0().h_full().overflow_y_scroll().p(px(24.)).flex().flex_col().gap(px(16.)).child(Self::heading(format!("Library · {}", self.source.name())));
+        if self.source == Service::Spotify && !self.sp_signed_in {
+            return page
+                .child(div().text_color(rgb(theme::DIM)).child("Connect Spotify in Accounts & settings to see your liked songs and playlists."))
+                .child(text_button("lib-sp", "Open Accounts & settings", cx.listener(|this, _, _, cx| {
+                    this.page = Page::Account;
+                    cx.notify();
+                })));
+        }
+        if self.source == Service::YouTubeMusic && !self.signed_in {
             return page
                 .child(div().text_color(rgb(theme::DIM)).child("Connect your YouTube Music library to see your liked songs and playlists."))
                 .child(text_button("lib-connect", "Connect library", cx.listener(|this, _, _, cx| {
@@ -1257,6 +1575,50 @@ impl Lamp {
                 this.web_signin_open = true;
                 cx.notify();
             })));
+        let sp_focused = self.sp_focus.is_focused(window);
+        let spotify = section("Spotify", "Premium needed to play. One-time setup: developer.spotify.com → Dashboard → Create app → Redirect URI http://127.0.0.1:8989/login, tick Web API → copy its Client ID here and press Enter.")
+            .child(
+                div()
+                    .id("sp-id")
+                    .track_focus(&self.sp_focus)
+                    .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| this.on_sp_key(e, cx)))
+                    .on_click(cx.listener(|this, _, window, cx| this.sp_focus.focus(window, cx)))
+                    .h(px(38.))
+                    .px(px(12.))
+                    .flex()
+                    .items_center()
+                    .rounded(px(8.))
+                    .bg(rgba(theme::LINE))
+                    .border_1()
+                    .border_color(if sp_focused { rgb(accent) } else { rgba(theme::LINE) })
+                    .cursor_text()
+                    .text_color(if self.sp_field.text.is_empty() { rgb(theme::DIM) } else { rgb(theme::TEXT) })
+                    .child(if self.sp_field.text.is_empty() { "Client ID".to_string() } else { self.sp_field.text.clone() }),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .gap(px(8.))
+                    .items_center()
+                    .child(text_button("sp-save", "Save Client ID", cx.listener(|this, _, _, cx| this.set_spotify_id(cx))))
+                    .when(self.spotify.is_some() && !self.sp_signed_in, |d| d.child(text_button("sp-lib", "Connect library", cx.listener(|this, _, _, cx| this.sign_in_spotify(cx)))))
+                    .when(self.spotify.is_some() && !self.sp_playback, |d| d.child(text_button("sp-play", "Connect playback", cx.listener(|this, _, _, cx| this.connect_spotify_playback(false, cx)))))
+                    .when(self.sp_signed_in, |d| d.child(div().text_sm().text_color(rgb(accent)).child("Library connected")))
+                    .when(self.sp_playback, |d| d.child(div().text_sm().text_color(rgb(accent)).child("Playback connected")))
+                    .when(self.sp_connecting, |d| d.child(div().text_sm().text_color(rgb(theme::DIM)).child("Waiting for the browser…")))
+                    .when(self.sp_signed_in || self.sp_playback, |d| {
+                        d.child(text_button("sp-out", "Disconnect", cx.listener(|this, _, _, cx| {
+                            if let Some(sp) = this.spotify.clone() {
+                                rt().spawn(async move { sp.sign_out().await });
+                            }
+                            this.sp_signed_in = false;
+                            this.sp_playback = false;
+                            cx.notify();
+                        })))
+                    }),
+            )
+            .when_some(self.sp_error.clone(), |d, e| d.child(div().text_sm().text_color(rgb(0xf87171)).child(e)));
         let dc_on = self.settings.discord_on;
         let discord = section("Discord status", "Shows \"Listening to …\" on your profile. One-time setup: discord.com/developers/applications → New Application → name it lamp → copy its Application ID here.")
             .child(
@@ -1298,6 +1660,7 @@ impl Lamp {
             .child(Self::heading("Accounts & settings"))
             .child(library)
             .child(audio)
+            .child(spotify)
             .child(discord)
             .into_any_element()
     }

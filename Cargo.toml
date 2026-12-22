@@ -7,6 +7,7 @@ members = [
     "crates/lamp-audio",
     "crates/lamp-ytm",
     "crates/lamp-webplay",
+    "crates/lamp-spotify",
     "crates/lamp-app",
     "tools/ytm-probe",
     "tools/apple-probe",
@@ -23,6 +24,7 @@ lamp-core = { path = "crates/lamp-core" }
 lamp-audio = { path = "crates/lamp-audio" }
 lamp-ytm = { path = "crates/lamp-ytm" }
 lamp-webplay = { path = "crates/lamp-webplay" }
+lamp-spotify = { path = "crates/lamp-spotify" }
 anyhow = "1"
 async-trait = "0.1"
 serde = { version = "1", features = ["derive"] }

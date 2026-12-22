@@ -10,11 +10,15 @@ pub struct Settings {
     pub discord_app_id: String,
     pub discord_on: bool,
     pub island_on: bool,
+    /// Your own Spotify app's Client ID (developer.spotify.com). Empty = Spotify off.
+    pub spotify_client_id: String,
+    /// "youtube" or "spotify": where Search and Library look.
+    pub source: String,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { volume: 1.0, discord_app_id: String::new(), discord_on: false, island_on: false }
+        Self { volume: 1.0, discord_app_id: String::new(), discord_on: false, island_on: false, spotify_client_id: String::new(), source: "youtube".into() }
     }
 }
 

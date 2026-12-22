@@ -1,0 +1,20 @@
+[package]
+name = "lamp-spotify"
+description = "Spotify for lamp: Web API (your own Client ID) for search and library, librespot for playback (Premium)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+lamp-core.workspace = true
+anyhow.workspace = true
+async-trait.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+librespot-core = "0.8"
+librespot-playback = "0.8"
+librespot-oauth = "0.8"
+librespot-metadata = "0.8"
+rspotify = { version = "0.16", default-features = false, features = ["client-reqwest", "reqwest-rustls-tls"] }

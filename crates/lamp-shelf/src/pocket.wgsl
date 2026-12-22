@@ -168,7 +168,7 @@ fn shot(px: vec2<f32>) -> vec4<f32> {
         return vec4<f32>(shade(p, n, dw, rot), 1.0);
     }
     // its shadow on the desktop behind
-    let wide = vec2<f32>(u.body.x * abs(u.r0.x) + u.body.z * abs(u.r0.z), u.body.y);
+    let wide = vec2<f32>(dot(u.body.xyz, abs(u.r0.xyz)), dot(u.body.xyz, abs(u.r1.xyz)));
     let sd = sd_rect(q - vec2<f32>(0.0, -0.07), wide - vec2<f32>(0.05), 0.2);
     return vec4<f32>(0.0, 0.0, 0.0, 0.42 * exp(-max(sd, 0.0) * max(sd, 0.0) * 62.0));
 }

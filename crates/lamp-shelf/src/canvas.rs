@@ -148,6 +148,25 @@ impl Canvas {
         self.pm.fill_path(&p, &sk::Paint { shader, anti_alias: true, ..Default::default() }, sk::FillRule::Winding, t, None);
     }
 
+    /// Lay another drawing in here turned a quarter, so it reads upright on something lying with its top to the left.
+    /// `x`, `y`: the top-left of the box it fills (which is as wide as the drawing is tall).
+    pub fn turned(&mut self, from: &Canvas, x: f32, y: f32) {
+        let (fw, fh) = (from.pm.width() as usize, from.pm.height() as usize);
+        let (pw, ph) = (self.pm.width() as usize, self.pm.height() as usize);
+        let (x0, y0) = ((x * self.k).round() as usize, (y * self.k).round() as usize);
+        let src = from.pm.pixels();
+        let dst = self.pm.pixels_mut();
+        for v in 0..fh {
+            for u in 0..fw {
+                let (px, py) = (x0 + fh - 1 - v, y0 + u);
+                let s = src[v * fw + u];
+                if px < pw && py < ph && s.alpha() > 0 {
+                    dst[py * pw + px] = s;
+                }
+            }
+        }
+    }
+
     /// How wide a line of text will be.
     pub fn measure(text: &str, f: Font) -> f32 {
         let mut t = typ().lock().unwrap();

@@ -28,6 +28,10 @@ pub struct Settings {
     pub pocket_color: String,
     pub pocket_screen: String,
     pub pocket_click: bool,
+    /// on its side with only the screen showing, and staying there
+    pub pocket_side: bool,
+    /// the earphone cable
+    pub pocket_cable: bool,
     /// where along the edge of the screen the pocket player lives, 0 (top) .. 1
     pub pocket_y: f32,
     /// keep it out of the way while a game or video is full screen
@@ -79,6 +83,8 @@ impl Default for Settings {
             pocket_color: "graphite".into(),
             pocket_screen: "now".into(),
             pocket_click: true,
+            pocket_side: false,
+            pocket_cable: true,
             pocket_y: 0.42,
             pocket_hide_full: true,
             mixed: false,

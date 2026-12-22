@@ -33,6 +33,8 @@ pub const NOTES: &[Update] = &[Update {
             &[
                 "The mini player is a little 3D music player that tucks into the edge of your screen.",
                 "Turn the wheel, press the lamp, spin it around with your mouse, look at the back.",
+                "It swings round to face you as it slides in, and its earphone cable hangs off the bottom of the screen. Yes, you can pull it.",
+                "The button in the corner of its screen lays it on its side with only the screen showing, so you always see what's playing.",
                 "Four bodies, eight finishes, five screens. Drag it up or down the edge and it stays there.",
                 "It gets out of the way while a game is full screen.",
             ],

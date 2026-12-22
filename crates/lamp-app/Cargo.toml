@@ -24,11 +24,13 @@ tracing-subscriber.workspace = true
 gpui = "0.3"
 gpui_platform = { version = "0.3", features = ["x11", "font-kit"] }
 async-channel = "2"
+raw-window-handle = "0.6"
 ureq = "3"
 unicode-segmentation = "1"
 base64 = "0.22"
 chacha20poly1305 = "0.10"
 sha2 = "0.10"
+p256 = { version = "0.13", features = ["pem"] }
 rand = "0.9"
 serde.workspace = true
 serde_json.workspace = true
@@ -37,8 +39,11 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
 souvlaki = "0.8"
-raw-window-handle = "0.6"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_UI_HiDpi", "Win32_UI_Shell", "Win32_Graphics_Gdi", "Win32_System_Diagnostics_Debug", "Win32_System_Kernel"] }
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_UI_HiDpi", "Win32_UI_Shell", "Win32_UI_Controls", "Win32_UI_Input_KeyboardAndMouse", "Win32_Graphics_Dwm", "Win32_System_LibraryLoader", "Win32_Graphics_Gdi", "Win32_System_Diagnostics_Debug", "Win32_System_Kernel"] }
 tray-icon = { version = "0.21", default-features = false }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", features = ["NSGeometry"] }

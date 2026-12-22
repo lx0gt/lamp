@@ -83,6 +83,12 @@ pub struct Pocket {
     pub yaw: Spring,
     rest: f32,
     pub pitch: Spring,
+    /// turned away while it's tucked in; it swings round to face you on the way out
+    swing: (Spring, f32),
+    /// lying on its side (radians), and where that's going
+    roll: (Spring, f32),
+    /// a pull on the cable tips it
+    tip: (Spring, f32),
     /// lean toward the mouse
     lean: (Spring, Spring),
     lean_to: (f32, f32),
@@ -122,6 +128,9 @@ impl Pocket {
             yaw: Spring { x: -0.9, v: 0. },
             rest: 0.,
             pitch: Spring::default(),
+            swing: Default::default(),
+            roll: Default::default(),
+            tip: Default::default(),
             lean: Default::default(),
             lean_to: (0., 0.),
             held: false,
@@ -135,9 +144,52 @@ impl Pocket {
         })
     }
 
+    /// The size of its picture: upright, on its side, or square while it's on the way between.
     pub fn window(&self) -> (f32, f32) {
         let s = self.body.shape();
-        (s.w + MARGIN * 2., s.h + MARGIN * 2.)
+        let (w, h) = (s.w + MARGIN * 2., s.h + MARGIN * 2.);
+        match self.roll.0.x {
+            r if r.abs() < 0.02 => (w, h),
+            r if (r - Self::SIDE).abs() < 0.02 => (h, w),
+            _ => (w.max(h), w.max(h)),
+        }
+    }
+
+    const SIDE: f32 = std::f32::consts::FRAC_PI_2;
+    /// Lie on its side, top to the left; or stand up again. `now`: without the turn.
+    pub fn lie_down(&mut self, on: bool, now: bool) {
+        self.roll.1 = if on { Self::SIDE } else { 0. };
+        if now {
+            self.roll.0 = Spring { x: self.roll.1, v: 0. };
+        }
+    }
+    /// Past halfway onto its side (when what it shows should turn too).
+    pub fn lying(&self) -> bool {
+        self.roll.0.x > Self::SIDE / 2.
+    }
+    /// How far it's turned away (radians): it moves there by itself. `now`: at once.
+    pub fn swing_to(&mut self, a: f32, now: bool) {
+        self.swing.1 = a;
+        if now {
+            self.swing.0 = Spring { x: a, v: 0. };
+        }
+    }
+    /// Tip it a little, as when its cable is pulled.
+    pub fn tip_to(&mut self, a: f32) {
+        self.tip.1 = a;
+    }
+    /// Half of its width as it stands, turned and lying as it is (not counting a spin by hand).
+    pub fn half_width(&self) -> f32 {
+        let s = self.body.shape();
+        let r = Mat3::from_quat(Quat::from_rotation_y(self.swing.0.x) * Quat::from_rotation_z(self.roll.0.x)).row(0).abs();
+        r.x * s.w / 2. + r.y * s.h / 2. + r.z * s.depth / 2.
+    }
+    /// The jack, at the bottom of the case: where it is from the middle of the picture, and which way the cable leaves.
+    pub fn jack(&self) -> ((f32, f32), (f32, f32)) {
+        let s = self.body.shape();
+        let r = self.rot();
+        let (p, d) = (r * Vec3::new(0., -s.h / 2., 0.), r * Vec3::new(0., -1., 0.));
+        ((p.x, -p.y), (d.x, -d.y))
     }
 
     pub fn set_front(&self, rgba: &[u8]) {
@@ -193,6 +245,9 @@ impl Pocket {
             bounce(&mut self.yaw, self.rest, 9.5, 0.62, dt);
         }
         self.pitch.step(0., 9., dt);
+        bounce(&mut self.swing.0, self.swing.1, 10.5, 0.72, dt);
+        bounce(&mut self.roll.0, self.roll.1, 11., 0.78, dt);
+        bounce(&mut self.tip.0, self.tip.1, 14., 0.35, dt);
         self.lean.0.step(self.lean_to.0, 9., dt);
         self.lean.1.step(self.lean_to.1, 9., dt);
         let p = self.press.3 as u8 as f32;
@@ -201,7 +256,10 @@ impl Pocket {
         self.glow.step(self.glow_to, 6., dt);
         self.wake.step(1., 5., dt);
         let still = |s: &Spring, t: f32| (s.x - t).abs() < 2e-3 && s.v.abs() < 8e-3;
-        let done = !self.held && still(&self.yaw, self.rest) && still(&self.lean.0, self.lean_to.0) && still(&self.lean.1, self.lean_to.1) && still(&self.press.2, p) && still(&self.hub, 0.) && still(&self.glow, self.glow_to) && still(&self.wake, 1.);
+        let done = still(&self.swing.0, self.swing.1) && still(&self.roll.0, self.roll.1) && still(&self.tip.0, self.tip.1) && !self.held && still(&self.yaw, self.rest) && still(&self.lean.0, self.lean_to.0) && still(&self.lean.1, self.lean_to.1) && still(&self.press.2, p) && still(&self.hub, 0.) && still(&self.glow, self.glow_to) && still(&self.wake, 1.);
+        if done {
+            self.roll.0 = Spring { x: self.roll.1, v: 0. };
+        }
         if done && self.rest.abs() > 6. {
             // forget whole turns
             let k = (self.rest / std::f32::consts::TAU).round() * std::f32::consts::TAU;
@@ -212,7 +270,10 @@ impl Pocket {
     }
 
     fn rot(&self) -> Mat3 {
-        Mat3::from_quat(Quat::from_rotation_x(self.pitch.x + self.lean.1.x) * Quat::from_rotation_y(self.yaw.x + self.lean.0.x))
+        // it spins about an upright axis whether it stands or lies
+        Mat3::from_quat(
+            Quat::from_rotation_z(self.tip.0.x) * Quat::from_rotation_x(self.pitch.x + self.lean.1.x) * Quat::from_rotation_y(self.yaw.x + self.lean.0.x + self.swing.0.x) * Quat::from_rotation_z(self.roll.0.x),
+        )
     }
 
     /// Which point of the player is under window position (`x`, `y`).
@@ -279,6 +340,18 @@ mod tests {
         // flipped, the same spot is the back
         p.yaw.x = std::f32::consts::PI;
         assert!(!p.hit(s.w / 2. + MARGIN, s.h / 2. + MARGIN).unwrap().front);
+        // on its side, the top of the case is at the left and the jack at the right
+        p.yaw = Spring::default();
+        p.lie_down(true, true);
+        assert!(p.lying() && p.window().0 > p.window().1);
+        let h = p.hit(MARGIN + 30., s.w / 2. + MARGIN).unwrap();
+        assert!(h.front && (h.y - 30.).abs() < 4. && (h.x - s.w / 2.).abs() < 4., "{h:?}");
+        let (j, d) = p.jack();
+        assert!((j.0 - s.h / 2.).abs() < 1. && d.0 > 0.99);
+        assert!((p.half_width() - s.h / 2.).abs() < 1.);
+        p.lie_down(false, true);
+        let (j, d) = p.jack();
+        assert!((j.1 - s.h / 2.).abs() < 1. && d.1 > 0.99);
         // a flick settles on a whole half-turn
         p.yaw.x = 2.0;
         p.let_go();

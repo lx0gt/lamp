@@ -6,11 +6,13 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod apple_key;
 mod art;
 mod connect;
 mod crash;
 mod desk;
 mod discord;
+mod ghost;
 mod hue;
 mod icons;
 mod input;
@@ -22,6 +24,7 @@ mod notes;
 mod player;
 mod records;
 mod room;
+mod rope;
 mod services;
 mod settings;
 mod shelf;
@@ -114,7 +117,8 @@ pub(crate) struct Fields {
     pub search: Entity<input::TextInput>,
     pub bar: Entity<input::TextInput>,
     pub filter: Entity<input::TextInput>,
-    pub am_token: Entity<input::TextInput>,
+    /// Apple Team ID (or a whole pass, for whoever has one)
+    pub am_team: Entity<input::TextInput>,
     pub dc_id: Entity<input::TextInput>,
     pub hue_ip: Entity<input::TextInput>,
     pub name: Entity<input::TextInput>,
@@ -148,6 +152,8 @@ pub(crate) struct Lamp {
     am_ready: bool,
     am_signed_in: bool,
     am_error: Option<String>,
+    am_key: Option<Rc<apple_key::KeyFile>>,
+    am_checking: bool,
     player: Option<Rc<lamp_webplay::YtmWebPlayer>>,
     _web_ctx: Option<lamp_webplay::WebContextHolder>,
     web_wanted: bool,
@@ -315,7 +321,7 @@ impl Lamp {
             search: field("songs, artists, lyrics you half remember", ""),
             bar: field("search, or tell lamp what to do", ""),
             filter: field("find in your library", ""),
-            am_token: field("Developer token", &settings.apple_token),
+            am_team: field("Team ID, like A1B2C3D4E5", ""),
             dc_id: field("Application ID", &settings.discord_app_id),
             hue_ip: field("192.168.1.20", &settings.hue_ip),
             name: field("your name", &settings.name),
@@ -323,7 +329,6 @@ impl Lamp {
             code: field("paste a room code", ""),
             list_name: field("name it", ""),
         };
-        f.am_token.update(cx, |i, _| i.secret = true);
         Self::wire_fields(&f, cx);
 
         let source = match settings.source.as_str() {
@@ -360,6 +365,8 @@ impl Lamp {
             am_ready: false,
             am_signed_in: false,
             am_error: None,
+            am_key: None,
+            am_checking: false,
             player: None,
             _web_ctx: None,
             web_wanted: false,

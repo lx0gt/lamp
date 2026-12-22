@@ -35,7 +35,7 @@ crates/lamp-app     the GPUI app (binary: lamp)
   main, services, player     state, the three services behind one set of calls, playback
   connect                    signing in: the welcome and the one sheet for every service
   view, desk, stage, shelf   the pages: frame + lists, Home + Settings, Now playing, Records
-  island                     the pocket player window
+  island, rope, ghost        the pocket player, its cable, and the see-through layer they live on
   room, theme, ui, icons     lamp's look: light from the cover, colours, shared pieces
   hue, together, tray        lights, listening together, Windows tray
 tools/ytm-probe     Phase 0 test: search + play YouTube Music in pure Rust
@@ -69,8 +69,8 @@ Rust builds of lamp offer it as an update. Bump `version` in the root `Cargo.tom
   library, search and playback, so nobody needs a Client ID. This isn't an official Spotify API. Playback needs
   Premium; free accounts keep their library and play the songs from YouTube Music.
 - **Apple Music:** needs a MusicKit developer token (paid Apple Developer account, renewed at least every 6 months).
-  Put it in the repo secret `LAMP_APPLE_TOKEN` and every build has it, so listeners just sign in. Without it, a token
-  can be pasted in the connect sheet.
+  Put it in the repo secret `LAMP_APPLE_TOKEN` and every build has it, so listeners just sign in. Without it, the
+  connect sheet takes a developer's MusicKit key file and Team ID and signs the token itself (the key isn't kept).
 - **Hue:** Settings → lights → press the button on the bridge → connect.
 
 ## Licence note

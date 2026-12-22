@@ -496,6 +496,8 @@ impl Lamp {
         ];
         let pocket = [
             self.toggle_row("t-click", "Wheel clicks", "", |s| s.pocket_click, |l, v, _| l.settings.pocket_click = v, cx),
+            self.toggle_row("t-cable", "Earphone cable", "Hangs off the bottom of the screen. Grab it, if you like.", |s| s.pocket_cable, |l, v, _| l.settings.pocket_cable = v, cx),
+            self.toggle_row("t-side", "On its side, just the screen", "Stays at the edge so you can see what's playing. There's a button for it on the player too.", |s| s.pocket_side, |l, v, _| l.settings.pocket_side = v, cx),
             self.toggle_row("t-full", "Hide during full-screen games", "", |s| s.pocket_hide_full, |l, v, _| l.settings.pocket_hide_full = v, cx),
         ];
         vec![

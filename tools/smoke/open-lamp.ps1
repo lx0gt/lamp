@@ -16,6 +16,9 @@ public static class U {
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, IntPtr e);
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [StructLayout(LayoutKind.Sequential)] public struct P { public int x, y; }
+  [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(P p);
+  [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr h, int i);
   [StructLayout(LayoutKind.Sequential)] public struct R { public int l, t, r, b; }
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out R r);
 }
@@ -63,6 +66,31 @@ Step "5d-page" 12 { Click 891 81 }
 Step "6-records" 40 { Click 98 210 }
 Step "7-home" 5 { Click 83 84 }
 Step "8-later" 15 -same
+# the pocket player: a see-through layer over the right of the screen
+$scr = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+$mid = [int](246 + ($scr.Height - 492) * 0.42)
+function Whole($name) {
+  if ($p.HasExited) { Write-Host "DIED before: $name"; $script:bad = $true; return }
+  $bmp = New-Object System.Drawing.Bitmap $scr.Width, $scr.Height
+  $g = [System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen(0, 0, 0, 0, $bmp.Size); $bmp.Save((Join-Path $Out "$name.png")); $g.Dispose(); $bmp.Dispose()
+}
+function At($x, $y) { $q = New-Object U+P; $q.x = $x; $q.y = $y; [U]::WindowFromPoint($q) }
+function Mouse($x, $y) { [void][U]::SetCursorPos($x, $y) }
+Mouse 300 400; SendText "p"; Start-Sleep 2; Whole "9a-pocket"
+Start-Sleep 7; Whole "9b-tucked"
+$main = $p.MainWindowHandle
+$gap = (At ($scr.Width - 400) 300) -eq $main
+Mouse ($scr.Width - 6) $mid; Start-Sleep 1; [U]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 80; [U]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero)
+Start-Sleep 3; Mouse ($scr.Width - 130) ($mid - 60); Start-Sleep 1; Whole "9c-out"
+$on = (At ($scr.Width - 130) ($mid - 60)) -ne $main
+Mouse ($scr.Width - 300) 200; Start-Sleep 1
+$gap2 = (At ($scr.Width - 300) 200) -eq $main
+Write-Host "pocket: clicks reach what's behind it: $gap, $gap2 | clicks reach the player: $on"
+if (-not ($gap -and $gap2 -and $on)) { $script:bad = $true }
+# lay it down with the button on its screen
+Mouse ($scr.Width - 130) ($mid - 60); Start-Sleep -Milliseconds 600; Mouse ($scr.Width - 34 - 15 - 18) ($mid - 212 + 17 + 19); Start-Sleep -Milliseconds 400
+[U]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 80; [U]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero)
+Start-Sleep 5; Mouse 300 400; Start-Sleep 2; Whole "9d-side"
 if (-not $p.HasExited) { Stop-Process $p }
 Start-Sleep 1
 foreach ($f in Get-ChildItem $env:APPDATA -Recurse -Include crash.txt, lamp.log, lamp-before.log) { Write-Host "---- $($f.Name)"; Get-Content $f.FullName -TotalCount 150 | Out-Host; Copy-Item $f.FullName $Out }

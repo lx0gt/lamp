@@ -36,6 +36,7 @@ fn body(name: &str) -> Option<(&'static str, f32, &'static str)> {
         "video" => (O, 24., r#"<rect x="3" y="5.500" width="18" height="13" rx="3"/><path d="M10.500 9.500v5l4-2.500z" fill="black"/>"#),
         "beside" => (O, 24., r#"<rect x="3" y="6" width="8" height="8" rx="1.500"/><path d="M14 7h7M14 11h5M14 15h7"/>"#),
         "cover" => (O, 24., r#"<rect x="5" y="5" width="14" height="14" rx="2.500"/>"#),
+        "turn" => (O, 24., r#"<path d="M19 12a7.200 7.200 0 1 1-2.300-5.300"/><path d="M19.500 3.500v5h-5"/>"#),
         "plus" => (O, 24., r#"<path d="M12 5v14M5 12h14"/>"#),
         "x" => (O, 24., r#"<path d="M6 6l12 12M18 6L6 18"/>"#),
         "min" => (O, 24., r#"<path d="M6 12h12"/>"#),

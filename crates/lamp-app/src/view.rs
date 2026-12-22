@@ -1704,6 +1704,8 @@ impl Render for Lamp {
             .size_full()
             .relative()
             .track_focus(&self.focus)
+            // a click that lands on lamp means the keyboard is lamp's
+            .capture_any_mouse_down(cx.listener(|this, _, window, cx| this.keyboard_back(window, cx)))
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| this.on_key(e, window, cx)))
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, cx| match this.dragging {
                 Some(_) if e.pressed_button != Some(MouseButton::Left) => this.dragging = None,

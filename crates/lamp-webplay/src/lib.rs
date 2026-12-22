@@ -58,6 +58,15 @@ impl Parent {
     pub fn of<W: HasWindowHandle>(window: &W) -> Option<Self> {
         window.window_handle().ok().map(|h| Self(h.as_raw()))
     }
+
+    /// Give the keyboard back to the app after a page had it. Like making a page, never call it during a redraw.
+    pub fn take_keyboard(&self) {
+        #[cfg(windows)]
+        if let RawWindowHandle::Win32(h) = self.0 {
+            // SAFETY: only passes a window handle; Windows ignores one that's gone or belongs to another thread.
+            unsafe { windows_sys::Win32::UI::Input::KeyboardAndMouse::SetFocus(h.hwnd.get() as _) };
+        }
+    }
 }
 impl HasWindowHandle for Parent {
     fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
@@ -114,6 +123,8 @@ impl YtmWebPlayer {
             .with_user_agent(CHROME_UA)
             .with_initialization_script(YTM_BRIDGE)
             .with_autoplay(true)
+            // a hidden page must not swallow what you type in lamp
+            .with_focused(false)
             .with_ipc_handler(move |req| match serde_json::from_str::<Event>(req.body()) {
                 Ok(ev) => on_event(ev),
                 Err(e) => tracing::debug!("bridge message not understood: {e}"),

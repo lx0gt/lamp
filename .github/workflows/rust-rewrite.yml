@@ -58,23 +58,3 @@ jobs:
         with:
           name: lamp-rust-mac
           path: target/aarch64-apple-darwin/release/lamp
-
-  # temporary: does the build that crashed on a real PC crash here too?
-  crashed:
-    runs-on: windows-latest
-    permissions:
-      actions: read
-      contents: read
-    steps:
-      - uses: actions/checkout@v4
-      - shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh api repos/${{ github.repository }}/actions/artifacts/17522071530/zip > lamp.exe
-      - shell: pwsh
-        run: ./tools/smoke/open-lamp.ps1 lamp.exe shots
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: shots-crashed
-          path: shots

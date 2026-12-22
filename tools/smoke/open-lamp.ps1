@@ -51,9 +51,11 @@ function Step($name, $wait, $do, [switch]$same) {
 }
 Step "1-open" 12
 Step "2-search" 4 { Click 92 126 }
-Step "3-typed" 12 { Click 415 24; SendText "blinding lights"; SendText "{ENTER}" }
-Step "4-first-result" 25 { Click 450 330 }
-Step "5-now" 10 { Click 111 168 }
+Step "3-typed" 8 { SendText "blinding lights" }
+Step "4-found" 12 { SendText "{ENTER}" }
+Step "5a-bar" 8 { SendText "^k"; SendText "blinding lights" }
+Step "5b-playing" 30 { SendText "{ENTER}" }
+Step "5c-now" 12 { Click 111 168 }
 Step "6-records" 40 { Click 98 210 }
 Step "7-home" 5 { Click 83 84 }
 Step "8-later" 15 -same

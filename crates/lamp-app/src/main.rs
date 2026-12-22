@@ -152,6 +152,8 @@ pub(crate) struct Lamp {
     web_wanted: bool,
     /// the page is being made right now
     web_making: bool,
+    /// the page is on screen (video or sign-in)
+    web_out: bool,
     preview_making: bool,
     /// a song waiting for the page to exist
     web_next: Option<String>,
@@ -355,6 +357,7 @@ impl Lamp {
             _web_ctx: None,
             web_wanted: false,
             web_making: false,
+            web_out: false,
             preview_making: false,
             web_next: None,
             web_signin_open: false,
@@ -771,14 +774,21 @@ impl Lamp {
                 let _ = p.load(&id);
             }
         }
-        self.place_web(window);
+        self.place_web(window, cx);
         self.run_shelf(window, cx);
         self.make_preview(window, cx);
         self.run_stage(window, cx);
     }
 
+    /// The web pages are windows of their own, and the last one you clicked in keeps the keyboard until it's taken back.
+    pub(crate) fn keyboard_back(&self, window: &Window, cx: &mut Context<Self>) {
+        if let Some(parent) = lamp_webplay::Parent::of(window) {
+            cx.spawn(async move |_, _| parent.take_keyboard()).detach();
+        }
+    }
+
     /// The hidden page shows itself in two places: the video on the Now page, and its sign-in in Settings.
-    fn place_web(&mut self, _window: &mut Window) {
+    fn place_web(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(p) = &self.player else { return };
         let video = self.page == Page::Now && self.settings.stage == "video" && self.queue.current().is_some() && self.bar.is_none() && self.menu.is_none();
         let sign = self.page == Page::Settings && self.web_signin_open;
@@ -789,8 +799,11 @@ impl Lamp {
         let b = self.video_bounds.get();
         if (video || sign) && b.size.width > px(10.) {
             let _ = p.show_at(f32::from(b.origin.x) as f64, f32::from(b.origin.y) as f64, f32::from(b.size.width) as f64, f32::from(b.size.height) as f64);
-        } else {
+            self.web_out = true;
+        } else if self.web_out {
             let _ = p.hide();
+            self.web_out = false;
+            self.keyboard_back(window, cx);
         }
     }
 

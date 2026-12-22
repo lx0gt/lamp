@@ -91,6 +91,7 @@ impl ApplePlayer {
             })
             .with_url(url)
             .with_autoplay(true)
+            .with_focused(false)
             .with_bounds(wry::Rect {
                 position: wry::dpi::LogicalPosition::new(0.0, 0.0).into(),
                 size: wry::dpi::LogicalSize::new(1.0, 1.0).into(),

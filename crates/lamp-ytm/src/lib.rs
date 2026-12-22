@@ -195,6 +195,7 @@ impl YouTubeMusic {
             playlists: charts
                 .playlists
                 .into_iter()
+                .filter(|p| !p.is_podcast)
                 .map(|p| PlaylistSummary { artwork: best_thumb(&p.thumbnail), id: p.id, name: p.name, track_count: p.track_count })
                 .collect(),
             ..Default::default()

@@ -16,6 +16,8 @@ pub struct Rec {
     pub tracks: Vec<Track>,
     pub playlist: Option<PlaylistSummary>,
     pub service: Service,
+    /// its songs couldn't be loaded
+    pub failed: bool,
 }
 
 pub enum Cmd {
@@ -138,7 +140,7 @@ pub fn albums_of<'a>(tracks: impl Iterator<Item = &'a Track>) -> Vec<Rec> {
             }
             None => {
                 at.insert(key, out.len());
-                out.push(Rec { title, artist, art: t.artwork.clone(), tracks: vec![t.clone()], playlist: None, service: t.service });
+                out.push(Rec { title, artist, art: t.artwork.clone(), tracks: vec![t.clone()], playlist: None, service: t.service, failed: false });
             }
         }
     }

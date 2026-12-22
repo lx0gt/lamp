@@ -2378,6 +2378,7 @@ impl Lamp {
             tracks: Vec::new(),
             playlist: Some(p.clone()),
             service,
+            failed: false,
         };
         let mut recs = records::albums_of(self.liked.iter());
         recs.extend(self.playlists.iter().map(|p| list(p, self.source)));
@@ -2432,12 +2433,13 @@ impl Lamp {
             }
         };
         cx.spawn(async move |this, cx| {
-            let Some(tracks) = fut.await else { return };
+            let tracks = fut.await.unwrap_or_default();
             let _ = this.update(cx, |this, cx| {
                 // the shelf may have been refilled meanwhile: match by playlist, not by place
                 if let Some(r) = this.recs.get_mut(i).filter(|r| r.playlist.as_ref().is_some_and(|q| q.id == p.id)) {
+                    r.failed = tracks.is_empty(); // opening it again tries again
                     r.tracks = tracks;
-                    if snippet && this.preview_rec == Some(i) {
+                    if snippet && !this.recs[i].failed && this.preview_rec == Some(i) {
                         this.start_snippet(i, cx);
                     }
                     cx.notify();
@@ -2641,6 +2643,8 @@ impl Lamp {
                     .child(div().text_xl().text_color(rgb(theme::TEXT)).child(r.title.clone()))
                     .child(div().text_sm().text_color(rgb(theme::DIM)).child(if ready {
                         format!("{} · {} song{}", r.artist, r.tracks.len(), if r.tracks.len() == 1 { "" } else { "s" })
+                    } else if r.failed {
+                        "Couldn't load its songs. Put it back and try again.".into()
                     } else {
                         format!("{} · loading…", r.artist)
                     }))

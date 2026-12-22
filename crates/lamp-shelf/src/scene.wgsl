@@ -242,7 +242,9 @@ fn vinyl(i: VOut) -> Surf {
     }
     if (r < 0.335) {
         // centre label: the art, round
-        let luv = q / 0.335 * 0.5 + vec2<f32>(0.5);
+        // the two sides of a disc face opposite ways, so one of them needs its label flipped to read right
+        let side = select(1.0, -1.0, i.face == 3u);
+        let luv = vec2<f32>(q.x, q.y * side) / 0.335 * 0.5 + vec2<f32>(0.5);
         s.albedo = srgb_to_lin(textureSampleLevel(art, lin, luv, i32(i.params.x + 0.5), 0.0).rgb) * 0.92;
         s.rough = 0.6;
         // a thin printed ring at the label edge

@@ -548,7 +548,7 @@ impl Island {
 
     /// Slide the real window along the screen edge (so the part that's hidden never blocks your clicks).
     #[cfg(windows)]
-    fn place(&mut self, window: &Window, width: f32) -> (f32, f32) {
+    fn place(&mut self, window: &Window, width: f32, cx: &mut Context<Self>) -> (f32, f32) {
         use raw_window_handle::{HasWindowHandle, RawWindowHandle};
         use windows_sys::Win32::Foundation::{HWND, RECT};
         use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST};
@@ -570,14 +570,19 @@ impl Island {
         let x = right - ((width - hidden) * sf).round() as i32;
         let y = top + ((bottom - top - (r.bottom - r.top)) as f32 * self.y) as i32;
         if (r.left, r.top) != (x, y) {
-            // SAFETY: moves this process's own window; no pointers are passed.
-            unsafe { SetWindowPos(hwnd, std::ptr::null_mut(), x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE) };
+            // moving a window sends it messages at once, so not in the middle of drawing it
+            let hwnd = hwnd as isize;
+            cx.spawn(async move |_, _| {
+                // SAFETY: moves this process's own window; no pointers are passed, and a closed window is refused.
+                unsafe { SetWindowPos(hwnd as HWND, std::ptr::null_mut(), x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE) };
+            })
+            .detach();
         }
         (0., 0.)
     }
     /// Elsewhere the window stays put and the player slides inside it.
     #[cfg(not(windows))]
-    fn place(&mut self, _window: &Window, width: f32) -> (f32, f32) {
+    fn place(&mut self, _window: &Window, width: f32, _cx: &mut Context<Self>) -> (f32, f32) {
         ((width - MARGIN - SHOWING) * self.slide.x, 0.)
     }
 
@@ -908,7 +913,7 @@ impl Render for Island {
             .detach();
         }
         let (w, h) = win_size(body);
-        let shift = self.place(window, w);
+        let shift = self.place(window, w, cx);
         let hint = !self.out && self.hover;
         let _ = a;
         let view: AnyElement = div()

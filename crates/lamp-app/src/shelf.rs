@@ -297,16 +297,30 @@ impl Lamp {
     }
 
     /// The second hidden player, made the first time Records opens.
-    pub(crate) fn make_preview(&mut self, window: &mut Window) {
-        if self.preview.is_some() || self._preview_ctx.is_some() || self.page != Page::Records || self.sh.img.is_none() {
+    pub(crate) fn make_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // one at a time: both pages share a browser profile, so the main one goes first
+        if self.preview.is_some() || self.preview_making || self.web_making || self._preview_ctx.is_some() || self.page != Page::Records || self.sh.img.is_none() {
             return;
         }
+        let Some(parent) = lamp_webplay::Parent::of(window) else { return };
+        self.preview_making = true;
         let dir = YouTubeMusic::default_storage_dir().with_file_name("webview");
-        if let Ok((p, c)) = lamp_webplay::YtmWebPlayer::new_child(window, lamp_webplay::Options { data_dir: dir }, |_| {}) {
-            let _ = p.set_volume(0.);
-            self.preview = Some(p);
-            self._preview_ctx = Some(lamp_webplay::WebContextHolder(c));
-        }
+        // never inside a redraw: see lamp_webplay::Parent
+        cx.spawn(async move |this, cx| {
+            let made = lamp_webplay::YtmWebPlayer::new_child(&parent, lamp_webplay::Options { data_dir: dir }, |_| {});
+            let _ = this.update(cx, |this, cx| match made {
+                Ok((p, c)) => {
+                    this.preview_making = false;
+                    let _ = p.set_volume(0.);
+                    this.preview = Some(p);
+                    this._preview_ctx = Some(lamp_webplay::WebContextHolder(c));
+                    cx.notify();
+                }
+                // stays "making", so it isn't tried again on every redraw
+                Err(e) => tracing::warn!("no record previews: {e:#}"),
+            });
+        })
+        .detach();
     }
 
     fn shelf_input(&self, pos: gpui::Point<Pixels>, make: impl Fn(f32, f32) -> lamp_shelf::Input) {

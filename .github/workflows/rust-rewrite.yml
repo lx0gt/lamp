@@ -25,8 +25,13 @@ jobs:
         with:
           path: target/release/lamp.exe
           archive: false
+      - name: Open lamp and play a song
+        timeout-minutes: 8
+        shell: pwsh
+        run: ./tools/smoke/open-lamp.ps1 target/release/lamp.exe shots/app
       # the 3D parts, drawn for real by Windows' software DirectX 12: catches shaders that only break there
       - name: Draw the record room and the pocket player
+        if: always()
         timeout-minutes: 20
         run: |
           cargo run --release -p lamp-shelf --example small -- shots/small
@@ -53,3 +58,23 @@ jobs:
         with:
           name: lamp-rust-mac
           path: target/aarch64-apple-darwin/release/lamp
+
+  # temporary: does the build that crashed on a real PC crash here too?
+  crashed:
+    runs-on: windows-latest
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api repos/${{ github.repository }}/actions/artifacts/17520086907/zip > lamp.exe
+      - shell: pwsh
+        run: ./tools/smoke/open-lamp.ps1 lamp.exe shots
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: shots-crashed
+          path: shots

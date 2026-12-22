@@ -495,26 +495,36 @@ impl Lamp {
         cx.notify();
     }
 
-    pub(crate) fn make_apple(&mut self, window: &mut Window) {
+    pub(crate) fn make_apple(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.apple_pending = false;
-        self.apple = None;
-        self._apple_ctx = None;
         self.am_ready = false;
+        let old = (self.apple.take(), self._apple_ctx.take());
         let token = self.settings.apple_token.clone();
-        if token.is_empty() {
-            return;
-        }
+        let parent = lamp_webplay::Parent::of(window);
         let tx = self.msg_tx.clone();
         let dir = YouTubeMusic::default_storage_dir().with_file_name("apple-webview");
-        match lamp_webplay::ApplePlayer::new_child(window, &token, dir, move |e| {
-            let _ = tx.try_send(Msg::Am(e));
-        }) {
-            Ok((p, c)) => {
-                self.apple = Some(p);
-                self._apple_ctx = Some(lamp_webplay::WebContextHolder(c));
-            }
-            Err(e) => self.am_error = Some(format!("couldn't start the Apple Music page: {e}")),
-        }
+        // never inside a redraw: see lamp_webplay::Parent
+        cx.spawn(async move |this, cx| {
+            drop(old);
+            let Some(parent) = parent.filter(|_| !token.is_empty()) else { return };
+            let made = lamp_webplay::ApplePlayer::new_child(&parent, &token, dir, move |e| {
+                let _ = tx.try_send(Msg::Am(e));
+            });
+            let _ = this.update(cx, |this, cx| {
+                match made {
+                    Ok((p, c)) => {
+                        this.apple = Some(p);
+                        this._apple_ctx = Some(lamp_webplay::WebContextHolder(c));
+                    }
+                    Err(e) => {
+                        tracing::error!("the Apple Music page didn't start: {e:#}");
+                        this.am_error = Some(format!("couldn't start the Apple Music page: {e}"));
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     pub(crate) fn save_apple_token(&mut self, cx: &mut Context<Self>) {

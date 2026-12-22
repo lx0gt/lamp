@@ -7,6 +7,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod art;
+mod crash;
 mod desk;
 mod discord;
 mod hue;
@@ -149,6 +150,9 @@ pub(crate) struct Lamp {
     player: Option<lamp_webplay::YtmWebPlayer>,
     _web_ctx: Option<lamp_webplay::WebContextHolder>,
     web_wanted: bool,
+    /// the page is being made right now
+    web_making: bool,
+    preview_making: bool,
     /// a song waiting for the page to exist
     web_next: Option<String>,
     web_signin_open: bool,
@@ -350,6 +354,8 @@ impl Lamp {
             player: None,
             _web_ctx: None,
             web_wanted: false,
+            web_making: false,
+            preview_making: false,
             web_next: None,
             web_signin_open: false,
             web_signed_in: None,
@@ -726,31 +732,46 @@ impl Lamp {
     fn before_draw(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.accent = self.palette[0];
         if self.apple_pending {
-            self.make_apple(window);
+            self.make_apple(window, cx);
         }
-        if self.web_wanted && self.player.is_none() {
+        if self.web_wanted && self.player.is_none() && !self.web_making {
             self.web_wanted = false;
-            let tx = self.msg_tx.clone();
-            match lamp_webplay::YtmWebPlayer::new_child(window, lamp_webplay::Options { data_dir: YouTubeMusic::default_storage_dir().with_file_name("webview") }, move |ev| {
-                let _ = tx.try_send(Msg::Web(ev));
-            }) {
-                Ok((p, c)) => {
-                    let _ = p.set_volume(self.volume);
-                    self.player = Some(p);
-                    self._web_ctx = Some(lamp_webplay::WebContextHolder(c));
-                }
-                Err(e) => {
-                    self.player_error = Some(format!("couldn't start the audio page: {e}"));
-                    self.loading = false;
-                }
+            if let Some(parent) = lamp_webplay::Parent::of(window) {
+                self.web_making = true;
+                let tx = self.msg_tx.clone();
+                // never inside a redraw: see lamp_webplay::Parent
+                cx.spawn(async move |this, cx| {
+                    let made = lamp_webplay::YtmWebPlayer::new_child(&parent, lamp_webplay::Options { data_dir: YouTubeMusic::default_storage_dir().with_file_name("webview") }, move |ev| {
+                        let _ = tx.try_send(Msg::Web(ev));
+                    });
+                    let _ = this.update(cx, |this, cx| {
+                        this.web_making = false;
+                        match made {
+                            Ok((p, c)) => {
+                                let _ = p.set_volume(this.volume);
+                                this.player = Some(p);
+                                this._web_ctx = Some(lamp_webplay::WebContextHolder(c));
+                            }
+                            Err(e) => {
+                                tracing::error!("the audio page didn't start: {e:#}");
+                                this.player_error = Some(format!("couldn't start the audio page: {e}"));
+                                this.loading = false;
+                            }
+                        }
+                        cx.notify();
+                    });
+                })
+                .detach();
             }
         }
-        if let (Some(id), Some(p)) = (self.web_next.take(), &self.player) {
-            let _ = p.load(&id);
+        if self.player.is_some() {
+            if let (Some(id), Some(p)) = (self.web_next.take(), &self.player) {
+                let _ = p.load(&id);
+            }
         }
         self.place_web(window);
         self.run_shelf(window, cx);
-        self.make_preview(window);
+        self.make_preview(window, cx);
         self.run_stage(window, cx);
     }
 
@@ -928,7 +949,7 @@ impl Render for Shell {
 }
 
 fn main() {
-    tracing_subscriber::fmt().with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "warn".into())).with_ansi(false).init();
+    crash::watch();
     application().with_assets(icons::Assets).run(|cx: &mut App| {
         if let Err(e) = cx.text_system().add_fonts(theme::FONTS.iter().map(|f| std::borrow::Cow::Borrowed(*f)).collect()) {
             tracing::warn!("lamp's fonts didn't load: {e:#}");

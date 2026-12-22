@@ -6,7 +6,7 @@
 
 use serde::Deserialize;
 use std::sync::Arc;
-use wry::raw_window_handle::HasWindowHandle;
+use wry::raw_window_handle::{HandleError, HasWindowHandle, RawWindowHandle, WindowHandle};
 use wry::{WebView, WebViewBuilder};
 
 pub mod apple;
@@ -47,6 +47,23 @@ pub enum Event {
         b: bool,
         s: Vec<u8>,
     },
+}
+
+/// The app window's handle, kept by value so a page can be made *outside* of a redraw. On Windows, making a page
+/// runs the message loop until it's ready; doing that in the middle of a redraw re-enters the app and kills it.
+#[derive(Clone, Copy)]
+pub struct Parent(RawWindowHandle);
+
+impl Parent {
+    pub fn of<W: HasWindowHandle>(window: &W) -> Option<Self> {
+        window.window_handle().ok().map(|h| Self(h.as_raw()))
+    }
+}
+impl HasWindowHandle for Parent {
+    fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
+        // SAFETY: it's lamp's main window. lamp quits when that closes, and Windows refuses a handle that's gone.
+        Ok(unsafe { WindowHandle::borrow_raw(self.0) })
+    }
 }
 
 pub struct YtmWebPlayer {

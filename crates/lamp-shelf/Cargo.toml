@@ -1,0 +1,18 @@
+[package]
+name = "lamp-shelf"
+description = "lamp's 3D record shelf: a native wgpu renderer (Kallax shelf, sleeves, vinyl) with VHS and digicam looks"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+tracing.workspace = true
+wgpu = "25"
+glam = "0.30"
+bytemuck = { version = "1", features = ["derive"] }
+pollster = "0.4"
+fontdue = "0.9"
+
+[dev-dependencies]
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }

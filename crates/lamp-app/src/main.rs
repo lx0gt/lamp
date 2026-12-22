@@ -11,9 +11,15 @@ mod discord;
 mod island;
 mod lyrics;
 mod media;
+mod records;
 mod settings;
 mod textfield;
+mod tick;
 mod update;
+/// The same critically damped spring the shelf moves with.
+mod scene_spring {
+    pub use lamp_shelf::Spring;
+}
 mod theme;
 
 use gpui::{
@@ -46,6 +52,7 @@ pub(crate) enum Page {
     Home,
     Search,
     Library,
+    Records,
     Playlist,
     UpNext,
     Lyrics,
@@ -58,6 +65,7 @@ enum Msg {
     Sp(lamp_spotify::Event),
     Am(lamp_webplay::AppleEvent),
     Key(media::Key),
+    Shelf(lamp_shelf::Event),
     Tick,
 }
 
@@ -90,6 +98,29 @@ pub(crate) struct Lamp {
     am_error: Option<String>,
     am_field: TextField,
     am_focus: FocusHandle,
+    shelf: Option<records::ShelfThread>,
+    recs: Vec<records::Rec>,
+    /// what the shelf was last filled from, to know when to refill it
+    recs_key: (usize, usize, bool, bool, Service),
+    recs_art_sent: std::collections::HashSet<usize>,
+    shelf_img: Option<Arc<gpui::RenderImage>>,
+    shelf_size: (u32, u32),
+    shelf_asked: (u32, u32),
+    shelf_hover: Option<usize>,
+    shelf_open: Option<usize>,
+    shelf_deck: Option<usize>,
+    shelf_told: (bool, Option<usize>),
+    shelf_bounds: Rc<Cell<Bounds<Pixels>>>,
+    shelf_on: bool,
+    /// a second hidden player, for snippets, so the song you're playing keeps its place
+    preview: Option<lamp_webplay::YtmWebPlayer>,
+    _preview_ctx: Option<lamp_webplay::WebContextHolder>,
+    preview_tried: bool,
+    preview_rec: Option<usize>,
+    /// snippet volume 0..1 and the level last sent
+    preview_level: (f64, f64),
+    duck_sent: f64,
+    preview_at: std::time::Instant,
     update: Option<update::Update>,
     updating: Option<String>,
     settings: settings::Settings,
@@ -223,6 +254,26 @@ impl Lamp {
             am_error: None,
             am_field: TextField { text: settings.apple_token.clone() },
             am_focus: cx.focus_handle(),
+            shelf: None,
+            recs: Vec::new(),
+            recs_key: (usize::MAX, 0, false, false, Service::YouTubeMusic),
+            recs_art_sent: Default::default(),
+            shelf_img: None,
+            shelf_size: (1, 1),
+            shelf_asked: (0, 0),
+            shelf_hover: None,
+            shelf_open: None,
+            shelf_deck: None,
+            shelf_told: (false, None),
+            shelf_bounds: Rc::default(),
+            shelf_on: false,
+            preview: None,
+            _preview_ctx: None,
+            preview_tried: false,
+            preview_rec: None,
+            preview_level: (0., 0.),
+            duck_sent: 1.,
+            preview_at: std::time::Instant::now(),
             update: None,
             updating: None,
             discord_field: TextField { text: settings.discord_app_id.clone() },
@@ -458,10 +509,10 @@ impl Lamp {
         .detach();
     }
 
-    fn open_playlist(&mut self, p: PlaylistSummary, cx: &mut Context<Self>) {
+    fn open_playlist(&mut self, p: PlaylistSummary, from: Service, cx: &mut Context<Self>) {
         self.open_playlist = Some((p.clone(), Vec::new()));
         self.page = Page::Playlist;
-        if self.source == Service::AppleMusic {
+        if from == Service::AppleMusic {
             let Some(a) = &self.apple else { return };
             let fut = a.playlist_tracks(&p.id);
             cx.spawn(async move |this, cx| {
@@ -480,7 +531,7 @@ impl Lamp {
             return;
         }
         let ytm = self.ytm.clone();
-        let sp = (self.source == Service::Spotify).then(|| self.spotify.clone()).flatten();
+        let sp = (from == Service::Spotify).then(|| self.spotify.clone()).flatten();
         let id = p.id.clone();
         let job = rt().spawn(async move {
             match sp {
@@ -743,7 +794,8 @@ impl Lamp {
             return;
         }
         let lamp = cx.entity();
-        let task = island::open(lamp, cx);
+        let body = self.settings.pocket_body.clone();
+        let task = island::open(lamp, &body, cx);
         cx.spawn(async move |this, cx| {
             if let Ok(h) = task.await {
                 let _ = this.update(cx, |this, cx| {
@@ -1080,15 +1132,19 @@ impl Lamp {
         self.volume = v.clamp(0., 1.);
         self.settings.volume = self.volume;
         self.settings.save();
+        self.send_volume(self.volume * self.duck_sent);
+    }
+
+    /// Tell every player how loud to be, without changing the volume you set.
+    fn send_volume(&self, v: f64) {
         if let Some(p) = &self.player {
-            let _ = p.set_volume(self.volume);
+            let _ = p.set_volume(v);
         }
         if let (Some(sp), true) = (self.spotify.clone(), self.sp_playback) {
-            let v = self.volume;
             rt().spawn(async move { sp.set_volume(v).await });
         }
         if let Some(a) = &self.apple {
-            let _ = a.set_volume(self.volume);
+            let _ = a.set_volume(v);
         }
     }
 
@@ -1194,6 +1250,19 @@ impl Lamp {
                 }
                 if let Some(m) = &mut self.media {
                     m.state(self.playing, self.pos);
+                }
+                cx.notify();
+            }
+            Msg::Shelf(ev) => {
+                match ev {
+                    lamp_shelf::Event::Hover(Some(i)) => self.start_snippet(i, cx),
+                    lamp_shelf::Event::Hover(None) => self.preview_rec = None,
+                    lamp_shelf::Event::Opened(i) => {
+                        self.shelf_open = Some(i);
+                        self.preview_rec = None;
+                        self.load_rec(i, false, cx);
+                    }
+                    lamp_shelf::Event::Closed => self.shelf_open = None,
                 }
                 cx.notify();
             }
@@ -1313,7 +1382,6 @@ impl Lamp {
                     .pl(px(16.))
                     .gap(px(8.))
                     .window_control_area(WindowControlArea::Drag)
-                    .child(div().size(px(10.)).rounded_full().bg(rgb(self.accent)))
                     .child(div().text_sm().text_color(rgb(theme::DIM)).child("midnite lamp")),
             )
             .child(
@@ -1328,7 +1396,7 @@ impl Lamp {
                     .text_color(rgb(if self.island.is_some() { self.accent } else { theme::DIM }))
                     .hover(|s| s.text_color(rgb(theme::TEXT)))
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_island(cx)))
-                    .child("island"),
+                    .child("pocket player"),
             )
             .child(button("min", "—", WindowControlArea::Min, rgba(theme::LINE).into()))
             .child(button("max", "▢", WindowControlArea::Max, rgba(theme::LINE).into()))
@@ -1373,6 +1441,7 @@ impl Lamp {
             .child(nav(self, "home", Page::Home, "Home".into(), cx))
             .child(nav(self, "search", Page::Search, "Search".into(), cx))
             .child(nav(self, "library", Page::Library, "Library".into(), cx))
+            .child(nav(self, "records", Page::Records, "Records".into(), cx))
             .child(nav(self, "upnext", Page::UpNext, up_next, cx))
             .child(nav(self, "lyrics", Page::Lyrics, "Lyrics".into(), cx))
             .child(nav(self, "video", Page::Video, "Video".into(), cx))
@@ -1583,9 +1652,9 @@ impl Lamp {
                     .flex()
                     .flex_col()
                     .gap(px(24.))
-                    .child(self.shelf("recent", "Recently played", &h.recent, cx))
-                    .child(self.shelf("top", "Top songs", &h.top, cx))
-                    .child(self.shelf("trend", "Trending", &h.trending, cx))
+                    .when(!h.recent.is_empty(), |d| d.child(self.shelf("recent", "Recently played", &h.recent, cx)))
+                    .when(!h.top.is_empty(), |d| d.child(self.shelf("top", "Top songs", &h.top, cx)))
+                    .when(!h.trending.is_empty(), |d| d.child(self.shelf("trend", "Trending", &h.trending, cx)))
                     .when(!lists.is_empty(), |d| {
                         d.child(
                             div()
@@ -1596,7 +1665,7 @@ impl Lamp {
                                 .child(div().id("homelists").overflow_x_scroll().flex().flex_row().gap(px(4.)).children(lists.iter().enumerate().map(|(i, p)| {
                                     let pl = p.clone();
                                     self.card(format!("hp{i}").into(), p.name.clone(), p.track_count.map(|n| format!("{n} songs")).unwrap_or_default(), p.artwork.as_ref())
-                                        .on_click(cx.listener(move |this, _, _, cx| this.open_playlist(pl.clone(), cx)))
+                                        .on_click(cx.listener(move |this, _, _, cx| this.open_playlist(pl.clone(), Service::YouTubeMusic, cx)))
                                 }))),
                         )
                     })
@@ -1661,7 +1730,7 @@ impl Lamp {
                         .bg(rgba(theme::HOVER))
                         .child(div().text_lg().text_color(rgb(theme::TEXT)).child(format!("What's new in {}", update::CURRENT)))
                         .children(update::WHATS_NEW.iter().map(|l| div().text_sm().text_color(rgb(theme::DIM)).child(format!("– {l}"))))
-                        .child(div().pt(px(6.)).child(text_button("seen", "Got it", cx.listener(|this, _, _, cx| {
+                        .child(div().pt(px(6.)).flex().child(text_button("seen", "Got it", cx.listener(|this, _, _, cx| {
                             this.settings.seen_version = update::CURRENT.to_string();
                             this.settings.save();
                             cx.notify();
@@ -1720,7 +1789,7 @@ impl Lamp {
                     div().id("libl").overflow_x_scroll().flex().flex_row().gap(px(4.)).children(lists.iter().enumerate().map(|(i, p)| {
                         let pl = p.clone();
                         self.card(format!("lp{i}").into(), p.name.clone(), p.track_count.map(|n| format!("{n} songs")).unwrap_or_default(), p.artwork.as_ref())
-                            .on_click(cx.listener(move |this, _, _, cx| this.open_playlist(pl.clone(), cx)))
+                            .on_click(cx.listener(move |this, _, _, cx| this.open_playlist(pl.clone(), this.source, cx)))
                     })),
                 )
             })
@@ -2195,6 +2264,453 @@ impl Lamp {
     }
 }
 
+impl Lamp {
+    // ---------- Records (the 3D shelf) ----------
+
+    fn shelf_look(&self) -> lamp_shelf::Look {
+        match self.settings.shelf_look.as_str() {
+            "clean" => lamp_shelf::Look::Clean,
+            "digicam" => lamp_shelf::Look::Digicam,
+            _ => lamp_shelf::Look::Vhs,
+        }
+    }
+
+    /// Everything the shelf needs once per lamp frame: start and stop it, refill it, pass covers over, fade snippets.
+    fn run_shelf(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let on = self.page == Page::Records;
+        if on != self.shelf_on {
+            self.shelf_on = on;
+            if on && self.shelf.is_none() {
+                let tx = self.msg_tx.clone();
+                self.shelf = Some(records::ShelfThread::start(move |e| {
+                    let _ = tx.try_send(Msg::Shelf(e));
+                }));
+            }
+            if let Some(s) = &self.shelf {
+                s.send(records::Cmd::Look(self.shelf_look()));
+                s.send(records::Cmd::Input(lamp_shelf::Input::Leave));
+                s.send(records::Cmd::Active(on));
+            }
+            if !on {
+                self.preview_rec = None;
+                self.fade_snippet(true);
+            }
+        }
+        if !on {
+            return;
+        }
+        if !self.preview_tried {
+            self.preview_tried = true;
+            let dir = YouTubeMusic::default_storage_dir().with_file_name("webview");
+            if let Ok((p, c)) = lamp_webplay::YtmWebPlayer::new_child(window, lamp_webplay::Options { data_dir: dir }, |_| {}) {
+                let _ = p.set_volume(0.);
+                self.preview = Some(p);
+                self._preview_ctx = Some(lamp_webplay::WebContextHolder(c));
+            }
+        }
+        self.fill_shelf(cx);
+        self.fade_snippet(false);
+
+        // covers that have arrived since last time
+        let mut art = Vec::new();
+        for (i, r) in self.recs.iter().enumerate() {
+            if self.recs_art_sent.contains(&i) {
+                continue;
+            }
+            if let Some(ArtSlot::Ready(img, accent)) = r.art.as_ref().and_then(|u| self.art.get(u)) {
+                let c = *accent;
+                // the accent is lifted for text on dark; printed card is a deeper shade of it
+                let d = |v: u32| ((v & 0xff) as f32 * 0.72) as u8;
+                art.push((i, img.bytes.clone(), [d(c >> 16), d(c >> 8), d(c)]));
+                if art.len() >= 6 {
+                    break; // a few per frame keeps it smooth
+                }
+            }
+        }
+        let deck = self.shelf_deck.filter(|&i| {
+            let cur = self.queue.current().map(|t| t.id.as_str());
+            self.recs.get(i).is_some_and(|r| r.tracks.iter().any(|t| Some(t.id.as_str()) == cur))
+        });
+        let told = (self.playing && deck.is_some(), deck);
+        let Some(sh) = &self.shelf else { return };
+        for (i, bytes, color) in art {
+            self.recs_art_sent.insert(i);
+            sh.send(records::Cmd::Art { i, bytes, color });
+        }
+        if told != self.shelf_told {
+            self.shelf_told = told;
+            sh.send(records::Cmd::Playing(told.0));
+            sh.send(records::Cmd::Deck(told.1));
+        }
+        if self.shelf_hover.is_some() && self.shelf_open.is_none() && !window.is_window_hovered() {
+            sh.send(records::Cmd::Input(lamp_shelf::Input::Leave));
+        }
+        let b = self.shelf_bounds.get();
+        let sf = window.scale_factor();
+        let (w, h) = (f32::from(b.size.width) * sf, f32::from(b.size.height) * sf);
+        let k = (1600. / w.max(1.)).min(1.);
+        let want = (((w * k) as u32) & !1, ((h * k) as u32) & !1);
+        if want.0 > 32 && want.1 > 32 && want != self.shelf_asked {
+            self.shelf_asked = want;
+            sh.send(records::Cmd::Size(want.0, want.1));
+        }
+        if let Some(f) = sh.take() {
+            self.shelf_size = f.size;
+            self.shelf_hover = f.hovered;
+            if let Some(old) = self.shelf_img.replace(f.image) {
+                let _ = window.drop_image(old); // frames live in GPU memory until dropped
+            }
+        }
+        window.request_animation_frame();
+    }
+
+    /// Albums from your songs, then your playlists; charts and recent songs until you've connected a library.
+    fn fill_shelf(&mut self, cx: &mut Context<Self>) {
+        let key = (self.liked.len(), self.playlists.len(), self.home.is_some(), self.home.as_ref().is_some_and(|h| !h.recent.is_empty()), self.source);
+        if key == self.recs_key || self.shelf_open.is_some() {
+            return;
+        }
+        self.recs_key = key;
+        let list = |p: &PlaylistSummary, service| records::Rec {
+            title: p.name.clone(),
+            artist: "Playlist".into(),
+            art: p.artwork.clone(),
+            tracks: Vec::new(),
+            playlist: Some(p.clone()),
+            service,
+        };
+        let mut recs = records::albums_of(self.liked.iter());
+        recs.extend(self.playlists.iter().map(|p| list(p, self.source)));
+        if recs.len() < 20 {
+            if let Some(h) = &self.home {
+                recs.extend(records::albums_of(h.recent.iter().chain(&h.top).chain(&h.trending)));
+                recs.extend(h.playlists.iter().map(|p| list(p, Service::YouTubeMusic)));
+            }
+        }
+        recs.truncate(240);
+        self.recs = recs;
+        self.recs_art_sent.clear();
+        self.shelf_deck = None;
+        self.shelf_hover = None;
+        for u in self.recs.iter().filter_map(|r| r.art.clone()).collect::<Vec<_>>() {
+            self.want_art(u, cx);
+        }
+        if let Some(s) = &self.shelf {
+            // until a cover arrives, sleeves wear a few quiet card colours
+            const CARD: [[u8; 3]; 6] = [[64, 58, 52], [92, 40, 36], [38, 54, 70], [120, 98, 62], [46, 62, 48], [170, 160, 142]];
+            s.send(records::Cmd::Albums(
+                self.recs
+                    .iter()
+                    .enumerate()
+                    .map(|(i, r)| lamp_shelf::Album { title: r.title.clone(), artist: r.artist.clone(), color: CARD[(i * 7 + r.title.len()) % CARD.len()] })
+                    .collect(),
+            ));
+        }
+    }
+
+    /// Load a playlist record's songs. `snippet`: play a bit of it if the mouse is still there when they arrive.
+    fn load_rec(&mut self, i: usize, snippet: bool, cx: &mut Context<Self>) {
+        let Some(r) = self.recs.get(i) else { return };
+        let (Some(p), true) = (r.playlist.clone(), r.tracks.is_empty()) else { return };
+        type Fut = std::pin::Pin<Box<dyn std::future::Future<Output = Option<Vec<Track>>>>>;
+        let id = p.id.clone();
+        let fut: Fut = match r.service {
+            Service::AppleMusic => {
+                let Some(a) = &self.apple else { return };
+                let f = a.playlist_tracks(&id);
+                Box::pin(async move { f.await.ok().map(|l| l.into_iter().map(Self::am_to_track).collect()) })
+            }
+            Service::Spotify => {
+                let Some(sp) = self.spotify.clone() else { return };
+                let j = rt().spawn(async move { sp.playlist_tracks(&id, 300).await });
+                Box::pin(async move { j.await.ok().and_then(|r| r.ok()) })
+            }
+            Service::YouTubeMusic => {
+                let y = self.ytm.clone();
+                let j = rt().spawn(async move { y.playlist_tracks(&id, 300).await });
+                Box::pin(async move { j.await.ok().and_then(|r| r.ok()) })
+            }
+        };
+        cx.spawn(async move |this, cx| {
+            let Some(tracks) = fut.await else { return };
+            let _ = this.update(cx, |this, cx| {
+                // the shelf may have been refilled meanwhile: match by playlist, not by place
+                if let Some(r) = this.recs.get_mut(i).filter(|r| r.playlist.as_ref().is_some_and(|q| q.id == p.id)) {
+                    r.tracks = tracks;
+                    if snippet && this.preview_rec == Some(i) {
+                        this.start_snippet(i, cx);
+                    }
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// A few seconds from the middle of the record's first song, while the current song dips underneath.
+    fn start_snippet(&mut self, i: usize, cx: &mut Context<Self>) {
+        self.preview_rec = Some(i);
+        let Some(t) = self.recs.get(i).and_then(|r| r.tracks.first()).cloned() else {
+            self.load_rec(i, true, cx);
+            return;
+        };
+        let start = t.duration_ms.map(|m| m as f64 / 1000. * 0.33).unwrap_or(45.);
+        if t.service == Service::YouTubeMusic {
+            if let Some(p) = &self.preview {
+                let _ = p.snippet(&t.id, start);
+            }
+            return;
+        }
+        // Spotify and Apple don't give apps snippets: find the same song on YouTube Music
+        let ytm = self.ytm.clone();
+        let q = format!("{} {}", t.title, t.artist_line());
+        let job = rt().spawn(async move { ytm.search_tracks(&q).await });
+        cx.spawn(async move |this, cx| {
+            if let Ok(Ok(found)) = job.await {
+                let _ = this.update(cx, |this, _| {
+                    if let (Some(m), Some(p), true) = (found.first(), &this.preview, this.preview_rec == Some(i)) {
+                        let _ = p.snippet(&m.id, start);
+                    }
+                });
+            }
+        })
+        .detach();
+    }
+
+    /// Fade the snippet in and out, and dip the current song under it. `now` skips the fade (leaving the page).
+    fn fade_snippet(&mut self, now: bool) {
+        let dt = self.preview_at.elapsed().as_secs_f64().min(0.1);
+        self.preview_at = std::time::Instant::now();
+        let target = if self.preview_rec.is_some() && self.preview.is_some() { 1. } else { 0. };
+        let step = if now { 1. } else { dt / 0.45 };
+        self.preview_level.0 += (target - self.preview_level.0).clamp(-step, step);
+        let (lvl, sent) = self.preview_level;
+        if (lvl - sent).abs() > 0.05 || (lvl != sent && (lvl == 0. || lvl == 1.)) {
+            self.preview_level.1 = lvl;
+            if let Some(p) = &self.preview {
+                let _ = p.set_volume(lvl * lvl * self.volume);
+                if lvl == 0. {
+                    let _ = p.pause();
+                }
+            }
+        }
+        let duck = 1. - 0.8 * lvl;
+        if (duck - self.duck_sent).abs() > 0.04 || (duck != self.duck_sent && (lvl == 0. || lvl == 1.)) {
+            self.duck_sent = duck;
+            self.send_volume(self.volume * duck);
+        }
+    }
+
+    fn shelf_input(&self, pos: gpui::Point<Pixels>, make: impl Fn(f32, f32) -> lamp_shelf::Input) {
+        let b = self.shelf_bounds.get();
+        let (bw, bh) = (f32::from(b.size.width).max(1.), f32::from(b.size.height).max(1.));
+        let x = f32::from(pos.x - b.origin.x) / bw * self.shelf_size.0 as f32;
+        let y = f32::from(pos.y - b.origin.y) / bh * self.shelf_size.1 as f32;
+        if let Some(s) = &self.shelf {
+            s.send(records::Cmd::Input(make(x, y)));
+        }
+    }
+
+    fn play_rec(&mut self, i: usize, from: usize, shuffle: bool, cx: &mut Context<Self>) {
+        let Some(r) = self.recs.get(i).filter(|r| !r.tracks.is_empty()) else { return };
+        let tracks = r.tracks.clone();
+        self.shelf_deck = Some(i);
+        self.queue = Queue::new(tracks);
+        if shuffle {
+            let n = self.queue.len();
+            self.queue.jump((std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(0) as usize) % n);
+            self.queue.shuffle();
+        } else {
+            self.queue.jump(from);
+        }
+        self.start_current(cx);
+    }
+
+    fn records_page(&self, _window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let bounds = self.shelf_bounds.clone();
+        let accent = self.accent;
+        let look = self.shelf_look();
+        let mono = if cfg!(windows) { "Consolas" } else if cfg!(target_os = "macos") { "Menlo" } else { "DejaVu Sans Mono" };
+        let now = chrono::Local::now();
+        let stamp = |s: String, c: u32| div().absolute().font_family(mono).text_color(rgb(c)).child(s);
+
+        let mut page = div()
+            .id("records")
+            .relative()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .overflow_hidden()
+            .bg(rgb(0x0a0908))
+            .child(canvas(move |b, _, _| bounds.set(b), |_, _, _, _| {}).absolute().size_full())
+            .on_mouse_move(cx.listener(|this, e: &gpui::MouseMoveEvent, _, _| this.shelf_input(e.position, |x, y| lamp_shelf::Input::Move { x, y })))
+            .on_mouse_down(MouseButton::Left, cx.listener(|this, e: &MouseDownEvent, _, _| this.shelf_input(e.position, |x, y| lamp_shelf::Input::Click { x, y })))
+            .on_scroll_wheel(cx.listener(|this, e: &gpui::ScrollWheelEvent, _, _| {
+                let d = e.delta.pixel_delta(px(40.));
+                let v = if f32::from(d.x).abs() > f32::from(d.y).abs() { f32::from(d.x) } else { f32::from(d.y) };
+                if let Some(s) = &this.shelf {
+                    s.send(records::Cmd::Input(lamp_shelf::Input::Scroll(-v)));
+                }
+            }))
+            .on_hover(cx.listener(|this, over: &bool, _, _| {
+                if let (false, Some(s)) = (*over, &this.shelf) {
+                    s.send(records::Cmd::Input(lamp_shelf::Input::Leave));
+                }
+            }));
+        if let Some(e) = self.shelf.as_ref().and_then(|s| s.error()) {
+            return page.child(div().p(px(24.)).text_color(rgb(0xf87171)).child(format!("The 3D shelf can't run on this graphics card: {e}")));
+        }
+        if let Some(i) = &self.shelf_img {
+            page = page.child(img(i.clone()).absolute().size_full().object_fit(gpui::ObjectFit::Fill));
+        }
+        // the camera's own lettering
+        match look {
+            lamp_shelf::Look::Vhs => {
+                page = page
+                    .child(stamp(if self.playing { "PLAY ▶".into() } else { "PAUSE ❚❚".into() }, 0xf2f2ee).top(px(26.)).left(px(34.)).text_2xl())
+                    .child(stamp(format!("SP  {}", hms(self.pos)), 0xf2f2ee).bottom(px(54.)).left(px(34.)).text_xl())
+                    .child(stamp(now.format("%b.%d %Y  %I:%M %p").to_string().to_uppercase(), 0xf2f2ee).bottom(px(26.)).left(px(34.)).text_xl());
+            }
+            lamp_shelf::Look::Digicam => page = page.child(stamp(now.format("'%y %m %d  %H:%M").to_string(), 0xff9a2e).bottom(px(24.)).right(px(34.)).text_xl()),
+            lamp_shelf::Look::Clean => {}
+        }
+        // look switch
+        let pick = |id: &'static str, label: &'static str, l: lamp_shelf::Look, name: &'static str| {
+            div()
+                .id(id)
+                .px(px(12.))
+                .py(px(6.))
+                .rounded(px(7.))
+                .text_sm()
+                .cursor_pointer()
+                .text_color(rgb(if look == l { theme::TEXT } else { theme::DIM }))
+                .when(look == l, |d| d.bg(rgba(0xffffff26)))
+                .hover(|s| s.text_color(rgb(theme::TEXT)))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.settings.shelf_look = name.into();
+                    this.settings.save();
+                    if let Some(s) = &this.shelf {
+                        s.send(records::Cmd::Look(l));
+                    }
+                    cx.notify();
+                }))
+                .child(label)
+        };
+        page = page.child(
+            div()
+                .absolute()
+                .top(px(22.))
+                .right(px(24.))
+                .p(px(4.))
+                .flex()
+                .gap(px(2.))
+                .rounded(px(10.))
+                .bg(rgba(0x0c0c10b8))
+                .occlude()
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .child(pick("lk-vhs", "VHS", lamp_shelf::Look::Vhs, "vhs"))
+                .child(pick("lk-digi", "Digicam", lamp_shelf::Look::Digicam, "digicam"))
+                .child(pick("lk-clean", "Clean", lamp_shelf::Look::Clean, "clean")),
+        );
+        if self.recs.is_empty() {
+            return page.child(
+                div().absolute().bottom(px(90.)).w_full().flex().justify_center().text_color(rgb(theme::TEXT)).child("Your shelf fills up as your library loads."),
+            );
+        }
+        if let Some((i, r)) = self.shelf_open.and_then(|i| self.recs.get(i).map(|r| (i, r))) {
+            let cur = self.queue.current().map(|t| t.id.clone());
+            let ready = !r.tracks.is_empty();
+            let this_plays = self.playing && r.tracks.iter().any(|t| Some(&t.id) == cur.as_ref());
+            page = page.child(
+                div()
+                    .absolute()
+                    .right(px(28.))
+                    .top(px(92.))
+                    .bottom(px(92.))
+                    .w(px(330.))
+                    .p(px(18.))
+                    .flex()
+                    .flex_col()
+                    .gap(px(10.))
+                    .rounded(px(14.))
+                    .bg(rgba(0x0c0c10d0))
+                    .border_1()
+                    .border_color(rgba(theme::LINE))
+                    .occlude()
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .child(div().text_xl().text_color(rgb(theme::TEXT)).child(r.title.clone()))
+                    .child(div().text_sm().text_color(rgb(theme::DIM)).child(if ready {
+                        format!("{} · {} song{}", r.artist, r.tracks.len(), if r.tracks.len() == 1 { "" } else { "s" })
+                    } else {
+                        format!("{} · loading…", r.artist)
+                    }))
+                    .child(
+                        div()
+                            .flex()
+                            .gap(px(8.))
+                            .child(
+                                div()
+                                    .id("rec-play")
+                                    .px(px(22.))
+                                    .py(px(8.))
+                                    .rounded(px(9.))
+                                    .cursor_pointer()
+                                    .bg(rgb(if ready { accent } else { 0x44444c }))
+                                    .text_color(rgb(0x101015))
+                                    .hover(|s| s.opacity(0.88))
+                                    .active(|s| s.opacity(0.7))
+                                    .on_click(cx.listener(move |this, _, _, cx| if this_plays { this.toggle(cx) } else { this.play_rec(i, 0, false, cx) }))
+                                    .child(if this_plays { "Pause" } else { "Play" }),
+                            )
+                            .child(text_button("rec-shuffle", "Shuffle", cx.listener(move |this, _, _, cx| this.play_rec(i, 0, true, cx))))
+                            .child(text_button("rec-back", "Put back", cx.listener(|this, _, _, _| {
+                                if let Some(s) = &this.shelf {
+                                    s.send(records::Cmd::Input(lamp_shelf::Input::Back));
+                                }
+                            }))),
+                    )
+                    .child(div().id("rec-tracks").flex_1().min_h_0().overflow_y_scroll().flex().flex_col().children(r.tracks.iter().enumerate().map(|(n, t)| {
+                        let on = cur.as_deref() == Some(t.id.as_str());
+                        div()
+                            .id(SharedString::from(format!("rt{n}")))
+                            .flex()
+                            .flex_none()
+                            .gap(px(10.))
+                            .px(px(8.))
+                            .py(px(6.))
+                            .rounded(px(7.))
+                            .text_sm()
+                            .cursor_pointer()
+                            .hover(|s| s.bg(rgba(theme::HOVER)))
+                            .on_click(cx.listener(move |this, _, _, cx| this.play_rec(i, n, false, cx)))
+                            .child(div().w(px(20.)).flex_none().text_color(rgb(theme::DIM)).child(format!("{}", n + 1)))
+                            .child(div().flex_1().min_w_0().truncate().text_color(rgb(if on { accent } else { theme::TEXT })).child(t.title.clone()))
+                    }))),
+            );
+        } else if let Some(r) = self.shelf_hover.and_then(|i| self.recs.get(i)) {
+            page = page.child(
+                div().absolute().bottom(px(26.)).w_full().flex().justify_center().child(
+                    div()
+                        .px(px(16.))
+                        .py(px(8.))
+                        .rounded(px(10.))
+                        .bg(rgba(0x0c0c10c8))
+                        .flex()
+                        .gap(px(8.))
+                        .child(div().text_color(rgb(theme::TEXT)).child(r.title.clone()))
+                        .child(div().text_color(rgb(theme::DIM)).child(r.artist.clone())),
+                ),
+            );
+        }
+        page
+    }
+}
+
+fn hms(secs: f64) -> String {
+    let s = secs.max(0.) as u64;
+    format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
+}
+
 fn text_button(
     id: &'static str,
     label: &'static str,
@@ -2202,6 +2718,8 @@ fn text_button(
 ) -> impl IntoElement {
     div()
         .id(id)
+        .flex()
+        .items_center()
         .px(px(12.))
         .py(px(6.))
         .rounded(px(8.))
@@ -2229,6 +2747,7 @@ fn clock(secs: f64) -> String {
 
 impl Render for Lamp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.run_shelf(window, cx);
         if self.apple_pending {
             self.make_apple(window);
         }
@@ -2251,6 +2770,7 @@ impl Render for Lamp {
             Page::Home => self.home_page(cx).into_any_element(),
             Page::Search => self.search_page(window, cx).into_any_element(),
             Page::Library => self.library_page(cx).into_any_element(),
+            Page::Records => self.records_page(window, cx).into_any_element(),
             Page::Playlist => self.playlist_page(cx).into_any_element(),
             Page::UpNext => self.up_next_page(cx).into_any_element(),
             Page::Lyrics => self.lyrics_page().into_any_element(),
@@ -2270,10 +2790,10 @@ impl Render for Lamp {
 }
 
 fn main() {
-    tracing_subscriber::fmt().with_env_filter("warn").with_ansi(false).init();
+    tracing_subscriber::fmt().with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "warn".into())).with_ansi(false).init();
     application().run(|cx: &mut App| {
         let bounds = Bounds::centered(None, size(px(1280.), px(800.)), cx);
-        cx.open_window(
+        let opened = cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 titlebar: Some(TitlebarOptions {
@@ -2289,7 +2809,15 @@ fn main() {
             },
             |window, cx| cx.new(|cx| Lamp::new(window, cx)),
         )
-        .detach_and_log_err(cx);
+;
+        cx.spawn(async move |cx| {
+            if let Err(e) = opened.await {
+                tracing::error!("lamp couldn't open its window: {e:#}");
+                eprintln!("lamp couldn't open its window: {e:#}");
+                let _ = cx.update(|cx| cx.quit());
+            }
+        })
+        .detach();
         // the island is a second window: quit only once lamp's main window is gone
         cx.on_window_closed(|cx, _| {
             if !cx.windows().iter().any(|w| w.downcast::<Lamp>().is_some()) {

@@ -18,11 +18,18 @@ pub struct Settings {
     pub apple_token: String,
     /// The version whose "what's new" card was dismissed.
     pub seen_version: String,
+    /// Records page look: "vhs", "digicam" or "clean".
+    pub shelf_look: String,
+    /// Pocket player: body, colour, screen; and whether the wheel clicks.
+    pub pocket_body: String,
+    pub pocket_color: String,
+    pub pocket_screen: String,
+    pub pocket_click: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { volume: 1.0, discord_app_id: String::new(), discord_on: false, island_on: false, spotify_client_id: String::new(), source: "youtube".into(), apple_token: String::new(), seen_version: String::new() }
+        Self { volume: 1.0, discord_app_id: String::new(), discord_on: false, island_on: false, spotify_client_id: String::new(), source: "youtube".into(), apple_token: String::new(), seen_version: String::new(), shelf_look: "vhs".into(), pocket_body: "tall".into(), pocket_color: "graphite".into(), pocket_screen: "now".into(), pocket_click: true }
     }
 }
 

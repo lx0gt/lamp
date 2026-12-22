@@ -14,12 +14,15 @@ lamp-core.workspace = true
 lamp-ytm.workspace = true
 lamp-webplay.workspace = true
 lamp-spotify.workspace = true
+lamp-shelf.workspace = true
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+cpal = "0.15"
 anyhow.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 gpui = "0.3"
-gpui_platform = "0.3"
+gpui_platform = { version = "0.3", features = ["x11", "font-kit"] }
 async-channel = "2"
 ureq = "3"
 serde.workspace = true
@@ -30,3 +33,6 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
 souvlaki = "0.8"
 raw-window-handle = "0.6"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_UI_HiDpi"] }

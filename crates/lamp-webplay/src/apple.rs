@@ -70,6 +70,9 @@ impl ApplePlayer {
         data_dir: std::path::PathBuf,
         on_event: impl Fn(AppleEvent) + 'static,
     ) -> anyhow::Result<(Self, wry::WebContext)> {
+        #[cfg(not(any(windows, target_os = "macos")))]
+        anyhow::bail!("the Apple Music player needs Windows or macOS");
+        #[allow(unreachable_code)]
         let _ = std::fs::create_dir_all(&data_dir);
         let mut context = wry::WebContext::new(Some(data_dir));
         let pending: Pending = Arc::default();

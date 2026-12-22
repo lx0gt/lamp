@@ -90,7 +90,15 @@
 
   window.__lamp = (c) => {
     const v = video();
-    if (c.cmd === "play") { wantPlaying = true; if (v) v.play().catch(() => click("#play-pause-button")); }
+    if (c.cmd === "snippet") {
+      // straight into YouTube Music's own player: far quicker than loading a new page
+      wantPlaying = true;
+      const p = player();
+      if (p && p.loadVideoById) p.loadVideoById(c.id, +c.value || 0);
+      else location.assign("https://music.youtube.com/watch?v=" + encodeURIComponent(c.id) + "&t=" + Math.floor(+c.value || 0) + "s");
+      applyVolume(volume === null ? 0 : volume);
+    }
+    else if (c.cmd === "play") { wantPlaying = true; if (v) v.play().catch(() => click("#play-pause-button")); }
     else if (c.cmd === "pause") { wantPlaying = false; if (v) v.pause(); }
     else if (c.cmd === "seek" && v) v.currentTime = Math.max(0, +c.value || 0);
     else if (c.cmd === "volume") applyVolume(Math.max(0, Math.min(1, +c.value)));

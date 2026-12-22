@@ -77,9 +77,10 @@ pub fn cleanup() {
 
 /// Shown once per version on Home.
 pub const WHATS_NEW: &[&str] = &[
-    "lamp is now one native app (Rust + GPUI): no hidden YouTube Music window you can see, no JavaScript UI.",
+    "Records: your library as vinyl on a 3D shelf. Hover for a snippet, click to pull one out. VHS and digicam looks.",
+    "lamp is now a native app (Rust + GPUI). A hidden YouTube Music page still makes the sound.",
     "YouTube Music: search, Home, liked songs, playlists, endless mix, synced lyrics, music video view.",
     "Spotify (Premium): bring your own Client ID in Accounts & settings.",
     "Apple Music: bring an Apple Developer token in Accounts & settings.",
-    "Island mini-player, Discord status, media keys.",
+    "Pocket player that hides at the edge of your screen, Discord status, media keys.",
 ];

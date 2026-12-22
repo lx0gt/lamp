@@ -27,6 +27,7 @@ crates/lamp-core    tracks, queue, the Source trait every service implements
 crates/lamp-audio   fetch, decode (symphonia), play (cpal)
 crates/lamp-ytm     YouTube Music: search, home, library, lyrics (rustypipe, vendored with a 2026 decoder fix)
 crates/lamp-webplay hidden pages that make the sound: YouTube Music, Apple Music (MusicKit JS)
+crates/lamp-shelf   the 3D record shelf (wgpu): room, sleeves, vinyl, VHS and digicam looks
 crates/lamp-spotify Spotify: Web API with your own Client ID + librespot playback
 crates/lamp-app     the GPUI app (binary: lamp)
 tools/ytm-probe     Phase 0 test: search + play YouTube Music in pure Rust
@@ -42,6 +43,10 @@ set APPLE_DEV_TOKEN=<token> && cargo run -p apple-probe   # signs in and plays a
 cargo run -p lamp-app                                  # the app shell
 ```
 Or grab the .exe files from the "rust rewrite (Windows)" workflow run on GitHub.
+
+## Seeing it without a PC
+The shelf renders to PNGs: `cargo run --release -p lamp-shelf --example snap -- out_dir`. The app itself also runs on
+Linux/X11 (no sound there: the web players need Windows or macOS), which is handy for checking the UI.
 
 ## Releasing
 Actions → **rust release** → Run workflow. It publishes `rust-v<version>` as a pre-release with `lamp.exe`;

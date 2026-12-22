@@ -69,6 +69,9 @@ impl YtmWebPlayer {
         opts: Options,
         on_event: impl Fn(Event) + 'static,
     ) -> anyhow::Result<(Self, wry::WebContext)> {
+        #[cfg(not(any(windows, target_os = "macos")))]
+        anyhow::bail!("the YouTube Music player needs Windows or macOS");
+        #[allow(unreachable_code)]
         let (me, ctx) = Self::build(window, opts, on_event, true)?;
         me.hide()?;
         Ok((me, ctx))
@@ -147,6 +150,13 @@ impl YtmWebPlayer {
     }
     pub fn set_volume(&self, v: f64) -> anyhow::Result<()> {
         self.cmd("volume", Some(v.clamp(0.0, 1.0)))
+    }
+
+    /// Jump into a song at `start` seconds, for a short listen.
+    pub fn snippet(&self, video_id: &str, start: f64) -> anyhow::Result<()> {
+        let payload = serde_json::json!({ "cmd": "snippet", "id": video_id, "value": start });
+        self.webview.evaluate_script(&format!("window.__lamp && window.__lamp({payload});"))?;
+        Ok(())
     }
 
     /// Show only the picture (for the Video page), or go back to normal.

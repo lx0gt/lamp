@@ -797,7 +797,7 @@ impl Island {
         let side = self.pocket.as_ref().is_some_and(|p| if lies(body) { p.lying() } else { l.settings.pocket_side });
         let (w, h) = glass(body, side);
         let t = l.queue.current();
-        let title = t.map(|t| t.title.clone()).unwrap_or_else(|| "the lamp is off".into());
+        let title = t.map(|t| t.title.clone()).unwrap_or_else(|| "nothing playing".into());
         let artist = t.map(|t| t.artist_line()).unwrap_or_else(|| "pick a song".into());
         let c = COLORS.iter().find(|c| c.0 == l.settings.pocket_color).unwrap_or(&COLORS[0]);
         let light_wheel = (c.3 >> 8 & 0xff) > 0x80;
@@ -827,7 +827,7 @@ impl Island {
                         v.iter().enumerate().skip(from).take(n).map(|(i, x)| (if x.text.is_empty() { "\u{266a}".into() } else { x.text.clone() }, Some(i) == c)).collect()
                     }
                     Some(lyrics::Lyrics::Plain(p)) => p.lines().filter(|l| !l.trim().is_empty()).take(n).map(|x| (x.to_string(), false)).collect(),
-                    _ => vec![(if t.is_some() { "no words for this one" } else { "nothing playing" }.into(), false)],
+                    _ => vec![(if t.is_some() { "no lyrics" } else { "" }.into(), false)],
                 };
             }
             Screen::Queue => {

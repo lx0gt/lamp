@@ -49,7 +49,7 @@ impl Lamp {
                         .flex()
                         .flex_col()
                         .gap(px(3.))
-                        .child(hand(17.).text_color(rgb(accent)).child(if playing_now { "on right now" } else { "pick up where you left off" }))
+                        .child(hand(17.).text_color(rgb(accent)).child(if playing_now { "now playing" } else { "last played" }))
                         .child(div().text_size(px(19.)).font_weight(FontWeight::BOLD).line_clamp(2).text_ellipsis().child(t.title.clone()))
                         .child(muted(13.).truncate().child(t.artist_line())),
                 )
@@ -68,7 +68,7 @@ impl Lamp {
             .justify_between()
             .gap(px(24.))
             .child(
-                div().flex_1().min_w(px(240.)).flex().flex_col().gap(px(8.)).child(hand(58.).child(hi)).child(hand(20.).text_color(rgb(theme::MUTED)).child(if self.playing { "the lamp is on. your song is lighting the room" } else { "the lamp's warming up. what are we listening to?" })),
+                div().flex_1().min_w(px(240.)).flex().flex_col().gap(px(8.)).child(hand(58.).child(hi)),
             )
             .children(spot);
 
@@ -194,7 +194,7 @@ impl Lamp {
         }
         if !connect::SERVICES.iter().any(|s| self.connected(*s)) {
             page = page.child(
-                glass().flex_none().p(px(22.)).flex().items_center().justify_between().child(div().child(hand(27.).child("make it yours")).child(muted(13.5).child("Connect a library and Home fills with your own music."))).child(solid("connect", None, "connect").on_click(cx.listener(|this, _, _, cx| this.open_connect(connect::Connect::Pick, cx)))),
+                glass().flex_none().p(px(22.)).flex().items_center().justify_between().child(hand(27.).child("connect your music")).child(solid("connect", None, "connect").on_click(cx.listener(|this, _, _, cx| this.open_connect(connect::Connect::Pick, cx)))),
             );
         }
         page.into_any_element()
@@ -438,7 +438,7 @@ impl Lamp {
         let accent = self.accent;
         glass().flex_none().p(px(20.)).flex().flex_col().gap(px(11.)).child(
             div().flex().items_baseline().justify_between().gap(px(12.)).child(hand(25.).child(title)).when_some(state, |d, (s, ok)| d.child(div().flex().flex_none().items_center().gap(px(6.)).text_size(px(12.5)).text_color(rgb(if ok { accent } else { theme::DIM })).when(ok, |d| d.child(icon("check", 14.).text_color(rgb(accent)))).child(s))),
-        ).child(muted(13.).child(note))
+        ).when(!note.is_empty(), |d| d.child(muted(13.).child(note)))
     }
 
     fn toggle_row(&self, id: &'static str, label: &'static str, note: &'static str, get: fn(&settings::Settings) -> bool, set: fn(&mut Lamp, bool, &mut Context<Lamp>), cx: &mut Context<Self>) -> AnyElement {
@@ -462,24 +462,24 @@ impl Lamp {
         let name = self.boxed(&self.f.name.clone(), window, cx).w(px(320.));
         let rows = self.service_rows(true, cx);
         vec![
-            glass().flex_none().p(px(14.)).child(div().px(px(8.)).pt(px(4.)).pb(px(8.)).child(hand(25.).child("your music")).child(muted(13.).child("Connect once. lamp remembers, and puts everything in one library."))).child(rows).into_any_element(),
-            self.card("your name", "How Home greets you, and what friends see when you listen together.", None).child(name).into_any_element(),
+            glass().flex_none().p(px(14.)).child(div().px(px(8.)).pt(px(4.)).pb(px(8.)).child(hand(25.).child("your music"))).child(rows).into_any_element(),
+            self.card("your name", "", None).child(name).into_any_element(),
         ]
     }
 
     fn set_play(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let relay = self.boxed(&self.f.relay.clone(), window, cx).w(px(320.));
         let rows = [
-            self.toggle_row("t-end", "Endless mix", "When the queue runs low, add songs that go well with it.", |s| s.endless, |l, v, _| l.settings.endless = v, cx),
-            self.toggle_row("t-else", "Find songs elsewhere", "If Spotify or Apple Music can't play a song, play the same one from YouTube Music.", |s| s.find_elsewhere, |l, v, _| l.settings.find_elsewhere = v, cx),
-            self.toggle_row("t-hist", "Remember what I play", "For your stats page. It stays on this PC.", |s| s.history, |l, v, _| l.settings.history = v, cx),
+            self.toggle_row("t-end", "Endless mix", "Adds similar songs when the queue runs out.", |s| s.endless, |l, v, _| l.settings.endless = v, cx),
+            self.toggle_row("t-else", "Find songs elsewhere", "Uses YouTube Music when Spotify or Apple Music can't play a song.", |s| s.find_elsewhere, |l, v, _| l.settings.find_elsewhere = v, cx),
+            self.toggle_row("t-hist", "Remember what I play", "For your stats. Stays on this PC.", |s| s.history, |l, v, _| l.settings.history = v, cx),
             #[cfg(windows)]
-            self.toggle_row("t-tray", "Keep playing in the tray", "Closing the window hides it. The little lamp by the clock brings it back.", |s| s.tray, |l, v, _| l.settings.tray = v, cx),
+            self.toggle_row("t-tray", "Keep playing in the tray", "", |s| s.tray, |l, v, _| l.settings.tray = v, cx),
         ];
         let rows: Vec<AnyElement> = rows.into_iter().collect();
         vec![
             self.card("playing", "", None).children(rows).into_any_element(),
-            self.card("listening together", "The relay passes messages between you and your friends, locked so only your room can read them. Leave it empty for ntfy.sh, or use your own ntfy server.", None).child(relay).into_any_element(),
+            self.card("listening together", "Relay server (encrypted). Empty uses ntfy.sh.", None).child(relay).into_any_element(),
         ]
     }
 
@@ -490,14 +490,14 @@ impl Lamp {
         let glow = format!("{}", (self.settings.room_glow * 100.).round() as i32);
         let glow: &'static str = match glow.as_str() { "50" => "50", "140" => "140", _ => "100" };
         let light = [
-            self.toggle_row("t-wall", "Wallpaper from the cover", "The song's cover lights the room.", |s| s.room_wall, |l, v, _| l.settings.room_wall = v, cx),
-            self.toggle_row("t-edge", "Light around the edge", "Follows the beat for YouTube Music. Other services don't let lamp listen, so it breathes slowly for them.", |s| s.room_edge, |l, v, _| l.settings.room_edge = v, cx),
-            self.toggle_row("t-easy", "Easy on the computer", "Half the frames and smaller 3D pictures. Good while gaming or on battery.", |s| s.easy, |l, v, _| l.settings.easy = v, cx),
+            self.toggle_row("t-wall", "Wallpaper from the cover", "", |s| s.room_wall, |l, v, _| l.settings.room_wall = v, cx),
+            self.toggle_row("t-edge", "Light around the edge", "Follows the beat on YouTube Music only.", |s| s.room_edge, |l, v, _| l.settings.room_edge = v, cx),
+            self.toggle_row("t-easy", "Performance mode", "Lower frame rate and 3D quality.", |s| s.easy, |l, v, _| l.settings.easy = v, cx),
         ];
         let pocket = [
             self.toggle_row("t-click", "Wheel clicks", "", |s| s.pocket_click, |l, v, _| l.settings.pocket_click = v, cx),
-            self.toggle_row("t-cable", "Earphone cable", "Hangs off the bottom of the screen. Grab it, if you like.", |s| s.pocket_cable, |l, v, _| l.settings.pocket_cable = v, cx),
-            self.toggle_row("t-side", "On its side, just the screen", "Stays at the edge so you can see what's playing. There's a button for it on the player too.", |s| s.pocket_side, |l, v, _| l.settings.pocket_side = v, cx),
+            self.toggle_row("t-cable", "Earphone cable", "", |s| s.pocket_cable, |l, v, _| l.settings.pocket_cable = v, cx),
+            self.toggle_row("t-side", "Sideways, screen only", "", |s| s.pocket_side, |l, v, _| l.settings.pocket_side = v, cx),
             self.toggle_row("t-full", "Hide during full-screen games", "", |s| s.pocket_hide_full, |l, v, _| l.settings.pocket_hide_full = v, cx),
         ];
         vec![
@@ -517,8 +517,8 @@ impl Lamp {
                     })
                 })))
                 .into_any_element(),
-            self.card("pocket player", "Its body, finish and screens are changed on the player itself: press the \u{2261} on the wheel until you reach style.", None).children(pocket).child(div().flex().child(button("t-pocket", if self.island.is_some() { "put it away" } else { "take it out" }).on_click(cx.listener(|this, _, _, cx| this.toggle_island(cx))))).into_any_element(),
-            self.card("now playing", "Cover arrangements and lyric styles live beside the song.", None).child(div().flex().child(button("t-style", "choose a style").on_click(cx.listener(|this, _, _, cx| {
+            self.card("pocket player", "Press \u{2261} on the wheel to change its style.", None).children(pocket).child(div().flex().child(button("t-pocket", if self.island.is_some() { "put it away" } else { "take it out" }).on_click(cx.listener(|this, _, _, cx| this.toggle_island(cx))))).into_any_element(),
+            self.card("now playing", "", None).child(div().flex().child(button("t-style", "choose a style").on_click(cx.listener(|this, _, _, cx| {
                 this.go(Page::Now, cx);
                 this.side = Some(view::Side::Styles);
             })))).into_any_element(),
@@ -530,7 +530,7 @@ impl Lamp {
         let linked = !self.settings.hue_key.is_empty();
         let on = self.settings.hue_on;
         vec![self
-            .card("Philips Hue", "Your lights take the cover's colours and lift with the beat. Press the round button on the bridge, then connect within 30 seconds. Leave the address empty and lamp looks for the bridge itself.", Some(if linked && on { ("following the music", true) } else if linked { ("paired, off", false) } else { ("not connected", false) }))
+            .card("Philips Hue", "Press the button on the bridge, then connect within 30 seconds. Leave the address empty to search for it.", Some(if linked && on { ("following the music", true) } else if linked { ("paired, off", false) } else { ("not connected", false) }))
             .child(
                 div().flex().flex_wrap().items_center().gap(px(8.)).child(ip).child(button("hue-pair", if linked { "pair again" } else { "connect" }).on_click(cx.listener(|this, _, _, cx| this.pair_hue(cx)))).when(linked, |d| {
                     d.child(button("hue-on", if on { "turn off" } else { "turn on" }).on_click(cx.listener(move |this, _, _, cx| {
@@ -541,7 +541,7 @@ impl Lamp {
                     })))
                 }),
             )
-            .child(muted(12.5).child("Only lights that are already on join in. Bulbs that aren't on the Hue bridge (Tuya, Matter over Wi-Fi) can't be reached this way."))
+            .child(muted(12.5).child("Only works with lights on the bridge that are switched on."))
             .into_any_element()]
     }
 
@@ -549,7 +549,7 @@ impl Lamp {
         let id = self.boxed(&self.f.dc_id.clone(), window, cx).w(px(320.));
         let on = self.settings.discord_on;
         vec![self
-            .card("Discord status", "Shows \u{201c}Listening to \u{2026}\u{201d} on your profile. Once: discord.com/developers/applications \u{2192} New Application \u{2192} name it lamp \u{2192} copy its Application ID here.", Some(if on { ("on", true) } else { ("off", false) }))
+            .card("Discord status", "Needs an Application ID from discord.com/developers/applications.", Some(if on { ("on", true) } else { ("off", false) }))
             .child(id)
             .child(div().flex().child(button("dc", if on { "turn off" } else { "turn on" }).on_click(cx.listener(|this, _, _, cx| {
                 this.settings.discord_on = !this.settings.discord_on;
@@ -582,7 +582,7 @@ impl Lamp {
             ("right-click".into(), "more for any song"),
         ];
         vec![self
-            .card("shortcuts", "Media keys on your keyboard and headphones work too, even when lamp is in the background.", None)
+            .card("shortcuts", "", None)
             .child(div().grid().grid_cols(2).gap(px(10.)).children(k.into_iter().map(|(k, w)| {
                 div().flex().items_center().gap(px(12.)).child(div().min_w(px(96.)).flex().child(div().px(px(10.)).py(px(4.)).rounded(px(9.)).bg(rgba(0xffffff14)).border_1().border_color(rgba(theme::STROKE)).text_size(px(12.5)).font_weight(FontWeight::SEMIBOLD).child(k))).child(muted(13.5).child(w))
             })))

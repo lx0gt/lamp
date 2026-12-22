@@ -321,8 +321,8 @@ impl Lamp {
 
         let mut field = |hint: &str, text: &str| cx.new(|cx| input::TextInput::new(hint, text, cx));
         let f = Fields {
-            search: field("songs, artists, lyrics you half remember", ""),
-            bar: field("search, or tell lamp what to do", ""),
+            search: field("songs, artists, lyrics", ""),
+            bar: field("search songs or commands", ""),
             filter: field("find in your library", ""),
             dc_id: field("Application ID", &settings.discord_app_id),
             hue_ip: field("192.168.1.20", &settings.hue_ip),
@@ -676,13 +676,13 @@ impl Lamp {
                     }
                     lamp_webplay::AppleEvent::Trouble { id, error } => {
                         tracing::warn!("Apple Music couldn't play {id:?}: {error}");
-                        self.not_on_apple(id, "Apple Music couldn't play this one, so YouTube Music does", cx);
+                        self.not_on_apple(id, "playing from YouTube Music instead", cx);
                     }
                     lamp_webplay::AppleEvent::Time { id, preview: true, .. } => {
                         if let (Some(a), true) = (&self.apple, voice == Some(Service::AppleMusic)) {
                             let _ = a.pause();
                             self.am_taste = true;
-                            self.not_on_apple(id, "Apple only gave a preview, so YouTube Music plays your Apple songs for now", cx);
+                            self.not_on_apple(id, "no Apple Music subscription, playing from YouTube Music", cx);
                         }
                     }
                     lamp_webplay::AppleEvent::Time { pos, dur, playing, authorized, asking, .. } => {
@@ -742,7 +742,7 @@ impl Lamp {
                     lamp_spotify::Event::Unavailable { id } if id == cur => {
                         // not in this country, or gone: play the same song from YouTube Music
                         if let Some(t) = self.queue.current().cloned() {
-                            self.toast("Spotify can't play this one here, so lamp found it elsewhere", cx);
+                            self.toast("playing from YouTube Music instead", cx);
                             self.play_elsewhere(&t, cx);
                         }
                     }

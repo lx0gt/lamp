@@ -159,7 +159,7 @@ impl Lamp {
             }
         } else if news && self.settings.yt_linked {
             self.forget_youtube(cx);
-            self.toast("YouTube signed you out. connect again when you like", cx);
+            self.toast("YouTube signed you out", cx);
         }
     }
 
@@ -327,7 +327,7 @@ impl Lamp {
             if !on && self.am_ready && self.settings.apple_linked {
                 self.settings.apple_linked = false;
                 self.settings.save();
-                self.toast("Apple Music signed you out. connect again when you like", cx);
+                self.toast("Apple Music signed you out", cx);
             }
             return;
         }
@@ -462,16 +462,16 @@ impl Lamp {
         let back = s == Service::Spotify && self.settings.spotify_linked && !on;
         let line: String = match (s, on) {
             (Service::YouTubeMusic, true) => "library and playback".into(),
-            (Service::YouTubeMusic, false) => "free or Premium. sign in with Google".into(),
+            (Service::YouTubeMusic, false) => "sign in with Google".into(),
             (Service::Spotify, true) => {
                 let who = self.sp_account.clone().unwrap_or_default();
-                if who.premium { who.name } else { format!("{} · free account, so songs play from YouTube Music", who.name) }
+                if who.premium { who.name } else { format!("{} · free, plays from YouTube Music", who.name) }
             }
             (Service::Spotify, false) if back && self.sp_connecting => "coming back\u{2026}".into(),
             (Service::Spotify, false) if back => "can't reach Spotify right now".into(),
-            (Service::Spotify, false) => "say yes once in your browser".into(),
+            (Service::Spotify, false) => "sign in with your browser".into(),
             (Service::AppleMusic, true) => "library and playback".into(),
-            (Service::AppleMusic, false) => "sign in with your Apple Account".into(),
+            (Service::AppleMusic, false) => "sign in with Apple".into(),
         };
         let id = s.name();
         let act = if on && manage {
@@ -520,13 +520,11 @@ impl Lamp {
                         .flex_col()
                         .gap(px(16.))
                         .child(
-                            mid().gap(px(4.)).child(self.glow(54., false)).child(hand(42.).child(if new { "hi, this is lamp" } else { "whose music is it?" })).child(
-                                muted(14.).max_w(px(360.)).child(if new { "All your music in one warm room. Connect what you use, or just start searching: YouTube Music works without an account." } else { "Connect as many as you like. lamp puts them in one library." }),
-                            ),
+                            mid().gap(px(4.)).child(self.glow(54., false)).child(hand(42.).child(if new { "hi, this is lamp" } else { "connect" })),
                         )
                         .children(name)
                         .child(self.service_rows(false, cx))
-                        .child(div().flex().justify_center().child(solid("c-go", None, if any { "done" } else if new { "look around first" } else { "not now" }).on_click(cx.listener(|this, _, _, cx| this.close_connect(cx)))))
+                        .child(div().flex().justify_center().child(solid("c-go", None, if any { "done" } else if new { "skip" } else { "close" }).on_click(cx.listener(|this, _, _, cx| this.close_connect(cx)))))
                         .into_any_element(),
                     460.,
                 )
@@ -538,7 +536,7 @@ impl Lamp {
                     Some(e) if self.player.is_none() => Some(bad(e.clone()).into_any_element()),
                     _ if self.yt.trouble => Some(
                         mid()
-                            .child(muted(14.).max_w(px(340.)).child("Google didn't finish the sign-in. That happens if it was closed early, or if Google didn't trust this window."))
+                            .child(muted(14.).max_w(px(340.)).child("The sign-in didn't finish."))
                             .child(solid("yt-again", None, "try again").on_click(cx.listener(|this, _, _, cx| {
                                 this.web_signed_in = None;
                                 this.connect_youtube(cx);
@@ -546,7 +544,7 @@ impl Lamp {
                             })))
                             .into_any_element(),
                     ),
-                    _ => Some(muted(14.).child(if self.yt.went { "one second, getting your music\u{2026}" } else { "opening Google\u{2026}" }).into_any_element()),
+                    _ => Some(muted(14.).child(if self.yt.went { "loading\u{2026}" } else { "opening Google\u{2026}" }).into_any_element()),
                 };
                 (
                     "c-yt",
@@ -554,7 +552,7 @@ impl Lamp {
                         .flex()
                         .flex_col()
                         .gap(px(14.))
-                        .child(div().pr(px(40.)).child(hand(30.).child("sign in with Google")).child(muted(13.).child("This is Google's own page. lamp never sees your password.")))
+                        .child(hand(30.).pr(px(40.)).child("sign in with Google"))
                         .child(
                             div()
                                 .relative()
@@ -579,7 +577,7 @@ impl Lamp {
                     Some(e) => mid().child(self.glow(54., false)).child(hand(34.).child("that didn't work")).child(muted(14.).max_w(px(360.)).child(e)).child(
                         div().pt(px(8.)).child(solid("sp-again", None, "try again").on_click(cx.listener(|this, _, _, cx| this.open_connect(Connect::With(Service::Spotify), cx)))),
                     ),
-                    None => mid().child(self.glow(54., true)).child(hand(34.).child("say yes in your browser")).child(muted(14.).max_w(px(350.)).child("Spotify's page is open there. Press Agree, and lamp comes back by itself.")).child(
+                    None => mid().child(self.glow(54., true)).child(hand(34.).child("check your browser")).child(muted(14.).child("Press Agree on Spotify's page.")).child(
                         div().pt(px(8.)).flex().gap(px(8.)).child(button("sp-re", "open it again").on_click(cx.listener(|this, _, _, cx| this.open_connect(Connect::With(Service::Spotify), cx)))).child(button("sp-no", "cancel").on_click(cx.listener(|this, _, _, cx| this.close_connect(cx)))),
                     ),
                 }
@@ -597,7 +595,7 @@ impl Lamp {
                         .flex()
                         .flex_col()
                         .gap(px(14.))
-                        .child(div().pr(px(40.)).child(hand(30.).child("sign in with Apple")).child(muted(13.).child("This is Apple's own page. lamp never sees your password.")))
+                        .child(hand(30.).pr(px(40.)).child("sign in with Apple"))
                         .child(
                             div()
                                 .relative()
@@ -628,14 +626,14 @@ impl Lamp {
                 let free = s == Service::Spotify && !self.spotify_plays();
                 let (songs, lists) = (self.liked.len(), self.lists.len());
                 let line = if self.library_loading && songs == 0 {
-                    "bringing your music in\u{2026}".to_string()
+                    "loading your library\u{2026}".to_string()
                 } else if let (Some(e), 0) = (&self.library_error, songs + lists) {
-                    format!("You're connected, but your library didn't load yet: {e}")
+                    format!("Your library didn't load: {e}")
                 } else if songs + lists == 0 {
-                    "You're connected. There's nothing in this library yet, so let's change that.".to_string()
+                    "Your library is empty.".to_string()
                 } else {
                     let many = |n: usize, w: &str| format!("{n} {w}{}", if n == 1 { "" } else { "s" });
-                    format!("{} and {} are here", many(songs, "liked song"), many(lists, "playlist"))
+                    format!("{}, {}", many(songs, "liked song"), many(lists, "playlist"))
                 };
                 let more = SERVICES.iter().any(|s| !self.connected(*s));
                 (
@@ -645,7 +643,7 @@ impl Lamp {
                         .child(self.glow(66., false))
                         .child(hand(46.).text_color(rgb(accent)).child("you're in"))
                         .child(muted(14.5).max_w(px(360.)).child(line))
-                        .when(free, |d| d.child(muted(13.).max_w(px(360.)).child("Spotify keeps its sound for Premium accounts, so lamp plays these songs from YouTube Music.")))
+                        .when(free, |d| d.child(muted(13.).max_w(px(360.)).child("Free account: songs play from YouTube Music.")))
                         .child(
                             div()
                                 .pt(px(12.))
@@ -653,7 +651,7 @@ impl Lamp {
                                 .items_center()
                                 .gap(px(10.))
                                 .when(more, |d| d.child(button("c-more", "add another").h(px(40.)).on_click(cx.listener(|this, _, _, cx| this.open_connect(Connect::Pick, cx)))))
-                                .child(solid("c-ok", None, "let's listen").on_click(cx.listener(|this, _, _, cx| {
+                                .child(solid("c-ok", None, "done").on_click(cx.listener(|this, _, _, cx| {
                                     this.close_connect(cx);
                                     this.go(if this.liked.is_empty() { Page::Home } else { Page::Library }, cx);
                                 }))),

@@ -208,8 +208,7 @@ impl Lamp {
                 .justify_center()
                 .gap(px(14.))
                 .child(icon("lamp", 96.).text_color(rgb(theme::DIM)))
-                .child(hand(34.).child("the lamp is off"))
-                .child(muted(14.).child("Play something and it lights up."))
+                .child(hand(34.).child("nothing playing"))
                 .child(solid("now-home", None, "find something").on_click(cx.listener(|this, _, _, cx| this.go(Page::Home, cx))))
                 .into_any_element();
         };
@@ -320,10 +319,10 @@ impl Lamp {
             .gap(px(10.))
             .child(
                 div().h(px(38.)).flex().items_center().gap(px(12.)).child(muted(13.).min_w_0().truncate().child(match (web, av.as_str()) {
-                    (false, _) => "Videos play for songs from YouTube Music.",
-                    (_, "none") => "This song has no music video, so this shows its cover.",
-                    (_, "video") => "Music video. Sound and picture come from one player, so they stay in step.",
-                    _ => "Playing the song.",
+                    (false, _) => "Videos only work on YouTube Music.",
+                    (_, "none") => "No music video for this song.",
+                    (_, "video") => "Music video",
+                    _ => "Song",
                 })).when(web && av != "none", |d| {
                     let to_video = av != "video";
                     d.child(button("av", if to_video { "music video" } else { "back to the song" }).on_click(cx.listener(move |this, _, _, cx| {
@@ -349,7 +348,7 @@ impl Lamp {
             None => {
                 return div().size_full().flex().flex_col().justify_center().gap(px(22.)).children((0..6).map(|i| ghost(("ly", i as usize), Some([330., 260., 390., 220., 350., 280.][i]), 26., 9.))).into_any_element();
             }
-            Some(lyrics::Lyrics::None) => return note("no words for this one", "Some songs don't need them."),
+            Some(lyrics::Lyrics::None) => return note("no lyrics", ""),
             Some(lyrics::Lyrics::Plain(p)) => {
                 return div()
                     .id("lyr-plain")
@@ -360,7 +359,7 @@ impl Lamp {
                     .flex_col()
                     .gap(px(8.))
                     .when(center, |d| d.items_center())
-                    .child(muted(12.).pb(px(12.)).child("These words have no timing, so they don't follow along."))
+                    .child(muted(12.).pb(px(12.)).child("Not synced"))
                     .children(p.lines().map(|l| div().min_h(px(12.)).text_size(px(21.)).font_weight(FontWeight::SEMIBOLD).child(l.to_string())))
                     .into_any_element();
             }

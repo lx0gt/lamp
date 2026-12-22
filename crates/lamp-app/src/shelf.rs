@@ -379,7 +379,7 @@ impl Lamp {
         }
         match &self.sh.img {
             Some(i) => page = page.child(img(i.clone()).absolute().size_full().rounded(px(22.)).object_fit(gpui::ObjectFit::Fill)),
-            None => page = page.child(div().size_full().flex().items_center().justify_center().child(hand(26.).text_color(rgb(theme::MUTED)).child("switching the lamp on\u{2026}"))),
+            None => page = page.child(div().size_full().flex().items_center().justify_center().child(hand(26.).text_color(rgb(theme::MUTED)).child("loading\u{2026}"))),
         }
         // the camera's own lettering
         if self.sh.img.is_some() {
@@ -411,7 +411,7 @@ impl Lamp {
             },
         ))));
         if self.sh.recs.is_empty() {
-            return page.child(div().absolute().bottom(px(80.)).w_full().flex().justify_center().child(hand(24.).child("your shelf fills up as your library loads"))).into_any_element();
+            return page.child(div().absolute().bottom(px(80.)).w_full().flex().justify_center().child(hand(24.).child("no records yet"))).into_any_element();
         }
         if let Some((i, r)) = self.sh.open.and_then(|i| self.sh.recs.get(i).map(|r| (i, r))) {
             let cur = self.queue.current().map(|t| t.id.clone());
@@ -420,7 +420,7 @@ impl Lamp {
             let sub = if ready {
                 format!("{} · {} song{}", r.artist, r.tracks.len(), if r.tracks.len() == 1 { "" } else { "s" })
             } else if r.failed {
-                "Couldn't load its songs. Put it back and try again.".into()
+                "Couldn't load its songs.".into()
             } else {
                 format!("{} · loading\u{2026}", r.artist)
             };

@@ -122,7 +122,7 @@ impl Room {
                         }
                     } else {
                         if wait == 4 {
-                            on(Err("the room isn't answering. lamp keeps trying.".into()));
+                            on(Err("room not responding, retrying".into()));
                         }
                         wait = (wait * 2).min(60);
                     }

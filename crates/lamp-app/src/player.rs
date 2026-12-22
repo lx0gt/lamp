@@ -422,8 +422,8 @@ impl Lamp {
         self.toast(
             match s {
                 Sleep::Off => "sleep timer is off".to_string(),
-                Sleep::EndOfSong => "lamp goes out when this song ends".into(),
-                Sleep::At(t) => format!("lamp goes out in {} minutes", (t.saturating_duration_since(Instant::now()).as_secs() + 30) / 60),
+                Sleep::EndOfSong => "stops when this song ends".into(),
+                Sleep::At(t) => format!("stops in {} minutes", (t.saturating_duration_since(Instant::now()).as_secs() + 30) / 60),
             },
             cx,
         );
@@ -567,7 +567,7 @@ impl Lamp {
                 self.room = Some(r);
                 if hosting {
                     cx.write_to_clipboard(gpui::ClipboardItem::new_string(code));
-                    self.toast("room open. the code is copied, send it to a friend", cx);
+                    self.toast("code copied", cx);
                     self.tell_room();
                 } else {
                     self.toast("joining the room", cx);
@@ -580,7 +580,7 @@ impl Lamp {
     pub(crate) fn leave_room(&mut self, cx: &mut Context<Self>) {
         if let Some(r) = self.room.take() {
             r.leave(&self.my_name());
-            self.toast("you left the room. your music is yours again", cx);
+            self.toast("left the room", cx);
         }
     }
     pub(crate) fn on_room(&mut self, m: Result<together::Msg, String>, cx: &mut Context<Self>) {

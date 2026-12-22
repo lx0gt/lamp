@@ -252,7 +252,7 @@ impl Lamp {
                     .hover(|s| s.bg(rgba(0xffffff1c)))
                     .on_click(cx.listener(|this, _, window, cx| this.open_bar(window, cx)))
                     .child(icon("search", 16.).text_color(rgb(theme::MUTED)))
-                    .child(muted(13.5).flex_1().min_w_0().truncate().child("search, or tell lamp what to do"))
+                    .child(muted(13.5).flex_1().min_w_0().truncate().child("search"))
                     .child(div().px(px(6.)).py(px(1.)).rounded(px(6.)).border_1().border_color(rgba(theme::LINE)).text_size(px(11.)).text_color(rgb(theme::DIM)).child(if cfg!(target_os = "macos") { "⌘ K" } else { "Ctrl K" })),
             )
             .child(div().flex_1().h_full().window_control_area(WindowControlArea::Drag))
@@ -465,7 +465,7 @@ impl Lamp {
         let (title, sub) = match &t {
             Some(t) if self.loading => (t.title.clone(), format!("{} · loading\u{2026}", t.artist_line())),
             Some(t) => (t.title.clone(), self.player_error.clone().unwrap_or_else(|| t.artist_line())),
-            None => ("the lamp is off".into(), "pick a song to switch it on".into()),
+            None => ("nothing playing".into(), String::new()),
         };
         let bad = self.player_error.is_some() && t.is_some();
         let t2 = t.clone();
@@ -616,7 +616,7 @@ impl Lamp {
                     Sleep::At(_) => false,
                 };
                 panel
-                    .child(muted(13.).child("The music fades out over the last ten seconds, then the lamp goes out."))
+                    .child(muted(13.).child("Fades out over the last ten seconds."))
                     .child(
                         div().flex().flex_wrap().gap(px(8.)).children([("off", 0u64), ("15 min", 15), ("30 min", 30), ("45 min", 45), ("1 hour", 60), ("2 hours", 120), ("end of song", 0)].map(|(l, m)| {
                             tag(l, l, on(l, self), accent).on_click(cx.listener(move |this, _, _, cx| {
@@ -630,14 +630,14 @@ impl Lamp {
                         })),
                     )
                     .when_some(if let Sleep::At(t) = self.sleep { Some(t) } else { None }, |d, t| {
-                        d.child(div().pt(px(10.)).flex().flex_col().items_center().child(hand(64.).text_color(rgb(accent)).child(view::clock(t.saturating_duration_since(Instant::now()).as_secs_f64()))).child(muted(12.).child("until lights out")))
+                        d.child(div().pt(px(10.)).flex().flex_col().items_center().child(hand(64.).text_color(rgb(accent)).child(view::clock(t.saturating_duration_since(Instant::now()).as_secs_f64()))).child(muted(12.).child("left")))
                     })
             }
             Side::Together => match &self.room {
                 Some(r) => {
                     let code = r.code.clone();
                     panel
-                        .child(muted(13.).child(if r.hosting { "Friends who type this code hear what you play, in step with you." } else { "You're hearing what the host plays. Your own controls still work, but the host's next song takes over." }))
+                        .child(muted(13.).child(if r.hosting { "Send this code to a friend." } else { "The host picks the music." }))
                         .when(r.hosting, |d| {
                             let c = code.clone();
                             d.child(div().p(px(14.)).rounded(px(14.)).bg(rgba(0x00000040)).border_1().border_dashed().border_color(rgba(theme::STROKE)).text_center().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).child(code)).child(button("copy-code", "copy the code").on_click(cx.listener(move |this, _, _, cx| {
@@ -646,22 +646,19 @@ impl Lamp {
                             })))
                         })
                         .child(hand(20.).child("here now"))
-                        .children(if r.people.is_empty() { vec![muted(13.).child("just you, so far").into_any_element()] } else { r.people.iter().map(|p| div().text_size(px(14.)).child(p.clone()).into_any_element()).collect() })
+                        .children(if r.people.is_empty() { vec![muted(13.).child("just you").into_any_element()] } else { r.people.iter().map(|p| div().text_size(px(14.)).child(p.clone()).into_any_element()).collect() })
                         .child(button("leave", "leave the room").on_click(cx.listener(|this, _, _, cx| this.leave_room(cx))))
                 }
                 None => {
                     let name = self.boxed(&self.f.name.clone(), window, cx);
                     let code = self.boxed(&self.f.code.clone(), window, cx);
                     panel
-                        .child(muted(13.).child("Hear the same song at the same moment. Everyone plays it from their own service, so nobody needs the same one as you."))
                         .child(hand(20.).child("your name"))
                         .child(name)
                         .child(solid("host", Some("people"), "open a room").on_click(cx.listener(|this, _, _, cx| this.start_room(None, cx))))
                         .child(hand(20.).pt(px(6.)).child("or join a friend"))
                         .child(code)
                         .child(button("join", "join").on_click(cx.listener(|this, _, _, cx| this.join_typed(cx))))
-                        .child(div().flex_1())
-                        .child(muted(11.5).child("Messages pass through ntfy.sh, a public relay, locked with a key that only the room code holds. Set your own relay in Settings."))
                 }
             },
             Side::Styles => {
@@ -723,7 +720,7 @@ impl Lamp {
         let cur = self.queue.current_index().unwrap_or(0);
         let n = self.queue.len().saturating_sub(cur);
         if n == 0 {
-            return panel.child(muted(13.5).child("Nothing here yet. Play something, or right-click any song to line it up."));
+            return panel.child(muted(13.5).child("Nothing queued."));
         }
         let endless = self.settings.endless;
         let accent = self.accent;
@@ -742,7 +739,7 @@ impl Lamp {
                         }
                         cx.notify();
                     })))
-                    .child(muted(12.5).flex_1().min_w_0().child("keep going with songs like these"))
+                    .child(muted(12.5).flex_1().min_w_0().child("play similar songs after"))
                     .child(button("clear-q", "clear").h(px(28.)).on_click(cx.listener(|this, _, _, cx| {
                         this.queue.clear_upcoming();
                         cx.notify();
@@ -1288,7 +1285,7 @@ impl Lamp {
         } else if let Some(e) = &self.search_error {
             div().pt(px(30.)).flex().flex_col().gap(px(6.)).child(hand(28.).child("that didn't work")).child(muted(13.5).child(e.clone())).into_any_element()
         } else if self.results.is_empty() {
-            let line = if self.searched.is_empty() { ("what are we listening to?", "Type and press Enter. Or press Ctrl K from anywhere.") } else { ("nothing by that name", "Try fewer words, or another service.") };
+            let line = if self.searched.is_empty() { ("search", "Search for a song, artist or lyric.") } else { ("no results", "Try fewer words, or another service.") };
             div().flex_1().flex().flex_col().items_center().justify_center().gap(px(8.)).pb(px(80.)).child(icon("search", 54.).text_color(rgb(theme::DIM))).child(hand(30.).child(line.0)).child(muted(14.).child(line.1)).into_any_element()
         } else {
             let list = self.results.clone();
@@ -1483,7 +1480,7 @@ impl Lamp {
                 let sub = match (&failed, loading && n == 0) {
                     (Some(e), _) if n == 0 => format!("couldn't load it: {e}"),
                     (_, true) => "loading\u{2026}".into(),
-                    _ if n == 0 => "empty. right-click any song to add it here".into(),
+                    _ if n == 0 => "empty. right-click a song to add it".into(),
                     _ => format!("{n} songs · {}", long(ms)),
                 };
                 let mut extra: Vec<AnyElement> = Vec::new();

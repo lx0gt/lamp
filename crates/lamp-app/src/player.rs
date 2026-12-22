@@ -159,7 +159,7 @@ impl Lamp {
                 return;
             }
             Service::Spotify => true,
-            Service::AppleMusic => match &self.apple {
+            Service::AppleMusic => match self.apple.as_ref().filter(|_| self.am_signed_in && !self.am_taste) {
                 Some(a) => {
                     let _ = a.set_volume(self.volume);
                     let r = a.play(&t.id);
@@ -175,6 +175,13 @@ impl Lamp {
             self.play_elsewhere(&t, cx);
         }
         self.after_start(&t, cx);
+    }
+
+    /// Apple didn't play this song: let YouTube Music do it.
+    pub(crate) fn not_on_apple(&mut self, id: Option<String>, why: &str, cx: &mut Context<Self>) {
+        let Some(t) = self.queue.current().filter(|t| t.service == Service::AppleMusic && self.alt.is_none() && Some(&t.id) == id.as_ref()).cloned() else { return };
+        self.toast(why.to_string(), cx);
+        self.play_elsewhere(&t, cx);
     }
 
     /// Everything that follows a new song, whoever plays it.

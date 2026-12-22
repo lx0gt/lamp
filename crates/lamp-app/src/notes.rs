@@ -15,7 +15,7 @@ pub const NOTES: &[Update] = &[Update {
             &[
                 "lamp is now a native app, written in Rust. A hidden YouTube Music page still makes that service's sound.",
                 "YouTube Music, Spotify and Apple Music, each with your own library.",
-                "Signing in takes one button per service. No codes, no developer pages, and lamp remembers you.",
+                "Signing in takes one button per service. You only ever see Google's, Spotify's or Apple's own sign-in: no keys, no codes to copy, and lamp remembers you.",
                 "The look is lamp's own again: handwriting, a room lit by the cover, light around the edge that follows the beat, and a floating player.",
             ],
         ),

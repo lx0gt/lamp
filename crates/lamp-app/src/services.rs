@@ -349,21 +349,20 @@ impl Lamp {
         self.apple_pending = false;
         self.am_ready = false;
         let old = (self.apple.take(), self._apple_ctx.take());
-        let token = self.apple_token();
         let parent = lamp_webplay::Parent::of(window);
         let tx = self.msg_tx.clone();
         let dir = YouTubeMusic::default_storage_dir().with_file_name("apple-webview");
         // never inside a redraw: see lamp_webplay::Parent
         cx.spawn(async move |this, cx| {
             drop(old);
-            let Some(parent) = parent.filter(|_| !token.is_empty()) else { return };
-            let made = lamp_webplay::ApplePlayer::new_child(&parent, &token, dir, move |e| {
+            let Some(parent) = parent else { return };
+            let made = lamp_webplay::ApplePlayer::new_child(&parent, dir, move |e| {
                 let _ = tx.try_send(Msg::Am(e));
             });
             let _ = this.update(cx, |this, cx| {
                 match made {
                     Ok((p, c)) => {
-                        this.apple = Some(p);
+                        this.apple = Some(Rc::new(p));
                         this._apple_ctx = Some(lamp_webplay::WebContextHolder(c));
                     }
                     Err(e) => {

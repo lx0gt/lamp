@@ -17,8 +17,7 @@ pub struct Settings {
     pub spotify_linked: bool,
     /// "youtube" or "spotify": where Search and Library look.
     pub source: String,
-    /// Apple Developer (MusicKit) token, if this lamp wasn't built with one.
-    pub apple_token: String,
+    pub apple_linked: bool,
     /// The version whose "what's new" card was dismissed.
     pub seen_version: String,
     /// Records page look: "vhs", "digicam" or "clean".
@@ -76,7 +75,7 @@ impl Default for Settings {
             yt_linked: false,
             spotify_linked: false,
             source: "youtube".into(),
-            apple_token: String::new(),
+            apple_linked: false,
             seen_version: String::new(),
             shelf_look: "vhs".into(),
             pocket_body: "tall".into(),

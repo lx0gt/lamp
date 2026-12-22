@@ -30,7 +30,6 @@ unicode-segmentation = "1"
 base64 = "0.22"
 chacha20poly1305 = "0.10"
 sha2 = "0.10"
-p256 = { version = "0.13", features = ["pem"] }
 rand = "0.9"
 serde.workspace = true
 serde_json.workspace = true

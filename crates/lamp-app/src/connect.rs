@@ -3,8 +3,7 @@
 //! - **YouTube Music:** Google's own sign-in page opens inside the sheet. The page behind it is the one that plays the
 //!   music, and lamp's library requests use the same sign-in, so once is enough.
 //! - **Spotify:** its approval page opens in your browser, once.
-//! - **Apple Music:** needs a developer key. Whoever builds lamp can put one in (`LAMP_APPLE_TOKEN` at build time);
-//!   without it, whoever has a paid Apple developer account can hand lamp their key file here (see `apple_key`).
+//! - **Apple Music:** the same as YouTube Music, with Apple's own page.
 
 use crate::theme::a;
 use crate::ui::*;
@@ -47,11 +46,6 @@ impl YtSignIn {
 }
 
 impl Lamp {
-    pub(crate) fn apple_token(&self) -> String {
-        let now = apple_key::now();
-        // the newest one that hasn't run out
-        [self.settings.apple_token.as_str(), option_env!("LAMP_APPLE_TOKEN").unwrap_or("").trim()].into_iter().find(|t| !t.is_empty() && apple_key::fresh(t, now)).unwrap_or("").to_string()
-    }
     /// Spotify only lets Premium accounts play music through other apps.
     pub(crate) fn spotify_plays(&self) -> bool {
         self.sp_account.as_ref().is_some_and(|s| s.premium)
@@ -74,6 +68,12 @@ impl Lamp {
     pub(crate) fn close_connect(&mut self, cx: &mut Context<Self>) {
         match self.connect.take() {
             Some(Connect::With(Service::YouTubeMusic)) => self.leave_google(),
+            Some(Connect::With(Service::AppleMusic)) => {
+                self.am_asking = false;
+                if let Some(ap) = &self.apple {
+                    let _ = ap.leave_sign_in();
+                }
+            }
             Some(Connect::With(Service::Spotify)) => {
                 if let (true, Some(sp)) = (self.sp_connecting, &self.spotify) {
                     sp.cancel();
@@ -297,106 +297,58 @@ impl Lamp {
     // ---------- Apple Music ----------
 
     fn connect_apple(&mut self, cx: &mut Context<Self>) {
-        self.am_error = None;
+        self.am_asking = false;
+        let again = self.am_error.take().is_some();
         if self.am_signed_in {
             self.connected_now(Service::AppleMusic, cx);
-        } else if self.apple_token().is_empty() {
-            // the sheet asks for a key
         } else if self.am_ready {
             self.sign_in_apple(cx);
-        } else {
+        } else if let Some(ap) = self.apple.as_ref().filter(|_| again) {
+            let _ = ap.restart();
+        } else if self.apple.is_none() {
             self.apple_pending = true; // its page starts, then Apple's sign-in opens
         }
     }
-    /// Pick Apple's key file.
-    fn pick_apple_key(&mut self, cx: &mut Context<Self>) {
-        let ask = cx.prompt_for_paths(gpui::PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some("Use this key".into()) });
-        cx.spawn(async move |this, cx| {
-            let Ok(Ok(Some(paths))) = ask.await else { return };
-            let Some(path) = paths.into_iter().next() else { return };
-            let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            let got = std::fs::metadata(&path)
-                .map_err(anyhow::Error::from)
-                .and_then(|m| if m.len() > 20_000 { Err(anyhow::anyhow!("that isn't one of Apple's key files (.p8)")) } else { Ok(()) })
-                .and_then(|_| Ok(std::fs::read_to_string(&path)?))
-                .and_then(|t| apple_key::KeyFile::read(&name, &t));
-            let _ = this.update(cx, |this, cx| {
-                match got {
-                    Ok(k) => (this.am_key, this.am_error) = (Some(Rc::new(k)), None),
-                    Err(e) => (this.am_key, this.am_error) = (None, Some(e.to_string())),
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-    }
 
-    /// Make a pass from the key and the Team ID, see that Apple takes it, and go on to the sign-in.
-    pub(crate) fn use_apple_key(&mut self, cx: &mut Context<Self>) {
-        if self.am_checking {
-            return;
+    pub(crate) fn sign_in_apple(&mut self, cx: &mut Context<Self>) {
+        if let Some(Err(e)) = self.apple.as_ref().map(|a| a.open_sign_in()) {
+            self.am_error = Some(e.to_string());
         }
-        let typed = self.f.am_team.read(cx).text().trim().to_string();
-        let pass = if typed.len() > 60 {
-            Ok(typed) // someone pasted a whole pass
-        } else {
-            match &self.am_key {
-                Some(k) => k.pass(&typed.to_uppercase(), apple_key::now()).map_err(|e| e.to_string()),
-                None => Err("choose your key file first".into()),
-            }
-        };
-        let pass = match pass {
-            Ok(p) => p,
-            Err(e) => {
-                self.am_error = Some(e);
-                cx.notify();
-                return;
-            }
-        };
-        self.am_error = None;
-        self.am_checking = true;
-        let p = pass.clone();
-        let ask = rt().spawn_blocking(move || apple_key::check(&p));
-        cx.spawn(async move |this, cx| {
-            let ok = ask.await.map_err(anyhow::Error::from).and_then(|r| r);
-            let _ = this.update(cx, |this, cx| {
-                this.am_checking = false;
-                match ok {
-                    Ok(()) => {
-                        this.settings.apple_token = pass;
-                        this.settings.save();
-                        this.am_key = None;
-                        this.am_ready = false;
-                        this.apple_pending = true;
-                    }
-                    Err(e) => this.am_error = Some(e.to_string()),
-                }
-                cx.notify();
-            });
-        })
-        .detach();
         cx.notify();
     }
-    pub(crate) fn sign_in_apple(&mut self, cx: &mut Context<Self>) {
-        let Some(ap) = &self.apple else { return };
-        let fut = ap.authorize();
-        cx.spawn(async move |this, cx| {
-            let res = fut.await;
-            let _ = this.update(cx, |this, cx| {
-                match res {
-                    Ok(true) => {
-                        this.am_signed_in = true;
-                        this.library_key.clear();
-                        this.connected_now(Service::AppleMusic, cx);
-                        this.load_library(cx);
-                    }
-                    Ok(false) => this.am_error = Some("Apple Music wasn't connected.".into()),
-                    Err(e) => this.am_error = Some(e),
-                }
-                cx.notify();
-            });
-        })
-        .detach();
+
+    /// The page says whether someone is signed in (twice a second, so this must be cheap).
+    pub(crate) fn apple_account(&mut self, on: bool, cx: &mut Context<Self>) {
+        let asked = self.connect == Some(Connect::With(Service::AppleMusic));
+        if on && !asked && self.am_left.is_some_and(|t| t.elapsed() < Duration::from_secs(8)) {
+            return;
+        }
+        if on == self.am_signed_in && !(on && asked) {
+            if !on && self.am_ready && self.settings.apple_linked {
+                self.settings.apple_linked = false;
+                self.settings.save();
+                self.toast("Apple Music signed you out. connect again when you like", cx);
+            }
+            return;
+        }
+        self.am_signed_in = on;
+        if on {
+            self.am_taste = false;
+            self.am_error = None;
+            self.am_asking = false;
+            if !self.settings.apple_linked {
+                self.settings.apple_linked = true;
+                self.settings.save();
+            }
+            self.library_key.clear();
+            if asked {
+                self.connected_now(Service::AppleMusic, cx);
+            }
+            if asked || self.settings.mixed || self.source == Service::AppleMusic {
+                self.load_library(cx);
+            }
+        }
+        cx.notify();
     }
 
     // ---------- all of them ----------
@@ -463,6 +415,9 @@ impl Lamp {
                     .detach();
                 }
                 self.am_signed_in = false;
+                self.am_left = Some(Instant::now());
+                self.settings.apple_linked = false;
+                self.settings.save();
                 self.refresh_library(cx);
             }
         }
@@ -514,9 +469,8 @@ impl Lamp {
             }
             (Service::Spotify, false) if back && self.sp_connecting => "coming back\u{2026}".into(),
             (Service::Spotify, false) if back => "can't reach Spotify right now".into(),
-            (Service::Spotify, false) => "one yes in your browser. Premium to play its own sound".into(),
+            (Service::Spotify, false) => "say yes once in your browser".into(),
             (Service::AppleMusic, true) => "library and playback".into(),
-            (Service::AppleMusic, false) if self.apple_token().is_empty() => "bring a key from your Apple developer account".into(),
             (Service::AppleMusic, false) => "sign in with your Apple Account".into(),
         };
         let id = s.name();
@@ -634,58 +588,41 @@ impl Lamp {
                 460.,
             ),
             Connect::With(Service::AppleMusic) => {
-                let need = self.apple_token().is_empty();
-                let err = self.am_error.clone().map(bad);
-                let m = if need {
-                    let field = self.boxed(&self.f.am_team.clone(), window, cx);
-                    let key = self.am_key.clone();
-                    let busy = self.am_checking;
-                    let step = |n: &'static str, t: &'static str| div().w_full().pt(px(4.)).flex().items_baseline().gap(px(9.)).text_left().child(hand(22.).flex_none().text_color(rgb(accent)).child(n)).child(muted(13.5).flex_1().min_w_0().child(t));
-                    mid()
-                        .child(self.glow(54., busy))
-                        .child(hand(34.).child(if busy { "asking Apple\u{2026}" } else { "bring your Apple key" }))
-                        .child(muted(14.).max_w(px(380.)).child("Apple only lets apps in with a key from a paid developer account. lamp makes its pass from it, then forgets the key."))
-                        .child(step("1", "On Apple's site: Keys, then +, turn on Media Services (MusicKit), and download the file."))
-                        .child(step("2", "Choose that file, and type your Team ID (it's under Membership details)."))
-                        .child(
-                            div().w_full().flex().items_center().gap(px(10.)).child(
-                                button("am-file", match &key { Some(k) => format!("key {}", k.id), None => "choose key file".into() }).h(px(40.)).when(key.is_some(), |d| d.child(icon("check", 15.).text_color(rgb(accent)))).on_click(cx.listener(|this, _, _, cx| this.pick_apple_key(cx))),
-                            ).child(div().flex_1().min_w_0().child(field)),
-                        )
-                        .children(err)
+                let b = self.video_bounds.clone();
+                let asking = self.am_asking;
+                let err = self.am_error.clone();
+                (
+                    "c-am",
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(14.))
+                        .child(div().pr(px(40.)).child(hand(30.).child("sign in with Apple")).child(muted(13.).child("This is Apple's own page. lamp never sees your password.")))
                         .child(
                             div()
-                                .pt(px(6.))
+                                .relative()
+                                .h((window.viewport_size().height - px(190.)).min(px(600.)).max(px(320.)))
+                                .rounded(px(16.))
+                                .bg(rgba(0x00000050))
                                 .flex()
+                                .flex_col()
                                 .items_center()
-                                .gap(px(10.))
-                                .child(button("am-site", "open Apple's site").h(px(40.)).on_click(|_, _, _| lamp_spotify::open_in_browser("https://developer.apple.com/account/resources/authkeys/list")))
-                                .child(solid("am-go", None, "connect").when(busy, |d| d.opacity(0.5)).on_click(cx.listener(|this, _, _, cx| this.use_apple_key(cx)))),
+                                .justify_center()
+                                .gap(px(16.))
+                                .child(canvas(move |r, _, _| b.set(r), |_, _, _, _| {}).absolute().size_full())
+                                .when(!asking, |d| {
+                                    d.child(self.glow(50., err.is_none())).child(match err {
+                                        Some(e) => mid()
+                                            .child(muted(14.).max_w(px(340.)).child(e))
+                                            .child(solid("am-again", None, "try again").on_click(cx.listener(|this, _, _, cx| this.open_connect(Connect::With(Service::AppleMusic), cx))))
+                                            .into_any_element(),
+                                        None => muted(14.).child("opening Apple\u{2026}").into_any_element(),
+                                    })
+                                }),
                         )
-                } else if err.is_some() {
-                    mid().child(self.glow(54., false)).child(hand(34.).child("that didn't work")).children(err).child(
-                        div()
-                            .pt(px(8.))
-                            .flex()
-                            .items_center()
-                            .gap(px(10.))
-                            .when(!self.settings.apple_token.is_empty(), |d| {
-                                d.child(button("am-new", "use another key").h(px(40.)).on_click(cx.listener(|this, _, _, cx| {
-                                    this.settings.apple_token.clear();
-                                    this.settings.save();
-                                    this.am_error = None;
-                                    cx.notify();
-                                })))
-                            })
-                            .child(solid("am-again", None, "try again").on_click(cx.listener(|this, _, _, cx| {
-                                this.am_ready = false;
-                                this.open_connect(Connect::With(Service::AppleMusic), cx)
-                            }))),
-                    )
-                } else {
-                    mid().child(self.glow(54., true)).child(hand(34.).child("opening Apple\u{2026}")).child(muted(14.).max_w(px(360.)).child("Sign in with the Apple Account that has your Apple Music."))
-                };
-                ("c-am", m.py(px(14.)).into_any_element(), 480.)
+                        .into_any_element(),
+                    520.,
+                )
             }
             Connect::Done(s) => {
                 let free = s == Service::Spotify && !self.spotify_plays();

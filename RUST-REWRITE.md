@@ -68,9 +68,8 @@ Rust builds of lamp offer it as an update. Bump `version` in the root `Cargo.tom
 - **Spotify:** Connect opens Spotify's approval in the browser, once. librespot, signed in as you, then does the
   library, search and playback, so nobody needs a Client ID. This isn't an official Spotify API. Playback needs
   Premium; free accounts keep their library and play the songs from YouTube Music.
-- **Apple Music:** needs a MusicKit developer token (paid Apple Developer account, renewed at least every 6 months).
-  Put it in the repo secret `LAMP_APPLE_TOKEN` and every build has it, so listeners just sign in. Without it, the
-  connect sheet takes a developer's MusicKit key file and Team ID and signs the token itself (the key isn't kept).
+- **Apple Music:** Connect opens Apple's own sign-in inside lamp (a hidden music.apple.com page, which also plays the
+  music). No developer key. Without a subscription Apple only gives previews, so YouTube Music plays the songs.
 - **Hue:** Settings → lights → press the button on the bridge → connect.
 
 ## Licence note

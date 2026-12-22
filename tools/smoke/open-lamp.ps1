@@ -53,7 +53,12 @@ function Step($name, $wait, $do, [switch]$same) {
   $script:last = $h
 }
 Step "0-welcome" 12
-Step "1-home" 3 { SendText "{ESC}" }
+# Apple's own sign-in has to come up inside the sheet, with no key asked for
+Step "0b-apple" 30 { Click 673 545 }
+$said = Get-Content (Join-Path $env:APPDATA "midnite lamp\lamp.log") -ErrorAction SilentlyContinue | Select-String "Apple"
+Write-Host "apple: $($said -join ' // ')"
+if (-not ($said -match "sign-in is up")) { Write-Host "apple: the sign-in never came up"; $script:bad = $true }
+Step "1-home" 3 { Click 750 64 }
 Step "2-search" 4 { Click 92 126 }
 Step "3-typed" 8 { SendText "blinding lights" }
 Step "4-found" 12 { SendText "{ENTER}" }

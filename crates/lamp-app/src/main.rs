@@ -6,7 +6,6 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod apple_key;
 mod art;
 mod connect;
 mod crash;
@@ -118,7 +117,6 @@ pub(crate) struct Fields {
     pub bar: Entity<input::TextInput>,
     pub filter: Entity<input::TextInput>,
     /// Apple Team ID (or a whole pass, for whoever has one)
-    pub am_team: Entity<input::TextInput>,
     pub dc_id: Entity<input::TextInput>,
     pub hue_ip: Entity<input::TextInput>,
     pub name: Entity<input::TextInput>,
@@ -146,14 +144,19 @@ pub(crate) struct Lamp {
     sp_error: Option<String>,
     /// Spotify reports the clock only when it changes state; lamp counts from here.
     sp_anchor: Option<(Instant, f64)>,
-    apple: Option<lamp_webplay::ApplePlayer>,
+    apple: Option<Rc<lamp_webplay::ApplePlayer>>,
     _apple_ctx: Option<lamp_webplay::WebContextHolder>,
     apple_pending: bool,
     am_ready: bool,
     am_signed_in: bool,
     am_error: Option<String>,
-    am_key: Option<Rc<apple_key::KeyFile>>,
-    am_checking: bool,
+    /// Apple's sign-in is up and has something to ask
+    am_asking: bool,
+    am_out: bool,
+    /// a song only came as a preview: no subscription, so other services play Apple's songs
+    am_taste: bool,
+    /// just disconnected: the page takes a moment to agree
+    am_left: Option<Instant>,
     player: Option<Rc<lamp_webplay::YtmWebPlayer>>,
     _web_ctx: Option<lamp_webplay::WebContextHolder>,
     web_wanted: bool,
@@ -321,7 +324,6 @@ impl Lamp {
             search: field("songs, artists, lyrics you half remember", ""),
             bar: field("search, or tell lamp what to do", ""),
             filter: field("find in your library", ""),
-            am_team: field("Team ID, like A1B2C3D4E5", ""),
             dc_id: field("Application ID", &settings.discord_app_id),
             hue_ip: field("192.168.1.20", &settings.hue_ip),
             name: field("your name", &settings.name),
@@ -350,7 +352,7 @@ impl Lamp {
             focus,
             source,
             signed_in: settings.yt_linked,
-            connect: (!settings.welcomed && !settings.yt_linked && !settings.spotify_linked).then_some(connect::Connect::Pick),
+            connect: (!settings.welcomed && !settings.yt_linked && !settings.spotify_linked && !settings.apple_linked).then_some(connect::Connect::Pick),
             yt: Default::default(),
             spotify,
             sp_account: None,
@@ -361,12 +363,14 @@ impl Lamp {
             apple: None,
             _apple_ctx: None,
             // Apple's page only starts if you're using Apple Music
-            apple_pending: !settings.apple_token.is_empty() && (settings.mixed || source == Service::AppleMusic),
+            apple_pending: settings.apple_linked && (settings.mixed || source == Service::AppleMusic),
             am_ready: false,
             am_signed_in: false,
             am_error: None,
-            am_key: None,
-            am_checking: false,
+            am_asking: false,
+            am_out: false,
+            am_taste: false,
+            am_left: None,
             player: None,
             _web_ctx: None,
             web_wanted: false,
@@ -655,18 +659,38 @@ impl Lamp {
             Msg::Am(ev) => {
                 match ev {
                     lamp_webplay::AppleEvent::Ready { authorized } => {
+                        tracing::info!("Apple Music's page is ready (signed in: {authorized})");
                         self.am_ready = true;
-                        self.am_signed_in = authorized;
-                        if authorized && (self.settings.mixed || self.source == Service::AppleMusic) {
-                            self.load_library(cx);
+                        if let Some(a) = &self.apple {
+                            let _ = a.set_volume(self.volume);
                         }
+                        self.apple_account(authorized, cx);
                         if !authorized && self.connect == Some(connect::Connect::With(Service::AppleMusic)) {
                             self.sign_in_apple(cx);
                         }
                     }
-                    lamp_webplay::AppleEvent::Failed(e) => self.am_error = Some(e),
-                    lamp_webplay::AppleEvent::Time { pos, dur, playing, authorized, .. } => {
-                        self.am_signed_in = authorized;
+                    lamp_webplay::AppleEvent::Failed(e) | lamp_webplay::AppleEvent::Refused(e) => {
+                        tracing::warn!("Apple Music: {e}");
+                        self.am_asking = false;
+                        self.am_error = Some(e);
+                    }
+                    lamp_webplay::AppleEvent::Trouble { id, error } => {
+                        tracing::warn!("Apple Music couldn't play {id:?}: {error}");
+                        self.not_on_apple(id, "Apple Music couldn't play this one, so YouTube Music does", cx);
+                    }
+                    lamp_webplay::AppleEvent::Time { id, preview: true, .. } => {
+                        if let (Some(a), true) = (&self.apple, voice == Some(Service::AppleMusic)) {
+                            let _ = a.pause();
+                            self.am_taste = true;
+                            self.not_on_apple(id, "Apple only gave a preview, so YouTube Music plays your Apple songs for now", cx);
+                        }
+                    }
+                    lamp_webplay::AppleEvent::Time { pos, dur, playing, authorized, asking, .. } => {
+                        if asking && !self.am_asking {
+                            tracing::info!("Apple's sign-in is up");
+                        }
+                        self.am_asking = asking;
+                        self.apple_account(authorized, cx);
                         if voice == Some(Service::AppleMusic) {
                             if playing && self.loading {
                                 self.loading = false;
@@ -823,6 +847,7 @@ impl Lamp {
             let _ = p.open_sign_in();
         }
         self.place_web(window, cx);
+        self.place_apple(window, cx);
         self.run_shelf(window, cx);
         self.make_preview(window, cx);
         self.run_stage(window, cx);
@@ -855,6 +880,22 @@ impl Lamp {
         } else if self.web_out {
             let _ = p.hide();
             self.web_out = false;
+            self.keyboard_back(window, cx);
+        }
+    }
+
+    /// Apple's page shows itself only to sign in.
+    fn place_apple(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(p) = &self.apple else { return };
+        let b = self.video_bounds.get();
+        if self.connect == Some(connect::Connect::With(Service::AppleMusic)) && self.am_asking && b.size.width > px(10.) {
+            let _ = p.show_at(f32::from(b.origin.x) as f64, f32::from(b.origin.y) as f64, f32::from(b.size.width) as f64, f32::from(b.size.height) as f64);
+            if !std::mem::replace(&mut self.am_out, true) {
+                let p = p.clone();
+                cx.spawn(async move |_, _| p.focus()).detach();
+            }
+        } else if std::mem::take(&mut self.am_out) {
+            let _ = p.hide();
             self.keyboard_back(window, cx);
         }
     }

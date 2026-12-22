@@ -32,6 +32,9 @@ pub enum Event {
         ad: bool,
         #[serde(default, rename = "signedIn")]
         signed_in: bool,
+        /// "none" (no music video), "song" or "video": YouTube Music's Song/Video switch.
+        #[serde(default)]
+        av: String,
     },
     /// The song finished by itself.
     Ended { id: Option<String> },
@@ -141,6 +144,16 @@ impl YtmWebPlayer {
     }
     pub fn set_volume(&self, v: f64) -> anyhow::Result<()> {
         self.cmd("volume", Some(v.clamp(0.0, 1.0)))
+    }
+
+    /// Show only the picture (for the Video page), or go back to normal.
+    pub fn video_mode(&self, on: bool) -> anyhow::Result<()> {
+        self.cmd("video", Some(if on { 1.0 } else { 0.0 }))
+    }
+
+    /// Flip YouTube Music's Song/Video switch (for songs that have a music video).
+    pub fn switch_to_video(&self, video: bool) -> anyhow::Result<()> {
+        self.cmd("av", Some(if video { 1.0 } else { 0.0 }))
     }
 
     fn cmd(&self, cmd: &str, value: Option<f64>) -> anyhow::Result<()> {

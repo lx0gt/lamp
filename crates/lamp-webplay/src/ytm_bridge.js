@@ -49,8 +49,44 @@
     click("ytmusic-you-there-renderer button, yt-confirm-dialog-renderer #confirm-button");
     if (wantPlaying && v.paused && !v.ended && v.readyState >= 2) v.play().catch(() => click("#play-pause-button"));
     send({ ev: "time", id: id(), pos: v.currentTime || 0, dur: isFinite(v.duration) ? v.duration : 0, playing: !v.paused, ready: v.readyState >= 2, ad,
-           signedIn: !!document.querySelector("ytmusic-settings-button img, #avatar-btn") });
+           signedIn: !!document.querySelector("ytmusic-settings-button img, #avatar-btn"), av: avState() });
   }, 500);
+
+  // Video page: show only the picture, full size, no YouTube Music chrome.
+  const VIDEO_CSS = `
+    html.lamp-video, html.lamp-video body { background:#000 !important; overflow:hidden !important; }
+    html.lamp-video ytmusic-nav-bar, html.lamp-video ytmusic-player-bar, html.lamp-video #side-panel,
+    html.lamp-video tp-yt-app-drawer, html.lamp-video #mini-guide, html.lamp-video #guide-wrapper,
+    html.lamp-video .ytp-chrome-top, html.lamp-video .ytp-chrome-bottom, html.lamp-video .ytp-gradient-top,
+    html.lamp-video .ytp-gradient-bottom, html.lamp-video ytmusic-player .song-media-controls { display:none !important; }
+    html.lamp-video ytmusic-player-page { position:fixed !important; inset:0 !important; padding:0 !important; margin:0 !important; z-index:2147483646 !important; background:#000 !important; }
+    html.lamp-video ytmusic-player { position:fixed !important; inset:0 !important; width:100vw !important; height:100vh !important; max-width:none !important; max-height:none !important; margin:0 !important; z-index:2147483647 !important; }
+    html.lamp-video #movie_player, html.lamp-video .html5-video-container { width:100vw !important; height:100vh !important; }
+    html.lamp-video #movie_player video { width:100vw !important; height:100vh !important; left:0 !important; top:0 !important; object-fit:contain !important; }
+    html.lamp-video #song-image, html.lamp-video #thumbnail { display:none !important; }`;
+  function videoMode(on) {
+    let st = document.getElementById("lamp-video-css");
+    if (!st) { st = document.createElement("style"); st.id = "lamp-video-css"; st.textContent = VIDEO_CSS; (document.head || document.documentElement).appendChild(st); }
+    document.documentElement.classList.toggle("lamp-video", !!on);
+    window.dispatchEvent(new Event("resize")); // the player re-fits itself
+  }
+  // YouTube Music's own Song / Video switch, when a song has a music video
+  function avSwitch() { return document.querySelector("ytmusic-av-toggle"); }
+  function setAv(video) {
+    const t = avSwitch();
+    if (!t) return;
+    const b = t.querySelector(video ? ".video-button, [aria-label='Video']" : ".song-button, [aria-label='Song']");
+    if (b) b.click();
+  }
+  function avState() {
+    const t = avSwitch();
+    if (!t || t.hidden || t.hasAttribute("hidden") || t.offsetParent === null) return "none";
+    const page = document.querySelector("ytmusic-player-page");
+    const mode = (page && (page.getAttribute("video-mode") ?? null));
+    if (mode !== null) return mode === "" || mode === "true" ? "video" : "song";
+    const vb = t.querySelector(".video-button");
+    return vb && (vb.classList.contains("selected") || vb.getAttribute("aria-pressed") === "true") ? "video" : "song";
+  }
 
   window.__lamp = (c) => {
     const v = video();
@@ -58,6 +94,8 @@
     else if (c.cmd === "pause") { wantPlaying = false; if (v) v.pause(); }
     else if (c.cmd === "seek" && v) v.currentTime = Math.max(0, +c.value || 0);
     else if (c.cmd === "volume") applyVolume(Math.max(0, Math.min(1, +c.value)));
+    else if (c.cmd === "video") videoMode(!!c.value);
+    else if (c.cmd === "av") setAv(!!c.value);
   };
   send({ ev: "page", id: id() });
 })();

@@ -48,6 +48,7 @@ pub(crate) enum Page {
     Playlist,
     UpNext,
     Lyrics,
+    Video,
     Account,
 }
 
@@ -83,6 +84,11 @@ pub(crate) struct Lamp {
     lyrics_scroll: ScrollHandle,
     last_lyric: Option<usize>,
     web_signin_open: bool,
+    /// "none" / "song" / "video" from the page's Song/Video switch
+    av: String,
+    /// After flipping Song/Video the page plays a different video id for the same song.
+    av_switched: bool,
+    video_shown: bool,
     player: Option<lamp_webplay::YtmWebPlayer>,
     _web_ctx: Option<lamp_webplay::WebContextHolder>,
     player_error: Option<String>,
@@ -168,6 +174,9 @@ impl Lamp {
             lyrics_scroll: ScrollHandle::new(),
             last_lyric: None,
             web_signin_open: false,
+            av: "none".into(),
+            av_switched: false,
+            video_shown: false,
             player,
             _web_ctx: web_ctx,
             player_error,
@@ -523,6 +532,7 @@ impl Lamp {
             return;
         };
         self.loading = true;
+        self.av_switched = false;
         self.pos = 0.;
         self.dur = t.duration_ms.map(|ms| ms as f64 / 1000.).unwrap_or(0.);
         if let Some(p) = &self.player {
@@ -628,11 +638,12 @@ impl Lamp {
 
     fn on_msg(&mut self, msg: Msg, cx: &mut Context<Self>) {
         match msg {
-            Msg::Web(lamp_webplay::Event::Time { id, pos, dur, playing, ready, .. }) => {
-                // a report from a page that's already been replaced
-                if id.is_some() && id.as_deref() != self.queue.current().map(|t| t.id.as_str()) {
+            Msg::Web(lamp_webplay::Event::Time { id, pos, dur, playing, ready, av, .. }) => {
+                // a report from a page that's already been replaced (after Song/Video the id changes on purpose)
+                if !self.av_switched && id.is_some() && id.as_deref() != self.queue.current().map(|t| t.id.as_str()) {
                     return;
                 }
+                self.av = av;
                 if ready && self.loading {
                     self.loading = false;
                     if let Some(p) = &self.player {
@@ -663,7 +674,7 @@ impl Lamp {
                 cx.notify();
             }
             Msg::Web(lamp_webplay::Event::Ended { id }) => {
-                if id.as_deref() == self.queue.current().map(|t| t.id.as_str()) {
+                if self.av_switched || id.as_deref() == self.queue.current().map(|t| t.id.as_str()) {
                     self.next(true, cx);
                 }
             }
@@ -794,6 +805,7 @@ impl Lamp {
             .child(nav(self, "library", Page::Library, "Library".into(), cx))
             .child(nav(self, "upnext", Page::UpNext, up_next, cx))
             .child(nav(self, "lyrics", Page::Lyrics, "Lyrics".into(), cx))
+            .child(nav(self, "video", Page::Video, "Video".into(), cx))
             .child(div().h(px(20.)))
             .child(div().px(px(12.)).text_xs().text_color(rgb(theme::DIM)).child("SOURCE"))
             .child(div().px(px(12.)).py(px(6.)).text_sm().text_color(rgb(accent)).child(Service::YouTubeMusic.name()))
@@ -1142,6 +1154,35 @@ impl Lamp {
         }
     }
 
+    /// The picture itself is the hidden page, shown under this bar (see render).
+    fn video_page(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let av = self.av.clone();
+        let bar = div()
+            .h(px(44.))
+            .px(px(16.))
+            .flex()
+            .items_center()
+            .justify_between()
+            .border_b_1()
+            .border_color(rgba(theme::LINE))
+            .child(div().text_sm().text_color(rgb(theme::DIM)).child(match av.as_str() {
+                "none" => "This song has no music video, so this shows its cover.",
+                "video" => "Music video. Sound and picture come from the same player, so they stay in sync.",
+                _ => "Playing the song. Switch to its music video:",
+            }))
+            .when(av != "none", |d| {
+                let to_video = av != "video";
+                d.child(text_button("av", if to_video { "Music video" } else { "Back to song" }, cx.listener(move |this, _, _, cx| {
+                    if let Some(p) = &this.player {
+                        let _ = p.switch_to_video(to_video);
+                        this.av_switched = true;
+                    }
+                    cx.notify();
+                })))
+            });
+        div().flex_1().h_full().flex().flex_col().child(bar)
+    }
+
     fn account_page(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.web_signin_open {
             // The audio page is shown over the area under this bar (see render).
@@ -1433,7 +1474,12 @@ impl Render for Lamp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // The audio page sits hidden; on the account page it's shown over the content area.
         if let Some(p) = &self.player {
-            if self.page == Page::Account && self.web_signin_open {
+            let want_video = self.page == Page::Video;
+            if want_video != self.video_shown {
+                let _ = p.video_mode(want_video);
+                self.video_shown = want_video;
+            }
+            if (self.page == Page::Account && self.web_signin_open) || want_video {
                 let vp = window.viewport_size();
                 let (w, h) = (f32::from(vp.width) - SIDEBAR_W, f32::from(vp.height) - TITLE_H - BAR_H - 44.);
                 let _ = p.show_at(SIDEBAR_W as f64, (TITLE_H + 44.) as f64, w.max(1.) as f64, h.max(1.) as f64);
@@ -1448,6 +1494,7 @@ impl Render for Lamp {
             Page::Playlist => self.playlist_page(cx).into_any_element(),
             Page::UpNext => self.up_next_page(cx).into_any_element(),
             Page::Lyrics => self.lyrics_page().into_any_element(),
+            Page::Video => self.video_page(cx).into_any_element(),
             Page::Account => self.account_page(window, cx).into_any_element(),
         };
         div()

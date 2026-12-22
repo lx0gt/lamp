@@ -49,7 +49,7 @@ cargo run -p apple-probe                               # lists the DRM systems W
 set APPLE_DEV_TOKEN=<token> && cargo run -p apple-probe   # signs in and plays a real song for 8s
 cargo run -p lamp-app                                  # the app shell
 ```
-Or grab the .exe files from the "rust rewrite (Windows)" workflow run on GitHub.
+To just run lamp, download `lamp.exe` from the latest "rust rewrite (Windows)" workflow run on GitHub.
 
 ## Seeing it without a PC
 The shelf renders to PNGs: `cargo run --release -p lamp-shelf --example snap -- out_dir`

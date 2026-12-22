@@ -1,5 +1,5 @@
 # Builds the Rust rewrite on every push to the rust-rewrite branch.
-# Uploads the .exe files as a workflow artifact only: it never makes a GitHub release, so the old lamp's
+# Uploads lamp.exe as a workflow artifact only: it never makes a GitHub release, so the old lamp's
 # updater (which reads releases) is not affected.
 name: rust rewrite (Windows)
 on:
@@ -17,16 +17,14 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Test
         run: cargo test --release -p lamp-core -p lamp-app
-      - name: Build lamp and the Phase 0 test tools
-        run: cargo build --release -p lamp-app -p ytm-probe -p apple-probe 2>&1 | Tee-Object build.log; if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Build lamp
+        run: cargo build --release -p lamp-app 2>&1 | Tee-Object build.log; if ($LASTEXITCODE -ne 0) { exit 1 }
         shell: pwsh
-      - uses: actions/upload-artifact@v4
+      # one plain lamp.exe, not a zip
+      - uses: actions/upload-artifact@v7
         with:
-          name: lamp-rust-windows
-          path: |
-            target/release/lamp.exe
-            target/release/ytm-probe.exe
-            target/release/apple-probe.exe
+          path: target/release/lamp.exe
+          archive: false
       # the 3D parts, drawn for real by Windows' software DirectX 12: catches shaders that only break there
       - name: Draw the record room and the pocket player
         timeout-minutes: 20

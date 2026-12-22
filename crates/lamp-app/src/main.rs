@@ -607,7 +607,7 @@ impl Lamp {
                     self.next(true, cx);
                 }
             }
-            Msg::Web(lamp_webplay::Event::Page { .. }) => {}
+            Msg::Web(lamp_webplay::Event::Page { id }) => tracing::info!("the audio page is ready ({id:?})"),
             Msg::Am(ev) => {
                 match ev {
                     lamp_webplay::AppleEvent::Ready { authorized } => {
@@ -722,6 +722,7 @@ impl Lamp {
     fn report(&mut self, pos: f64, playing: bool, cx: &mut Context<Self>) {
         self.hear(pos);
         if self.playing != playing {
+            tracing::info!("{} at {pos:.1}s", if playing { "playing" } else { "paused" });
             self.playing = playing;
             self.state_changed();
         }
@@ -748,6 +749,7 @@ impl Lamp {
                         this.web_making = false;
                         match made {
                             Ok((p, c)) => {
+                                tracing::info!("the audio page is made");
                                 let _ = p.set_volume(this.volume);
                                 this.player = Some(p);
                                 this._web_ctx = Some(lamp_webplay::WebContextHolder(c));

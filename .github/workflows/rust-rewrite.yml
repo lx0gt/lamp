@@ -70,7 +70,7 @@ jobs:
       - shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh api repos/${{ github.repository }}/actions/artifacts/17520086907/zip > lamp.exe
+        run: gh api repos/${{ github.repository }}/actions/artifacts/17522071530/zip > lamp.exe
       - shell: pwsh
         run: ./tools/smoke/open-lamp.ps1 lamp.exe shots
       - uses: actions/upload-artifact@v7

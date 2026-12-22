@@ -13,36 +13,53 @@ using System; using System.Runtime.InteropServices;
 public static class U {
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, IntPtr e);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [StructLayout(LayoutKind.Sequential)] public struct R { public int l, t, r, b; }
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out R r);
 }
 "@
 [void][U]::SetProcessDPIAware()
 $p = Start-Process (Resolve-Path $Exe).Path -PassThru
 $script:bad = $false
-function Step($name, $keys, $wait) {
+$script:last = ""
+function Click($x, $y) {
+  # from lamp's own top left corner
+  $p.Refresh(); $r = New-Object U+R; [void][U]::GetWindowRect($p.MainWindowHandle, [ref]$r)
+  [void][U]::SetCursorPos($r.l + $x - 3, $r.t + $y); Start-Sleep -Milliseconds 150
+  [void][U]::SetCursorPos($r.l + $x, $r.t + $y); Start-Sleep -Milliseconds 150
+  [U]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 80; [U]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero)
+}
+function SendText($keys) { Start-Sleep -Milliseconds 400; [System.Windows.Forms.SendKeys]::SendWait($keys) }
+# do something, wait, take a picture; the picture must have changed unless told otherwise
+function Step($name, $wait, $do, [switch]$same) {
   if ($p.HasExited) { return }
-  if ($keys) {
-    $p.Refresh(); [void][U]::SetForegroundWindow($p.MainWindowHandle); Start-Sleep -Milliseconds 300
-    [System.Windows.Forms.SendKeys]::SendWait($keys)
-  }
+  if ($do) { & $do }
   for ($i = 0; $i -lt $wait * 2; $i++) { Start-Sleep -Milliseconds 500; if ($p.HasExited) { break } }
   if ($p.HasExited) { Write-Host "DIED during: $name (exit code $('0x{0:X8}' -f $p.ExitCode))"; $script:bad = $true; return }
-  $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-  $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
-  $g = [System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
-  $bmp.Save((Join-Path $Out "$name.png")); $g.Dispose(); $bmp.Dispose()
-  Write-Host "ok: $name (responding: $($p.Responding), $([int]($p.WorkingSet64/1MB)) MB)"
+  $r = New-Object U+R; [void][U]::GetWindowRect($p.MainWindowHandle, [ref]$r)
+  $bmp = New-Object System.Drawing.Bitmap ($r.r - $r.l), ($r.b - $r.t)
+  $g = [System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($r.l, $r.t, 0, 0, $bmp.Size)
+  $f = Join-Path $Out "$name.png"; $bmp.Save($f); $g.Dispose(); $bmp.Dispose()
+  $h = (Get-FileHash $f).Hash
+  $p.Refresh()
+  $cpu = [math]::Round($p.TotalProcessorTime.TotalSeconds, 1)
+  Write-Host "$name | front: $([U]::GetForegroundWindow() -eq $p.MainWindowHandle) | cpu ${cpu}s | $([int]($p.WorkingSet64/1MB)) MB | window $($r.l),$($r.t) $($r.r - $r.l)x$($r.b - $r.t)"
+  if ($h -eq $script:last -and -not $same) { Write-Host "FROZEN: nothing on screen changed during $name"; $script:bad = $true }
+  $script:last = $h
 }
-Step "1-open" $null 20
-Step "2-bar" "^k" 2
-Step "3-typed" "blinding lights" 8
-Step "4-playing" "{ENTER}" 25
-Step "5-now" "l" 10
-Step "6-records" "r" 40
-Step "7-home" "h" 5
-Step "8-later" $null 20
+Step "1-open" 12
+Step "2-search" 4 { Click 92 126 }
+Step "3-typed" 12 { Click 415 24; SendText "blinding lights"; SendText "{ENTER}" }
+Step "4-first-result" 25 { Click 450 330 }
+Step "5-now" 10 { Click 111 168 }
+Step "6-records" 40 { Click 98 210 }
+Step "7-home" 5 { Click 83 84 }
+Step "8-later" 15 -same
 if (-not $p.HasExited) { Stop-Process $p }
 Start-Sleep 1
-foreach ($f in Get-ChildItem $env:APPDATA -Recurse -Include crash.txt, lamp.log, lamp-before.log) { Write-Host "---- $($f.Name)"; Get-Content $f.FullName -TotalCount 150; Copy-Item $f.FullName $Out }
+foreach ($f in Get-ChildItem $env:APPDATA -Recurse -Include crash.txt, lamp.log, lamp-before.log) { Write-Host "---- $($f.Name)"; Get-Content $f.FullName -TotalCount 150 | Out-Host; Copy-Item $f.FullName $Out }
 Get-WinEvent -FilterHashtable @{LogName='Application'; ProviderName='Application Error','Windows Error Reporting'} -MaxEvents 4 -ErrorAction SilentlyContinue | Where-Object { $_.Message -match 'lamp' } | ForEach-Object { Write-Host $_.Message }
 Remove-Item -Recurse -Force $env:APPDATA -ErrorAction SilentlyContinue
 if ($script:bad) { exit 1 }

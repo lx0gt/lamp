@@ -16,11 +16,13 @@ pub struct Settings {
     pub source: String,
     /// Apple Developer (MusicKit) token for Apple Music. Empty = off.
     pub apple_token: String,
+    /// The version whose "what's new" card was dismissed.
+    pub seen_version: String,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { volume: 1.0, discord_app_id: String::new(), discord_on: false, island_on: false, spotify_client_id: String::new(), source: "youtube".into(), apple_token: String::new() }
+        Self { volume: 1.0, discord_app_id: String::new(), discord_on: false, island_on: false, spotify_client_id: String::new(), source: "youtube".into(), apple_token: String::new(), seen_version: String::new() }
     }
 }
 

@@ -13,6 +13,7 @@ mod lyrics;
 mod media;
 mod settings;
 mod textfield;
+mod update;
 mod theme;
 
 use gpui::{
@@ -89,6 +90,8 @@ pub(crate) struct Lamp {
     am_error: Option<String>,
     am_field: TextField,
     am_focus: FocusHandle,
+    update: Option<update::Update>,
+    updating: Option<String>,
     settings: settings::Settings,
     discord: std::sync::mpsc::Sender<discord::Cmd>,
     discord_field: TextField,
@@ -220,6 +223,8 @@ impl Lamp {
             am_error: None,
             am_field: TextField { text: settings.apple_token.clone() },
             am_focus: cx.focus_handle(),
+            update: None,
+            updating: None,
             discord_field: TextField { text: settings.discord_app_id.clone() },
             discord_focus: cx.focus_handle(),
             settings,
@@ -267,6 +272,17 @@ impl Lamp {
         me.load_home(cx);
         me.check_sign_in(cx);
         me.check_spotify(cx);
+        update::cleanup();
+        let job = rt().spawn_blocking(update::check);
+        cx.spawn(async move |this, cx| {
+            if let Ok(Some(u)) = job.await {
+                let _ = this.update(cx, |this, cx| {
+                    this.update = Some(u);
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
         if me.settings.island_on {
             me.toggle_island(cx);
             me.settings.island_on = true;
@@ -1600,6 +1616,58 @@ impl Lamp {
             .flex_col()
             .gap(px(20.))
             .child(Self::heading("Home"))
+            .when_some(self.update.clone(), |d, u| {
+                d.child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .p(px(14.))
+                        .rounded(px(12.))
+                        .bg(rgba(theme::HOVER))
+                        .border_1()
+                        .border_color(rgb(self.accent))
+                        .child(div().text_color(rgb(theme::TEXT)).child(match &self.updating {
+                            Some(s) => s.clone(),
+                            None => format!("lamp {} is out (you have {}).", u.version, update::CURRENT),
+                        }))
+                        .child(text_button("do-update", "Update", cx.listener(move |this, _, _, cx| {
+                            let u = u.clone();
+                            this.updating = Some("Downloading the update…".into());
+                            let job = rt().spawn_blocking(move || update::install(&u));
+                            cx.spawn(async move |this, cx| {
+                                let res = job.await;
+                                let _ = this.update(cx, |this, cx| match res {
+                                    Ok(Ok(())) if cfg!(windows) => cx.quit(),
+                                    Ok(Ok(())) => this.updating = None,
+                                    Ok(Err(e)) => this.updating = Some(format!("Update failed: {e}")),
+                                    Err(e) => this.updating = Some(format!("Update failed: {e}")),
+                                });
+                            })
+                            .detach();
+                            cx.notify();
+                        }))),
+                )
+            })
+            .when(self.settings.seen_version != update::CURRENT, |d| {
+                d.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(6.))
+                        .p(px(16.))
+                        .rounded(px(12.))
+                        .bg(rgba(theme::HOVER))
+                        .child(div().text_lg().text_color(rgb(theme::TEXT)).child(format!("What's new in {}", update::CURRENT)))
+                        .children(update::WHATS_NEW.iter().map(|l| div().text_sm().text_color(rgb(theme::DIM)).child(format!("– {l}"))))
+                        .child(div().pt(px(6.)).child(text_button("seen", "Got it", cx.listener(|this, _, _, cx| {
+                            this.settings.seen_version = update::CURRENT.to_string();
+                            this.settings.save();
+                            cx.notify();
+                        })))),
+                )
+            })
             .when(!self.signed_in, |d| d.child(div().text_sm().text_color(rgb(theme::DIM)).child("Connect your library in Accounts & settings to see what you played recently.")))
             .child(body)
     }

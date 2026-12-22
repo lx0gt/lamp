@@ -27,3 +27,17 @@ jobs:
             target/release/lamp.exe
             target/release/ytm-probe.exe
             target/release/apple-probe.exe
+
+  mac:
+    # macOS build of the app, to catch Mac-only compile errors early. Unsigned; artifact only.
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build lamp (macOS)
+        run: cargo build --release -p lamp-app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lamp-rust-mac
+          path: target/release/lamp

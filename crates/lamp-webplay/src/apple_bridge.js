@@ -116,7 +116,7 @@
     settled = true;
   }
 
-  let want = null, ended = false, volume = null;
+  let want = null, first = null, ended = false, volume = null;
   window.__lamp = async (c) => {
     const answer = (o) => { if (c.req) send({ ev: "result", req: c.req, ...o }); };
     if (c.cmd === "volume") volume = Math.max(0, Math.min(1, +c.value || 0));
@@ -125,7 +125,7 @@
     try {
       switch (c.cmd) {
         case "play":
-          want = c.id; ended = false;
+          want = c.id; first = null; ended = false;
           try { music.autoplayEnabled = false; music.repeatMode = 0; music.shuffleMode = 0; } catch (e) {}
           await music.setQueue({ song: c.id, startPlaying: true });
           if (volume !== null) music.volume = volume;
@@ -162,6 +162,11 @@
       watchSignIn(asking);
       if (music.isAuthorized) settle(); else if (!settling) settled = false;
       const it = music.nowPlayingItem, dur = music.currentPlaybackDuration || 0;
+      // Apple's player moving on by itself is the end of lamp's song
+      if (want && !ended && music.isPlaying && it) {
+        if (first === null) first = it.id;
+        else if (it.id !== first) { ended = true; music.pause(); send({ ev: "ended", id: want }); }
+      }
       send({
         ev: "time", id: want, pos: music.currentPlaybackTime || 0, dur, playing: !!music.isPlaying, authorized: !!music.isAuthorized && settled, asking,
         // what the player itself says it got: 1 is a preview, 2 and 3 are the whole song

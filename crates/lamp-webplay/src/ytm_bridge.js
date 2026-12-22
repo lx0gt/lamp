@@ -22,17 +22,36 @@
     return {};
   };
 
-  let wantPlaying = true, endedSent = false, lastId = null, volume = null;
+  let wantPlaying = true, endedSent = false, volume = null;
   const id = () => new URLSearchParams(location.search).get("v");
+  // The song lamp asked for. YouTube Music has a queue of its own and sometimes moves on before a song's very end;
+  // that counts as the end, and what it moved to must not play. A change right at the start is only YouTube Music
+  // swapping in another version of the same song, and so is one after pressing its Song/Video switch.
+  let mine = id(), real = null, at = 0, switched = 0;
+  const onNow = () => { try { const p = player(), d = p && p.getVideoData && p.getVideoData(); if (d && d.video_id) return d.video_id; } catch (e) {} return id(); };
+  function over() {
+    if (endedSent) return;
+    endedSent = true; wantPlaying = false;
+    send({ ev: "ended", id: mine });
+  }
+  function ranAhead(v) {
+    const n = onNow();
+    if (!n || !mine || window.__lampQuiet) return false;
+    if (real === null) { real = n; return false; }
+    if (n === real) { if (!endedSent) at = v.currentTime || 0; return endedSent; }
+    if (!endedSent && (at < 15 || Date.now() - switched < 10000)) { real = n; at = 0; return false; }
+    over();
+    return true;
+  }
 
   // YouTube Music would move on to its own next song; lamp owns the queue, so stop at the end and say so.
   document.addEventListener("ended", (e) => {
-    if (e.target instanceof HTMLMediaElement && !endedSent) { endedSent = true; send({ ev: "ended", id: id() }); }
+    if (e.target instanceof HTMLMediaElement && !document.querySelector(".ad-showing, .ad-interrupting")) over();
   }, true);
   document.addEventListener("playing", (e) => {
     const v = e.target;
     if (!(v instanceof HTMLMediaElement)) return;
-    if (id() !== lastId) { lastId = id(); endedSent = false; }
+    if (ranAhead(v)) { v.pause(); return; }
     if (volume !== null) applyVolume(volume);
     if (!wantPlaying) v.pause();
   }, true);
@@ -93,6 +112,7 @@
   setInterval(() => {
     const v = video();
     if (!v) { send({ ev: "time", id: id(), pos: 0, dur: 0, playing: false, ready: false, ...account() }); return; }
+    if (ranAhead(v)) { if (!v.paused) v.pause(); return; }
     // ads: skip when YouTube allows, and keep them silent either way
     const ad = !!document.querySelector(".ad-showing, .ad-interrupting");
     if (ad) { v.muted = true; click(".ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-skip-ad-button"); }
@@ -100,7 +120,7 @@
     // "Video paused. Continue watching?"
     click("ytmusic-you-there-renderer button, yt-confirm-dialog-renderer #confirm-button");
     if (wantPlaying && v.paused && !v.ended && v.readyState >= 2) v.play().catch(() => click("#play-pause-button"));
-    send({ ev: "time", id: id(), pos: v.currentTime || 0, dur: isFinite(v.duration) ? v.duration : 0, playing: !v.paused, ready: v.readyState >= 2, ad,
+    send({ ev: "time", id: mine, pos: v.currentTime || 0, dur: isFinite(v.duration) ? v.duration : 0, playing: !v.paused, ready: v.readyState >= 2, ad,
            ...account(), av: avState() });
   }, 500);
 
@@ -143,6 +163,7 @@
   window.__lamp = (c) => {
     const v = video();
     if (c.cmd === "snippet") {
+      mine = c.id; endedSent = false;
       window.__lampQuiet = true; // previews are never measured
       // straight into YouTube Music's own player: far quicker than loading a new page
       wantPlaying = true;
@@ -151,12 +172,12 @@
       else location.assign("https://music.youtube.com/watch?v=" + encodeURIComponent(c.id) + "&t=" + Math.floor(+c.value || 0) + "s");
       applyVolume(volume === null ? 0 : volume);
     }
-    else if (c.cmd === "play") { wantPlaying = true; if (v) v.play().catch(() => click("#play-pause-button")); }
+    else if (c.cmd === "play") { if (endedSent && mine && real && onNow() !== real) { location.assign("https://music.youtube.com/watch?v=" + encodeURIComponent(mine)); return; } if (endedSent && v) v.currentTime = 0; endedSent = false; wantPlaying = true; if (v) v.play().catch(() => click("#play-pause-button")); }
     else if (c.cmd === "pause") { wantPlaying = false; if (v) v.pause(); }
     else if (c.cmd === "seek" && v) v.currentTime = Math.max(0, +c.value || 0);
     else if (c.cmd === "volume") applyVolume(Math.max(0, Math.min(1, +c.value)));
     else if (c.cmd === "video") videoMode(!!c.value);
-    else if (c.cmd === "av") setAv(!!c.value);
+    else if (c.cmd === "av") { switched = Date.now(); setAv(!!c.value); }
   };
   // A song that never starts: say what the page says, so lamp can tell you instead of "loading" forever.
   setTimeout(() => {

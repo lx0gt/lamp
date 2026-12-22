@@ -51,7 +51,6 @@ enum Grip {
     Hub,
     Screen { x: f32, y: f32 },
     Case { from: (f32, f32), last: (f32, f32), at: Instant, moved: f32, way: Option<bool>, y0: f32 },
-    Cable,
 }
 
 /// Everything the front shows. When this is the same, the picture is the same.
@@ -89,15 +88,16 @@ pub struct Island {
     hover: bool,
     /// where its left side is, from the right edge of the screen
     left: Spring,
-    /// the cable's pull on it
-    shake: (Spring, Spring),
     rope: Option<Rope>,
     /// where the cable leaves the screen; it follows the player at its own pace
     tail: Option<(f32, f32)>,
-    /// the mouse in the layer, and how fast it's going
+    /// the mouse in the layer
     mouse: Option<(f32, f32)>,
-    mouse_v: (f32, f32),
-    mouse_at: Instant,
+    /// where the player counts as "under the mouse": left, top, bottom. It goes by where the player is headed, not by
+    /// how it's turned right now, or turning would take it out from under the mouse and back again
+    zone: (f32, f32, f32),
+    /// evened-out time between frames
+    pace: f32,
     /// the middle of the player in the layer, and the size of its picture
     at: (f32, f32),
     dims: (f32, f32),
@@ -182,12 +182,11 @@ pub fn open(lamp: Entity<Lamp>, body: &str, y: f32, cx: &mut App) -> Task<anyhow
                     out: true,
                     hover: false,
                     left: Spring { x: 40., v: 0. },
-                    shake: Default::default(),
                     rope: None,
                     tail: None,
                     mouse: None,
-                    mouse_v: (0., 0.),
-                    mouse_at: Instant::now(),
+                    zone: (STRIP, 0., 0.),
+                    pace: 1. / 60.,
                     at: (STRIP, 300.),
                     dims: (1., 1.),
                     solid: false,
@@ -231,7 +230,7 @@ pub fn open(lamp: Entity<Lamp>, body: &str, y: f32, cx: &mut App) -> Task<anyhow
                             if at.is_some() {
                                 m.pointer(at, cx);
                             }
-                            let solid = m.hover || m.grip.is_some() || m.near_cable().is_some();
+                            let solid = m.hover || m.grip.is_some();
                             (std::mem::replace(&mut m.solid, solid) != solid, std::mem::replace(&mut m.shown, !m.full) == m.full)
                         }) else {
                             break;
@@ -277,9 +276,6 @@ impl Island {
             cx.background_executor().timer(Duration::from_millis(3500)).await;
             let _ = this.update(cx, |this, cx| {
                 if this.visit == visit && !this.hover && this.grip.is_none() {
-                    if this.near_cable().is_some() {
-                        return this.tuck_later(cx); // reaching for the cable
-                    }
                     this.out = false;
                     cx.notify();
                 }
@@ -353,26 +349,12 @@ impl Island {
         (m.0 - self.at.0 + self.dims.0 / 2., m.1 - self.at.1 + self.dims.1 / 2.)
     }
     fn over(&self, m: (f32, f32)) -> bool {
-        let (x, y) = self.local(m);
-        self.pocket.as_ref().is_some_and(|p| p.hit(x, y).is_some())
-    }
-    fn near_cable(&self) -> Option<usize> {
-        self.rope.as_ref()?.near(self.mouse?, 10.)
+        m.0 >= self.zone.0 && m.0 <= STRIP && m.1 >= self.zone.1 && m.1 <= self.zone.2
     }
 
     /// The mouse is here now.
     fn pointer(&mut self, at: Option<(f32, f32)>, cx: &mut Context<Self>) {
-        let dt = self.mouse_at.elapsed().as_secs_f32().clamp(0.004, 0.1);
-        self.mouse_at = Instant::now();
-        let was = std::mem::replace(&mut self.mouse, at);
-        let v = match (was, at) {
-            (Some(a), Some(b)) => ((b.0 - a.0) / dt, (b.1 - a.1) / dt),
-            _ => (0., 0.),
-        };
-        self.mouse_v = (self.mouse_v.0 * 0.4 + v.0 * 0.6, self.mouse_v.1 * 0.4 + v.1 * 0.6);
-        if v != (0., 0.) && self.near_cable().is_some() {
-            cx.notify(); // brushing past it
-        }
+        self.mouse = at;
         let over = at.is_some_and(|m| self.over(m));
         if over != self.hover {
             self.hover = over;
@@ -463,12 +445,6 @@ impl Island {
         let m = (f32::from(e.position.x), f32::from(e.position.y));
         self.pointer(Some(m), cx);
         if !self.hover {
-            // not the player: the cable, then
-            if let (Some(i), Some(r)) = (self.near_cable(), &mut self.rope) {
-                r.held = Some((i, m));
-                self.grip = Some(Grip::Cable);
-                cx.notify();
-            }
             return;
         }
         let side = self.lamp.read(cx).settings.pocket_side;
@@ -512,7 +488,7 @@ impl Island {
         if self.hover {
             if let Some(p) = &mut self.pocket {
                 let (w, h) = p.window();
-                p.look(Some((mx / w * 2. - 1., my / h * 2. - 1.)));
+                p.look((!p.rolling()).then_some((mx / w * 2. - 1., my / h * 2. - 1.)));
                 cx.notify();
             }
         }
@@ -573,11 +549,6 @@ impl Island {
                     None => {}
                 }
             }
-            Grip::Cable => {
-                if let Some(r) = &mut self.rope {
-                    r.held = r.held.map(|(i, _)| (i, m));
-                }
-            }
             _ => {}
         }
         self.grip = Some(g);
@@ -591,12 +562,6 @@ impl Island {
             p.press_wheel(None);
         }
         match g {
-            Grip::Cable => {
-                if let Some(r) = &mut self.rope {
-                    r.let_go();
-                }
-                self.tuck_later(cx);
-            }
             Grip::Hub if at.is_some() => self.select(cx),
             Grip::Wheel { total, start: (x, y), .. } if total < 0.12 && at.is_some() => {
                 self.click_sound(cx);
@@ -728,39 +693,13 @@ impl Island {
         if !moving {
             self.left = Spring { x: to, v: 0. };
         }
-        let tug = match self.rope.as_ref().map(|r| r.tug()) {
-            Some(None) => {
-                // pulled too far: it slips out of your fingers
-                if let Some(r) = &mut self.rope {
-                    r.let_go();
-                }
-                self.grip = None;
-                (0., 0.)
-            }
-            Some(Some(t)) => t,
-            None => (0., 0.),
-        };
-        for (sp, t) in [(&mut self.shake.0, tug.0 * 20.), (&mut self.shake.1, tug.1 * 14.)] {
-            // a light thing on a springy hand: it bobs when the cable is let go
-            for _ in 0..8 {
-                let h = dt / 8.;
-                sp.v += ((t - sp.x) * 420. - sp.v * 9.) * h;
-                sp.x += sp.v * h;
-            }
-            if (sp.x - t).abs() < 0.05 && sp.v.abs() < 0.5 {
-                *sp = Spring { x: t, v: 0. };
-            } else {
-                moving = true;
-            }
-        }
-        p.tip_to(-tug.0 * 0.22);
         self.dims = p.window();
-        let (_, fh) = self.dims;
         // the case stays where you left it whichever way it lies
         let tall = s.h + MARGIN * 2.;
         let mid = tall / 2. + (high - tall).max(0.) * self.y;
-        let mid = mid.clamp(fh.min(high) / 2., (high - fh / 2.).max(fh.min(high) / 2.));
-        self.at = (STRIP - self.left.x + p.half_width() + self.shake.0.x, mid + self.shake.1.x);
+        self.at = (STRIP - self.left.x + p.half_width(), mid);
+        let (half, wide) = (if down { s.w } else { s.h } / 2. + 4., if side || self.out { out } else if self.hover { SHOWING + 48. } else { SHOWING + 6. });
+        self.zone = (STRIP - wide, mid - half, mid + half);
 
         if !cable || self.full {
             self.rope = None;
@@ -783,8 +722,7 @@ impl Island {
         self.tail = Some(end);
         moving |= end != to;
         let rope = self.rope.get_or_insert_with(|| Rope::new(jack, dir, end, length));
-        let brush = self.mouse.filter(|_| rope.held.is_none()).map(|m| (m, self.mouse_v));
-        rope.step(dt, jack, dir, end, brush) | moving
+        rope.step(dt, jack, dir, end) | moving
     }
 
     // ---------- what the front shows ----------
@@ -1095,22 +1033,30 @@ impl Render for Island {
         if self.hover && self.grip.is_none() && !cfg!(any(windows, target_os = "macos")) && !window.is_window_hovered() {
             self.pointer(None, cx);
         }
-        let dt = self.last.elapsed().as_secs_f32().min(0.05);
+        // the first frame after a rest is a normal frame, not a leap over the whole rest
+        let gap = self.last.elapsed().as_secs_f32();
         self.last = Instant::now();
+        self.pace = if gap > 0.12 { 1. / 60. } else { self.pace + (gap.min(0.05) - self.pace) * 0.35 };
+        let dt = self.pace;
         let high = f32::from(window.viewport_size().height);
         let (side, cable) = {
             let s = &self.lamp.read(cx).settings;
             (s.pocket_side, s.pocket_cable)
         };
+        // it turns first and is placed after, so its picture and its place always belong together
+        if let Some(p) = &mut self.pocket {
+            p.set_glow(self.lamp.read(cx).playing);
+        }
+        let turning = self.pocket.as_mut().is_some_and(|p| p.step(dt));
         let sliding = self.place(dt, high, side, cable);
         if let Some(e) = &self.error {
             return div().p(px(20.)).text_color(rgb(theme::FG)).child(format!("The pocket player can't draw here: {e}")).into_any_element();
         }
 
-        let (body, paint, playing, energy) = {
+        let (body, paint, energy) = {
             let l = self.lamp.read(cx);
             let c = COLORS.iter().find(|c| c.0 == l.settings.pocket_color).unwrap_or(&COLORS[0]);
-            (body_of(l), Paint { metal: if c.1 == 0 { l.accent } else { c.1 }, rough: c.2, wheel: c.3, accent: l.accent }, l.playing, l.pulse)
+            (body_of(l), Paint { metal: if c.1 == 0 { l.accent } else { c.1 }, rough: c.2, wheel: c.3, accent: l.accent }, l.pulse)
         };
         let away = !side && !self.out && !self.hover && (self.left.x - SHOWING).abs() < 0.5;
         // out of sight, only the edge shows: no need to keep its screen up to date
@@ -1126,14 +1072,14 @@ impl Render for Island {
         let moving = {
             let p = self.pocket.as_mut().unwrap();
             p.paint = paint;
-            p.set_glow(playing);
             let e = if away { 0. } else { (energy * 20.).round() / 20. };
             dirty |= (p.energy - e).abs() > 0.01;
             p.energy = e;
-            p.step(dt)
+            turning
         };
         if dirty || moving || self.frame.is_none() {
-            let scale = (window.scale_factor() * 1.25).min(2.);
+            // extra sharpness only once it holds still
+            let scale = (window.scale_factor() * if moving { 1. } else { 1.25 }).min(2.);
             if let Some(i) = self.pocket.as_mut().unwrap().render(scale).ok().and_then(|(px, w, h)| art::from_bgra(px, w, h)) {
                 if let Some(old) = self.frame.replace(i) {
                     let _ = window.drop_image(old);
@@ -1154,7 +1100,7 @@ impl Render for Island {
         let _ = body;
         let ((w, h), (x, y)) = (self.dims, self.at);
         let line = self.rope.as_ref().map(|r| r.p.clone());
-        let hand = self.hover || self.grip.is_some() || self.near_cable().is_some();
+        let hand = self.hover || self.grip.is_some();
         div()
             .id("pocket")
             .size_full()

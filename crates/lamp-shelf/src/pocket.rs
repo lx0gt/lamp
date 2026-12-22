@@ -148,9 +148,9 @@ impl Pocket {
     pub fn window(&self) -> (f32, f32) {
         let s = self.body.shape();
         let (w, h) = (s.w + MARGIN * 2., s.h + MARGIN * 2.);
-        match self.roll.0.x {
-            r if r.abs() < 0.02 => (w, h),
-            r if (r - Self::SIDE).abs() < 0.02 => (h, w),
+        match self.roll.0 {
+            Spring { x, v } if v == 0. && x == 0. => (w, h),
+            Spring { x, v } if v == 0. && x == Self::SIDE => (h, w),
             _ => (w.max(h), w.max(h)),
         }
     }
@@ -162,6 +162,9 @@ impl Pocket {
         if now {
             self.roll.0 = Spring { x: self.roll.1, v: 0. };
         }
+    }
+    pub fn rolling(&self) -> bool {
+        self.roll.0.x != self.roll.1
     }
     /// Past halfway onto its side (when what it shows should turn too).
     pub fn lying(&self) -> bool {
@@ -245,8 +248,8 @@ impl Pocket {
             bounce(&mut self.yaw, self.rest, 9.5, 0.62, dt);
         }
         self.pitch.step(0., 9., dt);
-        bounce(&mut self.swing.0, self.swing.1, 10.5, 0.72, dt);
-        bounce(&mut self.roll.0, self.roll.1, 11., 0.78, dt);
+        bounce(&mut self.swing.0, self.swing.1, 10.5, 0.86, dt);
+        bounce(&mut self.roll.0, self.roll.1, 10., 0.94, dt);
         bounce(&mut self.tip.0, self.tip.1, 14., 0.35, dt);
         self.lean.0.step(self.lean_to.0, 9., dt);
         self.lean.1.step(self.lean_to.1, 9., dt);
@@ -257,7 +260,8 @@ impl Pocket {
         self.wake.step(1., 5., dt);
         let still = |s: &Spring, t: f32| (s.x - t).abs() < 2e-3 && s.v.abs() < 8e-3;
         let done = still(&self.swing.0, self.swing.1) && still(&self.roll.0, self.roll.1) && still(&self.tip.0, self.tip.1) && !self.held && still(&self.yaw, self.rest) && still(&self.lean.0, self.lean_to.0) && still(&self.lean.1, self.lean_to.1) && still(&self.press.2, p) && still(&self.hub, 0.) && still(&self.glow, self.glow_to) && still(&self.wake, 1.);
-        if done {
+        // exactly there, so the picture goes back to its own shape once and stays that way
+        if still(&self.roll.0, self.roll.1) {
             self.roll.0 = Spring { x: self.roll.1, v: 0. };
         }
         if done && self.rest.abs() > 6. {

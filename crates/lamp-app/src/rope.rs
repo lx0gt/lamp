@@ -1,6 +1,6 @@
 //! The earphone cable. A chain of points with weight: it hangs from the player's jack, runs off the bottom of the
 //! screen, remembers being coiled up (so it never hangs quite straight), and swings, snakes and goes taut when the
-//! player moves, when the mouse brushes past, or when you grab it and pull.
+//! player moves. The mouse goes straight through it.
 //!
 //! Everything is in window pixels; y goes down.
 
@@ -9,8 +9,6 @@ pub type P = (f32, f32);
 const SEG: f32 = 13.;
 const GRAVITY: f32 = 2600.;
 const H: f32 = 1. / 240.;
-/// A mouse slower than this is reaching for the cable, not brushing past it.
-const SWISH: f32 = 650.;
 
 fn sub(a: P, b: P) -> P {
     (a.0 - b.0, a.1 - b.1)
@@ -29,8 +27,6 @@ pub struct Rope {
     jack: P,
     dir: P,
     end: P,
-    /// a point held by the mouse
-    pub held: Option<(usize, P)>,
 }
 
 impl Rope {
@@ -51,14 +47,13 @@ impl Rope {
                 ((x / 23.).sin() * 0.105 + (x / 58. + 1.3).sin() * 0.050) * ((i as f32 - 2.) / 5.).clamp(0., 1.)
             })
             .collect();
-        Self { was: p.clone(), p, curl, left_over: 0., still: 0., jack, dir, end, held: None }
+        Self { was: p.clone(), p, curl, left_over: 0., still: 0., jack, dir, end }
     }
 
-    /// Move the world along by `dt`. `brush`: the mouse and how fast it's going. True while anything still moves.
-    pub fn step(&mut self, dt: f32, jack: P, dir: P, end: P, brush: Option<(P, P)>) -> bool {
+    /// Move the world along by `dt`. True while anything still moves.
+    pub fn step(&mut self, dt: f32, jack: P, dir: P, end: P) -> bool {
         let moved = len(sub(jack, self.jack)) + len(sub(end, self.end)) + len(sub(dir, self.dir)) * 20.;
-        let brushed = brush.is_some_and(|(at, v)| len(v) > SWISH && self.near(at, 16.).is_some());
-        if moved > 0.05 || brushed || self.held.is_some() {
+        if moved > 0.05 {
             self.still = 0.;
         }
         if self.still > 0.7 {
@@ -76,18 +71,11 @@ impl Rope {
                 *q = (q.0 + d.0, q.1 + d.1);
             }
         }
-        // pulled tight, it slides through your fingers as long as there's slack below them
-        if let Some((i, at)) = self.held {
-            let far = len(sub(at, jack));
-            if far > i as f32 * SEG * 1.03 && i + 14 < self.p.len() {
-                self.held = Some((i + 1 + (far / (i as f32 * SEG) > 1.2) as usize, at));
-            }
-        }
         let mut fastest = 0f32;
         for s in 1..=steps {
             let k = s as f32 / steps as f32;
             let mix = |a: P, b: P| (a.0 + (b.0 - a.0) * k, a.1 + (b.1 - a.1) * k);
-            fastest = self.tick(mix(j0, jack), mix(d0, dir), mix(e0, end), brush);
+            fastest = self.tick(mix(j0, jack), mix(d0, dir), mix(e0, end));
         }
         if steps > 0 {
             (self.jack, self.dir, self.end) = (jack, dir, end);
@@ -97,7 +85,7 @@ impl Rope {
     }
 
     /// One small step of time. Returns the speed of the fastest point.
-    fn tick(&mut self, jack: P, dir: P, end: P, brush: Option<(P, P)>) -> f32 {
+    fn tick(&mut self, jack: P, dir: P, end: P) -> f32 {
         let n = self.p.len();
         let dl = len(dir).max(1e-3);
         let second = (jack.0 + dir.0 / dl * SEG, jack.1 + dir.1 / dl * SEG);
@@ -106,13 +94,6 @@ impl Rope {
             let (mut v, q) = (sub(self.p[i], self.was[i]), self.p[i]);
             // the air, and the cable's own friction
             v = (v.0 * 0.9905, v.1 * 0.9905);
-            if let Some((at, bv)) = brush.filter(|b| len(b.1) > SWISH) {
-                let d = len(sub(q, at));
-                if d < 16. {
-                    let k = (1. - d / 16.) * 0.10;
-                    v = (v.0 + (bv.0 * H - v.0) * k, v.1 + (bv.1 * H - v.1) * k);
-                }
-            }
             // nothing here goes faster than a flick
             let l = len(v);
             let cap = 5200. * H;
@@ -127,10 +108,7 @@ impl Rope {
             self.p[0] = jack;
             self.p[1] = second;
             self.p[n - 1] = end;
-            if let Some((i, at)) = self.held {
-                self.p[i] = at;
-            }
-            let fixed = |i: usize, held: &Option<(usize, P)>| i < 2 || i == n - 1 || held.is_some_and(|h| h.0 == i);
+            let fixed = |i: usize| i < 2 || i == n - 1;
             // back toward its kinks
             for i in 2..n - 1 {
                 let (a, b, c) = (self.p[i - 1], self.p[i], self.p[i + 1]);
@@ -139,7 +117,7 @@ impl Rope {
                 let d = sub(want, b);
                 const K: f32 = 0.16;
                 for (j, w) in [(i - 1, -0.25), (i, 0.5), (i + 1, -0.25)] {
-                    if !fixed(j, &self.held) {
+                    if !fixed(j) {
                         self.p[j] = (self.p[j].0 + d.0 * K * w, self.p[j].1 + d.1 * K * w);
                     }
                 }
@@ -149,7 +127,7 @@ impl Rope {
                 let d = sub(self.p[i + 1], self.p[i]);
                 let l = len(d).max(1e-4);
                 let e = (l - SEG) / l;
-                let (fa, fb) = (fixed(i, &self.held), fixed(i + 1, &self.held));
+                let (fa, fb) = (fixed(i), fixed(i + 1));
                 let (wa, wb) = match (fa, fb) {
                     (true, true) => (0., 0.),
                     (true, false) => (0., 1.),
@@ -165,29 +143,6 @@ impl Rope {
         }
         fastest
     }
-
-    /// The point nearest to `at`, if it's within `r`.
-    pub fn near(&self, at: P, r: f32) -> Option<usize> {
-        let (i, d) = self.p.iter().enumerate().map(|(i, q)| (i, len(sub(*q, at)))).min_by(|a, b| a.1.total_cmp(&b.1))?;
-        (d < r + SEG * 0.5 && i > 1 && i < self.p.len() - 1).then_some(i)
-    }
-
-    /// How hard the player is being pulled by the hand on the cable: a direction, up to 1 long. None: let it slip.
-    pub fn tug(&self) -> Option<P> {
-        let Some((i, at)) = self.held else { return Some((0., 0.)) };
-        let d = sub(at, self.jack);
-        let (far, reach) = (len(d), i as f32 * SEG);
-        let over = far / reach.max(1.);
-        if over > 1.25 && far - reach > 90. && i + 14 >= self.p.len() {
-            return None;
-        }
-        let k = ((over - 0.97) * 4.).clamp(0., 1.);
-        Some((d.0 / far.max(1.) * k, d.1 / far.max(1.) * k))
-    }
-    pub fn let_go(&mut self) {
-        self.held = None;
-        self.still = 0.;
-    }
 }
 
 #[cfg(test)]
@@ -196,7 +151,7 @@ mod tests {
     const DOWN: P = (0., 1.);
     fn settle(r: &mut Rope, jack: P, end: P) -> f32 {
         let mut t = 0.;
-        while r.step(1. / 60., jack, DOWN, end, None) {
+        while r.step(1. / 60., jack, DOWN, end) {
             t += 1. / 60.;
             assert!(t < 25., "never comes to rest");
         }
@@ -223,7 +178,7 @@ mod tests {
         println!("rests after {t:.1}s, {n} points seen, {turns} turns, {wide:.1}px wide");
         assert!(turns >= 3 && wide > 2. && wide < 60.);
         // and once it rests it costs nothing
-        assert!(!r.step(1. / 60., jack, DOWN, end, None));
+        assert!(!r.step(1. / 60., jack, DOWN, end));
     }
 
     #[test]
@@ -234,13 +189,13 @@ mod tests {
         let before = r.p[25];
         // a quick shove to the left
         for i in 0..12 {
-            r.step(1. / 60., (480. - i as f32 * 18., 300.), DOWN, end, None);
+            r.step(1. / 60., (480. - i as f32 * 18., 300.), DOWN, end);
         }
         let lag = r.p[25].0 - before.0;
         assert!(lag > -190., "the cable should trail behind the player");
         let mut most = f32::MAX;
         for _ in 0..90 {
-            r.step(1. / 60., (282., 300.), DOWN, end, None);
+            r.step(1. / 60., (282., 300.), DOWN, end);
             most = most.min(r.p[25].0);
             sane(&r);
         }
@@ -252,33 +207,15 @@ mod tests {
     }
 
     #[test]
-    fn grabbed_pulled_and_thrown() {
+    fn survives_odd_moments() {
         let (jack, end) = ((480., 300.), (420., 1160.));
         let mut r = Rope::new(jack, DOWN, end, 1180.);
         settle(&mut r, jack, end);
-        let i = r.near(r.p[20], 9.).unwrap();
-        assert_eq!(r.tug(), Some((0., 0.)));
-        for k in 0..30 {
-            r.held = Some((i, (480. - k as f32 * 10., 520.)));
-            r.step(1. / 60., jack, DOWN, end, None);
-            sane(&r);
-        }
-        let t = r.tug().unwrap();
-        assert!(t.0 < -0.5, "pulled left: {t:?}");
-        // far away it runs through the hand, and at the end of the slack it slips out
+        // a stall, a jump to another screen, a zero step
+        r.step(9., (4000., 10.), DOWN, (4000., 1160.));
+        r.step(0., jack, (0., 0.), end);
         for _ in 0..200 {
-            r.held = r.held.map(|h| (h.0, (-1300., 520.)));
-            r.step(1. / 60., jack, DOWN, end, None);
-            sane(&r);
-        }
-        assert_eq!(r.tug(), None);
-        r.let_go();
-        settle(&mut r, jack, end);
-        // odd moments: a stall, a jump to another screen, a zero step
-        r.step(9., (4000., 10.), DOWN, (4000., 1160.), None);
-        r.step(0., jack, (0., 0.), end, Some(((480., 500.), (90000., 0.))));
-        for _ in 0..200 {
-            r.step(1. / 60., jack, DOWN, end, None);
+            r.step(1. / 60., jack, DOWN, end);
             assert!(r.p.iter().all(|q| q.0.is_finite() && q.1.is_finite()));
         }
     }

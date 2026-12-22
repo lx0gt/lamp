@@ -4,7 +4,7 @@
 name: rust rewrite (Windows)
 on:
   push:
-    branches: [rust-rewrite]
+    branches: [rust-rewrite, chatgpt-polish]
   workflow_dispatch:
 permissions:
   contents: read

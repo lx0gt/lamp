@@ -62,7 +62,12 @@ pub fn from_bgra(px: Vec<u8>, w: u32, h: u32) -> Option<Arc<RenderImage>> {
 
 /// Runs on a blocking thread.
 pub fn load(url: &str, px: u32) -> anyhow::Result<Art> {
-    let rgba = square(&bytes(&sized(url, px.max(120)))?, px)?;
+    make(&bytes(&sized(url, px.max(120)))?, px)
+}
+
+/// A cover file, ready to show and to light the room.
+pub fn make(file: &[u8], px: u32) -> anyhow::Result<Art> {
+    let rgba = square(file, px)?;
     let small = image::imageops::resize(&rgba, TINY, TINY, image::imageops::FilterType::Triangle);
     let mut tiny: Vec<[f32; 3]> = small.pixels().map(|p| [p[0] as f32, p[1] as f32, p[2] as f32]).collect();
     soften(&mut tiny);

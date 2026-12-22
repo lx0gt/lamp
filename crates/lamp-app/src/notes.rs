@@ -33,7 +33,7 @@ pub const NOTES: &[Update] = &[Update {
             &[
                 "A 3D mp3 player that tucks into the edge of your screen.",
                 "Working click wheel, and you can spin it around.",
-                "Earphone cable with real physics. You can pull it.",
+                "Earphone cable with real physics.",
                 "Turns sideways to show only the screen.",
                 "Four bodies, eight finishes, five screens.",
                 "Hides during full-screen games.",

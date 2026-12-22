@@ -1,0 +1,35 @@
+# lamp: notes for the polishing pass (ChatGPT / Codex)
+
+lamp is a native music player: Rust, GPUI, a little wgpu 3D. No JavaScript UI. Claude builds the features on
+`rust-rewrite`. You look at the result, keep what's good, and polish what isn't.
+
+## Each time
+1. Start from the newest `rust-rewrite`: `git fetch && git switch -C chatgpt-polish origin/rust-rewrite`
+2. Read `git log -5 --stat`, then run lamp and look at what changed: `cargo run --release -p lamp-app`
+3. Decide. If it's good, change nothing and say so. Don't change things just to have changed something.
+4. Otherwise polish, in small commits that each say what was wrong and what's better now.
+5. `cargo test --release -p lamp-app -p lamp-shelf`, look at it again, then push `chatgpt-polish`.
+   GitHub builds `lamp.exe` from that branch too. Never push to `rust-rewrite` or `main`, and never publish a release.
+6. Finish with a short list: kept, changed (file and why), and anything you'd like Claude to do.
+
+## Yours to polish
+Spacing, type sizes, colours, motion timing, icons, empty and error states, wording, the ambient light
+(`room.rs`), the pocket player's look (`pocket.wgsl`, `island.rs`), the record room (`scene.wgsl`).
+
+## Leave to Claude (write it down instead)
+Sign-in, playback and the page bridges (`connect.rs`, `lamp-webplay`, `lamp-spotify`), `ghost.rs`, `crash.rs`,
+the workflows, and new dependencies.
+
+## The owner's taste
+- Text: as little as possible, plain words. No reassuring or explaining lines, no poetry. If a label is enough, stop there.
+- No generic AI-looking UI: no pill badges with a coloured dot, no gradient-on-everything.
+- lamp's own look stays: handwriting headings, warm dark room, light from the cover.
+- The ambient colour stays behind the panels. Only the thin rim may be drawn over the app.
+
+## Traps
+- Anything that makes Windows send messages (creating a web page, SetWindowPos, focus, cookies) must run in `cx.spawn`,
+  never inside `update` or a redraw. Otherwise lamp dies on Windows only.
+- In shaders, never raise a value that can be negative to a power: black squares on real graphics cards.
+- The pocket player must be stepped before it is placed, and hover must go by where it's headed (`zone`), not by its
+  live shape. Otherwise it flickers while turning.
+- Idle must stay idle: nothing may redraw when nothing moves.

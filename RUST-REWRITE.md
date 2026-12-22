@@ -57,10 +57,12 @@ The shelf renders to PNGs: `cargo run --release -p lamp-shelf --example snap -- 
 (`--example small` for the pocket player and covers). CI does the same on Windows: see the `shots-windows` artifact. The app itself also runs on
 Linux/X11 (no sound there: the web players need Windows or macOS), which is handy for checking the UI.
 
-## Releasing
-Actions → **rust release** → Run workflow. It publishes `rust-v<version>` as a pre-release with `lamp.exe`;
-Rust builds of lamp offer it as an update. Bump `version` in the root `Cargo.toml` first. The old Tauri lamp
-(build-N releases) is never offered these.
+## Updates
+lamp updates itself on Windows, without asking. Every push to `rust-rewrite` that builds and passes its tests on
+Windows is put into the pre-release `rust-latest` (`latest.json` says which build is newest). lamp looks there when it
+opens and every ten minutes, checks the file's SHA-256, and swaps itself. It restarts by itself only right after
+opening, or when it's silent and put away; otherwise the new one opens next time. Builds from other branches or your own
+PC don't update themselves. The old Tauri lamp only looks at `build-N` releases, so it never sees any of this.
 
 ## Setting up each service (in lamp: your name at the bottom left)
 - **YouTube Music:** works signed out. Connect opens Google's own sign-in inside lamp. That page is also the one that

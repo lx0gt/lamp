@@ -207,8 +207,12 @@ pub(crate) struct Lamp {
     bar: Option<view::Bar>,
     menu: Option<view::Menu>,
     toasts: Vec<(SharedString, Instant)>,
-    update: Option<update::Update>,
-    updating: Option<String>,
+    /// an update is going in: lamp restarts in a moment
+    updating: bool,
+    /// a song from before an update, waiting for play: where it was
+    parked: Option<f64>,
+    /// lamp's window is the one in front
+    front: bool,
 
     // playing
     queue: Queue,
@@ -412,8 +416,9 @@ impl Lamp {
             bar: None,
             menu: None,
             toasts: Vec::new(),
-            update: None,
-            updating: None,
+            updating: false,
+            parked: None,
+            front: true,
             queue: Queue::default(),
             past: Vec::new(),
             shuffled: false,
@@ -472,18 +477,11 @@ impl Lamp {
         }
         // your library waits for the page's sign-in, so then it can't start too soon
         let warm = Duration::from_millis(if me.settings.yt_linked { 400 } else { 3000 });
-        update::cleanup();
         rt().spawn_blocking(|| store::tidy(400 * 1024 * 1024));
-        let job = rt().spawn_blocking(update::check);
-        cx.spawn(async move |this, cx| {
-            if let Ok(Some(u)) = job.await {
-                let _ = this.update(cx, |this, cx| {
-                    this.update = Some(u);
-                    cx.notify();
-                });
-            }
-        })
-        .detach();
+        if update::just_updated() {
+            me.unpark();
+        }
+        me.keep_up_to_date(cx);
         // the hidden player page warms up once the window has settled, so the first song starts quickly
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(warm).await;
@@ -498,6 +496,88 @@ impl Lamp {
             me.settings.island_on = true;
         }
         me
+    }
+
+    /// Look for a newer lamp now and then, put it in place, and start it when nobody would notice.
+    fn keep_up_to_date(&mut self, cx: &mut Context<Self>) {
+        if update::build() == 0 {
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            let mut looked: Option<Instant> = None;
+            loop {
+                if looked.is_none_or(|t| t.elapsed() > Duration::from_secs(600)) {
+                    let first = looked.replace(Instant::now()).is_none();
+                    if let Ok(Some(n)) = rt().spawn_blocking(update::check).await {
+                        // just opened and not in use yet: do it now, before you start anything
+                        let Ok(now) = this.update(cx, |l, cx| {
+                            l.updating = first && !update::start_hidden() && l.opened_at.elapsed() < Duration::from_secs(8) && l.queue.is_empty() && l.page == Page::Home && l.bar.is_none() && !matches!(l.connect, Some(connect::Connect::With(_)));
+                            cx.notify();
+                            l.updating
+                        }) else {
+                            return;
+                        };
+                        tracing::info!("lamp {} is out, this is {}", n.build, update::build());
+                        let got = rt().spawn_blocking(move || update::fetch(&n)).await.map_err(anyhow::Error::from).and_then(|r| r);
+                        let done = match got {
+                            Ok(()) if now => this.update(cx, |l, cx| l.restart_updated(false, cx)).unwrap_or(false),
+                            Ok(()) => false,
+                            Err(e) => {
+                                tracing::warn!("the update didn't go in, trying again later: {e:#}");
+                                false
+                            }
+                        };
+                        if done {
+                            return;
+                        }
+                        let _ = this.update(cx, |l, cx| {
+                            l.updating = false;
+                            cx.notify();
+                        });
+                    }
+                }
+                cx.background_executor().timer(Duration::from_secs(20)).await;
+                let Ok(done) = this.update(cx, |l, cx| {
+                    let quiet = update::ready() && !l.playing && !l.loading && l.connect.is_none() && l.room.is_none();
+                    // in the tray, or left open and in front with nobody at the PC. Never over something else.
+                    let hidden = tray::hidden() && l.island.is_none();
+                    let away = !tray::hidden() && l.front && update::untouched() > 180;
+                    quiet && (hidden || away) && l.restart_updated(hidden, cx)
+                }) else {
+                    return;
+                };
+                if done {
+                    return;
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn restart_updated(&mut self, hidden: bool, cx: &mut Context<Self>) -> bool {
+        self.settings.save();
+        store::put("session", "parked", &(self.queue.tracks(), self.queue.current_index(), self.pos, self.dur));
+        match update::restart(hidden) {
+            Ok(()) => {
+                cx.quit();
+                true
+            }
+            Err(e) => {
+                tracing::warn!("the new lamp didn't start: {e:#}");
+                false
+            }
+        }
+    }
+
+    /// The queue from before the update, paused where it was.
+    fn unpark(&mut self) {
+        let Some((tracks, i, pos, dur)) = store::get::<(Vec<Track>, Option<usize>, f64, f64)>("session", "parked", 1) else { return };
+        let Some(i) = i.filter(|i| *i < tracks.len()) else { return };
+        let repeat = self.queue.repeat;
+        self.queue = Queue::new(tracks);
+        self.queue.repeat = repeat;
+        self.queue.jump(i);
+        (self.pos, self.dur, self.parked) = (pos, dur, Some(pos));
     }
 
     /// Fetch a cover at a size, unless it's here or on its way. Returns it if it's ready.
@@ -957,6 +1037,8 @@ impl Shell {
         cx.observe(&lamp, |_, _, cx| cx.notify()).detach();
         cx.observe_window_activation(window, |this, window, cx| {
             this.active = window.is_window_active();
+            let front = this.active;
+            this.lamp.update(cx, |l, _| l.front = front);
             cx.notify();
         })
         .detach();
@@ -1069,7 +1151,9 @@ impl Render for Shell {
 
 fn main() {
     crash::watch();
-    application().with_assets(icons::Assets).run(|cx: &mut App| {
+    update::settle_in();
+    let hidden = update::start_hidden();
+    application().with_assets(icons::Assets).run(move |cx: &mut App| {
         if let Err(e) = cx.text_system().add_fonts(theme::FONTS.iter().map(|f| std::borrow::Cow::Borrowed(*f)).collect()) {
             tracing::warn!("lamp's fonts didn't load: {e:#}");
         }
@@ -1094,6 +1178,8 @@ fn main() {
                 window_background: WindowBackgroundAppearance::Opaque,
                 window_decorations: Some(WindowDecorations::Client),
                 window_min_size: Some(size(px(960.), px(620.))),
+                show: !hidden,
+                focus: !update::just_updated(),
                 app_id: Some("com.midnite.lamp".into()),
                 ..Default::default()
             },
@@ -1109,10 +1195,19 @@ fn main() {
             },
         );
         cx.spawn(async move |cx| {
-            if let Err(e) = opened.await {
-                tracing::error!("lamp couldn't open its window: {e:#}");
-                eprintln!("lamp couldn't open its window: {e:#}");
-                let _ = cx.update(|cx| cx.quit());
+            match opened.await {
+                Ok(w) if hidden => {
+                    // it was in the tray before the update, so that's where it comes back
+                    if !w.update(cx, |_, window, _| tray::hide(window)).unwrap_or(false) {
+                        let _ = w.update(cx, |_, window, _| window.activate_window());
+                    }
+                }
+                Ok(_) => {}
+                Err(e) => {
+                    tracing::error!("lamp couldn't open its window: {e:#}");
+                    eprintln!("lamp couldn't open its window: {e:#}");
+                    let _ = cx.update(|cx| cx.quit());
+                }
             }
         })
         .detach();
@@ -1123,6 +1218,8 @@ fn main() {
             }
         })
         .detach();
-        cx.activate(true);
+        if !update::just_updated() {
+            cx.activate(true);
+        }
     });
 }

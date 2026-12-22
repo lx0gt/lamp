@@ -77,34 +77,6 @@ impl Lamp {
 
         let mut page = div().id("home").size_full().overflow_y_scroll().pr(px(4.)).pb(px(30.)).flex().flex_col().gap(px(26.)).child(desk).child(moods);
 
-        if let Some(u) = self.update.clone() {
-            page = page.child(
-                glass()
-                    .flex_none()
-                    .p(px(16.))
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .border_color(rgb(accent))
-                    .child(div().child(hand(23.).child(format!("lamp {} is out", u.version))).child(muted(13.).child(self.updating.clone().unwrap_or_else(|| format!("You have {}.", update::CURRENT)))))
-                    .child(solid("do-update", None, "update").on_click(cx.listener(move |this, _, _, cx| {
-                        let u = u.clone();
-                        this.updating = Some("Downloading the update\u{2026}".into());
-                        let job = rt().spawn_blocking(move || update::install(&u));
-                        cx.spawn(async move |this, cx| {
-                            let res = job.await;
-                            let _ = this.update(cx, |this, cx| match res {
-                                Ok(Ok(())) if cfg!(windows) => cx.quit(),
-                                Ok(Ok(())) => this.updating = None,
-                                Ok(Err(e)) => this.updating = Some(format!("Update failed: {e}")),
-                                Err(e) => this.updating = Some(format!("Update failed: {e}")),
-                            });
-                        })
-                        .detach();
-                        cx.notify();
-                    }))),
-            );
-        }
         if self.settings.seen_version != update::CURRENT {
             let n = &notes::NOTES[0];
             page = page.child(
@@ -582,7 +554,7 @@ impl Lamp {
         notes::NOTES
             .iter()
             .flat_map(|n| {
-                std::iter::once(div().flex().items_baseline().gap(px(14.)).pt(px(4.)).child(hand(46.).child(n.name)).child(muted(14.).child(format!("version {}", n.version))).into_any_element()).chain(n.parts.iter().map(move |(t, lines)| {
+                std::iter::once(div().flex().items_baseline().gap(px(14.)).pt(px(4.)).child(hand(46.).child(n.name)).child(muted(14.).child(if n.version == update::CURRENT && update::build() > 0 { format!("version {}, build {}", n.version, update::build()) } else { format!("version {}", n.version) })).into_any_element()).chain(n.parts.iter().map(move |(t, lines)| {
                     glass().flex_none().p(px(20.)).flex().flex_col().gap(px(9.)).child(section(*t, accent)).children(lines.iter().map(|l| div().text_size(px(14.)).line_height(relative(1.45)).text_color(rgb(0xdcd8e2)).child(*l))).into_any_element()
                 }))
             })

@@ -1748,5 +1748,8 @@ impl Render for Lamp {
             .children(join)
             .children(bar)
             .children(menu)
+            .when(self.updating, |d| {
+                d.child(div().absolute().top_0().left_0().size_full().occlude().bg(rgba(0x0b0910e0)).flex().flex_col().items_center().justify_center().gap(px(10.)).child(self.glow(60., true)).child(hand(34.).child("updating\u{2026}")))
+            })
     }
 }

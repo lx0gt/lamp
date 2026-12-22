@@ -1,78 +1,175 @@
-//! lamp's updater for the Rust builds. Reads only this app's own GitHub releases tagged `rust-v<version>`
-//! (pre-releases, so the old Tauri lamp's updater, which looks for `build-N`, never sees them).
+//! lamp keeps itself up to date, without asking. Every build that passes its tests on Windows is put in one GitHub
+//! release, `rust-latest`, with a small `latest.json` that says which build it is. lamp looks there when it opens and
+//! now and then after that, fetches a newer one quietly, and puts it in its own place on disk.
+//!
+//! It restarts into it only when that can't interrupt you: right after opening, or while it's put away and silent.
+//! Otherwise the new one is simply what opens next time.
+//!
+//! Builds made anywhere but there (your own PC, other branches) have no number and leave themselves alone.
 
-const RELEASES: &str = "https://api.github.com/repos/lx0gt/lamp/releases?per_page=30";
+use sha2::{Digest, Sha256};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::Duration;
+
+const FROM: &str = "https://github.com/lx0gt/lamp/releases/download/rust-latest/";
 pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
+/// The build already waiting on disk.
+static READY: AtomicU32 = AtomicU32::new(0);
 
-#[derive(Debug, Clone)]
-pub struct Update {
-    pub version: String,
-    #[cfg_attr(not(windows), allow(dead_code))]
-    pub exe_url: Option<String>,
-    pub page: String,
+/// Which build this is; 0 if it wasn't made to be updated.
+pub fn build() -> u32 {
+    let made = option_env!("LAMP_BUILD").and_then(|b| b.parse().ok()).unwrap_or(0);
+    // for the test that lamp really does update itself
+    std::env::var("LAMP_PRETEND_BUILD").ok().and_then(|b| b.parse().ok()).filter(|_| made > 0).unwrap_or(made)
 }
 
-fn parse(v: &str) -> Option<(u32, u32, u32)> {
-    let mut it = v.split('.').map(|p| p.parse::<u32>().ok());
-    Some((it.next()??, it.next()??, it.next().flatten().unwrap_or(0)))
+fn arg(name: &str) -> Option<String> {
+    std::env::args().skip(1).find_map(|a| a.strip_prefix(name).map(String::from))
+}
+/// The build an update just started this as.
+fn started_as() -> u32 {
+    arg("--updated=").and_then(|b| b.parse().ok()).unwrap_or(0)
+}
+pub fn just_updated() -> bool {
+    started_as() > 0
+}
+pub fn start_hidden() -> bool {
+    arg("--hidden").is_some()
 }
 
-/// Runs on a blocking thread. The newest Rust build if it's newer than this one.
-pub fn check() -> Option<Update> {
-    let body = ureq::get(RELEASES)
-        .header("User-Agent", "midnite-lamp")
-        .header("Accept", "application/vnd.github+json")
-        .call()
-        .ok()?
-        .into_body()
-        .read_to_string()
-        .ok()?;
-    let list: serde_json::Value = serde_json::from_str(&body).ok()?;
-    let cur = parse(CURRENT)?;
-    let mut best: Option<((u32, u32, u32), Update)> = None;
-    for r in list.as_array()? {
-        let Some(v) = r["tag_name"].as_str().and_then(|t| t.strip_prefix("rust-v")) else { continue };
-        let Some(ver) = parse(v) else { continue };
-        if ver <= cur || best.as_ref().is_some_and(|(b, _)| ver <= *b) {
-            continue;
-        }
-        let exe_url = r["assets"].as_array().and_then(|a| {
-            a.iter().find(|x| x["name"] == "lamp.exe").and_then(|x| x["browser_download_url"].as_str()).map(String::from)
-        });
-        best = Some((ver, Update { version: v.to_string(), exe_url, page: r["html_url"].as_str().unwrap_or("").to_string() }));
+#[derive(Debug, Clone, serde::Deserialize)]
+pub struct Newer {
+    pub build: u32,
+    file: String,
+    sha256: String,
+}
+
+/// A newer build than this one and any already fetched. Blocks.
+pub fn check() -> Option<Newer> {
+    let have = build();
+    if have == 0 || !cfg!(windows) {
+        return None;
     }
-    best.map(|(_, u)| u)
+    let text = agent().get(format!("{FROM}latest.json")).header("Cache-Control", "no-cache").call().ok()?.into_body().with_config().limit(4096).read_to_string().ok()?;
+    // never the one it was just started as, whatever that one says about itself: that would go round forever
+    pick(&text, have.max(started_as()).max(READY.load(Ordering::SeqCst)))
 }
 
-/// Windows: download the new lamp.exe next to this one, swap them, start the new one. The caller then quits.
-/// Only ever downloads from this repo's release assets (github.com/lx0gt/lamp).
-#[cfg(windows)]
-pub fn install(u: &Update) -> anyhow::Result<()> {
-    let url = u.exe_url.as_deref().ok_or_else(|| anyhow::anyhow!("this release has no lamp.exe"))?;
-    anyhow::ensure!(url.starts_with("https://github.com/lx0gt/lamp/releases/download/"), "unexpected download address");
-    let bytes = ureq::get(url).header("User-Agent", "midnite-lamp").call()?.into_body().with_config().limit(400 * 1024 * 1024).read_to_vec()?;
-    anyhow::ensure!(bytes.len() > 1024 * 1024 && bytes.starts_with(b"MZ"), "the download doesn't look like lamp.exe");
-    let me = std::env::current_exe()?;
-    let new = me.with_file_name("lamp.new.exe");
-    let old = me.with_file_name("lamp.old.exe");
+fn pick(text: &str, have: u32) -> Option<Newer> {
+    let n: Newer = serde_json::from_str(text).ok()?;
+    let plain = n.file.strip_prefix("lamp-").and_then(|f| f.strip_suffix(".exe")).is_some_and(|b| b == n.build.to_string());
+    (n.build > have && plain && n.sha256.len() == 64).then_some(n)
+}
+
+fn agent() -> ureq::Agent {
+    ureq::Agent::config_builder().timeout_connect(Some(Duration::from_secs(8))).timeout_global(Some(Duration::from_secs(600))).user_agent("midnite-lamp").build().into()
+}
+
+/// Fetch it and put it where this lamp.exe is. Blocks. What's running keeps running.
+pub fn fetch(n: &Newer) -> anyhow::Result<()> {
+    let bytes = agent().get(format!("{FROM}{}", n.file)).call()?.into_body().with_config().limit(400 * 1024 * 1024).read_to_vec()?;
+    let sum: String = Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect();
+    anyhow::ensure!(sum.eq_ignore_ascii_case(&n.sha256), "the download arrived damaged");
+    put(&place()?, &bytes, READY.load(Ordering::SeqCst) > 0)?;
+    READY.store(n.build, Ordering::SeqCst);
+    Ok(())
+}
+
+fn place() -> std::io::Result<PathBuf> {
+    static ME: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    match ME.get() {
+        Some(p) => Ok(p.clone()),
+        None => std::env::current_exe().map(|p| ME.get_or_init(|| p).clone()),
+    }
+}
+
+/// `again`: the one in place is itself an update that never ran, so it can just be replaced.
+fn put(me: &std::path::Path, bytes: &[u8], again: bool) -> std::io::Result<()> {
+    let (new, old) = (me.with_file_name("lamp.new.exe"), me.with_file_name("lamp.old.exe"));
     std::fs::write(&new, bytes)?;
+    if again {
+        std::fs::remove_file(me)?;
+        return std::fs::rename(&new, me);
+    }
     let _ = std::fs::remove_file(&old);
-    std::fs::rename(&me, &old)?; // Windows lets a running exe be renamed, not overwritten
-    std::fs::rename(&new, &me)?;
-    std::process::Command::new(&me).spawn()?;
+    std::fs::rename(me, &old)?; // Windows lets a running program be renamed, not overwritten
+    std::fs::rename(&new, me).inspect_err(|_| {
+        let _ = std::fs::rename(&old, me);
+    })
+}
+
+pub fn ready() -> bool {
+    READY.load(Ordering::SeqCst) > 0
+}
+
+/// Start the new one. The caller quits right after.
+pub fn restart(hidden: bool) -> anyhow::Result<()> {
+    let mut c = std::process::Command::new(place()?);
+    c.arg(format!("--updated={}", READY.load(Ordering::SeqCst)));
+    if hidden {
+        c.arg("--hidden");
+    }
+    c.spawn()?;
     Ok(())
 }
 
-#[cfg(not(windows))]
-pub fn install(u: &Update) -> anyhow::Result<()> {
-    lamp_spotify::open_in_browser(&u.page);
-    Ok(())
-}
-
-/// Tidy up after an update.
-pub fn cleanup() {
-    if let Ok(me) = std::env::current_exe() {
-        let _ = std::fs::remove_file(me.with_file_name("lamp.old.exe"));
+/// First thing at start: let the old lamp finish closing, and clear away what it left.
+pub fn settle_in() {
+    let Ok(me) = place() else { return };
+    let _ = std::fs::remove_file(me.with_file_name("lamp.new.exe"));
+    let old = me.with_file_name("lamp.old.exe");
+    // it can only be deleted once nothing runs from it
+    for _ in 0..if just_updated() { 80 } else { 1 } {
+        if !old.exists() || std::fs::remove_file(&old).is_ok() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
     }
 }
 
+/// Seconds since the mouse or keyboard was last touched, anywhere.
+#[cfg(windows)]
+pub fn untouched() -> u64 {
+    use windows_sys::Win32::System::SystemInformation::GetTickCount;
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+    let mut i = LASTINPUTINFO { cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
+    // SAFETY: fills in i, which outlives the call.
+    unsafe { if GetLastInputInfo(&mut i) != 0 { GetTickCount().wrapping_sub(i.dwTime) as u64 / 1000 } else { 0 } }
+}
+#[cfg(not(windows))]
+pub fn untouched() -> u64 {
+    0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn news(build: u32, file: &str) -> String {
+        format!(r#"{{"build":{build},"file":"{file}","sha256":"{}"}}"#, "a".repeat(64))
+    }
+    #[test]
+    fn only_newer_and_only_its_own_files() {
+        assert!(pick(&news(12, "lamp-12.exe"), 11).is_some());
+        assert!(pick(&news(12, "lamp-12.exe"), 12).is_none());
+        assert!(pick(&news(9, "lamp-9.exe"), 12).is_none());
+        for f in ["../lamp-12.exe", "lamp-13.exe", "https://x/lamp-12.exe", ""] {
+            assert!(pick(&news(12, f), 1).is_none(), "{f}");
+        }
+        assert!(pick("<html>", 1).is_none());
+    }
+    #[test]
+    fn swaps_itself_even_twice() {
+        let d = std::env::temp_dir().join(format!("lamp-swap-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let me = d.join("my lamp.exe");
+        std::fs::write(&me, "one").unwrap();
+        put(&me, b"two", false).unwrap();
+        assert_eq!(std::fs::read(&me).unwrap(), b"two");
+        assert_eq!(std::fs::read(d.join("lamp.old.exe")).unwrap(), b"one");
+        put(&me, b"three", true).unwrap();
+        assert_eq!(std::fs::read(&me).unwrap(), b"three");
+        assert_eq!(std::fs::read(d.join("lamp.old.exe")).unwrap(), b"one", "the running one stays put");
+        std::fs::remove_dir_all(d).unwrap();
+    }
+}

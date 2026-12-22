@@ -79,6 +79,10 @@ mod win {
         true
     }
 
+    pub fn hidden() -> bool {
+        HIDDEN.load(Ordering::SeqCst) != 0
+    }
+
     fn build() -> anyhow::Result<TrayIcon> {
         let mut c = lamp_shelf::canvas::Canvas::new(32., 32., 1.);
         c.icon(lamp_shelf::canvas::LAMP_MARK, 64., 0., 0., 32., 0xf6f3ea, 1.);
@@ -91,7 +95,12 @@ mod win {
 }
 
 #[cfg(windows)]
-pub use win::{hide, start};
+pub use win::{hidden, hide, start};
+
+#[cfg(not(windows))]
+pub fn hidden() -> bool {
+    false
+}
 
 #[cfg(not(windows))]
 pub fn start(_send: impl Fn(Cmd) + Send + Sync + 'static) {}

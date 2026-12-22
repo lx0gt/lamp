@@ -9,7 +9,7 @@ lamp is a native music player: Rust, GPUI, a little wgpu 3D. No JavaScript UI. C
 3. Decide. If it's good, change nothing and say so. Don't change things just to have changed something.
 4. Otherwise polish, in small commits that each say what was wrong and what's better now.
 5. `cargo test --release -p lamp-app -p lamp-shelf`, look at it again, then push `chatgpt-polish`.
-   GitHub builds `lamp.exe` from that branch too. Never push to `rust-rewrite` or `main`, and never publish a release.
+   GitHub builds `lamp.exe` from that branch too (only `rust-rewrite` builds go out to people as updates). Never push to `rust-rewrite` or `main`, and never publish a release.
 6. Finish with a short list: kept, changed (file and why), and anything you'd like Claude to do.
 
 ## Yours to polish

@@ -427,7 +427,7 @@ impl Lamp {
     // ---------- the sheet ----------
 
     /// lamp's own mark, breathing while something is on its way.
-    fn glow(&self, size: f32, busy: bool) -> AnyElement {
+    pub(crate) fn glow(&self, size: f32, busy: bool) -> AnyElement {
         let accent = self.accent;
         let mark = div()
             .flex_none()

@@ -127,6 +127,7 @@ impl Lamp {
     }
 
     pub(crate) fn start_current(&mut self, cx: &mut Context<Self>) {
+        self.parked = None;
         self.note_play();
         let Some(t) = self.queue.current().cloned() else {
             self.playing = false;
@@ -303,6 +304,11 @@ impl Lamp {
     }
 
     pub(crate) fn toggle(&mut self, cx: &mut Context<Self>) {
+        if let Some(at) = self.parked.take() {
+            self.start_current(cx);
+            self.room_seek = (at > 2.).then_some(at);
+            return;
+        }
         match self.voice() {
             None => return,
             Some(Service::AppleMusic) => {

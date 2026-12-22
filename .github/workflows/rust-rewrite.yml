@@ -1,6 +1,6 @@
-# Builds the Rust rewrite on every push to the rust-rewrite branch.
-# Uploads lamp.exe as a workflow artifact only: it never makes a GitHub release, so the old lamp's
-# updater (which reads releases) is not affected.
+# Builds the Rust rewrite on every push. A rust-rewrite build that passes its tests goes into the one pre-release
+# `rust-latest`, where every lamp finds it and updates itself. The old lamp's updater only looks at build-N releases,
+# so it isn't affected.
 name: rust rewrite (Windows)
 on:
   push:
@@ -11,6 +11,9 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
+    env:
+      # only these builds update themselves; others would be replaced while someone is trying them
+      LAMP_BUILD: ${{ github.ref == 'refs/heads/rust-rewrite' && github.run_number || '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -25,6 +28,11 @@ jobs:
         with:
           path: target/release/lamp.exe
           archive: false
+      - uses: actions/upload-artifact@v4
+        with:
+          name: for-update
+          path: target/release/lamp.exe
+          retention-days: 3
       - name: Open lamp and play a song
         timeout-minutes: 8
         shell: pwsh
@@ -58,3 +66,53 @@ jobs:
         with:
           name: lamp-rust-mac
           path: target/aarch64-apple-darwin/release/lamp
+
+  publish:
+    # hand the tested build to everyone's lamp
+    needs: build
+    if: github.ref == 'refs/heads/rust-rewrite'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency: publish-rust-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      BUILD: ${{ github.run_number }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: for-update
+      - name: Publish
+        run: |
+          gh release view rust-latest >/dev/null 2>&1 || gh release create rust-latest --prerelease --latest=false --target "$GITHUB_SHA" \
+            --title "midnite lamp (Rust): newest build" --notes "lamp.exe updates itself from here."
+          # a slower, older build must not replace a newer one
+          have=$(gh release download rust-latest -p latest.json -O - 2>/dev/null | jq -r .build || echo 0)
+          if [ "${have:-0}" -ge "$BUILD" ]; then echo "build $have is already out"; exit 0; fi
+          cp lamp.exe "lamp-$BUILD.exe"
+          gh release upload rust-latest "lamp-$BUILD.exe" --clobber
+          jq -n --argjson b "$BUILD" --arg f "lamp-$BUILD.exe" --arg s "$(sha256sum lamp.exe | cut -d' ' -f1)" --arg c "$GITHUB_SHA" '{build:$b,file:$f,sha256:$s,commit:$c}' > latest.json
+          # only now does anyone hear about it
+          gh release upload rust-latest latest.json lamp.exe --clobber
+          # keep this one and the one before, for whoever is halfway through fetching it
+          gh release view rust-latest --json assets -q '.assets[].name' | grep -E '^lamp-[0-9]+\.exe$' | sort -t- -k2 -n | head -n -2 | xargs -r -I{} gh release delete-asset rust-latest {} -y
+
+  update:
+    # an older lamp has to find that build and turn into it, on its own
+    needs: publish
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: for-update
+          path: got
+      - shell: pwsh
+        timeout-minutes: 5
+        run: ./tools/smoke/update-lamp.ps1 got/lamp.exe shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots-update
+          path: shots

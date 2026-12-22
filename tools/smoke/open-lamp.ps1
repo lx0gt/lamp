@@ -59,7 +59,7 @@ Step "3-typed" 8 { SendText "blinding lights" }
 Step "4-found" 12 { SendText "{ENTER}" }
 Step "5a-bar" 8 { SendText "^k"; SendText "blinding lights" }
 Step "5b-playing" 30 { SendText "{ENTER}" }
-Step "5b2-google" 6
+Step "5b2-google" 6 -same
 Step "5b3-closed" 3 { Click 750 64 }
 Step "5c-now" 12 { Click 111 168 }
 Step "5d-page" 12 { Click 891 81 }

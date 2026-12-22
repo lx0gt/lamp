@@ -640,7 +640,7 @@ impl Lamp {
                     let field = self.boxed(&self.f.am_team.clone(), window, cx);
                     let key = self.am_key.clone();
                     let busy = self.am_checking;
-                    let step = |n: &'static str, t: &'static str| div().w_full().pt(px(4.)).flex().items_baseline().gap(px(9.)).text_left().child(hand(22.).text_color(rgb(accent)).child(n)).child(muted(13.5).child(t));
+                    let step = |n: &'static str, t: &'static str| div().w_full().pt(px(4.)).flex().items_baseline().gap(px(9.)).text_left().child(hand(22.).flex_none().text_color(rgb(accent)).child(n)).child(muted(13.5).flex_1().min_w_0().child(t));
                     mid()
                         .child(self.glow(54., busy))
                         .child(hand(34.).child(if busy { "asking Apple\u{2026}" } else { "bring your Apple key" }))

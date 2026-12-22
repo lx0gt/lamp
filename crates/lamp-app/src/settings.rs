@@ -14,11 +14,13 @@ pub struct Settings {
     pub spotify_client_id: String,
     /// "youtube" or "spotify": where Search and Library look.
     pub source: String,
+    /// Apple Developer (MusicKit) token for Apple Music. Empty = off.
+    pub apple_token: String,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { volume: 1.0, discord_app_id: String::new(), discord_on: false, island_on: false, spotify_client_id: String::new(), source: "youtube".into() }
+        Self { volume: 1.0, discord_app_id: String::new(), discord_on: false, island_on: false, spotify_client_id: String::new(), source: "youtube".into(), apple_token: String::new() }
     }
 }
 

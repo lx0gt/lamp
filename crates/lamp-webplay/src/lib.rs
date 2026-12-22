@@ -9,6 +9,9 @@ use std::sync::Arc;
 use wry::raw_window_handle::HasWindowHandle;
 use wry::{WebView, WebViewBuilder};
 
+pub mod apple;
+pub use apple::{AmPlaylist, AmTrack, AppleEvent, ApplePlayer};
+
 const YTM_BRIDGE: &str = include_str!("ytm_bridge.js");
 /// Google refuses sign-in from browsers it doesn't recognise, so the page introduces itself as Chrome.
 const CHROME_UA: &str =

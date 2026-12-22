@@ -1,0 +1,184 @@
+//! Apple Music on Windows: a hidden page running Apple's MusicKit JS (Apple's songs are DRM-protected, and
+//! WebView2 has the DRM they need). Search, library and playback go to the page as small messages.
+//! Needs an Apple Developer token (developer.apple.com, MusicKit key).
+
+use serde::Deserialize;
+use std::borrow::Cow;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use wry::raw_window_handle::HasWindowHandle;
+use wry::{WebView, WebViewBuilder};
+
+const PAGE: &str = include_str!("apple_page.html");
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct AmTrack {
+    pub id: String,
+    pub title: String,
+    #[serde(default)]
+    pub artists: Vec<String>,
+    pub album: Option<String>,
+    #[serde(rename = "durationMs")]
+    pub duration_ms: Option<u64>,
+    pub artwork: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct AmPlaylist {
+    pub id: String,
+    pub name: String,
+    pub artwork: Option<String>,
+}
+
+/// What the page reports (besides answers to requests).
+#[derive(Debug, Clone)]
+pub enum AppleEvent {
+    Ready { authorized: bool },
+    Failed(String),
+    Time { id: Option<String>, pos: f64, dur: f64, playing: bool, authorized: bool },
+    Ended { id: Option<String> },
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "ev", rename_all = "lowercase")]
+enum Raw {
+    Ready { authorized: bool },
+    Failed { error: String },
+    Time { id: Option<String>, pos: f64, dur: f64, playing: bool, #[serde(default)] authorized: bool },
+    Ended { id: Option<String> },
+    Result { req: u64, ok: bool, data: Option<serde_json::Value>, error: Option<String> },
+}
+
+type Pending = Arc<Mutex<HashMap<u64, futures_oneshot::Sender<Result<serde_json::Value, String>>>>>;
+
+pub struct ApplePlayer {
+    webview: WebView,
+    pending: Pending,
+    next_req: std::cell::Cell<u64>,
+}
+
+/// A tiny oneshot so this crate needs no async runtime.
+pub mod futures_oneshot {
+    pub use async_channel::{bounded, Receiver, Sender};
+}
+
+impl ApplePlayer {
+    /// A hidden child of the app window. `token` is the Apple Developer (MusicKit) token.
+    pub fn new_child<W: HasWindowHandle>(
+        window: &W,
+        token: &str,
+        data_dir: std::path::PathBuf,
+        on_event: impl Fn(AppleEvent) + 'static,
+    ) -> anyhow::Result<(Self, wry::WebContext)> {
+        let _ = std::fs::create_dir_all(&data_dir);
+        let mut context = wry::WebContext::new(Some(data_dir));
+        let pending: Pending = Arc::default();
+        let p2 = pending.clone();
+        let tok: String = token.chars().filter(|c| c.is_ascii_alphanumeric() || "-_.".contains(*c)).collect();
+        #[cfg(windows)]
+        let url = format!("https://lampam.localhost/index.html?token={tok}");
+        #[cfg(not(windows))]
+        let url = format!("lampam://localhost/index.html?token={tok}");
+        let builder = WebViewBuilder::new_with_web_context(&mut context)
+            .with_custom_protocol("lampam".into(), |_id, _req| {
+                wry::http::Response::builder()
+                    .header("Content-Type", "text/html; charset=utf-8")
+                    .body(Cow::Borrowed(PAGE.as_bytes()))
+                    .unwrap()
+            })
+            .with_url(url)
+            .with_autoplay(true)
+            .with_bounds(wry::Rect {
+                position: wry::dpi::LogicalPosition::new(0.0, 0.0).into(),
+                size: wry::dpi::LogicalSize::new(1.0, 1.0).into(),
+            })
+            // Apple's sign-in opens a popup window
+            .with_new_window_req_handler(|_url, _features| wry::NewWindowResponse::Allow)
+            .with_ipc_handler(move |req| {
+                let Ok(raw) = serde_json::from_str::<Raw>(req.body()) else { return };
+                match raw {
+                    Raw::Result { req, ok, data, error } => {
+                        if let Some(tx) = p2.lock().unwrap().remove(&req) {
+                            let _ = tx.try_send(if ok { Ok(data.unwrap_or(serde_json::Value::Null)) } else { Err(error.unwrap_or_default()) });
+                        }
+                    }
+                    Raw::Ready { authorized } => on_event(AppleEvent::Ready { authorized }),
+                    Raw::Failed { error } => on_event(AppleEvent::Failed(error)),
+                    Raw::Time { id, pos, dur, playing, authorized } => on_event(AppleEvent::Time { id, pos, dur, playing, authorized }),
+                    Raw::Ended { id } => on_event(AppleEvent::Ended { id }),
+                }
+            });
+        #[cfg(windows)]
+        let builder = {
+            use wry::WebViewBuilderExtWindows;
+            builder.with_https_scheme(true).with_additional_browser_args("--autoplay-policy=no-user-gesture-required")
+        };
+        let webview = builder.build_as_child(window)?;
+        webview.set_visible(false)?;
+        Ok((Self { webview, pending, next_req: std::cell::Cell::new(1) }, context))
+    }
+
+    fn cmd(&self, cmd: &str, id: Option<&str>, value: serde_json::Value, req: u64) -> anyhow::Result<()> {
+        let payload = serde_json::json!({ "cmd": cmd, "id": id, "value": value, "req": req });
+        self.webview.evaluate_script(&format!("window.__lamp && window.__lamp({payload});"))?;
+        Ok(())
+    }
+
+    /// Ask the page something; await the answer from any executor.
+    fn request(&self, cmd: &str, id: Option<&str>, value: serde_json::Value) -> futures_oneshot::Receiver<Result<serde_json::Value, String>> {
+        let req = self.next_req.get();
+        self.next_req.set(req + 1);
+        let (tx, rx) = futures_oneshot::bounded(1);
+        self.pending.lock().unwrap().insert(req, tx);
+        if let Err(e) = self.cmd(cmd, id, value, req) {
+            if let Some(tx) = self.pending.lock().unwrap().remove(&req) {
+                let _ = tx.try_send(Err(e.to_string()));
+            }
+        }
+        rx
+    }
+
+    pub fn search(&self, term: &str) -> impl std::future::Future<Output = Result<Vec<AmTrack>, String>> {
+        decode(self.request("search", None, term.into()))
+    }
+    pub fn mix(&self, track_id: &str, artist: &str) -> impl std::future::Future<Output = Result<Vec<AmTrack>, String>> {
+        decode(self.request("mix", Some(track_id), artist.into()))
+    }
+    pub fn liked(&self) -> impl std::future::Future<Output = Result<Vec<AmTrack>, String>> {
+        decode(self.request("liked", None, serde_json::Value::Null))
+    }
+    pub fn playlists(&self) -> impl std::future::Future<Output = Result<Vec<AmPlaylist>, String>> {
+        decode(self.request("playlists", None, serde_json::Value::Null))
+    }
+    pub fn playlist_tracks(&self, id: &str) -> impl std::future::Future<Output = Result<Vec<AmTrack>, String>> {
+        decode(self.request("playlistTracks", Some(id), serde_json::Value::Null))
+    }
+    /// Apple's sign-in popup. Resolves to whether the user is signed in.
+    pub fn authorize(&self) -> impl std::future::Future<Output = Result<bool, String>> {
+        decode(self.request("authorize", None, serde_json::Value::Null))
+    }
+    pub fn sign_out(&self) -> impl std::future::Future<Output = Result<bool, String>> {
+        decode(self.request("signOut", None, serde_json::Value::Null))
+    }
+
+    pub fn play(&self, id: &str) -> anyhow::Result<()> {
+        self.cmd("play", Some(id), serde_json::Value::Null, 0)
+    }
+    pub fn pause(&self) -> anyhow::Result<()> {
+        self.cmd("pause", None, serde_json::Value::Null, 0)
+    }
+    pub fn resume(&self) -> anyhow::Result<()> {
+        self.cmd("resume", None, serde_json::Value::Null, 0)
+    }
+    pub fn seek(&self, secs: f64) -> anyhow::Result<()> {
+        self.cmd("seek", None, secs.into(), 0)
+    }
+    pub fn set_volume(&self, v: f64) -> anyhow::Result<()> {
+        self.cmd("volume", None, v.clamp(0., 1.).into(), 0)
+    }
+}
+
+async fn decode<T: serde::de::DeserializeOwned>(rx: futures_oneshot::Receiver<Result<serde_json::Value, String>>) -> Result<T, String> {
+    let v = rx.recv().await.map_err(|_| "Apple Music page closed".to_string())??;
+    serde_json::from_value(v).map_err(|e| e.to_string())
+}

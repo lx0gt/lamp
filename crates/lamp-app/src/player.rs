@@ -17,9 +17,6 @@ impl Lamp {
     pub(crate) fn voice(&self) -> Option<Service> {
         self.queue.current().map(|t| if self.alt.is_some() { Service::YouTubeMusic } else { t.service })
     }
-    fn playing_id(&self) -> Option<&str> {
-        self.alt.as_deref().or(self.queue.current().map(|t| t.id.as_str()))
-    }
 
     // ---------- starting things ----------
 

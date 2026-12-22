@@ -138,7 +138,7 @@ fn shade(p: vec3<f32>, n_in: vec3<f32>, rdw: vec3<f32>, rot: mat3x3<f32>) -> vec
         let nn = rot * normalize(n + vec3<f32>(p.x * 0.16 + scr * 0.05, p.y * 0.30 + scr * 0.03, 0.0));
         let steel = vec3<f32>(0.90, 0.905, 0.92);
         let c = steel * env(reflect(-v, nn), 0.12) * 1.15 + vec3<f32>(0.02);
-        return mix(c, c * 0.34 + vec3<f32>(0.05), eng);
+        return mix(c, c * 0.20 + vec3<f32>(0.03), eng);
     }
     // the edge: the same metal, with the seam where the back meets the front
     var c = metal(rot * n, v, u.metal.rgb, u.metal.w, g * 0.4, along);

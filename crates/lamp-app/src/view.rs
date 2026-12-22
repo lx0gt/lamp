@@ -847,6 +847,7 @@ impl Lamp {
         on(&f.bar, cx, |this, e, cx| match e {
             E::Changed => this.bar_changed(cx),
             E::Submit => this.bar_run(None, cx),
+            E::Cancel if this.menu.is_some() => this.menu = None,
             E::Cancel => {
                 this.bar = None;
                 cx.notify();
@@ -1138,7 +1139,7 @@ impl Lamp {
         let item = |id: &'static str, ic: &'static str, label: String| {
             div().id(id).h(px(36.)).px(px(10.)).flex().flex_none().items_center().gap(px(11.)).rounded(px(10.)).text_size(px(13.5)).cursor_pointer().hover(|s| s.bg(rgba(0xffffff1c))).child(icon(ic, 16.).text_color(rgb(theme::MUTED))).child(div().min_w_0().truncate().child(label))
         };
-        let mut b = sheet().p(px(6.)).w(px(238.)).flex().flex_col();
+        let mut b = sheet().bg(rgb(0x1f1c26)).p(px(6.)).w(px(238.)).flex().flex_col();
         if lists {
             let t0 = t.clone();
             b = b
@@ -1590,7 +1591,7 @@ impl Lamp {
             .flex_col()
             .gap(px(20.))
             .child(head)
-            .child(div().flex().gap(px(14.)).child(big(format!("{}", s.minutes), "minutes listened")).child(big(format!("{}", s.plays), "songs played")).child(big(format!("{}", s.artists.len()), "artists, at least")).child(big(format!("{}", s.streak), "days in a row")))
+            .child(div().flex().gap(px(14.)).child(big(format!("{}", s.minutes), "minutes listened")).child(big(format!("{}", s.plays), "songs played")).child(big(format!("{}", s.people), if s.people == 1 { "artist" } else { "artists" })).child(big(format!("{}", s.streak), "days in a row")))
             .child(
                 glass()
                     .p(px(20.))

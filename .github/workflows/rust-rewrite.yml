@@ -16,7 +16,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Test
-        run: cargo test -p lamp-core
+        run: cargo test --release -p lamp-core -p lamp-app
       - name: Build lamp and the Phase 0 test tools
         run: cargo build --release -p lamp-app -p ytm-probe -p apple-probe 2>&1 | Tee-Object build.log; if ($LASTEXITCODE -ne 0) { exit 1 }
         shell: pwsh
@@ -27,17 +27,31 @@ jobs:
             target/release/lamp.exe
             target/release/ytm-probe.exe
             target/release/apple-probe.exe
+      # the 3D parts, drawn for real by Windows' software DirectX 12: catches shaders that only break there
+      - name: Draw the record room and the pocket player
+        timeout-minutes: 20
+        run: |
+          cargo run --release -p lamp-shelf --example small -- shots/small
+          cargo run --release -p lamp-shelf --example snap -- shots/room
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots-windows
+          path: shots
 
   mac:
     # macOS build of the app, to catch Mac-only compile errors early. Unsigned; artifact only.
-    runs-on: macos-latest
+    # Intel machine, Apple silicon build: the arm64 machines are often all taken.
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
       - uses: Swatinem/rust-cache@v2
       - name: Build lamp (macOS)
-        run: cargo build --release -p lamp-app
+        run: cargo build --release -p lamp-app --target aarch64-apple-darwin
       - uses: actions/upload-artifact@v4
         with:
           name: lamp-rust-mac
-          path: target/release/lamp
+          path: target/aarch64-apple-darwin/release/lamp

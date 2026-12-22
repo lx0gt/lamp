@@ -87,6 +87,8 @@ pub struct Stats {
     pub streak: usize,
     pub songs: Vec<(Track, usize)>,
     pub artists: Vec<(String, usize, Option<String>)>,
+    /// how many different artists, beyond the ones listed
+    pub people: usize,
     /// plays in each hour of the day
     pub hours: [usize; 24],
 }
@@ -127,6 +129,7 @@ pub fn stats(plays: &[Play], now: chrono::DateTime<chrono::Local>, since: i64) -
     s.songs.truncate(50);
     s.artists = artists.into_values().collect();
     s.artists.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    s.people = s.artists.len();
     s.artists.truncate(20);
     s
 }

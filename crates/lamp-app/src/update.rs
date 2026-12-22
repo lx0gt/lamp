@@ -7,6 +7,7 @@ pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
 #[derive(Debug, Clone)]
 pub struct Update {
     pub version: String,
+    #[cfg_attr(not(windows), allow(dead_code))]
     pub exe_url: Option<String>,
     pub page: String,
 }

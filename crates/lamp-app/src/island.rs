@@ -268,9 +268,9 @@ impl Island {
         c.icon(canvas::LAMP_MARK, 64., s.w / 2. - m / 2., y, m, 0, 1.);
         if s.h >= 160. {
             c.text("lamp", 0., y + m + 4., s.w, hand(36.), canvas::rgb(0, 1.), Align::Center, 0.);
-            c.text("by midnite, ft. eggnite", 0., s.h - 52., s.w, sans(9.), canvas::rgb(0, 0.9), Align::Center, 0.);
+            c.text("by midnite, ft. eggnite", 0., s.h - 56., s.w, bold(10.5), canvas::rgb(0, 1.), Align::Center, 0.);
         }
-        c.text("made of light. do not open.", 0., s.h - 36., s.w, sans(8.), canvas::rgb(0, 0.8), Align::Center, 0.);
+        c.text("made of light. do not open.", 0., s.h - 38., s.w, bold(9.), canvas::rgb(0, 1.), Align::Center, 0.);
         p.set_back(&c.rgba());
     }
 
@@ -745,8 +745,9 @@ impl Island {
                         c.lines(t, sx + 12., y, w - 24., if two { 2 } else { 1 }, bold(14.5), rgb_(theme::mix(ac, 0xffffff, 0.15), 1.), Align::Left, 0.);
                         y += if two { 40. } else { 23. };
                     } else {
-                        c.text(t, sx + 12., y, w - 24., sans(12.5), rgb_(0xffffff, 0.42), Align::Left, 0.);
-                        y += 20.;
+                        let two = Canvas::measure(t, sans(12.5)) > w - 24. && room > 34.;
+                        c.lines(t, sx + 12., y, w - 24., if two { 2 } else { 1 }, sans(12.5), rgb_(0xffffff, 0.42), Align::Left, 0.);
+                        y += if two { 37. } else { 21. };
                     }
                 }
             }

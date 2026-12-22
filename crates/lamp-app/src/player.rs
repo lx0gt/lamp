@@ -114,7 +114,7 @@ impl Lamp {
                 let _ = a.pause();
             }
         }
-        if keep != Service::Spotify && self.sp_playback {
+        if keep != Service::Spotify && self.spotify_plays() {
             if let Some(sp) = self.spotify.clone() {
                 rt().spawn(async move { sp.pause().await });
             }
@@ -144,7 +144,7 @@ impl Lamp {
         self.player_error = None;
         let elsewhere = match t.service {
             Service::YouTubeMusic => false,
-            Service::Spotify if self.spotify.is_some() && self.sp_playback => {
+            Service::Spotify if self.spotify_plays() => {
                 self.hush_others(Service::Spotify);
                 let (sp, id) = (self.spotify.clone().unwrap(), t.id.clone());
                 rt().spawn(async move {
@@ -152,9 +152,9 @@ impl Lamp {
                 });
                 false
             }
-            // approved before: reconnect, then play
-            Service::Spotify if self.spotify.is_some() && self.settings.spotify_playback => {
-                self.connect_spotify_playback(true, cx);
+            // signed in before: come back first, then play
+            Service::Spotify if self.sp_account.is_none() && self.settings.spotify_linked && self.sp_error.is_none() && !self.sp_connecting => {
+                self.wake_spotify(true, cx);
                 cx.notify();
                 return;
             }
@@ -212,7 +212,7 @@ impl Lamp {
     pub(crate) fn play_elsewhere(&mut self, t: &Track, cx: &mut Context<Self>) {
         if !self.settings.find_elsewhere {
             self.loading = false;
-            self.player_error = Some(format!("{} can't play this yet (settings → accounts)", t.service.name()));
+            self.player_error = Some(format!("connect {} to play this", t.service.name()));
             return;
         }
         if let Some(id) = self.found.get(&t.id).cloned() {
@@ -377,7 +377,7 @@ impl Lamp {
         if let Some(p) = &self.player {
             let _ = p.set_volume(v);
         }
-        if let (Some(sp), true) = (self.spotify.clone(), self.sp_playback) {
+        if let (Some(sp), true) = (self.spotify.clone(), self.spotify_plays()) {
             rt().spawn(async move { sp.set_volume(v).await });
         }
         if let Some(a) = &self.apple {

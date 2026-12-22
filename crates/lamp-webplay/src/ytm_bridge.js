@@ -16,6 +16,12 @@
   const player = () => document.getElementById("movie_player");
   const click = (sel) => { const b = document.querySelector(sel); if (b) b.click(); };
 
+  // YouTube Music's own word on whether someone is signed in; undefined until the page knows
+  const account = () => {
+    try { const y = window.ytcfg, l = y && y.get && y.get("LOGGED_IN"); if (typeof l === "boolean") { const i = l && document.querySelector("ytmusic-settings-button img, #avatar-btn img"); return { signedIn: l, photo: (i && /^https:/.test(i.src) && i.src) || undefined }; } } catch (e) {}
+    return {};
+  };
+
   let wantPlaying = true, endedSent = false, lastId = null, volume = null;
   const id = () => new URLSearchParams(location.search).get("v");
 
@@ -86,7 +92,7 @@
 
   setInterval(() => {
     const v = video();
-    if (!v) { send({ ev: "time", id: id(), pos: 0, dur: 0, playing: false, ready: false }); return; }
+    if (!v) { send({ ev: "time", id: id(), pos: 0, dur: 0, playing: false, ready: false, ...account() }); return; }
     // ads: skip when YouTube allows, and keep them silent either way
     const ad = !!document.querySelector(".ad-showing, .ad-interrupting");
     if (ad) { v.muted = true; click(".ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-skip-ad-button"); }
@@ -95,7 +101,7 @@
     click("ytmusic-you-there-renderer button, yt-confirm-dialog-renderer #confirm-button");
     if (wantPlaying && v.paused && !v.ended && v.readyState >= 2) v.play().catch(() => click("#play-pause-button"));
     send({ ev: "time", id: id(), pos: v.currentTime || 0, dur: isFinite(v.duration) ? v.duration : 0, playing: !v.paused, ready: v.readyState >= 2, ad,
-           signedIn: !!document.querySelector("ytmusic-settings-button img, #avatar-btn"), av: avState() });
+           ...account(), av: avState() });
   }, 500);
 
   // Video page: show only the picture, full size, no YouTube Music chrome.

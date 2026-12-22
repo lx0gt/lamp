@@ -33,8 +33,12 @@ pub enum Event {
         ready: bool,
         #[serde(default)]
         ad: bool,
+        /// None until the page knows
         #[serde(default, rename = "signedIn")]
-        signed_in: bool,
+        signed_in: Option<bool>,
+        /// the account's picture
+        #[serde(default)]
+        photo: Option<String>,
         /// "none" (no music video), "song" or "video": YouTube Music's Song/Video switch.
         #[serde(default)]
         av: String,
@@ -46,6 +50,9 @@ pub enum Event {
         says: String,
         more: String,
     },
+    /// The page went somewhere: host and path only (sign-in addresses carry secrets after that).
+    #[serde(skip)]
+    At(String),
     /// The song finished by itself.
     Ended { id: Option<String> },
     /// How loud the music is right now (0..1), whether a beat just hit, and 24 bands from bass to treble (0..255).
@@ -125,9 +132,14 @@ impl YtmWebPlayer {
         let _ = std::fs::create_dir_all(&opts.data_dir);
         let mut context = wry::WebContext::new(Some(opts.data_dir));
         let on_event = Arc::new(on_event);
+        let at = {
+            let f = on_event.clone();
+            move |e| f(e)
+        };
         let builder = WebViewBuilder::new_with_web_context(&mut context)
             .with_url("https://music.youtube.com/")
             .with_user_agent(CHROME_UA)
+            .with_on_page_load_handler(move |_, url| at(Event::At(url.trim_start_matches("https://").split(['?', '#']).next().unwrap_or_default().to_string())))
             .with_initialization_script(YTM_BRIDGE)
             .with_autoplay(true)
             // a hidden page must not swallow what you type in lamp
@@ -181,8 +193,33 @@ impl YtmWebPlayer {
 
     /// Open YouTube Music's sign-in page (show the player first).
     pub fn open_sign_in(&self) -> anyhow::Result<()> {
-        self.webview.load_url("https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fmusic.youtube.com%2F")?;
+        // the address YouTube Music's own "Sign in" button uses: Google first, then YouTube, then back to the music
+        self.webview.load_url("https://accounts.google.com/ServiceLogin?service=youtube&passive=true&continue=https%3A%2F%2Fwww.youtube.com%2Fsignin%3Faction_handle_signin%3Dtrue%26app%3Ddesktop%26next%3Dhttps%253A%252F%252Fmusic.youtube.com%252F")?;
         Ok(())
+    }
+
+    /// Give the page the keyboard. Like making a page, never call it during a redraw.
+    pub fn focus(&self) {
+        let _ = self.webview.focus();
+    }
+
+    /// Leave the sign-in page, back to YouTube Music.
+    pub fn go_home(&self) -> anyhow::Result<()> {
+        self.webview.load_url("https://music.youtube.com/")?;
+        Ok(())
+    }
+
+    /// The page's YouTube sign-in, for lamp's own requests to YouTube Music.
+    /// On Windows this waits with the message loop running: never call it during a redraw or while lamp is busy.
+    pub fn sign_in_cookies(&self) -> anyhow::Result<String> {
+        let c = self.webview.cookies_for_url("https://music.youtube.com/")?;
+        Ok(c.iter().map(|c| format!("{}={}", c.name(), c.value())).collect::<Vec<_>>().join("; "))
+    }
+
+    /// Sign out for real: forget everything the page knows.
+    pub fn sign_out(&self) -> anyhow::Result<()> {
+        self.webview.clear_all_browsing_data()?;
+        self.go_home()
     }
 
     pub fn play(&self) -> anyhow::Result<()> {

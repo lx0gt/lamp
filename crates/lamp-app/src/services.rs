@@ -6,7 +6,7 @@ use crate::*;
 pub(crate) type Ask<T> = std::pin::Pin<Box<dyn std::future::Future<Output = Result<T, String>>>>;
 
 /// Work on tokio's threads, awaited from GPUI's.
-fn job<T: Send + 'static>(f: impl std::future::Future<Output = anyhow::Result<T>> + Send + 'static) -> Ask<T> {
+pub(crate) fn job<T: Send + 'static>(f: impl std::future::Future<Output = anyhow::Result<T>> + Send + 'static) -> Ask<T> {
     let j = rt().spawn(f);
     Box::pin(async move { j.await.map_err(|e| e.to_string())?.map_err(|e| format!("{e:#}")) })
 }
@@ -23,7 +23,7 @@ impl Lamp {
     pub(crate) fn connected(&self, s: Service) -> bool {
         match s {
             Service::YouTubeMusic => self.signed_in,
-            Service::Spotify => self.sp_signed_in,
+            Service::Spotify => self.sp_account.is_some(),
             Service::AppleMusic => self.am_signed_in,
         }
     }
@@ -188,60 +188,6 @@ impl Lamp {
         .detach();
     }
 
-    pub(crate) fn check_sign_in(&mut self, cx: &mut Context<Self>) {
-        let y = self.ytm.clone();
-        let ask = job(async move { Ok(y.is_signed_in().await) });
-        cx.spawn(async move |this, cx| {
-            let ok = ask.await.unwrap_or(false);
-            let _ = this.update(cx, |this, cx| {
-                this.signed_in = ok;
-                if ok {
-                    this.load_library(cx);
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    /// The library sign-in: Google shows a code page; the user types the code there (lamp never sees a password).
-    pub(crate) fn start_sign_in(&mut self, cx: &mut Context<Self>) {
-        let y = self.ytm.clone();
-        let ask = job(async move { y.begin_sign_in().await });
-        cx.spawn(async move |this, cx| {
-            let code = match ask.await {
-                Ok(c) => c,
-                Err(e) => {
-                    let _ = this.update(cx, |this, cx| this.toast(format!("Google didn't give a sign-in code: {e}"), cx));
-                    return;
-                }
-            };
-            let shown = (code.url.clone(), code.code.clone());
-            let Ok(y) = this.update(cx, |this, cx| {
-                this.signin_code = Some(shown);
-                cx.notify();
-                this.ytm.clone()
-            }) else {
-                return;
-            };
-            let done = job(async move { y.finish_sign_in(&code).await }).await;
-            let _ = this.update(cx, |this, cx| {
-                this.signin_code = None;
-                match done {
-                    Ok(()) => {
-                        this.signed_in = true;
-                        this.toast("your YouTube Music library is connected", cx);
-                        this.load_library(cx);
-                        this.load_home(cx);
-                    }
-                    Err(_) => this.toast("sign-in didn't finish. the code may have run out, try again", cx),
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
     // ---------- library ----------
 
     /// The services Library is showing.
@@ -270,6 +216,10 @@ impl Lamp {
         }
         self.library_loading = true;
         self.library_error = None;
+        if from.contains(&Service::YouTubeMusic) && !self.ytm.is_signed_in() {
+            cx.notify();
+            return; // the player page brings the sign-in in a moment, and this runs again
+        }
         let asks: Vec<_> = from.iter().map(|&s| (s, self.ask_liked(s), self.ask_lists(s))).collect();
         cx.spawn(async move |this, cx| {
             let (mut liked, mut lists, mut errors) = (Vec::new(), Vec::new(), Vec::new());
@@ -393,113 +343,13 @@ impl Lamp {
         cx.notify();
     }
 
-    // ---------- Spotify and Apple sign-ins ----------
-
-    pub(crate) fn check_spotify(&mut self, cx: &mut Context<Self>) {
-        let Some(sp) = self.spotify.clone() else { return };
-        let ask = job(async move { Ok(sp.library_signed_in().await) });
-        cx.spawn(async move |this, cx| {
-            let ok = ask.await.unwrap_or(false);
-            let _ = this.update(cx, |this, cx| {
-                this.sp_signed_in = ok;
-                if ok && (this.settings.mixed || this.source == Service::Spotify) {
-                    this.load_library(cx);
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    pub(crate) fn set_spotify_id(&mut self, cx: &mut Context<Self>) {
-        let id = self.f.sp_id.read(cx).text().trim().to_string();
-        self.settings.spotify_client_id = id.clone();
-        self.settings.save();
-        self.spotify = (!id.is_empty()).then(|| Arc::new(lamp_spotify::Spotify::new(&id, &lamp_spotify::Spotify::default_dir())));
-        self.sp_signed_in = false;
-        self.sp_playback = false;
-        self.sp_error = None;
-        self.check_spotify(cx);
-        self.toast(if id.is_empty() { "Spotify is off" } else { "Client ID saved. now connect your library" }, cx);
-    }
-
-    pub(crate) fn sign_in_spotify(&mut self, cx: &mut Context<Self>) {
-        let Some(sp) = self.spotify.clone() else {
-            self.sp_error = Some("Paste your Spotify Client ID first.".into());
-            cx.notify();
-            return;
-        };
-        self.sp_error = None;
-        self.sp_connecting = true;
-        let ask = job(async move { sp.sign_in_library().await });
-        cx.spawn(async move |this, cx| {
-            let res = ask.await;
-            let _ = this.update(cx, |this, cx| {
-                this.sp_connecting = false;
-                match res {
-                    Ok(()) => {
-                        this.sp_signed_in = true;
-                        this.load_library(cx);
-                    }
-                    Err(e) => this.sp_error = Some(e),
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-        cx.notify();
-    }
-
-    /// Playback has its own one-time approval; after it, songs play through librespot.
-    pub(crate) fn connect_spotify_playback(&mut self, then_play: bool, cx: &mut Context<Self>) {
-        let Some(sp) = self.spotify.clone() else { return };
-        if self.sp_connecting {
-            return;
-        }
-        self.sp_connecting = true;
-        self.sp_error = None;
-        let tx = self.msg_tx.clone();
-        let ask = job(async move {
-            sp.connect_playback(move |e| {
-                let _ = tx.try_send(Msg::Sp(e));
-            })
-            .await
-        });
-        cx.spawn(async move |this, cx| {
-            let res = ask.await;
-            let _ = this.update(cx, |this, cx| {
-                this.sp_connecting = false;
-                match res {
-                    Ok(()) => {
-                        this.sp_playback = true;
-                        this.settings.spotify_playback = true;
-                        this.settings.save();
-                        this.send_volume(this.volume);
-                        if then_play {
-                            this.start_current(cx);
-                        }
-                    }
-                    Err(e) => {
-                        this.sp_error = Some(e);
-                        this.settings.spotify_playback = false;
-                        if then_play {
-                            // don't leave the song hanging: find it on YouTube Music instead
-                            this.start_current(cx);
-                        }
-                    }
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-        cx.notify();
-    }
+    // ---------- Apple's page ----------
 
     pub(crate) fn make_apple(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.apple_pending = false;
         self.am_ready = false;
         let old = (self.apple.take(), self._apple_ctx.take());
-        let token = self.settings.apple_token.clone();
+        let token = self.apple_token();
         let parent = lamp_webplay::Parent::of(window);
         let tx = self.msg_tx.clone();
         let dir = YouTubeMusic::default_storage_dir().with_file_name("apple-webview");
@@ -520,39 +370,6 @@ impl Lamp {
                         tracing::error!("the Apple Music page didn't start: {e:#}");
                         this.am_error = Some(format!("couldn't start the Apple Music page: {e}"));
                     }
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    pub(crate) fn save_apple_token(&mut self, cx: &mut Context<Self>) {
-        self.settings.apple_token = self.f.am_token.read(cx).text().trim().to_string();
-        self.settings.save();
-        self.am_error = None;
-        self.apple_pending = true;
-        cx.notify();
-    }
-
-    pub(crate) fn sign_in_apple(&mut self, cx: &mut Context<Self>) {
-        let Some(a) = &self.apple else {
-            self.am_error = Some("Save your Apple Developer token first.".into());
-            cx.notify();
-            return;
-        };
-        let fut = a.authorize();
-        cx.spawn(async move |this, cx| {
-            let res = fut.await;
-            let _ = this.update(cx, |this, cx| {
-                match res {
-                    Ok(ok) => {
-                        this.am_signed_in = ok;
-                        if ok {
-                            this.load_library(cx);
-                        }
-                    }
-                    Err(e) => this.am_error = Some(e),
                 }
                 cx.notify();
             });

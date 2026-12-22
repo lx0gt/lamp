@@ -5,6 +5,9 @@ name: rust release
 on: workflow_dispatch
 permissions:
   contents: write
+env:
+  # optional: an Apple Music (MusicKit) developer token built into lamp, so listeners only have to sign in
+  LAMP_APPLE_TOKEN: ${{ secrets.LAMP_APPLE_TOKEN }}
 jobs:
   release:
     runs-on: windows-latest

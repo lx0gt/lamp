@@ -72,7 +72,7 @@ fn main() -> anyhow::Result<()> {
             Event::UserEvent(lamp_webplay::Event::Time { pos, dur, playing, ready, ad, signed_in, .. }) => {
                 if ready && !said_ready {
                     said_ready = true;
-                    println!("  sound started after {:?} · signed in to the page: {signed_in}", started.elapsed());
+                    println!("  sound started after {:?} · signed in to the page: {signed_in:?}", started.elapsed());
                 }
                 let (p, d) = (pos as u64, dur as u64);
                 print!("\r  {}:{:02} / {}:{:02}  {}{}      ", p / 60, p % 60, d / 60, d % 60,
@@ -95,7 +95,7 @@ fn main() -> anyhow::Result<()> {
 }
 
 async fn native_play(ytm: &lamp_ytm::YouTubeMusic, track: &lamp_core::Track, check: bool) -> anyhow::Result<()> {
-    if !ytm.is_signed_in().await {
+    if !ytm.has_code_sign_in().await {
         let code = ytm.begin_sign_in().await?;
         println!("\nSign in once: open {} and enter {}\n", code.url, code.code);
         ytm.finish_sign_in(&code).await?;

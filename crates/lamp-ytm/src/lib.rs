@@ -10,6 +10,9 @@ use rustypipe::client::{ClientType, RustyPipe};
 use rustypipe::model::{AudioCodec, AudioFormat, TrackItem};
 use rustypipe::param::StreamFilter;
 
+/// lamp introduces itself the same way here and in its player page, because they share one sign-in.
+pub const BROWSER: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+
 pub struct YouTubeMusic {
     rp: RustyPipe,
 }
@@ -17,7 +20,7 @@ pub struct YouTubeMusic {
 impl YouTubeMusic {
     /// `storage_dir` keeps rustypipe's cache (and, later, the sign-in) between runs.
     pub fn new(storage_dir: Option<&std::path::Path>) -> anyhow::Result<Self> {
-        let mut b = RustyPipe::builder();
+        let mut b = RustyPipe::builder().user_agent(BROWSER);
         if let Some(dir) = storage_dir {
             b = b.storage_dir(dir);
         }
@@ -41,12 +44,23 @@ impl YouTubeMusic {
         dir
     }
 
-    /// True if a Google account is signed in (kept between runs in the storage dir).
-    pub async fn is_signed_in(&self) -> bool {
-        self.rp.user_auth_check_login().await.is_ok()
+    /// True if lamp can see the listener's own library.
+    pub fn is_signed_in(&self) -> bool {
+        self.rp.query().auth_enabled(ClientType::DesktopMusic)
     }
 
-    /// Start signing in: show the user `url` and `code`, then call [`finish_sign_in`](Self::finish_sign_in).
+    /// Use the sign-in from lamp's player page (its cookies), so signing in there is signing in everywhere.
+    /// It's kept in memory only; the page remembers it between runs.
+    pub async fn share_sign_in(&self, cookies: String) -> anyhow::Result<()> {
+        self.rp.user_auth_set_cookie(cookies).await.context("YouTube didn't recognise the sign-in")
+    }
+    pub async fn forget_sign_in(&self) {
+        let _ = self.rp.user_auth_remove_cookie().await;
+        let _ = self.rp.user_auth_logout().await;
+    }
+
+    /// For the test tool: sign in with a code (the TV client; it can play songs but not read a library).
+    /// Show the user `url` and `code`, then call [`finish_sign_in`](Self::finish_sign_in).
     /// The user types the code on Google's own page, so lamp never sees their password.
     pub async fn begin_sign_in(&self) -> anyhow::Result<SignInCode> {
         let code = self.rp.user_auth_get_code().await.context("asking Google for a sign-in code")?;
@@ -58,10 +72,8 @@ impl YouTubeMusic {
         self.rp.user_auth_wait_for_login(&code.inner).await.context("waiting for the Google sign-in")?;
         Ok(())
     }
-
-    pub async fn sign_out(&self) -> anyhow::Result<()> {
-        self.rp.user_auth_logout().await?;
-        Ok(())
+    pub async fn has_code_sign_in(&self) -> bool {
+        self.rp.user_auth_check_login().await.is_ok()
     }
 }
 
@@ -200,7 +212,7 @@ impl YouTubeMusic {
                 .collect(),
             ..Default::default()
         };
-        if self.is_signed_in().await {
+        if self.is_signed_in() {
             if let Ok(h) = q.music_history().await {
                 let mut seen = std::collections::HashSet::new();
                 home.recent = h.items.into_iter().map(|i| to_track(i.item)).filter(|t| seen.insert(t.id.clone())).take(20).collect();
@@ -230,7 +242,8 @@ impl YouTubeMusic {
     }
 
     pub async fn playlist_tracks(&self, id: &str, limit: usize) -> anyhow::Result<Vec<Track>> {
-        let q = self.rp.query();
+        // private playlists only open for their owner
+        let q = if self.is_signed_in() { self.rp.query().authenticated() } else { self.rp.query() };
         let mut pl = q.music_playlist(id).await?;
         pl.tracks.extend_limit(&q, limit).await?;
         Ok(pl.tracks.items.into_iter().take(limit).map(to_track).collect())

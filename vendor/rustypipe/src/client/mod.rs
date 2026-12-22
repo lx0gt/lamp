@@ -579,7 +579,8 @@ struct CacheData {
     deobf: CacheEntry<DeobfData>,
     #[serde(skip_serializing_if = "Option::is_none")]
     oauth_token: Option<OauthToken>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    // lamp: never written to disk. The browser page keeps the sign-in (encrypted); lamp asks it each run.
+    #[serde(skip)]
     auth_cookie: Option<AuthCookie>,
 }
 

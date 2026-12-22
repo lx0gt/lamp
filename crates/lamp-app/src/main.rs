@@ -7,6 +7,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod art;
+mod connect;
 mod crash;
 mod desk;
 mod discord;
@@ -113,7 +114,6 @@ pub(crate) struct Fields {
     pub search: Entity<input::TextInput>,
     pub bar: Entity<input::TextInput>,
     pub filter: Entity<input::TextInput>,
-    pub sp_id: Entity<input::TextInput>,
     pub am_token: Entity<input::TextInput>,
     pub dc_id: Entity<input::TextInput>,
     pub hue_ip: Entity<input::TextInput>,
@@ -133,11 +133,12 @@ pub(crate) struct Lamp {
     /// where Search looks, and Library unless it's mixed
     source: Service,
     signed_in: bool,
-    signin_code: Option<(String, String)>,
+    connect: Option<connect::Connect>,
+    yt: connect::YtSignIn,
     spotify: Option<Arc<lamp_spotify::Spotify>>,
-    sp_signed_in: bool,
-    sp_playback: bool,
+    sp_account: Option<lamp_spotify::Account>,
     sp_connecting: bool,
+    sp_try: usize,
     sp_error: Option<String>,
     /// Spotify reports the clock only when it changes state; lamp counts from here.
     sp_anchor: Option<(Instant, f64)>,
@@ -147,7 +148,7 @@ pub(crate) struct Lamp {
     am_ready: bool,
     am_signed_in: bool,
     am_error: Option<String>,
-    player: Option<lamp_webplay::YtmWebPlayer>,
+    player: Option<Rc<lamp_webplay::YtmWebPlayer>>,
     _web_ctx: Option<lamp_webplay::WebContextHolder>,
     web_wanted: bool,
     /// the page is being made right now
@@ -155,9 +156,12 @@ pub(crate) struct Lamp {
     /// the page is on screen (video or sign-in)
     web_out: bool,
     preview_making: bool,
+    /// already asked for a YouTube sign-in because a song needed it
+    asked: bool,
+    /// bring lamp to the front on the next redraw
+    want_front: bool,
     /// a song waiting for the page to exist
     web_next: Option<String>,
-    web_signin_open: bool,
     web_signed_in: Option<bool>,
     /// "none" / "song" / "video" from the page's Song/Video switch
     av: String,
@@ -311,11 +315,10 @@ impl Lamp {
             search: field("songs, artists, lyrics you half remember", ""),
             bar: field("search, or tell lamp what to do", ""),
             filter: field("find in your library", ""),
-            sp_id: field("Client ID", &settings.spotify_client_id),
             am_token: field("Developer token", &settings.apple_token),
             dc_id: field("Application ID", &settings.discord_app_id),
             hue_ip: field("192.168.1.20", &settings.hue_ip),
-            name: field("what friends see", &settings.name),
+            name: field("your name", &settings.name),
             relay: field(together::RELAY, &settings.relay),
             code: field("paste a room code", ""),
             list_name: field("name it", ""),
@@ -324,11 +327,14 @@ impl Lamp {
         Self::wire_fields(&f, cx);
 
         let source = match settings.source.as_str() {
-            "spotify" if !settings.spotify_client_id.is_empty() => Service::Spotify,
-            "apple" if !settings.apple_token.is_empty() => Service::AppleMusic,
+            "spotify" if settings.spotify_linked => Service::Spotify,
+            "apple" => Service::AppleMusic,
             _ => Service::YouTubeMusic,
         };
-        let spotify = (!settings.spotify_client_id.is_empty()).then(|| Arc::new(lamp_spotify::Spotify::new(&settings.spotify_client_id, &lamp_spotify::Spotify::default_dir())));
+        let sp_tx = tx.clone();
+        let spotify = Some(Arc::new(lamp_spotify::Spotify::new(&lamp_spotify::Spotify::default_dir(), move |e| {
+            let _ = sp_tx.try_send(Msg::Sp(e));
+        })));
         let now = Instant::now();
         let focus = cx.focus_handle();
         focus.focus(window, cx);
@@ -338,12 +344,13 @@ impl Lamp {
             f,
             focus,
             source,
-            signed_in: false,
-            signin_code: None,
+            signed_in: settings.yt_linked,
+            connect: (!settings.welcomed && !settings.yt_linked && !settings.spotify_linked).then_some(connect::Connect::Pick),
+            yt: Default::default(),
             spotify,
-            sp_signed_in: false,
-            sp_playback: false,
+            sp_account: None,
             sp_connecting: false,
+            sp_try: 0,
             sp_error: None,
             sp_anchor: None,
             apple: None,
@@ -359,8 +366,9 @@ impl Lamp {
             web_making: false,
             web_out: false,
             preview_making: false,
+            asked: false,
+            want_front: false,
             web_next: None,
-            web_signin_open: false,
             web_signed_in: None,
             av: "none".into(),
             av_switched: false,
@@ -445,8 +453,13 @@ impl Lamp {
             strips: Default::default(),
         };
         me.load_home(cx);
-        me.check_sign_in(cx);
-        me.check_spotify(cx);
+        me.load_library(cx);
+        me.wake_spotify(false, cx);
+        if source == Service::AppleMusic {
+            me.apple_pending = true;
+        }
+        // your library waits for the page's sign-in, so then it can't start too soon
+        let warm = Duration::from_millis(if me.settings.yt_linked { 400 } else { 3000 });
         update::cleanup();
         rt().spawn_blocking(|| store::tidy(400 * 1024 * 1024));
         let job = rt().spawn_blocking(update::check);
@@ -461,7 +474,7 @@ impl Lamp {
         .detach();
         // the hidden player page warms up once the window has settled, so the first song starts quickly
         cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(Duration::from_secs(3)).await;
+            cx.background_executor().timer(warm).await;
             let _ = this.update(cx, |this, cx| {
                 this.web_wanted = true;
                 cx.notify();
@@ -579,12 +592,13 @@ impl Lamp {
                     }
                 }
             }
-            Msg::Web(lamp_webplay::Event::Time { signed_in, .. }) if voice != Some(Service::YouTubeMusic) => self.web_signed_in = Some(signed_in),
+            Msg::Web(lamp_webplay::Event::At(at)) => self.page_at(at, cx),
+            Msg::Web(lamp_webplay::Event::Time { signed_in, photo, .. }) if voice != Some(Service::YouTubeMusic) => self.page_account(signed_in, photo, cx),
             Msg::Web(lamp_webplay::Event::Ended { .. }) if voice != Some(Service::YouTubeMusic) => {}
-            Msg::Web(lamp_webplay::Event::Time { id, pos, dur, playing, ready, av, signed_in, .. }) => {
-                if self.web_signed_in != Some(signed_in) {
-                    self.web_signed_in = Some(signed_in);
-                    cx.notify();
+            Msg::Web(lamp_webplay::Event::Time { id, pos, dur, playing, ready, av, signed_in, photo, .. }) => {
+                self.page_account(signed_in, photo, cx);
+                if self.connect == Some(connect::Connect::With(Service::YouTubeMusic)) {
+                    return; // the page is busy signing in
                 }
                 // a report from a page that's already been replaced (after Song/Video the id changes on purpose)
                 let want = self.alt.as_deref().or(self.queue.current().map(|t| t.id.as_str()));
@@ -616,12 +630,17 @@ impl Lamp {
                 if voice == Some(Service::YouTubeMusic) && self.loading && id.as_deref() == want {
                     self.loading = false;
                     self.player_error = Some(if status.starts_with("LOGIN_REQUIRED") {
-                        "YouTube wants you to sign in: settings → accounts".into()
+                        "YouTube wants you to sign in".into()
                     } else if let Some((_, why)) = status.split_once(": ").filter(|(s, w)| *s != "OK" && !w.is_empty()) {
                         format!("YouTube says: {why}")
                     } else {
                         "YouTube Music didn't start this song. Press play to try again.".into()
                     });
+                    // ask once; after that the message by the song is enough
+                    if status.starts_with("LOGIN_REQUIRED") && self.connect.is_none() && !std::mem::replace(&mut self.asked, true) {
+                        self.yt.resume = Some(0.);
+                        self.open_connect(connect::Connect::With(Service::YouTubeMusic), cx);
+                    }
                     cx.notify();
                 }
             }
@@ -633,6 +652,9 @@ impl Lamp {
                         self.am_signed_in = authorized;
                         if authorized && (self.settings.mixed || self.source == Service::AppleMusic) {
                             self.load_library(cx);
+                        }
+                        if !authorized && self.connect == Some(connect::Connect::With(Service::AppleMusic)) {
+                            self.sign_in_apple(cx);
                         }
                     }
                     lamp_webplay::AppleEvent::Failed(e) => self.am_error = Some(e),
@@ -769,7 +791,7 @@ impl Lamp {
                             Ok((p, c)) => {
                                 tracing::info!("the audio page is made");
                                 let _ = p.set_volume(this.volume);
-                                this.player = Some(p);
+                                this.player = Some(Rc::new(p));
                                 this._web_ctx = Some(lamp_webplay::WebContextHolder(c));
                             }
                             Err(e) => {
@@ -789,6 +811,10 @@ impl Lamp {
                 let _ = p.load(&id);
             }
         }
+        if let Some(p) = self.player.as_ref().filter(|_| self.yt.open) {
+            self.yt.open = false;
+            let _ = p.open_sign_in();
+        }
         self.place_web(window, cx);
         self.run_shelf(window, cx);
         self.make_preview(window, cx);
@@ -802,11 +828,12 @@ impl Lamp {
         }
     }
 
-    /// The hidden page shows itself in two places: the video on the Now page, and its sign-in in Settings.
+    /// The hidden page shows itself in two places: the video on the Now page, and Google's sign-in.
     fn place_web(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(p) = &self.player else { return };
-        let video = self.page == Page::Now && self.settings.stage == "video" && self.queue.current().is_some() && self.bar.is_none() && self.menu.is_none();
-        let sign = self.page == Page::Settings && self.web_signin_open;
+        let video = self.page == Page::Now && self.settings.stage == "video" && self.queue.current().is_some() && self.bar.is_none() && self.menu.is_none() && self.connect.is_none();
+        // Google's page shows while it has something to ask; lamp covers the hops before and after
+        let sign = self.connect == Some(connect::Connect::With(Service::YouTubeMusic)) && self.yt.asking();
         if video != self.video_shown {
             let _ = p.video_mode(video);
             self.video_shown = video;
@@ -814,7 +841,10 @@ impl Lamp {
         let b = self.video_bounds.get();
         if (video || sign) && b.size.width > px(10.) {
             let _ = p.show_at(f32::from(b.origin.x) as f64, f32::from(b.origin.y) as f64, f32::from(b.size.width) as f64, f32::from(b.size.height) as f64);
-            self.web_out = true;
+            if !std::mem::replace(&mut self.web_out, true) && sign {
+                let p = p.clone();
+                cx.spawn(async move |_, _| p.focus()).detach(); // so you can type your email right away
+            }
         } else if self.web_out {
             let _ = p.hide();
             self.web_out = false;

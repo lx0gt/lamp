@@ -1,7 +1,10 @@
 # lamp's copy of rustypipe
 
-This is rustypipe 0.11.4 from crates.io (GPL-3.0, https://codeberg.org/ThetaDev/rustypipe) with one change:
-`src/deobfuscate.rs` no longer finds YouTube's cipher functions with regexes. YouTube's 2026 players hide them
+This is rustypipe 0.11.4 from crates.io (GPL-3.0, https://codeberg.org/ThetaDev/rustypipe) with two changes.
+
+First, sign-in cookies stay in memory and are never written to the cache file (`src/client/mod.rs`, `CacheData`).
+
+Second, `src/deobfuscate.rs` no longer finds YouTube's cipher functions with regexes. YouTube's 2026 players hide them
 behind a string table, which broke that ("could not extract sig fn name").
 
 Instead it runs `src/lamp-solver.js` in QuickJS: yt-dlp's solver (https://github.com/yt-dlp/ejs, public domain,

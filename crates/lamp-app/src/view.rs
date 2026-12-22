@@ -379,7 +379,8 @@ impl Lamp {
                 .flex_1()
                 .min_h_0(),
             )
-            .child(div().flex().when(small, |d| d.justify_center()).child(round("rail-size", "side", 30., None, if small { "Wider" } else { "Narrower" }).on_click(cx.listener(|this, _, _, cx| {
+            .child(div().h(px(1.)).mx(px(8.)).my(px(6.)).flex_none().bg(rgba(theme::LINE)))
+            .child(div().flex().flex_none().items_center().when(small, |d| d.flex_col().gap(px(4.))).child(self.account_chip(small, cx)).child(round("rail-size", "side", 30., None, if small { "Wider" } else { "Narrower" }).on_click(cx.listener(|this, _, _, cx| {
                 this.settings.rail_small = !this.settings.rail_small;
                 this.settings.save();
                 cx.notify();
@@ -860,12 +861,14 @@ impl Lamp {
                 }
             }
         });
-        on(&f.sp_id, cx, |this, e, cx| if let E::Submit = e { this.set_spotify_id(cx) });
         on(&f.am_token, cx, |this, e, cx| if let E::Submit = e { this.save_apple_token(cx) });
         on(&f.code, cx, |this, e, cx| if let E::Submit = e { this.join_typed(cx) });
         on(&f.dc_id, cx, |this, e, cx| if let E::Changed | E::Submit = e { this.save_discord(cx) });
         on(&f.hue_ip, cx, |this, e, cx| if let E::Submit = e { this.pair_hue(cx) });
-        on(&f.name, cx, |this, _, cx| {
+        on(&f.name, cx, |this, e, cx| {
+            if let (E::Submit, Some(connect::Connect::Pick)) = (e, this.connect) {
+                return this.close_connect(cx);
+            }
             this.settings.name = this.f.name.read(cx).text().to_string();
             this.save_soon = true;
         });
@@ -953,7 +956,7 @@ impl Lamp {
     fn bar_items(&self, cx: &App) -> Vec<(&'static str, String, String, Do)> {
         let raw = self.f.bar.read(cx).text().trim().to_string();
         let q = raw.to_lowercase();
-        let all: [(&str, &str, Do); 24] = [
+        let all: [(&str, &str, Do); 25] = [
             ("home", "Home", Do::Go(Page::Home)),
             ("beside", "Now playing", Do::Go(Page::Now)),
             ("records", "Records", Do::Go(Page::Records)),
@@ -976,6 +979,7 @@ impl Lamp {
             ("mute", "Mute", Do::Run("mute")),
             ("heart", "Shuffle my liked songs", Do::Run("liked")),
             ("bulb", "Light around the edge", Do::Run("edge")),
+            ("people", "Sign in or connect a service", Do::Run("connect")),
             ("keys", "Keyboard shortcuts", Do::Run("keys")),
             ("full", "Full screen", Do::Run("full")),
         ];
@@ -1050,6 +1054,7 @@ impl Lamp {
                 self.settings.room_edge = !self.settings.room_edge;
                 self.settings.save();
             }
+            "connect" => self.open_connect(connect::Connect::Pick, cx),
             "keys" => {
                 self.tab = "keys";
                 self.go(Page::Settings, cx);
@@ -1259,8 +1264,7 @@ impl Lamp {
             .children([(Service::YouTubeMusic, "s-y", "youtube"), (Service::Spotify, "s-s", "spotify"), (Service::AppleMusic, "s-a", "apple")].map(|(s, id, l)| {
                 let ready = match s {
                     Service::YouTubeMusic => true,
-                    Service::Spotify => self.spotify.is_some(),
-                    Service::AppleMusic => !self.settings.apple_token.is_empty(),
+                    Service::Spotify | Service::AppleMusic => self.connected(s),
                 };
                 tag(id, l, self.source == s && !(all && mixed), accent).when(!ready, |d| d.opacity(0.5)).on_click(cx.listener(move |this, _, _, cx| {
                     if ready {
@@ -1270,8 +1274,7 @@ impl Lamp {
                             this.search(q, cx);
                         }
                     } else {
-                        this.tab = "accounts";
-                        this.go(Page::Settings, cx);
+                        this.open_connect(connect::Connect::With(s), cx);
                     }
                 }))
             }))
@@ -1408,13 +1411,7 @@ impl Lamp {
                 .child(from)
                 .child(
                     div().flex_1().flex().flex_col().items_center().justify_center().gap(px(10.)).pb(px(60.)).child(icon("heart", 60.).text_color(rgb(theme::DIM))).child(hand(34.).child("your songs go here")).child(muted(14.).child(format!("Connect {} to see your liked songs and playlists.", s.name()))).child(
-                        solid("lib-connect", None, format!("connect {}", s.name())).on_click(cx.listener(move |this, _, _, cx| {
-                            this.tab = "accounts";
-                            this.go(Page::Settings, cx);
-                            if s == Service::YouTubeMusic {
-                                this.start_sign_in(cx);
-                            }
-                        })),
+                        solid("lib-connect", None, format!("connect {}", s.name())).on_click(cx.listener(move |this, _, _, cx| this.open_connect(connect::Connect::With(s), cx))),
                     ),
                 )
                 .into_any_element();
@@ -1458,7 +1455,7 @@ impl Lamp {
         let n = tracks.len();
         let t2 = tracks.clone();
         let bringing = self.bringing;
-        let spot = self.sp_signed_in;
+        let spot = self.sp_account.is_some();
         let field = own.is_some().then(|| self.boxed(&self.f.list_name.clone(), window, cx).w(px(240.)).into_any_element());
         if own.is_some() && self.f.list_name.read(cx).text() != list.p.name && !self.f.list_name.read(cx).is_focused(window) {
             let name = list.p.name.clone();
@@ -1632,6 +1629,8 @@ impl Lamp {
             (_, "escape") => {
                 if self.menu.is_some() {
                     self.menu = None;
+                } else if self.connect.is_some() {
+                    self.close_connect(cx);
                 } else if self.bar.is_some() {
                     self.bar = None;
                 } else if self.side.is_some() {
@@ -1641,7 +1640,7 @@ impl Lamp {
                 }
                 self.focus.focus(window, cx);
             }
-            _ if typing => return, // the text box has it
+            _ if typing || self.connect.is_some() => return, // the text box or the sheet has it
             (false, "space") => self.toggle(cx),
             (false, "right") => self.seek((self.clock() + 5.).min(self.dur.max(0.))),
             (false, "left") => self.seek((self.clock() - 5.).max(0.)),
@@ -1673,6 +1672,9 @@ fn along(b: Bounds<Pixels>, p: gpui::Point<Pixels>) -> f64 {
 impl Render for Lamp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.before_draw(window, cx);
+        if std::mem::take(&mut self.want_front) {
+            window.activate_window();
+        }
         if std::mem::take(&mut self.want_full) {
             window.toggle_fullscreen();
         }
@@ -1697,6 +1699,7 @@ impl Render for Lamp {
         let side = self.side.map(|s| self.drawer(s, window, cx));
         let bar = self.bar.is_some().then(|| self.bar_view(cx));
         let menu = self.menu.is_some().then(|| self.menu_view(window, cx));
+        let join = self.connect.map(|c| self.connect_view(c, window, cx));
         // the room keeps moving as you change pages; only the page itself arrives
         let arriving = ("page", page as usize * 1000 + self.back.len());
         div()
@@ -1747,6 +1750,7 @@ impl Render for Lamp {
             .child(div().absolute().bottom(px(112.)).w_full().flex().flex_col().items_center().gap(px(8.)).children(self.toasts.iter().enumerate().map(|(i, t)| {
                 arrive(("toast", t.1.duration_since(self.opened_at).as_millis() as usize * 4 + i), div().px(px(18.)).py(px(9.)).max_w(px(620.)).rounded(px(15.)).bg(rgba(theme::GLASS_DEEP)).border_1().border_color(rgba(a(accent, 0.45))).shadow(vec![shadow(0x00000080, 10., 30., -8.)]).font_family(theme::HAND).text_size(px(19.)).child(t.0.clone()))
             })))
+            .children(join)
             .children(bar)
             .children(menu)
     }

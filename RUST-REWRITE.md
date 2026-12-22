@@ -30,9 +30,10 @@ crates/lamp-audio   fetch, decode (symphonia), play (cpal)
 crates/lamp-ytm     YouTube Music: search, home, library, lyrics (rustypipe, vendored with a 2026 decoder fix)
 crates/lamp-webplay hidden pages that make the sound: YouTube Music, Apple Music (MusicKit JS)
 crates/lamp-shelf   everything 3D (wgpu): record room (scene.wgsl), pocket player (pocket.wgsl), cover flow (flow.wgsl), and small drawings (canvas.rs)
-crates/lamp-spotify Spotify: Web API with your own Client ID + librespot playback
+crates/lamp-spotify Spotify: one browser sign-in, then librespot for library, search and playback
 crates/lamp-app     the GPUI app (binary: lamp)
   main, services, player     state, the three services behind one set of calls, playback
+  connect                    signing in: the welcome and the one sheet for every service
   view, desk, stage, shelf   the pages: frame + lists, Home + Settings, Now playing, Records
   island                     the pocket player window
   room, theme, ui, icons     lamp's look: light from the cover, colours, shared pieces
@@ -61,12 +62,15 @@ Actions → **rust release** → Run workflow. It publishes `rust-v<version>` as
 Rust builds of lamp offer it as an update. Bump `version` in the root `Cargo.toml` first. The old Tauri lamp
 (build-N releases) is never offered these.
 
-## Setting up each service (in lamp: Settings → accounts)
-- **YouTube Music:** works signed out. Connect library = Google code at google.com/device. If songs won't play,
-  open the player page and sign in there too.
-- **Spotify (Premium):** developer.spotify.com → Create app → redirect URI `http://127.0.0.1:8989/login`, Web API →
-  paste the Client ID → Connect library → Connect playback (both open your browser once).
-- **Apple Music:** Apple Developer account → MusicKit key → developer token → paste → Sign in to Apple Music.
+## Setting up each service (in lamp: your name at the bottom left)
+- **YouTube Music:** works signed out. Connect opens Google's own sign-in inside lamp. That page is also the one that
+  plays the music, and lamp's library requests share its sign-in (kept in memory, never in lamp's files).
+- **Spotify:** Connect opens Spotify's approval in the browser, once. librespot, signed in as you, then does the
+  library, search and playback, so nobody needs a Client ID. This isn't an official Spotify API. Playback needs
+  Premium; free accounts keep their library and play the songs from YouTube Music.
+- **Apple Music:** needs a MusicKit developer token (paid Apple Developer account, renewed at least every 6 months).
+  Put it in the repo secret `LAMP_APPLE_TOKEN` and every build has it, so listeners just sign in. Without it, a token
+  can be pasted in the connect sheet.
 - **Hue:** Settings → lights → press the button on the bridge → connect.
 
 ## Licence note

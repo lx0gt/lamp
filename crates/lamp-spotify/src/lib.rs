@@ -1,11 +1,12 @@
-//! Spotify for lamp, in pure Rust.
+//! Spotify for lamp, in pure Rust: one approval in the browser, then the library, search and playback all work.
 //!
-//! Two sign-ins, the way Spotifast does it:
-//! - **Library** (search, liked songs, playlists): the Spotify Web API with *your own* Client ID
-//!   (developer.spotify.com → Create app, redirect URI `http://127.0.0.1:8989/login`, Web API ticked).
-//!   Each user being their own developer sidesteps the 5-user cap on new apps.
-//! - **Playback**: librespot plays the music itself (Premium only), after a one-time approval in the browser.
-//!   Both sign-ins are remembered in `%APPDATA%\midnite lamp\spotify`.
+//! Everything goes through librespot, an open-source Spotify client, signed in as the listener. Nobody has to be a
+//! Spotify developer. Playing music needs Premium; a free account still gets its library (lamp then plays the
+//! songs from YouTube Music). The sign-in is remembered in `%APPDATA%\midnite lamp\spotify`.
+//!
+//! Lists come from the same service Spotify's own apps ask. If that ever fails, the public Web API is tried next.
+
+mod browser;
 
 use anyhow::{anyhow, Context};
 use async_trait::async_trait;
@@ -21,20 +22,19 @@ use librespot_playback::config::{AudioFormat, PlayerConfig};
 use librespot_playback::mixer::softmixer::SoftMixer;
 use librespot_playback::mixer::{Mixer, MixerConfig};
 use librespot_playback::player::{Player, PlayerEvent};
-use rspotify::clients::{BaseClient, OAuthClient};
-use rspotify::model::{PlayableItem, PlaylistId, SearchResult, SearchType};
-use rspotify::prelude::Id;
-use rspotify::{scopes, AuthCodePkceSpotify, Config, OAuth};
-use std::io::{Read, Write};
+use librespot_protocol as proto;
+use protobuf::{EnumOrUnknown, Message};
+use serde_json::Value;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use tokio::sync::Mutex;
+use std::sync::{Arc, Mutex as StdMutex};
+use std::time::Duration;
+use tokio::sync::{Mutex, Notify};
 
-/// The redirect URI users register on their own Spotify app.
-pub const REDIRECT_URI: &str = "http://127.0.0.1:8989/login";
-/// librespot's own sign-in (its built-in client), for playback only.
-const PLAYBACK_CLIENT_ID: &str = "65b708073fc0480ea92a077233ca87bd";
-const PLAYBACK_REDIRECT: &str = "http://127.0.0.1:8898/login";
+/// librespot's own client, and the address its sign-in comes back to.
+const CLIENT_ID: &str = "65b708073fc0480ea92a077233ca87bd";
+const PORT: u16 = 8898;
+const SCOPES: &str = "streaming user-read-private user-library-read playlist-read-private playlist-read-collaborative";
 
 /// What playback reports, on librespot's thread.
 #[derive(Debug, Clone)]
@@ -47,31 +47,31 @@ pub enum Event {
     Unavailable { id: String },
 }
 
-struct Playback {
+/// Who signed in.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Account {
+    pub name: String,
+    pub photo: Option<String>,
+    /// without Premium, Spotify doesn't let lamp play its music
+    pub premium: bool,
+}
+
+struct Live {
+    session: Session,
     player: Arc<Player>,
     mixer: Arc<SoftMixer>,
 }
 
 pub struct Spotify {
-    api: Mutex<AuthCodePkceSpotify>,
     dir: PathBuf,
-    playback: Mutex<Option<Playback>>,
-}
-
-fn to_track(t: rspotify::model::FullTrack) -> Option<Track> {
-    Some(Track {
-        id: t.id?.id().to_string(),
-        service: Service::Spotify,
-        artwork: t.album.images.iter().max_by_key(|i| i.width.unwrap_or(0)).map(|i| i.url.clone()),
-        title: t.name,
-        artists: t.artists.into_iter().map(|a| a.name).collect(),
-        album: Some(t.album.name),
-        duration_ms: Some(t.duration.num_milliseconds().max(0) as u64),
-    })
+    live: Mutex<Option<Live>>,
+    stop: Notify,
+    volume: StdMutex<f64>,
+    on_event: Arc<dyn Fn(Event) + Send + Sync>,
 }
 
 /// A playlist in the library.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct PlaylistSummary {
     pub id: String,
     pub name: String,
@@ -89,47 +89,78 @@ pub fn open_in_browser(url: &str) {
     let _ = std::process::Command::new("xdg-open").arg(url).spawn();
 }
 
-/// Wait for the browser to come back to 127.0.0.1:<port>/login?code=… and return the code.
-fn wait_for_code(port: u16) -> anyhow::Result<String> {
-    let listener = std::net::TcpListener::bind(("127.0.0.1", port)).with_context(|| format!("port {port} is busy"))?;
-    for stream in listener.incoming() {
-        let mut s = stream?;
-        let mut buf = [0u8; 4096];
-        let n = s.read(&mut buf)?;
-        let req = String::from_utf8_lossy(&buf[..n]);
-        let path = req.split_whitespace().nth(1).unwrap_or("");
-        if !path.starts_with("/login") {
-            let _ = s.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n");
-            continue;
-        }
-        let q = path.split_once('?').map(|(_, q)| q).unwrap_or("");
-        let code = q.split('&').find_map(|kv| kv.strip_prefix("code=")).map(|c| c.to_string());
-        let body = if code.is_some() {
-            "<html><body style='background:#0b0b10;color:#e8e8ee;font:16px system-ui;padding:40px'>Spotify is connected to midnite lamp. You can close this tab.</body></html>"
-        } else {
-            "<html><body style='background:#0b0b10;color:#e8e8ee;font:16px system-ui;padding:40px'>Spotify sign-in was cancelled. You can close this tab.</body></html>"
-        };
-        let _ = s.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\n\r\n{body}", body.len()).as_bytes());
-        return code.ok_or_else(|| anyhow!("Spotify sign-in was cancelled"));
+fn hex(b: &[u8]) -> String {
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+fn cover(id: &[u8]) -> String {
+    format!("https://i.scdn.co/image/{}", hex(id))
+}
+fn id_in<'a>(uri: &'a str, kind: &str) -> Option<&'a str> {
+    // "spotify:track:<id>", and the older "spotify:user:<name>:playlist:<id>"
+    let mut parts = uri.rsplit(':');
+    let id = parts.next()?;
+    (parts.next()? == kind && id.len() == 22 && id.bytes().all(|b| b.is_ascii_alphanumeric())).then_some(id)
+}
+
+fn from_meta(id: &str, t: proto::metadata::Track) -> Track {
+    let covers = &t.album.cover_group.image;
+    let covers = if covers.is_empty() { &t.album.cover } else { covers };
+    Track {
+        id: id.to_string(),
+        service: Service::Spotify,
+        title: t.name().to_string(),
+        artists: t.artist.iter().map(|a| a.name().to_string()).collect(),
+        album: Some(t.album.name().to_string()).filter(|a| !a.is_empty()),
+        duration_ms: Some(t.duration().max(0) as u64),
+        artwork: covers.iter().max_by_key(|i| i.width()).map(|i| cover(i.file_id())),
     }
-    Err(anyhow!("sign-in listener closed"))
+}
+
+fn from_web(t: &Value) -> Option<Track> {
+    Some(Track {
+        id: t["id"].as_str()?.to_string(),
+        service: Service::Spotify,
+        title: t["name"].as_str()?.to_string(),
+        artists: t["artists"].as_array()?.iter().filter_map(|a| a["name"].as_str().map(|s| s.to_string())).collect(),
+        album: t["album"]["name"].as_str().map(|s| s.to_string()),
+        duration_ms: t["duration_ms"].as_u64(),
+        artwork: widest(&t["album"]["images"]),
+    })
+}
+fn widest(images: &Value) -> Option<String> {
+    images.as_array()?.iter().max_by_key(|i| i["width"].as_u64().unwrap_or(0))?["url"].as_str().map(|s| s.to_string())
+}
+
+/// The names of the lists in an answer about someone's playlists (folders and other things in it are left out).
+fn lists_in(l: &proto::playlist4_external::SelectedListContent) -> Vec<PlaylistSummary> {
+    let c = &l.contents;
+    c.items
+        .iter()
+        .enumerate()
+        .filter_map(|(i, item)| {
+            let id = id_in(item.uri(), "playlist")?;
+            let m = c.meta_items.get(i);
+            let a = m.map(|m| &m.attributes);
+            let name = a.map(|a| a.name()).filter(|n| !n.is_empty())?;
+            let art = a.and_then(|a| {
+                let named = a.picture_size.iter().find(|p| p.target_name() == "large").or(a.picture_size.last()).map(|p| p.url().to_string());
+                named.or_else(|| Some(a.picture()).filter(|p| p.len() == 20).map(cover))
+            });
+            Some(PlaylistSummary { id: id.into(), name: name.into(), artwork: art, track_count: m.filter(|m| m.has_length()).map(|m| m.length().max(0) as u64) })
+        })
+        .collect()
 }
 
 impl Spotify {
-    /// `client_id`: the user's own Spotify app. `dir`: where sign-ins are kept.
-    pub fn new(client_id: &str, dir: &Path) -> Self {
+    /// `dir`: where the sign-in is kept. `on_event` is called from librespot's threads.
+    pub fn new(dir: &Path, on_event: impl Fn(Event) + Send + Sync + 'static) -> Self {
         let _ = std::fs::create_dir_all(dir);
-        let creds = rspotify::Credentials::new_pkce(client_id.trim());
-        let oauth = OAuth {
-            redirect_uri: REDIRECT_URI.into(),
-            scopes: scopes!("user-library-read", "playlist-read-private", "playlist-read-collaborative", "user-read-private"),
-            ..Default::default()
-        };
-        let config = Config { token_cached: true, token_refreshing: true, cache_path: dir.join("web_token.json"), ..Default::default() };
-        Self { api: Mutex::new(AuthCodePkceSpotify::with_config(creds, oauth, config)), dir: dir.to_path_buf(), playback: Mutex::new(None) }
+        // the older lamp kept a second sign-in here
+        let _ = std::fs::remove_file(dir.join("web_token.json"));
+        Self { dir: dir.to_path_buf(), live: Mutex::new(None), stop: Notify::new(), volume: StdMutex::new(1.), on_event: Arc::new(on_event) }
     }
 
-    /// Where lamp keeps Spotify's sign-ins.
+    /// Where lamp keeps Spotify's sign-in.
     pub fn default_dir() -> PathBuf {
         let base = std::env::var_os("APPDATA")
             .map(PathBuf::from)
@@ -138,126 +169,81 @@ impl Spotify {
         base.join("midnite lamp").join("spotify")
     }
 
-    // ---------- library sign-in (your Client ID) ----------
-
-    /// True if a library sign-in was saved (refreshes it if it expired).
-    pub async fn library_signed_in(&self) -> bool {
-        let api = self.api.lock().await;
-        match api.read_token_cache(true).await {
-            Ok(Some(tok)) => {
-                let expired = tok.is_expired();
-                *api.token.lock().await.unwrap() = Some(tok);
-                !expired || api.refresh_token().await.is_ok()
-            }
-            _ => false,
-        }
+    fn cache(&self) -> anyhow::Result<Cache> {
+        Ok(Cache::new(Some(self.dir.join("playback")), None, None, None)?)
     }
 
-    /// Opens Spotify's approval page in the browser and waits for the user to approve.
-    pub async fn sign_in_library(&self) -> anyhow::Result<()> {
-        let url = self.api.lock().await.get_authorize_url(None)?;
-        open_in_browser(&url);
-        let code = tokio::task::spawn_blocking(|| wait_for_code(8989)).await??;
-        let api = self.api.lock().await;
-        api.request_token(&code).await.context("Spotify didn't accept the sign-in")?;
-        api.write_token_cache().await.ok();
-        Ok(())
+    // ---------- signing in ----------
+
+    /// Opens Spotify's approval page in the browser and waits for a yes. Ask again and the earlier try is dropped.
+    pub async fn sign_in(&self) -> anyhow::Result<Account> {
+        self.stop.notify_waiters();
+        tokio::time::sleep(Duration::from_millis(60)).await; // an earlier try lets go of the address
+        let a = browser::Attempt::new(CLIENT_ID, PORT);
+        let on = a.listen().await?;
+        open_in_browser(&a.url(SCOPES));
+        let code = tokio::select! {
+            r = a.wait(on, Duration::from_secs(300)) => r?,
+            _ = self.stop.notified() => return Err(anyhow!("cancelled")),
+        };
+        let token = a.token(&code).await?;
+        *self.live.lock().await = None;
+        self.start(Credentials::with_access_token(token)).await?;
+        self.account().await
+    }
+
+    /// Stop waiting for the browser.
+    pub fn cancel(&self) {
+        self.stop.notify_waiters();
+    }
+
+    /// Come back with the remembered sign-in.
+    pub async fn resume(&self) -> anyhow::Result<Account> {
+        self.session().await?;
+        self.account().await
     }
 
     pub async fn sign_out(&self) {
-        let _ = std::fs::remove_file(self.dir.join("web_token.json"));
+        if let Some(l) = self.live.lock().await.take() {
+            l.player.stop();
+            l.session.shutdown();
+        }
         let _ = std::fs::remove_dir_all(self.dir.join("playback"));
-        *self.playback.lock().await = None;
     }
 
-    // ---------- library ----------
-
-    pub async fn liked(&self, limit: u32) -> anyhow::Result<Vec<Track>> {
-        let api = self.api.lock().await;
-        let mut out = Vec::new();
-        let mut offset = 0;
-        while out.len() < limit as usize {
-            let page = api.current_user_saved_tracks_manual(None, Some(50), Some(offset)).await?;
-            let n = page.items.len();
-            out.extend(page.items.into_iter().filter_map(|s| to_track(s.track)));
-            if n < 50 {
+    async fn account(&self) -> anyhow::Result<Account> {
+        let s = self.session().await?;
+        // the kind of account arrives a moment after connecting
+        let mut kind = None;
+        for _ in 0..30 {
+            kind = s.get_user_attribute("type");
+            if kind.is_some() {
                 break;
             }
-            offset += 50;
+            tokio::time::sleep(Duration::from_millis(100)).await;
         }
-        Ok(out)
-    }
-
-    pub async fn playlists(&self) -> anyhow::Result<Vec<PlaylistSummary>> {
-        let api = self.api.lock().await;
-        let mut out = Vec::new();
-        let mut offset = 0;
-        loop {
-            let page = api.current_user_playlists_manual(Some(50), Some(offset)).await?;
-            let n = page.items.len();
-            out.extend(page.items.into_iter().map(|p| PlaylistSummary {
-                id: p.id.id().to_string(),
-                artwork: p.images.first().map(|i| i.url.clone()),
-                track_count: Some(p.items.total as u64),
-                name: p.name,
-            }));
-            if n < 50 || out.len() >= 500 {
-                break;
-            }
-            offset += 50;
-        }
-        Ok(out)
-    }
-
-    pub async fn playlist_tracks(&self, id: &str, limit: u32) -> anyhow::Result<Vec<Track>> {
-        let api = self.api.lock().await;
-        let pid = PlaylistId::from_id(id.to_string())?;
-        let mut out = Vec::new();
-        let mut offset = 0;
-        while out.len() < limit as usize {
-            let page = api.playlist_items_manual(pid.as_ref(), None, None, Some(100), Some(offset)).await?;
-            let n = page.items.len();
-            out.extend(page.items.into_iter().filter_map(|i| match i.item {
-                Some(PlayableItem::Track(t)) => to_track(t),
-                _ => None,
-            }));
-            if n < 100 {
-                break;
-            }
-            offset += 100;
-        }
-        Ok(out)
-    }
-
-    // ---------- playback (librespot) ----------
-
-    /// Connect playback: reuses the saved approval, or opens the approval page once.
-    /// `on_event` is called from librespot's threads.
-    pub async fn connect_playback(&self, on_event: impl Fn(Event) + Send + 'static) -> anyhow::Result<()> {
-        if self.playback.lock().await.is_some() {
-            return Ok(());
-        }
-        let cache = Cache::new(Some(self.dir.join("playback")), None, None, None)?;
-        let creds = match cache.credentials() {
-            Some(c) => c,
-            None => {
-                let client = librespot_oauth::OAuthClientBuilder::new(PLAYBACK_CLIENT_ID, PLAYBACK_REDIRECT, vec!["streaming"])
-                    .open_in_browser()
-                    .with_custom_message("Spotify is connected to midnite lamp. You can close this tab.")
-                    .build()
-                    .map_err(|e| anyhow!("{e}"))?;
-                let tok = client.get_access_token_async().await.map_err(|e| anyhow!("Spotify playback approval: {e}"))?;
-                Credentials::with_access_token(tok.access_token)
-            }
+        let user = s.username();
+        let profile: Value = match s.spclient().get_user_profile(&user, Some(0), Some(0)).await {
+            Ok(b) => serde_json::from_slice(&b).unwrap_or_default(),
+            Err(_) => Value::Null,
         };
-        let session = Session::new(SessionConfig::default(), Some(cache));
-        session.connect(creds, true).await.context("connecting to Spotify (playback needs Premium)")?;
+        Ok(Account {
+            name: profile["name"].as_str().unwrap_or(&user).to_string(),
+            photo: profile["image_url"].as_str().filter(|u| u.starts_with("https://")).map(|u| u.to_string()),
+            premium: kind.as_deref().map(|k| k == "premium").unwrap_or(true),
+        })
+    }
 
+    async fn start(&self, creds: Credentials) -> anyhow::Result<Session> {
+        let session = Session::new(SessionConfig::default(), Some(self.cache()?));
+        session.connect(creds, true).await.context("Spotify didn't let lamp in")?;
         let mixer = Arc::new(SoftMixer::open(MixerConfig::default()).map_err(|e| anyhow!("{e}"))?);
+        mixer.set_volume((*self.volume.lock().unwrap() * u16::MAX as f64) as u16);
         let backend = audio_backend::find(None).ok_or_else(|| anyhow!("no audio output"))?;
-        let player = Player::new(PlayerConfig::default(), session, mixer.get_soft_volume(), move || backend(None, AudioFormat::default()));
+        let player = Player::new(PlayerConfig::default(), session.clone(), mixer.get_soft_volume(), move || backend(None, AudioFormat::default()));
 
         let mut events = player.get_player_event_channel();
+        let on_event = self.on_event.clone();
         tokio::spawn(async move {
             let id_of = |u: &SpotifyUri| match u {
                 SpotifyUri::Track { id } => id.to_base62().unwrap_or_default(),
@@ -279,42 +265,188 @@ impl Spotify {
                 }
             }
         });
-        *self.playback.lock().await = Some(Playback { player, mixer });
-        Ok(())
+        *self.live.lock().await = Some(Live { session: session.clone(), player, mixer });
+        Ok(session)
     }
 
-    pub async fn playback_ready(&self) -> bool {
-        self.playback.lock().await.is_some()
+    /// The connection, made again if it was lost (sleep, Wi-Fi, Spotify hanging up).
+    async fn session(&self) -> anyhow::Result<Session> {
+        if let Some(l) = self.live.lock().await.as_ref().filter(|l| !l.session.is_invalid()) {
+            return Ok(l.session.clone());
+        }
+        let creds = self.cache()?.credentials().ok_or_else(|| anyhow!("Spotify isn't connected"))?;
+        self.start(creds).await
     }
+
+    // ---------- library ----------
+
+    /// Ask Spotify's public Web API.
+    async fn web(&self, path: &str) -> anyhow::Result<Value> {
+        let token = self.session().await?.login5().auth_token().await.map_err(|e| anyhow!("{e}"))?.access_token;
+        let url = if path.starts_with("https://api.spotify.com/") { path.to_string() } else { format!("https://api.spotify.com/v1/{path}") };
+        tokio::task::spawn_blocking(move || {
+            let mut r = ureq::get(&url).config().timeout_global(Some(Duration::from_secs(20))).build().header("Authorization", format!("Bearer {token}")).call()?;
+            Ok(serde_json::from_str(&r.body_mut().with_config().limit(20_000_000).read_to_string()?)?)
+        })
+        .await?
+    }
+    async fn web_tracks(&self, first: &str, limit: usize) -> anyhow::Result<Vec<Track>> {
+        let (mut out, mut next) = (Vec::new(), Some(first.to_string()));
+        while let Some(url) = next.take().filter(|_| out.len() < limit) {
+            let v = self.web(&url).await?;
+            out.extend(v["items"].as_array().into_iter().flatten().filter_map(|i| from_web(if i["track"].is_object() { &i["track"] } else { &i["item"] })));
+            next = v["next"].as_str().map(|s| s.to_string());
+        }
+        Ok(out)
+    }
+
+    /// Titles, artists and covers for a list of songs, in the same order.
+    async fn details(&self, ids: Vec<String>) -> anyhow::Result<Vec<Track>> {
+        use proto::extended_metadata::{BatchedEntityRequest, EntityRequest, ExtensionQuery};
+        use proto::extension_kind::ExtensionKind;
+        let s = self.session().await?;
+        let mut found: HashMap<String, Track> = HashMap::new();
+        for part in ids.chunks(300) {
+            let mut req = BatchedEntityRequest::new();
+            let mut head = proto::extended_metadata::BatchedEntityRequestHeader::new();
+            head.country = s.country();
+            head.catalogue = "premium".into();
+            req.header = Some(head).into();
+            req.entity_request = part
+                .iter()
+                .map(|id| EntityRequest { entity_uri: format!("spotify:track:{id}"), query: vec![ExtensionQuery { extension_kind: EnumOrUnknown::new(ExtensionKind::TRACK_V4), ..Default::default() }], ..Default::default() })
+                .collect();
+            let res = s.spclient().get_extended_metadata(req).await.map_err(|e| anyhow!("{e}"))?;
+            for d in res.extended_metadata.iter().flat_map(|a| &a.extension_data) {
+                if let (Some(id), Ok(t)) = (id_in(&d.entity_uri, "track"), proto::metadata::Track::parse_from_bytes(&d.extension_data.value)) {
+                    found.insert(id.to_string(), from_meta(id, t));
+                }
+            }
+        }
+        if found.is_empty() && !ids.is_empty() {
+            anyhow::bail!("Spotify sent no song details");
+        }
+        Ok(ids.iter().filter_map(|id| found.get(id).cloned()).filter(|t| !t.title.is_empty()).collect())
+    }
+
+    /// The songs of anything Spotify can play through: liked songs, a search, …
+    async fn songs_of(&self, uri: &str, limit: usize) -> anyhow::Result<Vec<Track>> {
+        let s = self.session().await?;
+        let ctx = s.spclient().get_context(uri).await.map_err(|e| anyhow!("{e}"))?;
+        let mut seen = HashSet::new();
+        let mut ids: Vec<String> = Vec::new();
+        for p in &ctx.pages {
+            let mut page = p.clone();
+            // long lists come in pieces
+            for _ in 0..200 {
+                ids.extend(page.tracks.iter().filter_map(|t| id_in(t.uri(), "track")).filter(|i| seen.insert(i.to_string())).map(|i| i.to_string()));
+                if ids.len() >= limit || page.next_page_url().is_empty() {
+                    break;
+                }
+                let b = s.spclient().get_next_page(page.next_page_url()).await.map_err(|e| anyhow!("{e}"))?;
+                page = protobuf_json(&b)?;
+            }
+        }
+        ids.truncate(limit);
+        self.details(ids).await
+    }
+
+    pub async fn liked(&self, limit: u32) -> anyhow::Result<Vec<Track>> {
+        let user = self.session().await?.username();
+        match self.songs_of(&format!("spotify:user:{user}:collection"), limit as usize).await {
+            Ok(t) => Ok(t),
+            Err(e) => {
+                tracing::warn!("Spotify liked songs, first way: {e:#}");
+                self.web_tracks("me/tracks?limit=50", limit as usize).await
+            }
+        }
+    }
+
+    pub async fn playlists(&self) -> anyhow::Result<Vec<PlaylistSummary>> {
+        match self.root_lists().await {
+            Ok(l) => Ok(l),
+            Err(e) => {
+                tracing::warn!("Spotify playlists, first way: {e:#}");
+                let (mut out, mut next) = (Vec::new(), Some("me/playlists?limit=50".to_string()));
+                while let Some(url) = next.take().filter(|_| out.len() < 500) {
+                    let v = self.web(&url).await?;
+                    out.extend(v["items"].as_array().into_iter().flatten().filter_map(|p| {
+                        let n = p["tracks"]["total"].as_u64().or(p["items"]["total"].as_u64());
+                        Some(PlaylistSummary { id: p["id"].as_str()?.into(), name: p["name"].as_str()?.into(), artwork: widest(&p["images"]), track_count: n })
+                    }));
+                    next = v["next"].as_str().map(|s| s.to_string());
+                }
+                Ok(out)
+            }
+        }
+    }
+    async fn root_lists(&self) -> anyhow::Result<Vec<PlaylistSummary>> {
+        let s = self.session().await?;
+        let mut out = Vec::new();
+        for page in 0..10 {
+            let b = s.spclient().get_rootlist(page * 120, Some(120)).await.map_err(|e| anyhow!("{e}"))?;
+            let l = proto::playlist4_external::SelectedListContent::parse_from_bytes(&b)?;
+            out.extend(lists_in(&l));
+            if l.contents.items.len() < 120 {
+                break;
+            }
+        }
+        Ok(out)
+    }
+
+    pub async fn playlist_tracks(&self, id: &str, limit: u32) -> anyhow::Result<Vec<Track>> {
+        let first = async {
+            let s = self.session().await?;
+            let pid = SpotifyId::from_base62(id).map_err(|e| anyhow!("{e}"))?;
+            let b = s.spclient().get_playlist(&pid).await.map_err(|e| anyhow!("{e}"))?;
+            let l = proto::playlist4_external::SelectedListContent::parse_from_bytes(&b)?;
+            let ids: Vec<String> = l.contents.items.iter().filter_map(|i| id_in(i.uri(), "track")).take(limit as usize).map(|i| i.to_string()).collect();
+            self.details(ids).await
+        };
+        match first.await {
+            Ok(t) => Ok(t),
+            Err(e) => {
+                tracing::warn!("Spotify playlist, first way: {e:#}");
+                self.web_tracks(&format!("playlists/{id}/items?limit=100"), limit as usize).await
+            }
+        }
+    }
+
+    // ---------- playback ----------
 
     pub async fn load(&self, track_id: &str) -> anyhow::Result<()> {
-        let pb = self.playback.lock().await;
-        let pb = pb.as_ref().ok_or_else(|| anyhow!("Spotify playback isn't connected"))?;
+        self.session().await?;
+        let live = self.live.lock().await;
+        let l = live.as_ref().ok_or_else(|| anyhow!("Spotify isn't connected"))?;
         let id = SpotifyId::from_base62(track_id).map_err(|e| anyhow!("{e}"))?;
-        pb.player.load(SpotifyUri::Track { id }, true, 0);
+        l.player.load(SpotifyUri::Track { id }, true, 0);
         Ok(())
     }
-
     pub async fn play(&self) {
-        if let Some(pb) = self.playback.lock().await.as_ref() {
-            pb.player.play();
+        if let Some(l) = self.live.lock().await.as_ref() {
+            l.player.play();
         }
     }
     pub async fn pause(&self) {
-        if let Some(pb) = self.playback.lock().await.as_ref() {
-            pb.player.pause();
+        if let Some(l) = self.live.lock().await.as_ref() {
+            l.player.pause();
         }
     }
     pub async fn seek(&self, secs: f64) {
-        if let Some(pb) = self.playback.lock().await.as_ref() {
-            pb.player.seek((secs.max(0.) * 1000.) as u32);
+        if let Some(l) = self.live.lock().await.as_ref() {
+            l.player.seek((secs.max(0.) * 1000.) as u32);
         }
     }
     pub async fn set_volume(&self, v: f64) {
-        if let Some(pb) = self.playback.lock().await.as_ref() {
-            pb.mixer.set_volume((v.clamp(0., 1.) * u16::MAX as f64) as u16);
+        *self.volume.lock().unwrap() = v.clamp(0., 1.);
+        if let Some(l) = self.live.lock().await.as_ref() {
+            l.mixer.set_volume((v.clamp(0., 1.) * u16::MAX as f64) as u16);
         }
     }
+}
+
+fn protobuf_json(b: &[u8]) -> anyhow::Result<proto::context_page::ContextPage> {
+    Ok(protobuf_json_mapping::parse_from_str_with_options(std::str::from_utf8(b)?, &protobuf_json_mapping::ParseOptions { ignore_unknown_fields: true, ..Default::default() })?)
 }
 
 #[async_trait]
@@ -324,28 +456,70 @@ impl Source for Spotify {
     }
 
     async fn search_tracks(&self, query: &str) -> anyhow::Result<Vec<Track>> {
-        let api = self.api.lock().await;
-        let res = api.search(query, SearchType::Track, None, None, Some(20), None).await?;
-        Ok(match res {
-            SearchResult::Tracks(page) => page.items.into_iter().filter_map(to_track).collect(),
-            _ => Vec::new(),
-        })
+        let q = browser::enc(query.trim());
+        // the public search ranks better, but it's rationed; the app's own is always there
+        match self.web(&format!("search?type=track&limit=20&q={q}")).await {
+            Ok(v) if v["tracks"]["items"].is_array() => return Ok(v["tracks"]["items"].as_array().into_iter().flatten().filter_map(from_web).collect()),
+            Ok(_) => {}
+            Err(e) => tracing::info!("Spotify search, first way: {e:#}"),
+        }
+        self.songs_of(&format!("spotify:search:{}", q.replace("%20", "+")), 20).await
     }
 
     async fn stream(&self, _track: &Track) -> anyhow::Result<Stream> {
         Ok(Stream::Managed)
     }
 
-    /// Spotify closed recommendations (Nov 2024) and artist top tracks (Feb 2026) to apps like this, so the mix
-    /// is more songs by the same artist, from search.
+    /// Only used when YouTube Music doesn't know the song (its radio is better): more by the same artist.
     async fn mix(&self, track: &Track) -> anyhow::Result<Vec<Track>> {
         let Some(artist) = track.artists.first() else { return Ok(Vec::new()) };
-        let api = self.api.lock().await;
-        let q = format!("artist:\"{}\"", artist.replace('"', ""));
-        let res = api.search(&q, SearchType::Track, None, None, Some(30), None).await?;
-        let SearchResult::Tracks(page) = res else { return Ok(Vec::new()) };
-        let mut seen = std::collections::HashSet::new();
-        seen.insert(track.title.to_lowercase());
-        Ok(page.items.into_iter().filter_map(to_track).filter(|t| t.id != track.id && seen.insert(t.title.to_lowercase())).collect())
+        let mut seen = HashSet::from([track.title.to_lowercase()]);
+        Ok(self.search_tracks(artist).await?.into_iter().filter(|t| t.id != track.id && seen.insert(t.title.to_lowercase())).collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use proto::playlist4_external::{Item, ListAttributes, ListItems, MetaItem, SelectedListContent};
+
+    #[test]
+    fn reads_the_playlists_and_skips_folders() {
+        let mut l = SelectedListContent::new();
+        let mut c = ListItems::new();
+        for (uri, name) in [("spotify:start-group:abc:stuff", ""), ("spotify:playlist:37i9dQZF1DXcBWIGoYBM5M", "late"), ("spotify:user:me:playlist:0123456789abcdefABCDEF", "old"), ("spotify:end-group:abc", "")] {
+            let mut i = Item::new();
+            i.set_uri(uri.into());
+            c.items.push(i);
+            let mut a = ListAttributes::new();
+            a.set_name(name.into());
+            a.set_picture(vec![0xab; 20]);
+            let mut m = MetaItem::new();
+            m.attributes = Some(a).into();
+            m.set_length(7);
+            c.meta_items.push(m);
+        }
+        l.contents = Some(c).into();
+        let l = SelectedListContent::parse_from_bytes(&{
+            l.contents.as_mut().unwrap().set_pos(0);
+            l.contents.as_mut().unwrap().set_truncated(false);
+            l.write_to_bytes().unwrap()
+        })
+        .unwrap();
+        let got = lists_in(&l);
+        assert_eq!(got.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["late", "old"]);
+        assert_eq!(got[0].artwork.as_deref(), Some("https://i.scdn.co/image/abababababababababababababababababababab"));
+        assert_eq!(got[1].track_count, Some(7));
+    }
+
+    #[test]
+    fn reads_songs_from_both_places() {
+        let v = serde_json::json!({"id":"a","name":"Nights","duration_ms":307000,"artists":[{"name":"Frank Ocean"}],"album":{"name":"Blonde","images":[{"url":"s","width":64},{"url":"l","width":640}]}});
+        let t = from_web(&v).unwrap();
+        assert_eq!((t.artwork.as_deref(), t.artists.len()), (Some("l"), 1));
+        assert_eq!(id_in("spotify:track:4uLU6hMCjMI75M1A2tKUQC", "track"), Some("4uLU6hMCjMI75M1A2tKUQC"));
+        assert_eq!(id_in("spotify:local:x:y:z:1", "track"), None);
+        let page = protobuf_json(br#"{"nextPageUrl":"hm://x","tracks":[{"uri":"spotify:track:4uLU6hMCjMI75M1A2tKUQC","brandNew":1}]}"#).unwrap();
+        assert_eq!((page.tracks.len(), page.next_page_url()), (1, "hm://x"));
     }
 }

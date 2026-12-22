@@ -49,12 +49,15 @@ function Step($name, $wait, $do, [switch]$same) {
   if ($h -eq $script:last -and -not $same) { Write-Host "FROZEN: nothing on screen changed during $name"; $script:bad = $true }
   $script:last = $h
 }
-Step "1-open" 12
+Step "0-welcome" 12
+Step "1-home" 3 { SendText "{ESC}" }
 Step "2-search" 4 { Click 92 126 }
 Step "3-typed" 8 { SendText "blinding lights" }
 Step "4-found" 12 { SendText "{ENTER}" }
 Step "5a-bar" 8 { SendText "^k"; SendText "blinding lights" }
 Step "5b-playing" 30 { SendText "{ENTER}" }
+Step "5b2-google" 6
+Step "5b3-closed" 3 { Click 750 64 }
 Step "5c-now" 12 { Click 111 168 }
 Step "5d-page" 12 { Click 891 81 }
 Step "6-records" 40 { Click 98 210 }

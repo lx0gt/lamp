@@ -10,11 +10,14 @@ pub struct Settings {
     pub discord_app_id: String,
     pub discord_on: bool,
     pub island_on: bool,
-    /// Your own Spotify app's Client ID (developer.spotify.com). Empty = Spotify off.
-    pub spotify_client_id: String,
+    /// the welcome was shown
+    pub welcomed: bool,
+    /// signed in to YouTube Music / Spotify: come back by itself
+    pub yt_linked: bool,
+    pub spotify_linked: bool,
     /// "youtube" or "spotify": where Search and Library look.
     pub source: String,
-    /// Apple Developer (MusicKit) token for Apple Music. Empty = off.
+    /// Apple Developer (MusicKit) token, if this lamp wasn't built with one.
     pub apple_token: String,
     /// The version whose "what's new" card was dismissed.
     pub seen_version: String,
@@ -33,8 +36,6 @@ pub struct Settings {
     pub mixed: bool,
     /// a song its own service can't play is found on another one
     pub find_elsewhere: bool,
-    /// Spotify playback was approved once: reconnect by itself
-    pub spotify_playback: bool,
     pub endless: bool,
     pub room_wall: bool,
     pub room_edge: bool,
@@ -67,7 +68,9 @@ impl Default for Settings {
             discord_app_id: String::new(),
             discord_on: false,
             island_on: false,
-            spotify_client_id: String::new(),
+            welcomed: false,
+            yt_linked: false,
+            spotify_linked: false,
             source: "youtube".into(),
             apple_token: String::new(),
             seen_version: String::new(),
@@ -80,7 +83,6 @@ impl Default for Settings {
             pocket_hide_full: true,
             mixed: false,
             find_elsewhere: true,
-            spotify_playback: false,
             endless: true,
             room_wall: true,
             room_edge: true,

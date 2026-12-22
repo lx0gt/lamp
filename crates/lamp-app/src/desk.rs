@@ -192,12 +192,9 @@ impl Lamp {
                 .collect();
             page = page.child(self.strip("lists", "charts", accent, cards, 188., cx));
         }
-        if !self.signed_in && !self.sp_signed_in && !self.am_signed_in {
+        if !connect::SERVICES.iter().any(|s| self.connected(*s)) {
             page = page.child(
-                glass().flex_none().p(px(22.)).flex().items_center().justify_between().child(div().child(hand(27.).child("make it yours")).child(muted(13.5).child("Connect a library and Home fills with your own music."))).child(solid("connect", None, "connect").on_click(cx.listener(|this, _, _, cx| {
-                    this.tab = "accounts";
-                    this.go(Page::Settings, cx);
-                }))),
+                glass().flex_none().p(px(22.)).flex().items_center().justify_between().child(div().child(hand(27.).child("make it yours")).child(muted(13.5).child("Connect a library and Home fills with your own music."))).child(solid("connect", None, "connect").on_click(cx.listener(|this, _, _, cx| this.open_connect(connect::Connect::Pick, cx)))),
             );
         }
         page.into_any_element()
@@ -406,29 +403,6 @@ impl Lamp {
 
     pub(crate) fn settings_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let accent = self.accent;
-        if self.web_signin_open {
-            // the hidden page shows itself over the area under this bar
-            let b = self.video_bounds.clone();
-            return div()
-                .size_full()
-                .flex()
-                .flex_col()
-                .gap(px(12.))
-                .child(
-                    div().flex().items_center().justify_between().child(div().child(hand(27.).child("sign in to YouTube Music")).child(muted(13.).child("Once is enough: lamp remembers it."))).child(
-                        div().flex().gap(px(8.)).child(button("w-open", "open sign-in").on_click(cx.listener(|this, _, _, _| {
-                            if let Some(p) = &this.player {
-                                let _ = p.open_sign_in();
-                            }
-                        }))).child(button("w-done", "done").on_click(cx.listener(|this, _, _, cx| {
-                            this.web_signin_open = false;
-                            cx.notify();
-                        }))),
-                    ),
-                )
-                .child(div().relative().flex_1().min_h_0().rounded(px(16.)).bg(rgb(0x050407)).child(canvas(move |r, _, _| b.set(r), |_, _, _, _| {}).absolute().size_full()))
-                .into_any_element();
-        }
         let me = cx.entity();
         let tabs = segments(
             "tabs",
@@ -455,7 +429,7 @@ impl Lamp {
             .flex()
             .flex_col()
             .gap(px(16.))
-            .child(div().flex_none().flex().items_end().justify_between().flex_wrap().gap(px(10.)).child(hand(48.).child("settings")).child(tabs))
+            .child(div().flex_none().flex().items_end().justify_between().flex_wrap().gap(px(10.)).pt(px(6.)).child(hand(48.).child("settings")).child(tabs))
             .child(div().id("set-body").flex_1().min_h_0().overflow_y_scroll().child(div().max_w(px(860.)).pb(px(30.)).flex().flex_col().gap(px(14.)).children(body)))
             .into_any_element()
     }
@@ -485,111 +459,15 @@ impl Lamp {
     }
 
     fn set_accounts(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let accent = self.accent;
-        let bad = |e: &Option<String>| e.clone().map(|e| div().text_size(px(13.)).text_color(rgb(theme::BAD)).child(e));
-        let row = || div().flex().flex_wrap().items_center().gap(px(8.));
-
-        let yt = self.card("YouTube Music", "Works signed out. Connect your library for liked songs, playlists and what you played lately. Google shows a code page; lamp never sees your password.", Some(if self.signed_in { ("library connected", true) } else { ("not connected", false) }));
-        let yt = if self.signed_in {
-            yt.child(row().child(button("signout", "disconnect").on_click(cx.listener(|this, _, _, cx| {
-                let ytm = this.ytm.clone();
-                rt().spawn(async move {
-                    let _ = ytm.sign_out().await;
-                });
-                this.signed_in = false;
-                this.library_key.clear();
-                this.load_library(cx);
-                cx.notify();
-            }))))
-        } else if let Some((url, code)) = self.signin_code.clone() {
-            let (u, c) = (url.clone(), code.clone());
-            yt.child(
-                div()
-                    .p(px(18.))
-                    .rounded(px(16.))
-                    .bg(rgba(0x00000048))
-                    .flex()
-                    .flex_col()
-                    .gap(px(8.))
-                    .child(div().text_size(px(14.)).child(format!("Go to {url} and type this:")))
-                    .child(div().text_size(px(34.)).font_weight(FontWeight::BOLD).text_color(rgb(accent)).child(code))
-                    .child(row().child(button("g-open", "open the page and copy the code").on_click(cx.listener(move |_, _, _, cx| {
-                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(c.clone()));
-                        lamp_spotify::open_in_browser(&u);
-                    }))).child(muted(12.5).child("waiting for Google\u{2026}"))),
-            )
-        } else {
-            yt.child(row().child(solid("connect-yt", None, "connect library").on_click(cx.listener(|this, _, _, cx| this.start_sign_in(cx)))))
-        };
-        let web = self.web_signed_in;
-        let audio = self
-            .card("the player page", "YouTube Music's sound comes from a hidden page with its own sign-in. Sign in there if songs won't play, or to use your Premium (no ads).", web.map(|s| if s { ("signed in", true) } else { ("signed out", false) }))
-            .child(row().child(button("w-signin", if web == Some(true) { "open it" } else { "sign in there" }).on_click(cx.listener(|this, _, _, cx| {
-                this.web_wanted = true;
-                this.web_signin_open = true;
-                cx.notify();
-            }))));
-
-        let sp_box = self.boxed(&self.f.sp_id.clone(), window, cx);
-        let sp = self
-            .card("Spotify", "Premium only. Once: developer.spotify.com \u{2192} Dashboard \u{2192} Create app \u{2192} Redirect URI http://127.0.0.1:8989/login \u{2192} tick Web API \u{2192} copy its Client ID here.", Some(match (self.sp_signed_in, self.sp_playback) {
-                (true, true) => ("connected", true),
-                (true, false) => ("library connected", true),
-                _ => ("not connected", false),
-            }))
-            .child(sp_box)
-            .child(
-                row()
-                    .child(button("sp-save", "save").on_click(cx.listener(|this, _, _, cx| this.set_spotify_id(cx))))
-                    .when(self.spotify.is_some() && !self.sp_signed_in, |d| d.child(button("sp-lib", "connect library").on_click(cx.listener(|this, _, _, cx| this.sign_in_spotify(cx)))))
-                    .when(self.spotify.is_some() && !self.sp_playback, |d| d.child(button("sp-play", "connect playback").on_click(cx.listener(|this, _, _, cx| this.connect_spotify_playback(false, cx)))))
-                    .when(self.sp_connecting, |d| d.child(muted(12.5).child("waiting for the browser\u{2026}")))
-                    .when(self.sp_signed_in || self.sp_playback, |d| {
-                        d.child(button("sp-out", "disconnect").on_click(cx.listener(|this, _, _, cx| {
-                            if let Some(sp) = this.spotify.clone() {
-                                rt().spawn(async move { sp.sign_out().await });
-                            }
-                            this.sp_signed_in = false;
-                            this.sp_playback = false;
-                            this.settings.spotify_playback = false;
-                            this.settings.save();
-                            this.library_key.clear();
-                            this.load_library(cx);
-                            cx.notify();
-                        })))
-                    }),
-            )
-            .children(bad(&self.sp_error));
-
-        let am_box = self.boxed(&self.f.am_token.clone(), window, cx);
-        let am = self
-            .card("Apple Music", "Needs an Apple Developer account ($99 a year) for a MusicKit token: developer.apple.com \u{2192} Keys \u{2192} MusicKit, then make a developer token from it. Paste it here, save, then sign in.", Some(if self.am_signed_in { ("signed in", true) } else { ("not connected", false) }))
-            .child(am_box)
-            .child(
-                row()
-                    .child(button("am-save", "save").on_click(cx.listener(|this, _, _, cx| this.save_apple_token(cx))))
-                    .when(self.apple.is_some() && !self.am_signed_in, |d| d.child(button("am-in", "sign in").on_click(cx.listener(|this, _, _, cx| this.sign_in_apple(cx)))))
-                    .when(self.apple.is_some() && !self.am_ready && self.am_error.is_none(), |d| d.child(muted(12.5).child("starting MusicKit\u{2026}")))
-                    .when(self.am_signed_in, |d| {
-                        d.child(button("am-out", "sign out").on_click(cx.listener(|this, _, _, cx| {
-                            if let Some(a) = &this.apple {
-                                let f = a.sign_out();
-                                cx.spawn(async move |_, _| {
-                                    let _ = f.await;
-                                })
-                                .detach();
-                            }
-                            this.am_signed_in = false;
-                            cx.notify();
-                        })))
-                    }),
-            )
-            .children(bad(&self.am_error));
-        vec![yt.into_any_element(), audio.into_any_element(), sp.into_any_element(), am.into_any_element()]
+        let name = self.boxed(&self.f.name.clone(), window, cx).w(px(320.));
+        let rows = self.service_rows(true, cx);
+        vec![
+            glass().flex_none().p(px(14.)).child(div().px(px(8.)).pt(px(4.)).pb(px(8.)).child(hand(25.).child("your music")).child(muted(13.).child("Connect once. lamp remembers, and puts everything in one library."))).child(rows).into_any_element(),
+            self.card("your name", "How Home greets you, and what friends see when you listen together.", None).child(name).into_any_element(),
+        ]
     }
 
     fn set_play(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let name = self.boxed(&self.f.name.clone(), window, cx).w(px(320.));
         let relay = self.boxed(&self.f.relay.clone(), window, cx).w(px(320.));
         let rows = [
             self.toggle_row("t-end", "Endless mix", "When the queue runs low, add songs that go well with it.", |s| s.endless, |l, v, _| l.settings.endless = v, cx),
@@ -601,7 +479,7 @@ impl Lamp {
         let rows: Vec<AnyElement> = rows.into_iter().collect();
         vec![
             self.card("playing", "", None).children(rows).into_any_element(),
-            self.card("listening together", "Your name is what friends see in a room, and how Home greets you.", None).child(name).child(muted(12.5).child("The relay that passes messages between you. Leave it empty for ntfy.sh, or use your own ntfy server.")).child(relay).into_any_element(),
+            self.card("listening together", "The relay passes messages between you and your friends, locked so only your room can read them. Leave it empty for ntfy.sh, or use your own ntfy server.", None).child(relay).into_any_element(),
         ]
     }
 

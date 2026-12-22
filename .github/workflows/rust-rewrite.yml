@@ -8,6 +8,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+env:
+  # optional: an Apple Music (MusicKit) developer token built into lamp, so listeners only have to sign in
+  LAMP_APPLE_TOKEN: ${{ secrets.LAMP_APPLE_TOKEN }}
 jobs:
   build:
     runs-on: windows-latest
@@ -16,7 +19,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Test
-        run: cargo test --release -p lamp-core -p lamp-app
+        run: cargo test --release -p lamp-core -p lamp-spotify -p lamp-app
       - name: Build lamp
         run: cargo build --release -p lamp-app 2>&1 | Tee-Object build.log; if ($LASTEXITCODE -ne 0) { exit 1 }
         shell: pwsh

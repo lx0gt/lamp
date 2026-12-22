@@ -414,7 +414,7 @@ impl Lamp {
             let tracks: Vec<(String, bool)> = r.tracks.iter().map(|t| (t.title.clone(), cur.as_deref() == Some(t.id.as_str()))).collect();
             page = page.child(
                 catch(sheet().absolute().right(px(26.)).top(px(76.)).bottom(px(76.)).w(px(330.)).p(px(20.)).flex().flex_col().gap(px(12.)))
-                    .child(div().flex().flex_col().gap(px(4.)).child(hand(30.).line_clamp(2).child(r.title.to_lowercase())).child(muted(13.).child(sub)))
+                    .child(div().flex().flex_col().gap(px(4.)).child(hand(30.).line_clamp(2).text_ellipsis().child(r.title.to_lowercase())).child(muted(13.).child(sub)))
                     .child(
                         div()
                             .flex()

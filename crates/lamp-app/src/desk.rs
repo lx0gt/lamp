@@ -50,7 +50,7 @@ impl Lamp {
                         .flex_col()
                         .gap(px(3.))
                         .child(hand(17.).text_color(rgb(accent)).child(if playing_now { "on right now" } else { "pick up where you left off" }))
-                        .child(div().text_size(px(19.)).font_weight(FontWeight::BOLD).line_clamp(2).child(t.title.clone()))
+                        .child(div().text_size(px(19.)).font_weight(FontWeight::BOLD).line_clamp(2).text_ellipsis().child(t.title.clone()))
                         .child(muted(13.).truncate().child(t.artist_line())),
                 )
         });
@@ -185,7 +185,7 @@ impl Lamp {
                                 div().absolute().right(px(10.)).bottom(px(10.)).size(px(40.)).rounded_full().bg(rgb(theme::FG)).flex().items_center().justify_center().opacity(0.).group_hover("card", |s| s.opacity(1.)).child(icon("right", 20.).text_color(rgb(theme::INK))),
                             ),
                         )
-                        .child(div().pt(px(10.)).text_size(px(13.5)).font_weight(FontWeight::MEDIUM).line_clamp(2).child(p.name.clone()))
+                        .child(div().pt(px(10.)).text_size(px(13.5)).font_weight(FontWeight::MEDIUM).line_clamp(2).text_ellipsis().child(p.name.clone()))
                         .child(muted(12.).child(p.track_count.map(|n| format!("{n} songs")).unwrap_or_default()))
                         .into_any_element()
                 })
@@ -221,7 +221,7 @@ impl Lamp {
             .hover(|s| s.bg(rgba(0xffffff21)))
             .active(|s| s.opacity(0.8))
             .child(cover)
-            .child(div().min_w_0().flex_1().text_size(px(13.5)).font_weight(FontWeight::SEMIBOLD).line_clamp(2).child(name))
+            .child(div().min_w_0().flex_1().text_size(px(13.5)).font_weight(FontWeight::SEMIBOLD).line_clamp(2).text_ellipsis().child(name))
     }
 
     /// A sideways row with arrows.

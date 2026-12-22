@@ -1319,7 +1319,7 @@ impl Lamp {
                         .gap(px(12.))
                         .child(hand(20.).text_color(rgb(accent)).child("best match"))
                         .child(div().flex().justify_center().child(big.shadow(vec![shadow(0x00000090, 14., 30., -10.)])))
-                        .child(div().child(div().text_size(px(17.)).font_weight(FontWeight::BOLD).line_clamp(2).child(top.title.clone())).child(muted(13.).truncate().child(top.artist_line()))),
+                        .child(div().child(div().text_size(px(17.)).font_weight(FontWeight::BOLD).line_clamp(2).text_ellipsis().child(top.title.clone())).child(muted(13.).truncate().child(top.artist_line()))),
                 )
                 .child(
                     gpui::list(
@@ -1379,7 +1379,7 @@ impl Lamp {
                     .flex_col()
                     .gap(px(8.))
                     .child(muted(13.).child(kind))
-                    .child(hand(if name.chars().count() > 26 { 42. } else { 60. }).line_clamp(2).child(name))
+                    .child(hand(if name.chars().count() > 26 { 42. } else { 60. }).line_clamp(2).text_ellipsis().child(name))
                     .child(muted(13.5).child(sub))
                     .child(
                         div()

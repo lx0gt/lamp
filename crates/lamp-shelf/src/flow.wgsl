@@ -111,6 +111,6 @@ fn fs(i: FullOut) -> @location(0) vec4<f32> {
     }
     if (o.a < 0.003) { return vec4<f32>(0.0); }
     // melt away toward the sides of the picture, so nothing is cut off by its frame
-    let side = smoothstep(0.0, 0.13, min(i.uv.x, 1.0 - i.uv.x)) * smoothstep(0.0, 0.10, min(i.uv.y, 1.0 - i.uv.y));
+    let side = smoothstep(0.0, 0.045, min(i.uv.x, 1.0 - i.uv.x)) * smoothstep(0.0, 0.05, min(i.uv.y, 1.0 - i.uv.y));
     return vec4<f32>(o.rgb / o.a, o.a * side);
 }

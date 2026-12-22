@@ -610,6 +610,21 @@ impl Lamp {
                     self.next(true, cx);
                 }
             }
+            Msg::Web(lamp_webplay::Event::Stuck { id, status, says, more }) => {
+                tracing::warn!("{id:?} didn't start: status {status:?}, the page says {says:?} ({more})");
+                let want = self.alt.as_deref().or(self.queue.current().map(|t| t.id.as_str()));
+                if voice == Some(Service::YouTubeMusic) && self.loading && id.as_deref() == want {
+                    self.loading = false;
+                    self.player_error = Some(if status.starts_with("LOGIN_REQUIRED") {
+                        "YouTube wants you to sign in: settings → accounts".into()
+                    } else if let Some((_, why)) = status.split_once(": ").filter(|(s, w)| *s != "OK" && !w.is_empty()) {
+                        format!("YouTube says: {why}")
+                    } else {
+                        "YouTube Music didn't start this song. Press play to try again.".into()
+                    });
+                    cx.notify();
+                }
+            }
             Msg::Web(lamp_webplay::Event::Page { id }) => tracing::info!("the audio page is ready ({id:?})"),
             Msg::Am(ev) => {
                 match ev {

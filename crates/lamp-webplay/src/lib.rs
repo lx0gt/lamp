@@ -39,6 +39,13 @@ pub enum Event {
         #[serde(default)]
         av: String,
     },
+    /// The song still hasn't started after a while: YouTube's own status and message, and details for the log.
+    Stuck {
+        id: Option<String>,
+        status: String,
+        says: String,
+        more: String,
+    },
     /// The song finished by itself.
     Ended { id: Option<String> },
     /// How loud the music is right now (0..1), whether a beat just hit, and 24 bands from bass to treble (0..255).
@@ -133,7 +140,7 @@ impl YtmWebPlayer {
         let builder = {
             use wry::WebViewBuilderExtWindows;
             builder.with_additional_browser_args(
-                "--autoplay-policy=no-user-gesture-required --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection",
+                "--autoplay-policy=no-user-gesture-required --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion",
             )
         };
         let builder = builder.with_bounds(wry::Rect {
@@ -151,8 +158,13 @@ impl YtmWebPlayer {
         Ok(())
     }
 
-    /// Hide the page (it keeps playing).
+    /// Put the page out of sight (it keeps playing).
     pub fn hide(&self) -> anyhow::Result<()> {
+        // The browser won't start media in a page that has never been visible, so on Windows it isn't hidden:
+        // it's parked outside the window, where nothing of it can be seen or clicked.
+        if cfg!(windows) {
+            return self.show_at(-3000.0, -3000.0, 480.0, 320.0);
+        }
         self.webview.set_visible(false)?;
         Ok(())
     }

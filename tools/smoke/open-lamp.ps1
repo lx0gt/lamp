@@ -56,6 +56,7 @@ Step "4-found" 12 { SendText "{ENTER}" }
 Step "5a-bar" 8 { SendText "^k"; SendText "blinding lights" }
 Step "5b-playing" 30 { SendText "{ENTER}" }
 Step "5c-now" 12 { Click 111 168 }
+Step "5d-page" 12 { Click 891 81 }
 Step "6-records" 40 { Click 98 210 }
 Step "7-home" 5 { Click 83 84 }
 Step "8-later" 15 -same

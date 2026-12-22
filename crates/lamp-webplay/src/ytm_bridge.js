@@ -152,5 +152,15 @@
     else if (c.cmd === "video") videoMode(!!c.value);
     else if (c.cmd === "av") setAv(!!c.value);
   };
+  // A song that never starts: say what the page says, so lamp can tell you instead of "loading" forever.
+  setTimeout(() => {
+    const v = video();
+    if (!id() || (v && v.readyState >= 2)) return;
+    const seen = (s) => [...document.querySelectorAll(s)].filter((e) => e.offsetParent !== null || e.getClientRects().length).map((e) => (e.innerText || "").trim()).filter(Boolean).join(" ");
+    let st = ""; try { const p = player(), r = p && p.getPlayerResponse && p.getPlayerResponse(); st = r && r.playabilityStatus ? r.playabilityStatus.status + ": " + (r.playabilityStatus.reason || "") : ""; } catch (e) {}
+    const says = seen(".ytp-error-content, ytmusic-player-error-message-renderer, yt-playability-error-supported-renderers, tp-yt-paper-toast");
+    send({ ev: "stuck", id: id(), status: st, says: says.slice(0, 300), more: [document.title, v ? "ready " + v.readyState + " net " + v.networkState + (v.error ? " error " + v.error.code + " " + v.error.message : "") + (v.paused ? " paused" : "") : "no video", document.visibilityState].join(" | ") });
+  }, 14000);
+
   send({ ev: "page", id: id() });
 })();

@@ -115,10 +115,15 @@ impl ApplePlayer {
         #[cfg(windows)]
         let builder = {
             use wry::WebViewBuilderExtWindows;
-            builder.with_https_scheme(true).with_additional_browser_args("--autoplay-policy=no-user-gesture-required")
+            builder.with_https_scheme(true).with_additional_browser_args("--autoplay-policy=no-user-gesture-required --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion")
         };
         let webview = builder.build_as_child(window)?;
-        webview.set_visible(false)?;
+        // parked out of sight rather than hidden, see YtmWebPlayer::hide
+        if cfg!(windows) {
+            webview.set_bounds(wry::Rect { position: wry::dpi::LogicalPosition::new(-3000.0, -3000.0).into(), size: wry::dpi::LogicalSize::new(480.0, 320.0).into() })?;
+        } else {
+            webview.set_visible(false)?;
+        }
         Ok((Self { webview, pending, next_req: std::cell::Cell::new(1) }, context))
     }
 

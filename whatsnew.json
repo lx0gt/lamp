@@ -1,9 +1,9 @@
 {
-  "update": 71,
+  "update": 72,
   "notes": [
-    "Covers tilt under your mouse: the corner you point at dips away, and the cover settles back when you leave.",
-    "Skip as fast as you like: lamp follows YouTube Music's own next song, so the queue no longer jumps back to the start.",
-    "When a queue runs out, lamp carries on with more songs of the same feel.",
-    "A check for updates button in the library, with a line that says where things stand."
+    "Six new cover styles: fan, orbit, spiral, billboard, wall and scatter.",
+    "Six new lyric styles (chalk, stencil, vapor, ink, frost, story) and six new backgrounds (bokeh, sunset, rain, beams, record, floor).",
+    "Five new video looks (noir, tint, polaroid, film, glow) and three new island looks (ice, gold, vapor).",
+    "Covers tilt under your mouse, and skipping fast no longer sends the queue back to the start."
   ]
 }

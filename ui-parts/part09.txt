@@ -95,7 +95,9 @@ if (NATIVE){
     // V goes round the three views only
     document.addEventListener("keydown", e => {
       if (e.key.toLowerCase() !== "v" || e.ctrlKey || e.metaKey || e.altKey || e.target.matches("textarea,input")) return;
-      e.stopImmediatePropagation(); const order = ["beside", "words", "cover"]; setView(order[(order.indexOf(S.view) + 1) % 3]);
+      e.stopImmediatePropagation(); const order = ["beside", "words", "cover"]; const nv = order[(order.indexOf(S.view) + 1) % 3]; setView(nv);
+      // say what just happened: a stray V used to hide the cover or the words with no word of why
+      toast("view: " + ({ beside: "cover and lyrics", words: "lyrics only", cover: "cover only" })[nv] + ". press V to change it.");
     }, true);
   }
 }
@@ -259,3 +261,7 @@ const HOME2_CSS = `
 #lampDesk .spot b{font-weight:400;font-size:21px;line-height:1.15;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 #lampDesk .spot span{color:var(--muted);font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #lampDesk .spot em{justify-self:start;margin-top:9px;font-style:normal;font-family:var(--f-hand);font-size:18px;padding:5px 18px;border-radius:999px;background:var(--fg);color:#0b0b10;transition:transform .35s cubic-bezier(.2,1.5,.4,1),box-shadow .3s}
+#lampDesk .spot:hover em{transform:translateX(4px);box-shadow:0 0 22px -2px var(--accent)}
+#homeChips{gap:11px;padding:10px 22px 14px}
+#homeChips button{border-radius:999px;font-family:var(--f-hand);font-size:19px;height:38px;background:transparent;border:1px dashed rgba(255,255,255,.28)}
+#homeChips button:nth-child(odd){rotate:-1.6deg} #homeChips button:nth-child(even){rotate:1.3deg}

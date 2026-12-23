@@ -1,8 +1,8 @@
 {
-  "update": 75,
+  "update": 76,
   "notes": [
-    "The vinyl keeps spinning while it tilts under your mouse.",
-    "A switch for the cover tilt in lamp settings, and pressing V now says which view you switched to.",
+    "The playing cover tilts fully under your mouse, and the covers beside it only lean a little.",
+    "The vinyl keeps spinning while it tilts, and there is a switch for the tilt in lamp settings.",
     "Search finds the real song first, and there is a search box on home.",
     "A big batch of new looks for covers, lyrics, backgrounds, the music video and the island."
   ]

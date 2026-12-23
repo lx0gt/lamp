@@ -62,7 +62,7 @@ function setBg(id){ S.bg = id; save(); applyBg(); const b = BG_STYLES.find(x => 
 })();
 
 /* ---------- updates: lamp checks its own GitHub page, offers the new version, and says what changed ---------- */
-const LAMP_UPDATE = 84;
+const LAMP_UPDATE = 85;
 // what someone sees the very first time lamp opens
 const LAMP_WELCOME = [
   "lamp plays your YouTube Music. Open the library, sign in once, and your liked songs, playlists and albums are here.",
@@ -73,6 +73,8 @@ const LAMP_WELCOME = [
   "Press the lamp in the corner for settings. When there is an update, an update button appears at the top."
 ];
 const LAMP_NEW = [
+  "When a song\u2019s lyrics end before the music does, lamp now says so, and the last line dims, so it never looks stuck.",
+  "Video zoom: some music videos have black bars built into the picture. A new slider under the video looks zooms in until they are gone, and lamp remembers it for that song.",
   "Accent colour: in the looks panel, let lamp follow each song\u2019s colours or pick one of eight to keep.",
   "Carry on where you stopped: when lamp opens with nothing playing, it offers your last song at the second you left it.",
   "Share card: the card by the lyrics can now be the song with its cover as well as a lyric line.",
@@ -223,3 +225,4 @@ if (NATIVE){
     cb.onclick = async () => { cb.disabled = true; say("looking\u2026"); updGo = false; await checkUpdate(true); cb.disabled = false; toast(updSay); };
     // the what's-new card again, for when "nice" was pressed too fast: right beside the update button, and from the version line
     const nb2 = document.createElement("button"); nb2.className = "pbtn"; nb2.id = "ytmNewsBtn2"; nb2.textContent = "what\u2019s new"; nb2.title = "Show what changed in the latest updates";
+    nb2.onclick = () => lampNews("what\u2019s new in lamp", LAMP_NEW, "lamp update " + LAMP_UPDATE);

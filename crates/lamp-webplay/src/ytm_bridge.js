@@ -45,13 +45,15 @@
   }
 
   // YouTube Music would move on to its own next song; lamp owns the queue, so stop at the end and say so.
+  const adNow = () => !!document.querySelector(".ad-showing, .ad-interrupting");
   document.addEventListener("ended", (e) => {
-    if (e.target instanceof HTMLMediaElement && !document.querySelector(".ad-showing, .ad-interrupting")) over();
+    if (e.target instanceof HTMLMediaElement && !adNow()) over();
   }, true);
   document.addEventListener("playing", (e) => {
     const v = e.target;
     if (!(v instanceof HTMLMediaElement)) return;
-    if (ranAhead(v)) { v.pause(); return; }
+    if (!adNow() && ranAhead(v)) { v.pause(); return; }
+    if (follow) { v.muted = true; return; }
     if (volume !== null) applyVolume(volume);
     if (!wantPlaying) v.pause();
   }, true);
@@ -109,16 +111,33 @@
     if (n) silent = 0; else if (!silent) silent = Date.now(); else if (Date.now() - silent > 6000) giveUp();
   }, 400);
 
+  // A music video beside a song that plays somewhere else: silent, and always where the song is.
+  // follow: { pos, playing, at, rate } — where the picture should be, and when lamp said so.
+  let follow = null, jumped = 0;
+  // the page had to start over to show it: stay silent from the first moment
+  { const q = new URLSearchParams(location.search); if (q.has("lampclip")) { window.__lampQuiet = true; follow = { pos: +q.get("lampclip") || 0, playing: true, at: Date.now() }; document.addEventListener("DOMContentLoaded", () => videoMode(true)); } }
+  function keepUp(v) {
+    v.muted = true;
+    const f = follow, want = f.pos + (f.playing ? (Date.now() - f.at) / 1000 : 0);
+    if (!f.playing || want < 0 || (isFinite(v.duration) && want > v.duration - 0.3)) { if (!v.paused) v.pause(); if (f.playing) return; }
+    else if (v.paused && v.readyState >= 2) v.play().catch(() => {});
+    const off = v.currentTime - want;
+    if (Math.abs(off) > (f.playing ? 0.9 : 0.25)) {
+      if (Date.now() - jumped > 1500) { jumped = Date.now(); v.playbackRate = 1; v.currentTime = Math.max(0, want + (f.playing ? 0.15 : 0)); }
+    } else if (f.playing) v.playbackRate = Math.abs(off) < 0.05 ? 1 : 1 - Math.max(-0.12, Math.min(0.12, off * 0.5));
+  }
+
   setInterval(() => {
     const v = video();
     if (!v) { send({ ev: "time", id: id(), pos: 0, dur: 0, playing: false, ready: false, ...account() }); return; }
-    if (ranAhead(v)) { if (!v.paused) v.pause(); return; }
+    const ad = adNow(); // an advert has a video of its own: it says nothing about lamp's song
+    if (!ad && ranAhead(v)) { if (!v.paused) v.pause(); return; }
     // ads: skip when YouTube allows, and keep them silent either way
-    const ad = !!document.querySelector(".ad-showing, .ad-interrupting");
     if (ad) { v.muted = true; click(".ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-skip-ad-button"); }
-    else if (v.muted && volume !== 0) v.muted = false;
+    else if (v.muted && volume !== 0 && !follow) v.muted = false;
     // "Video paused. Continue watching?"
     click("ytmusic-you-there-renderer button, yt-confirm-dialog-renderer #confirm-button");
+    if (follow) return void (ad || keepUp(v), send({ ev: "time", id: mine, pos: v.currentTime || 0, dur: isFinite(v.duration) ? v.duration : 0, playing: !v.paused, ready: v.readyState >= 2, ad }));
     if (wantPlaying && v.paused && !v.ended && v.readyState >= 2) v.play().catch(() => click("#play-pause-button"));
     send({ ev: "time", id: mine, pos: v.currentTime || 0, dur: isFinite(v.duration) ? v.duration : 0, playing: !v.paused, ready: v.readyState >= 2, ad,
            ...account(), av: avState() });
@@ -162,7 +181,21 @@
 
   window.__lamp = (c) => {
     const v = video();
-    if (c.cmd === "snippet") {
+    if (c.cmd === "clip") {
+      window.__lampQuiet = true; wantPlaying = true; endedSent = false;
+      follow = { pos: +c.value || 0, playing: true, at: Date.now() }; jumped = 0;
+      if (mine !== c.id || onNow() !== c.id) {
+        mine = c.id;
+        const p = player();
+        if (p && p.loadVideoById) { if (p.mute) p.mute(); p.loadVideoById(c.id, Math.max(0, follow.pos)); if (p.setPlaybackQualityRange) try { p.setPlaybackQualityRange("hd1080", "hd1080"); } catch (e) {} }
+        else location.assign("https://music.youtube.com/watch?v=" + encodeURIComponent(c.id) + "&lampclip=" + follow.pos.toFixed(2));
+      }
+      videoMode(true);
+    }
+    else if (c.cmd === "follow") follow = { pos: +c.value || 0, playing: !!c.playing, at: Date.now() };
+    else if (c.cmd === "unfollow") { follow = null; wantPlaying = false; if (v) { v.playbackRate = 1; v.pause(); } videoMode(false); }
+    else if (c.cmd === "snippet") {
+      follow = null; if (v) v.playbackRate = 1;
       mine = c.id; endedSent = false;
       window.__lampQuiet = true; // previews are never measured
       // straight into YouTube Music's own player: far quicker than loading a new page

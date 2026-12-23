@@ -28,7 +28,7 @@
       artists: a.artistName ? [a.artistName] : [],
       album: a.albumName || null,
       durationMs: a.durationInMillis || null,
-      artwork: art(a, 300),
+      artwork: art(a, 1000),
     };
   }
   const api = async (path, query) => (await music.api.music(path, query || {})).data;
@@ -48,12 +48,32 @@
     const d = await api("/v1/catalog/{{storefrontId}}/search", { term, types: "songs", limit: 25 });
     return ((d.results.songs || {}).data || []).map(track);
   };
+  const card = (x) => { const a = x.attributes || {}; return { id: x.id, name: a.name || "", artist: a.artistName || "", artwork: art(a, 600), year: a.releaseDate ? parseInt(a.releaseDate, 10) || null : null, single: !!a.isSingle }; };
+  const same = (a, b) => String(a || "").toLowerCase().replace(/ - (single|ep)$/, "").trim() === String(b || "").toLowerCase().replace(/ - (single|ep)$/, "").trim();
+  async function findId(type, name, artist) {
+    const d = await api("/v1/catalog/{{storefrontId}}/search", { term: artist ? `${name} ${artist}` : name, types: type, limit: 10 });
+    const all = ((d.results[type] || {}).data) || [], by = (x) => !artist || (x.attributes.artistName || "").toLowerCase().includes(artist.toLowerCase());
+    const hit = all.find((x) => same(x.attributes.name, name) && by(x)) || all.find((x) => x.attributes.name.toLowerCase().startsWith(name.toLowerCase()) && by(x));
+    if (!hit) throw new Error("not on Apple Music");
+    return hit.id;
+  }
   const handlers = {
+    artist: async (c) => {
+      const id = await findId("artists", c.value);
+      const d = (await api(`/v1/catalog/{{storefrontId}}/artists/${id}`, { views: "top-songs,full-albums,singles" })).data[0], v = d.views || {};
+      const of = (k) => ((v[k] || {}).data) || [];
+      return { name: d.attributes.name, artwork: art(d.attributes, 600), tracks: of("top-songs").map(track), albums: of("full-albums").concat(of("singles")).map(card) };
+    },
+    album: async (c) => {
+      const id = await findId("albums", c.value.name, c.value.artist);
+      const d = (await api(`/v1/catalog/{{storefrontId}}/albums/${id}`)).data[0];
+      return { ...card(d), tracks: (((d.relationships || {}).tracks || {}).data || []).filter((t) => t.type !== "music-videos").map(track) };
+    },
     search: (c) => songs(c.value),
     // more by the same artist
     mix: async (c) => (await songs(c.value)).filter((t) => t.id !== c.id),
     liked: async () => (await allPages("/v1/me/library/songs", 500)).map(track),
-    playlists: async () => (await allPages("/v1/me/library/playlists", 300)).map((p) => ({ id: p.id, name: (p.attributes || {}).name || "", artwork: art(p.attributes, 300) })),
+    playlists: async () => (await allPages("/v1/me/library/playlists", 300)).map((p) => ({ id: p.id, name: (p.attributes || {}).name || "", artwork: art(p.attributes, 600) })),
     // an empty playlist answers "not found"
     playlistTracks: async (c) => (await allPages(`/v1/me/library/playlists/${encodeURIComponent(c.id)}/tracks`, 500).catch((e) => { if (/404|not.?found/i.test(String(e && (e.message || e.name || e)))) return []; throw e; })).map(track),
     signOut: async () => { await music.unauthorize(); return true; },
@@ -117,6 +137,30 @@
   }
 
   let want = null, first = null, ended = false, volume = null;
+  // `first`: the page's own id for lamp's song, known once Apple has really loaded it. Until then everything the player
+  // says is still about the song before. `next`: what lamp plays after this, lined up so it starts at once.
+  let next = null, turn = 0, busy = Promise.resolve();
+  function moved(it) {
+    if (!want || ended || first === null || !it || it.id === first) return false;
+    const now = idOf(it);
+    if (next && (now === next || it.id === next)) {
+      const was = want;
+      want = next; first = it.id; next = null;
+      send({ ev: "ended", id: was, next: want });
+      return true;
+    }
+    ended = true; next = null;
+    music.pause();
+    send({ ev: "ended", id: want });
+    return true;
+  }
+  function finished() {
+    if (!want || ended || first === null) return;
+    const was = want, t = turn;
+    const over = () => { if (was === want && t === turn && !ended) { ended = true; next = null; send({ ev: "ended", id: was }); } };
+    // with a song lined up, Apple says "ended" on its way to it
+    if (next) setTimeout(over, 2500); else over();
+  }
   window.__lamp = async (c) => {
     const answer = (o) => { if (c.req) send({ ev: "result", req: c.req, ...o }); };
     if (c.cmd === "volume") volume = Math.max(0, Math.min(1, +c.value || 0));
@@ -125,10 +169,39 @@
     try {
       switch (c.cmd) {
         case "play":
-          want = c.id; first = null; ended = false;
-          try { music.autoplayEnabled = false; music.repeatMode = 0; music.shuffleMode = 0; } catch (e) {}
-          await music.setQueue({ song: c.id, startPlaying: true });
+          if (c.id === want && !ended && first !== null && music.isPlaying && (music.currentPlaybackTime || 0) < 4) return; // it went there by itself
+          {
+            const t = ++turn, ready = next === c.id && first !== null;
+            want = c.id; first = null; ended = false; next = null;
+            try { music.autoplayEnabled = false; music.repeatMode = 0; music.shuffleMode = 0; } catch (e) {}
+            let there = false;
+            // two songs asked for at once leave Apple's player with neither: one at a time, and only the latest
+            const before = busy; let free; busy = new Promise((r) => { free = r; });
+            await before;
+            try {
+            if (t !== turn) return;
+            if (ready) { try { await music.skipToNextItem(); there = idOf(music.nowPlayingItem) === c.id; } catch (e) {} }
+            if (t !== turn) return;
+            for (let go = 0; go < 2 && !there && t === turn; go++) {
+              await music.setQueue({ song: c.id, startPlaying: true });
+              for (let i = 0; i < 40 && !music.nowPlayingItem && t === turn; i++) {
+                await new Promise((r) => setTimeout(r, 50));
+                if (i === 8 && !music.nowPlayingItem) music.play().catch(() => {}); // it has the song but didn't start
+              }
+              there = !!music.nowPlayingItem;
+            }
+            } finally { free(); }
+            if (t !== turn) return;
+            first = music.nowPlayingItem ? music.nowPlayingItem.id : null;
+          }
           if (volume !== null) music.volume = volume;
+          return;
+        // the song after this one (or none: stop at the end)
+        case "ahead":
+          if (!c.id || first === null || ended) { next = null; music.continuous = false; return; }
+          if (next === c.id) return;
+          music.continuous = true;
+          { const t = turn; try { await music.playNext({ song: c.id }, true); if (t === turn) next = c.id; } catch (e) { next = null; music.continuous = false; } }
           return;
         case "pause": return void music.pause();
         case "resume": return void (await music.play());
@@ -153,9 +226,10 @@
     music.addEventListener("playbackStateDidChange", (e) => {
       const s = e && e.state !== undefined ? e.state : music.playbackState;
       // MusicKit.PlaybackStates: ended 5, completed 10
-      if ((s === 5 || s === 10) && want && !ended && s !== lastState) { ended = true; send({ ev: "ended", id: want }); }
+      if ((s === 5 || s === 10) && s !== lastState) finished();
       lastState = s;
     });
+    music.addEventListener("nowPlayingItemDidChange", () => moved(music.nowPlayingItem));
     if (volume !== null) music.volume = volume;
     setInterval(() => {
       const asking = !!signing && !!panel();
@@ -163,14 +237,12 @@
       if (music.isAuthorized) settle(); else if (!settling) settled = false;
       const it = music.nowPlayingItem, dur = music.currentPlaybackDuration || 0;
       // Apple's player moving on by itself is the end of lamp's song
-      if (want && !ended && music.isPlaying && it) {
-        if (first === null) first = it.id;
-        else if (it.id !== first) { ended = true; music.pause(); send({ ev: "ended", id: want }); }
-      }
+      if (music.isPlaying) moved(it);
+      const mine = first !== null && !!it && it.id === first;
       send({
-        ev: "time", id: want, pos: music.currentPlaybackTime || 0, dur, playing: !!music.isPlaying, authorized: !!music.isAuthorized && settled, asking,
+        ev: "time", id: want, pos: mine ? music.currentPlaybackTime || 0 : 0, dur: mine ? dur : 0, playing: mine && !!music.isPlaying, authorized: !!music.isAuthorized && settled, asking,
         // what the player itself says it got: 1 is a preview, 2 and 3 are the whole song
-        preview: !!(music.isPlaying && it && want && it.playbackType === 1), active,
+        preview: !!(mine && music.isPlaying && it.playbackType === 1), active,
       });
     }, 500);
     if (kept.get() && !music.isAuthorized) { kept.set(null); window.__lamp({ cmd: "signIn" }); return; }

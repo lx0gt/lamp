@@ -101,6 +101,10 @@ impl TextInput {
         self.marked_range = None;
         cx.notify();
     }
+    pub fn select_all_text(&mut self, cx: &mut Context<Self>) {
+        self.selected_range = 0..self.content.len();
+        cx.notify();
+    }
     pub fn focus(&self, window: &mut Window, cx: &mut App) {
         self.focus_handle.focus(window, cx);
     }

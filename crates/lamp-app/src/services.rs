@@ -15,7 +15,7 @@ fn no<T: 'static>(why: &str) -> Ask<T> {
     Box::pin(async move { Err(w) })
 }
 
-fn am_track(t: lamp_webplay::AmTrack) -> Track {
+pub(crate) fn am_track(t: lamp_webplay::AmTrack) -> Track {
     Track { id: t.id, service: Service::AppleMusic, title: t.title, artists: t.artists, album: t.album, duration_ms: t.duration_ms, artwork: t.artwork }
 }
 
@@ -267,13 +267,15 @@ impl Lamp {
             }
         }
         self.settings.save();
-        self.results.clear();
         self.load_library(cx);
         cx.notify();
     }
 
     pub(crate) fn open_list(&mut self, l: List, cx: &mut Context<Self>) {
-        self.go(Page::Playlist, cx);
+        self.leave();
+        self.page = Page::Playlist;
+        self.menu = None;
+        self.f.within.clone().update(cx, |i, cx| i.set_text("", cx));
         let mut tracks = Vec::new();
         if let From::On(s) = l.from {
             tracks = store::get("tracks", &format!("{s:?}{}", l.p.id), 24 * 30).unwrap_or_default();
@@ -293,48 +295,6 @@ impl Lamp {
                         o.tracks = t;
                     }
                     Err(e) => o.failed = Some(e),
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-        cx.notify();
-    }
-
-    // ---------- search ----------
-
-    pub(crate) fn search(&mut self, q: String, cx: &mut Context<Self>) {
-        let q = q.trim().to_string();
-        if q.is_empty() {
-            return;
-        }
-        self.go(Page::Search, cx);
-        self.search_error = None;
-        self.searched = q.clone();
-        let s = self.source;
-        let key = format!("{s:?}{}", q.to_lowercase());
-        self.results = store::get("search", &key, 24).unwrap_or_default();
-        self.searching = self.results.is_empty();
-        if !self.searching {
-            cx.notify();
-            return;
-        }
-        let ask = self.ask_search(s, &q);
-        cx.spawn(async move |this, cx| {
-            let res = ask.await;
-            let _ = this.update(cx, |this, cx| {
-                if this.searched != q {
-                    return; // something else was searched meanwhile
-                }
-                this.searching = false;
-                match res {
-                    Ok(t) => {
-                        if !t.is_empty() {
-                            store::put("search", &key, &t);
-                        }
-                        this.results = t;
-                    }
-                    Err(e) => this.search_error = Some(e),
                 }
                 cx.notify();
             });

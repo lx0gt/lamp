@@ -56,7 +56,11 @@ impl Attempt {
     pub async fn wait(&self, on: TcpListener, limit: Duration) -> anyhow::Result<String> {
         tokio::time::timeout(limit, async {
             loop {
-                let (mut s, _) = on.accept().await?;
+                // a connection that breaks on its way in isn't the end: the browser tries again
+                let Ok((mut s, _)) = on.accept().await else {
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                    continue;
+                };
                 // browsers open spare connections that never say anything: don't let one hold up the real one
                 let Ok(Ok(path)) = tokio::time::timeout(Duration::from_secs(3), path_of(&mut s)).await else { continue };
                 let Some(q) = path.strip_prefix("/login") else {

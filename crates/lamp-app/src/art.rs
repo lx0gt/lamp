@@ -9,6 +9,8 @@ pub struct Art {
     pub image: Arc<RenderImage>,
     pub palette: [u32; 3],
     pub tiny: Tiny,
+    /// the same with its greens and blues moved to the warm side
+    pub warm: Tiny,
 }
 
 /// The same picture at about `px` pixels: services will send any size, and a list doesn't need the big one.
@@ -72,7 +74,7 @@ pub fn make(file: &[u8], px: u32) -> anyhow::Result<Art> {
     let mut tiny: Vec<[f32; 3]> = small.pixels().map(|p| [p[0] as f32, p[1] as f32, p[2] as f32]).collect();
     soften(&mut tiny);
     let palette = palette(&image::imageops::resize(&rgba, 32, 32, image::imageops::FilterType::Triangle));
-    Ok(Art { image: to_image(rgba), palette, tiny: Arc::new(tiny) })
+    Ok(Art { image: to_image(rgba), palette, warm: Arc::new(tiny.iter().map(|c| crate::room::warm(*c)).collect()), tiny: Arc::new(tiny) })
 }
 
 /// Just the main colour.

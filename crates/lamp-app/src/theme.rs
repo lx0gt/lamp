@@ -1,14 +1,14 @@
 //! lamp's look, carried over from the original app: paper-white ink in a dark room, a marker for the big words,
 //! and whatever song is playing lights everything else.
 
-pub const INK: u32 = 0x0b0910; // the room: never pure black
-pub const FG: u32 = 0xf6f3ea; // paper white
-pub const MUTED: u32 = 0xaba7b8;
-pub const DIM: u32 = 0x7d7889;
-pub const GLASS: u32 = 0x24212cb0; // panels: tinted glass over the lit wall
-pub const GLASS_DEEP: u32 = 0x1a1820ee; // menus and pop-ups, where words must be easy to read
-pub const LINE: u32 = 0xffffff18;
-pub const STROKE: u32 = 0xffffff30;
+pub const INK: u32 = 0x0d0b0a; // the room: never pure black
+pub const FG: u32 = 0xf8f3ea; // paper white
+pub const MUTED: u32 = 0xcdc5ba;
+pub const DIM: u32 = 0xa39a8e;
+pub const GLASS: u32 = 0x211d1bc4; // panels: tinted glass over the lit wall
+pub const GLASS_DEEP: u32 = 0x1b1816f4; // menus and pop-ups, where words must be easy to read
+pub const LINE: u32 = 0xfff4e41c;
+pub const STROKE: u32 = 0xfff4e436;
 pub const HOVER: u32 = 0xffffff10;
 pub const PRESSED: u32 = 0xffffff1f;
 pub const BAD: u32 = 0xff8d8d;

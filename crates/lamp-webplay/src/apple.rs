@@ -29,6 +29,29 @@ pub struct AmPlaylist {
     pub artwork: Option<String>,
 }
 
+/// An album or single, as a card.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct AmAlbum {
+    #[serde(default)]
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub artist: String,
+    pub artwork: Option<String>,
+    pub year: Option<u16>,
+    #[serde(default)]
+    pub single: bool,
+    #[serde(default)]
+    pub tracks: Vec<AmTrack>,
+}
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct AmArtist {
+    pub name: String,
+    pub artwork: Option<String>,
+    pub tracks: Vec<AmTrack>,
+    pub albums: Vec<AmAlbum>,
+}
+
 /// What the page reports (besides answers to requests).
 #[derive(Debug, Clone)]
 pub enum AppleEvent {
@@ -37,7 +60,8 @@ pub enum AppleEvent {
     Time { id: Option<String>, pos: f64, dur: f64, playing: bool, authorized: bool, asking: bool, preview: bool, active: Option<bool> },
     /// for the log: how the account and the page stand
     Note(String),
-    Ended { id: Option<String> },
+    /// `next`: the song lined up with `ahead` is already playing
+    Ended { id: Option<String>, next: Option<String> },
     /// this song wouldn't play
     Trouble { id: Option<String>, error: String },
     /// the sign-in didn't happen
@@ -51,7 +75,7 @@ enum Raw {
     Failed { error: String },
     Time { id: Option<String>, pos: f64, dur: f64, playing: bool, #[serde(default)] authorized: bool, #[serde(default)] asking: bool, #[serde(default)] preview: bool, #[serde(default)] active: Option<bool> },
     Note { text: String },
-    Ended { id: Option<String> },
+    Ended { id: Option<String>, #[serde(default)] next: Option<String> },
     Trouble { id: Option<String>, error: String },
     Refused { error: String },
     Result { req: u64, ok: bool, data: Option<serde_json::Value>, error: Option<String> },
@@ -109,7 +133,7 @@ impl ApplePlayer {
                     Raw::Note { text } => on_event(AppleEvent::Note(text)),
                     Raw::Trouble { id, error } => on_event(AppleEvent::Trouble { id, error }),
                     Raw::Refused { error } => on_event(AppleEvent::Refused(error)),
-                    Raw::Ended { id } => on_event(AppleEvent::Ended { id }),
+                    Raw::Ended { id, next } => on_event(AppleEvent::Ended { id, next }),
                 }
             });
         #[cfg(windows)]
@@ -169,6 +193,16 @@ impl ApplePlayer {
 
     pub fn search(&self, term: &str) -> impl std::future::Future<Output = Result<Vec<AmTrack>, String>> {
         decode(self.request("search", None, term.into()))
+    }
+    pub fn artist(&self, name: &str) -> impl std::future::Future<Output = Result<AmArtist, String>> {
+        decode(self.request("artist", None, name.into()))
+    }
+    pub fn album(&self, name: &str, artist: &str) -> impl std::future::Future<Output = Result<AmAlbum, String>> {
+        decode(self.request("album", None, serde_json::json!({ "name": name, "artist": artist })))
+    }
+    /// Line up the song after this one, so it starts without a gap. None: stop when this one ends.
+    pub fn ahead(&self, id: Option<&str>) -> anyhow::Result<()> {
+        self.cmd("ahead", id, serde_json::Value::Null, 0)
     }
     pub fn mix(&self, track_id: &str, artist: &str) -> impl std::future::Future<Output = Result<Vec<AmTrack>, String>> {
         decode(self.request("mix", Some(track_id), artist.into()))

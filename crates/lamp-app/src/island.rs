@@ -28,6 +28,15 @@ enum Screen {
 }
 const SCREENS: [(Screen, &str); 5] = [(Screen::Now, "now"), (Screen::Cover, "cover"), (Screen::Lyrics, "lyrics"), (Screen::Queue, "queue"), (Screen::Style, "style")];
 
+/// A finish by name: its metal and its wheel, as 0xRRGGBB.
+pub(crate) fn finish(name: &str, accent: u32) -> (u32, u32) {
+    let c = COLORS.iter().find(|c| c.0 == name).unwrap_or(&COLORS[0]);
+    (if c.1 == 0 { accent } else { c.1 }, c.3)
+}
+pub(crate) fn finishes() -> [&'static str; 8] {
+    COLORS.map(|c| c.0)
+}
+
 /// Finishes: name, metal, roughness, wheel. "match" follows the cover.
 const COLORS: [(&str, u32, f32, u32); 8] = [
     ("graphite", 0x55575c, 0.30, 0x1b1b20),
@@ -315,6 +324,11 @@ impl Island {
             l.settings.save();
             cx.notify();
         });
+        self.remake(cx);
+    }
+
+    /// Its shape was changed, here or in Settings.
+    fn remake(&mut self, cx: &mut Context<Self>) {
         let body = body_of(self.lamp.read(cx));
         match Pocket::new(body) {
             Ok(mut p) => {
@@ -825,10 +839,10 @@ impl Island {
         let (sx, sy) = if down { (0., 0.) } else { (gx, gy) };
         let mut c = if down { Canvas::new(w, h, PRINT) } else { Canvas::new(shape.w, shape.h, PRINT) };
         let rgb_ = canvas::rgb;
-        let (fg, muted, dim) = (rgb_(theme::FG, 1.), rgb_(0xb5b1c2, 1.), rgb_(0x7d7889, 1.));
+        let (fg, muted, dim) = (rgb_(theme::FG, 1.), rgb_(0xc9c1b6, 1.), rgb_(0xa39a8e, 1.));
         let ac = f.accent;
         // the screen's own background: dark, warmed by the song
-        c.grad(sx, sy, w, h, r, rgb_(theme::mix(0x0e0c14, ac, 0.20), 1.), rgb_(0x0a0910, 1.));
+        c.grad(sx, sy, w, h, r, rgb_(theme::mix(0x100d0b, ac, 0.20), 1.), rgb_(0x0b0908, 1.));
         let art_ = |c: &mut Canvas, me: &Self, x: f32, y: f32, s: f32, r: f32| match &me.art {
             Some((_, p)) => c.image(p, x, y, s, s, r),
             None => {
@@ -964,7 +978,7 @@ impl Island {
         }
         if let Some(v) = f.vol {
             let y = sy + h - 38.;
-            c.rect(sx + 7., y, w - 14., 31., 9., rgb_(0x16131e, 0.96));
+            c.rect(sx + 7., y, w - 14., 31., 9., rgb_(0x191512, 0.96));
             c.icon(&icons::shapes("volume").unwrap().0, 24., sx + 15., y + 8., 15., theme::FG, 1.);
             c.rect(sx + 38., y + 13.5, w - 84., 4., 2., rgb_(0xffffff, 0.2));
             c.rect(sx + 38., y + 13.5, (w - 84.) * v as f32 / 100., 4., 2., rgb_(ac, 1.));
@@ -973,7 +987,7 @@ impl Island {
         if f.chip {
             // lay it down / stand it up
             let (x, y) = (sx + w - CHIP - 7., sy + 7.);
-            c.rect(x, y, CHIP, CHIP, 8., rgb_(0x16131e, 0.9));
+            c.rect(x, y, CHIP, CHIP, 8., rgb_(0x191512, 0.9));
             c.stroke_rect(x + 0.5, y + 0.5, CHIP - 1., CHIP - 1., 7.5, 1., rgb_(0xffffff, 0.22));
             if let Some((b, v)) = icons::shapes("turn") {
                 c.icon(&b, v, x + 4.5, y + 4.5, CHIP - 9., theme::FG, 1.);
@@ -1043,6 +1057,9 @@ impl Render for Island {
             let s = &self.lamp.read(cx).settings;
             (s.pocket_side, s.pocket_cable)
         };
+        if self.error.is_none() && self.pocket.as_ref().is_some_and(|p| p.body != body_of(self.lamp.read(cx))) {
+            self.remake(cx);
+        }
         // it turns first and is placed after, so its picture and its place always belong together
         if let Some(p) = &mut self.pocket {
             p.set_glow(self.lamp.read(cx).playing);

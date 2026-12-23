@@ -52,6 +52,12 @@ impl Lamp {
         }
     }
 
+    pub(crate) fn tell_look(&self) {
+        if let Some(s) = &self.sh.thread {
+            s.send(records::Cmd::Look(self.look()));
+        }
+    }
+
     pub(crate) fn on_shelf(&mut self, ev: lamp_shelf::Event, cx: &mut Context<Self>) {
         match ev {
             lamp_shelf::Event::Hover(Some(i)) => self.start_snippet(i, cx),
@@ -299,15 +305,18 @@ impl Lamp {
     /// The second hidden player, made the first time Records opens.
     pub(crate) fn make_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // one at a time: both pages share a browser profile, so the main one goes first
-        if self.preview.is_some() || self.preview_making || self.web_making || self._preview_ctx.is_some() || self.page != Page::Records || self.sh.img.is_none() {
+        if self.preview.is_some() || self.preview_making || self.web_making || self._preview_ctx.is_some() || !(self.wants_clip() || (self.page == Page::Records && self.sh.img.is_some())) {
             return;
         }
         let Some(parent) = lamp_webplay::Parent::of(window) else { return };
         self.preview_making = true;
         let dir = YouTubeMusic::default_storage_dir().with_file_name("webview");
+        let tx = self.msg_tx.clone();
         // never inside a redraw: see lamp_webplay::Parent
         cx.spawn(async move |this, cx| {
-            let made = lamp_webplay::YtmWebPlayer::new_child(&parent, lamp_webplay::Options { data_dir: dir }, |_| {});
+            let made = lamp_webplay::YtmWebPlayer::new_child(&parent, lamp_webplay::Options { data_dir: dir }, move |e| {
+                let _ = tx.try_send(Msg::Clip(e));
+            });
             let _ = this.update(cx, |this, cx| match made {
                 Ok((p, c)) => {
                     this.preview_making = false;
@@ -395,7 +404,7 @@ impl Lamp {
             }
         }
         let me = cx.entity();
-        page = page.child(catch(div().absolute().top(px(18.)).right(px(18.)).occlude().rounded(px(13.)).bg(rgba(0x14121ccc)).child(segments(
+        page = page.child(catch(div().absolute().top(px(18.)).right(px(18.)).occlude().rounded(px(13.)).bg(rgba(0x171412e0)).child(segments(
             "look",
             &[("vhs", "VHS"), ("digicam", "Digicam"), ("clean", "Clean")],
             &self.settings.shelf_look,
@@ -486,7 +495,7 @@ impl Lamp {
                         .py(px(9.))
                         .max_w(px(620.))
                         .rounded(px(14.))
-                        .bg(rgba(0x14121cd8))
+                        .bg(rgba(0x171412e8))
                         .border_1()
                         .border_color(rgba(a(accent, 0.35)))
                         .flex()

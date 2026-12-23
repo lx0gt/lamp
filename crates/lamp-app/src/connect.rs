@@ -53,7 +53,6 @@ impl Lamp {
 
     pub(crate) fn open_connect(&mut self, c: Connect, cx: &mut Context<Self>) {
         self.menu = None;
-        self.bar = None;
         self.connect = Some(c);
         if let Connect::With(s) = c {
             match s {
@@ -74,11 +73,7 @@ impl Lamp {
                     let _ = ap.leave_sign_in();
                 }
             }
-            Some(Connect::With(Service::Spotify)) => {
-                if let (true, Some(sp)) = (self.sp_connecting, &self.spotify) {
-                    sp.cancel();
-                }
-            }
+            // Spotify keeps waiting for the browser: you may still be typing there
             _ => {}
         }
         if !self.settings.welcomed {
@@ -254,7 +249,12 @@ impl Lamp {
                     }
                     Err(e) => this.sp_error = Some(e),
                 }
-                this.want_front = true; // you were in the browser
+                // you were in the browser; if you'd given up on it, stay out of the way
+                let here = this.connect == Some(Connect::With(Service::Spotify));
+                this.want_front = here || this.sp_account.is_some();
+                if !here {
+                    this.sp_error = None;
+                }
                 cx.notify();
             });
         })
@@ -668,14 +668,14 @@ impl Lamp {
             .left_0()
             .size_full()
             .occlude()
-            .bg(rgba(0x0b0910b8))
+            .bg(rgba(0x0d0b0ac4))
             .flex()
             .items_center()
             .justify_center()
             .child(
                 arrive(
                     key,
-                    sheet().relative().bg(rgb(0x1c1923)).w(px(wide)).max_w(relative(0.94)).p(px(24.)).rounded(px(28.)).child(body).child(
+                    sheet().relative().bg(rgb(0x1e1a18)).w(px(wide)).max_w(relative(0.94)).p(px(24.)).rounded(px(28.)).child(body).child(
                         div().absolute().top(px(14.)).right(px(14.)).child(round("c-x", "x", 32., None, "Close").on_click(cx.listener(|this, _, _, cx| this.close_connect(cx)))),
                     ),
                 ),

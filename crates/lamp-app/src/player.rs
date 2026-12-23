@@ -54,24 +54,6 @@ impl Lamp {
         self.shuffled = true;
         self.play_list(t, 0, cx);
     }
-    /// A mood from Home: search for it, shuffle what comes back.
-    pub(crate) fn play_mood(&mut self, mood: &'static str, cx: &mut Context<Self>) {
-        self.mood = Some(mood);
-        let ask = self.ask_search(Service::YouTubeMusic, &format!("{mood} songs"));
-        self.toast(format!("setting the mood: {mood}"), cx);
-        cx.spawn(async move |this, cx| {
-            let res = ask.await;
-            let _ = this.update(cx, |this, cx| match res {
-                Ok(t) if !t.is_empty() => {
-                    let first = t[rand::random_range(0..t.len().min(6))].clone();
-                    this.play_one(first, cx);
-                }
-                _ => this.toast("couldn't find that mood right now", cx),
-            });
-        })
-        .detach();
-    }
-
     /// Before the queue is replaced, remember what was played, so Back still goes there.
     fn keep_history(&mut self) {
         if let Some(i) = self.queue.current_index() {
@@ -135,6 +117,12 @@ impl Lamp {
             return;
         };
         self.alt = None;
+        self.why = None;
+        self.ad = None;
+        self.sp_id = None;
+        self.ahead = None;
+        self.tries = 0;
+        self.started = Instant::now();
         self.loading = true;
         self.av_switched = false;
         self.pos = 0.;
@@ -147,10 +135,7 @@ impl Lamp {
             Service::YouTubeMusic => false,
             Service::Spotify if self.spotify_plays() => {
                 self.hush_others(Service::Spotify);
-                let (sp, id) = (self.spotify.clone().unwrap(), t.id.clone());
-                rt().spawn(async move {
-                    let _ = sp.load(&id).await;
-                });
+                self.spotify_load(t.id.clone());
                 false
             }
             // signed in before: come back first, then play
@@ -181,7 +166,8 @@ impl Lamp {
         if t.service == Service::YouTubeMusic {
             self.play_on_web(&t.id.clone());
         } else if elsewhere {
-            self.play_elsewhere(&t, cx);
+            let why = self.why_not(t.service);
+            self.play_elsewhere(&t, &why, cx);
         }
         self.after_start(&t, cx);
     }
@@ -189,8 +175,112 @@ impl Lamp {
     /// Apple didn't play this song: let YouTube Music do it.
     pub(crate) fn not_on_apple(&mut self, id: Option<String>, why: &str, cx: &mut Context<Self>) {
         let Some(t) = self.queue.current().filter(|t| t.service == Service::AppleMusic && self.alt.is_none() && Some(&t.id) == id.as_ref()).cloned() else { return };
-        self.toast(why.to_string(), cx);
-        self.play_elsewhere(&t, cx);
+        // it often starts the second time
+        if self.tries == 0 && !self.am_taste && why.contains("didn't start") {
+            self.tries = 1;
+            self.started = Instant::now();
+            if self.apple.as_ref().is_some_and(|a| a.play(&t.id).is_ok()) {
+                return;
+            }
+        }
+        self.play_elsewhere(&t, why, cx);
+    }
+
+    /// Why a service can't be asked at all right now.
+    fn why_not(&self, s: Service) -> String {
+        match s {
+            Service::Spotify if self.sp_account.is_some() => "Spotify needs Premium".into(),
+            Service::AppleMusic if self.am_taste => "no Apple Music subscription".into(),
+            s => format!("{} isn't connected", s.name()),
+        }
+    }
+
+    fn spotify_load(&self, id: String) {
+        let (Some(sp), tx) = (self.spotify.clone(), self.msg_tx.clone()) else { return };
+        rt().spawn(async move {
+            if let Err(e) = sp.load(&id).await {
+                let _ = tx.try_send(Msg::SpTrouble(id, format!("{e:#}")));
+            }
+        });
+    }
+
+    /// Spotify stumbled: the same song once more, then another copy of it on Spotify, and only then YouTube Music.
+    pub(crate) fn spotify_trouble(&mut self, why: &'static str, cx: &mut Context<Self>) {
+        let Some(t) = self.queue.current().cloned() else { return };
+        self.tries += 1;
+        self.loading = true;
+        self.sp_anchor = None;
+        self.started = Instant::now();
+        let n = self.tries;
+        tracing::warn!("{why}: {} (try {n})", t.title);
+        let still = move |this: &Self, t: &Track| this.tries == n && this.alt.is_none() && this.queue.current().is_some_and(|c| c.id == t.id && c.service == t.service);
+        match n {
+            1 => cx
+                .spawn(async move |this, cx| {
+                    cx.background_executor().timer(Duration::from_millis(700)).await;
+                    let _ = this.update(cx, |this, _| {
+                        if still(this, &t) {
+                            this.spotify_load(t.id.clone());
+                        }
+                    });
+                })
+                .detach(),
+            2 => {
+                let ask = self.ask_search(Service::Spotify, &format!("{} {}", t.title, t.artists.first().cloned().unwrap_or_default()));
+                cx.spawn(async move |this, cx| {
+                    let found: Vec<Track> = ask.await.unwrap_or_default().into_iter().filter(|x| x.id != t.id).collect();
+                    let _ = this.update(cx, |this, cx| {
+                        if !still(this, &t) {
+                            return;
+                        }
+                        match matching::best(&t, &found).filter(|m| matching::version(m) == matching::version(&t)) {
+                            Some(m) => {
+                                this.sp_id = Some(m.id.clone());
+                                this.spotify_load(m.id.clone());
+                            }
+                            None => this.play_elsewhere(&t, why, cx),
+                        }
+                    });
+                })
+                .detach()
+            }
+            _ => self.play_elsewhere(&t, why, cx),
+        }
+        cx.notify();
+    }
+
+    /// Twice a second: have the next song ready, and don't wait forever for this one.
+    pub(crate) fn look_ahead(&mut self, cx: &mut Context<Self>) {
+        let Some(v) = self.voice().filter(|_| self.parked.is_none()) else { return };
+        if self.loading {
+            let late = self.started.elapsed() > Duration::from_secs(12);
+            match v {
+                Service::AppleMusic if late && !self.am_next => {
+                    let id = self.queue.current().map(|t| t.id.clone());
+                    self.not_on_apple(id, "Apple Music didn't start it", cx);
+                }
+                Service::Spotify if late && self.sp_account.is_some() => self.spotify_trouble("Spotify didn't start it", cx),
+                _ => {}
+            }
+            return;
+        }
+        let left = self.dur - self.clock();
+        let next = (self.sleep != Sleep::EndOfSong).then(|| self.queue.upcoming()).flatten().filter(|t| t.service == v).map(|t| t.id.clone());
+        match v {
+            Service::AppleMusic if self.playing && self.pos > 2. && next != self.ahead => {
+                if let Some(a) = &self.apple {
+                    let _ = a.ahead(next.as_deref());
+                }
+                self.ahead = next;
+            }
+            Service::Spotify if self.playing && self.dur > 0. && left < 40. && next.is_some() && next != self.ahead => {
+                if let (Some(sp), Some(id)) = (self.spotify.clone(), next.clone()) {
+                    rt().spawn(async move { sp.preload(&id).await });
+                }
+                self.ahead = next;
+            }
+            _ => {}
+        }
     }
 
     /// Everything that follows a new song, whoever plays it.
@@ -225,7 +315,11 @@ impl Lamp {
     }
 
     /// This song's own service can't play it: find the same recording on YouTube Music and play that.
-    pub(crate) fn play_elsewhere(&mut self, t: &Track, cx: &mut Context<Self>) {
+    pub(crate) fn play_elsewhere(&mut self, t: &Track, why: &str, cx: &mut Context<Self>) {
+        tracing::info!("playing {} from YouTube Music: {why}", t.title);
+        self.why = Some(why.to_string());
+        self.loading = true;
+        self.sp_anchor = None;
         if !self.settings.find_elsewhere {
             self.loading = false;
             self.player_error = Some(format!("connect {} to play this", t.service.name()));
@@ -268,6 +362,9 @@ impl Lamp {
         if ended && self.sleep == Sleep::EndOfSong {
             self.sleep = Sleep::Off;
             self.playing = false;
+            if let Some(a) = &self.apple {
+                let _ = a.pause(); // it may be on the next one already
+            }
             self.toast("good night", cx);
             self.tell_discord();
             cx.notify();
@@ -341,6 +438,7 @@ impl Lamp {
         if self.settings.hue_on {
             let _ = self.hue.send(hue::Cmd::Playing(self.playing));
         }
+        self.tell_clip();
         self.tell_discord();
     }
 
@@ -368,11 +466,12 @@ impl Lamp {
         }
         self.pos = secs;
         self.pos_at = Instant::now();
+        self.tell_clip();
     }
 
     /// The clock between the players' reports, so the seek bar and lyrics glide instead of stepping.
     pub(crate) fn clock(&self) -> f64 {
-        let ahead = if self.playing && !self.loading { self.pos_at.elapsed().as_secs_f64().min(1.2) } else { 0. };
+        let ahead = if self.playing && !self.loading && self.ad.is_none() { self.pos_at.elapsed().as_secs_f64().min(1.2) } else { 0. };
         let p = self.pos + ahead;
         if self.dur > 0. { p.min(self.dur) } else { p }
     }

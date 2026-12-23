@@ -45,6 +45,24 @@ impl Track {
     }
 }
 
+/// An album or single, as a card.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Album {
+    pub name: String,
+    pub artist: String,
+    pub artwork: Option<String>,
+    pub year: Option<u16>,
+    pub single: bool,
+}
+/// What an artist's page shows.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Artist {
+    pub name: String,
+    pub artwork: Option<String>,
+    pub tracks: Vec<Track>,
+    pub albums: Vec<Album>,
+}
+
 /// Where the audio for a track comes from.
 #[derive(Debug, Clone)]
 pub enum Stream {
@@ -121,6 +139,16 @@ impl Queue {
 
     pub fn is_empty(&self) -> bool {
         self.tracks.is_empty()
+    }
+
+    /// The song that follows this one if nobody presses anything.
+    pub fn upcoming(&self) -> Option<&Track> {
+        let i = self.current?;
+        match self.repeat {
+            Repeat::One => None,
+            Repeat::All if i + 1 >= self.tracks.len() => self.tracks.first(),
+            _ => self.tracks.get(i + 1),
+        }
     }
 
     /// Jump straight to a song in the queue.

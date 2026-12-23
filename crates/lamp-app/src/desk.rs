@@ -72,8 +72,7 @@ impl Lamp {
             )
             .children(spot);
 
-        let mood = self.mood;
-        let moods = div().id("moods").flex_none().overflow_x_scroll().restrict_scroll_to_axis().flex().gap(px(9.)).py(px(4.)).children(MOODS.map(|m| tag(m, m, mood == Some(m), accent).on_click(cx.listener(move |this, _, _, cx| this.play_mood(m, cx)))));
+        let moods = div().id("moods").flex_none().overflow_x_scroll().restrict_scroll_to_axis().flex().gap(px(9.)).py(px(4.)).children(MOODS.map(|m| tag(m, m, false, accent).tooltip(tip("Opens a page of songs. Nothing changes until you press play")).on_click(cx.listener(move |this, _, _, cx| this.open_place(find::Place::Mood(m.into()), None, cx)))));
 
         let mut page = div().id("home").size_full().overflow_y_scroll().pr(px(4.)).pb(px(30.)).flex().flex_col().gap(px(26.)).child(desk).child(moods);
 
@@ -194,7 +193,7 @@ impl Lamp {
     }
 
     /// A sideways row with arrows.
-    fn strip(&mut self, key: &'static str, title: &'static str, c: u32, cards: Vec<AnyElement>, step: f32, cx: &mut Context<Self>) -> gpui::Div {
+    pub(crate) fn strip(&mut self, key: &'static str, title: &'static str, c: u32, cards: Vec<AnyElement>, step: f32, cx: &mut Context<Self>) -> gpui::Div {
         let h = self.strips.borrow_mut().entry(key).or_default().clone();
         let (l, r) = (h.clone(), h.clone());
         let nudge = move |h: &ScrollHandle, d: f32| {
@@ -325,7 +324,7 @@ impl Lamp {
                     .child(cover)
                     .child(hand(26.).w(px(28.)).flex_none().text_center().text_color(rgb(if i < 3 { c } else { theme::MUTED })).child(format!("{}", i + 1)))
                     .child(
-                        div().min_w_0().flex_1().child(div().truncate().text_size(px(13.5)).font_weight(FontWeight::MEDIUM).text_color(rgb(if on { self.accent } else { theme::FG })).child(t.title.clone())).child(muted(12.).truncate().child(t.artist_line())),
+                        div().min_w_0().flex_1().child(div().truncate().text_size(px(13.5)).font_weight(FontWeight::MEDIUM).text_color(rgb(if on { self.accent } else { theme::FG })).child(t.title.clone())).child(muted(13.).min_w_0().child(self.artist_links("ca", t, cx))),
                     )
                     .into_any_element(),
             );
@@ -412,7 +411,7 @@ impl Lamp {
             .justify_between()
             .gap(px(20.))
             .py(px(5.))
-            .child(div().min_w_0().child(div().text_size(px(14.)).font_weight(FontWeight::MEDIUM).child(label)).when(!note.is_empty(), |d| d.child(muted(12.5).child(note))))
+            .child(div().min_w_0().child(div().text_size(px(14.)).font_weight(FontWeight::MEDIUM).child(label)).when(!note.is_empty(), |d| d.child(muted(13.).child(note))))
             .child(switch(id, on, self.accent).on_click(cx.listener(move |this, _, _, cx| {
                 set(this, !on, cx);
                 this.settings.save();
@@ -447,44 +446,28 @@ impl Lamp {
     }
 
     fn set_look(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let me = cx.entity();
-        let me2 = me.clone();
-        let modes: Vec<(&'static str, &'static str)> = room::MODES.iter().map(|m| (m.1, m.1)).collect();
-        let glow = format!("{}", (self.settings.room_glow * 100.).round() as i32);
-        let glow: &'static str = match glow.as_str() { "50" => "50", "140" => "140", _ => "100" };
-        let light = [
-            self.toggle_row("t-wall", "Wallpaper from the cover", "", |s| s.room_wall, |l, v, _| l.settings.room_wall = v, cx),
-            self.toggle_row("t-edge", "Light around the edge", "Follows the beat on YouTube Music only.", |s| s.room_edge, |l, v, _| l.settings.room_edge = v, cx),
-            self.toggle_row("t-easy", "Performance mode", "Lower frame rate and 3D quality.", |s| s.easy, |l, v, _| l.settings.easy = v, cx),
-        ];
+        let easy = self.toggle_row("t-easy", "Performance mode", "Lower frame rate and 3D quality.", |s| s.easy, |l, v, _| l.settings.easy = v, cx);
         let pocket = [
-            self.toggle_row("t-click", "Wheel clicks", "", |s| s.pocket_click, |l, v, _| l.settings.pocket_click = v, cx),
-            self.toggle_row("t-cable", "Earphone cable", "", |s| s.pocket_cable, |l, v, _| l.settings.pocket_cable = v, cx),
             self.toggle_row("t-side", "Sideways, screen only", "", |s| s.pocket_side, |l, v, _| l.settings.pocket_side = v, cx),
+            self.toggle_row("t-cable", "Earphone cable", "", |s| s.pocket_cable, |l, v, _| l.settings.pocket_cable = v, cx),
+            self.toggle_row("t-click", "Wheel clicks", "", |s| s.pocket_click, |l, v, _| l.settings.pocket_click = v, cx),
             self.toggle_row("t-full", "Hide during full-screen games", "", |s| s.pocket_hide_full, |l, v, _| l.settings.pocket_hide_full = v, cx),
         ];
+        let part = |t: &'static str| div().pt(px(4.)).text_size(px(13.5)).font_weight(FontWeight::SEMIBOLD).child(t);
+        let (room, glow, show, covers, words, camera, body, finish) =
+            (self.pick_room(cx), self.pick_glow(cx), self.pick_stage(cx), self.pick_covers(cx), self.pick_words(142., cx), self.pick_camera(132., cx), self.pick_body(cx), self.pick_finish(cx));
         vec![
-            self.card("the lamp", "", None)
-                .children(light)
-                .child(div().flex().flex_wrap().items_center().gap(px(16.)).child(muted(13.).child("how it moves")).child(segments("mode", &modes, &self.settings.room_mode, move |k, _, cx| {
-                    me.update(cx, |this, cx| {
-                        this.settings.room_mode = k.into();
-                        this.settings.save();
-                        cx.notify();
-                    })
-                })).child(muted(13.).child("how bright")).child(segments("glow", &[("50", "soft"), ("100", "normal"), ("140", "bright")], glow, move |k, _, cx| {
-                    me2.update(cx, |this, cx| {
-                        this.settings.room_glow = k.parse::<f32>().unwrap_or(100.) / 100.;
-                        this.settings.save();
-                        cx.notify();
-                    })
-                })))
+            self.card("background", "", None).child(room).child(part("Brightness")).child(glow).child(easy).into_any_element(),
+            self.card("now playing", "", None).child(part("Show")).child(show).child(part("Covers")).child(covers).child(part("Lyrics")).child(words).into_any_element(),
+            self.card("record store", "", None).child(part("Camera")).child(camera).into_any_element(),
+            self.card("pocket player", "", None)
+                .child(part("Shape"))
+                .child(body)
+                .child(part("Finish"))
+                .child(finish)
+                .children(pocket)
+                .child(div().flex().child(button("t-pocket", if self.island.is_some() { "put it away" } else { "take it out" }).on_click(cx.listener(|this, _, _, cx| this.toggle_island(cx)))))
                 .into_any_element(),
-            self.card("pocket player", "Press \u{2261} on the wheel to change its style.", None).children(pocket).child(div().flex().child(button("t-pocket", if self.island.is_some() { "put it away" } else { "take it out" }).on_click(cx.listener(|this, _, _, cx| this.toggle_island(cx))))).into_any_element(),
-            self.card("now playing", "", None).child(div().flex().child(button("t-style", "choose a style").on_click(cx.listener(|this, _, _, cx| {
-                this.go(Page::Now, cx);
-                this.side = Some(view::Side::Styles);
-            })))).into_any_element(),
         ]
     }
 

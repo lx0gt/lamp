@@ -30,6 +30,22 @@ pub fn key(t: &Track) -> String {
     format!("{}\u{1}{}", core_title(&t.title), t.artists.first().map(|a| a.to_lowercase()).unwrap_or_default())
 }
 
+const VERSIONS: [&str; 9] = ["live", "remix", "sped up", "slowed", "karaoke", "instrumental", "cover", "acoustic", "nightcore"];
+
+/// Like [`key`], but a live version, a remix or a cover is its own song.
+pub fn version(t: &Track) -> String {
+    let title = t.title.to_lowercase();
+    let v: Vec<&str> = VERSIONS.into_iter().filter(|w| title.split(|c: char| !c.is_alphanumeric() && c != ' ').any(|p| p.split_whitespace().collect::<Vec<_>>().join(" ").contains(w)) && title.contains(['(', '[', '-'])).collect();
+    format!("{}\u{1}{}", key(t), v.join(" "))
+}
+
+/// Every word of a song's title is in the video's title.
+pub fn same_title(song: &str, video: &str) -> bool {
+    let have = video.to_lowercase();
+    let have: Vec<&str> = have.split(|c: char| !c.is_alphanumeric()).collect();
+    core_title(song).split_whitespace().all(|w| have.contains(&w) || have.concat().contains(w))
+}
+
 /// 0..1: how sure we are that `b` is the song `a`. Versions (live, remix, sped up…) must agree.
 pub fn score(a: &Track, b: &Track) -> f32 {
     let words = |s: &str| s.split_whitespace().map(String::from).collect::<std::collections::HashSet<_>>();
@@ -42,7 +58,7 @@ pub fn score(a: &Track, b: &Track) -> f32 {
         _ => 0.5,
     };
     let (la, lb) = (a.title.to_lowercase(), b.title.to_lowercase());
-    let odd = ["live", "remix", "sped up", "slowed", "karaoke", "instrumental", "cover", "acoustic", "nightcore"].iter().filter(|w| la.contains(**w) != lb.contains(**w)).count();
+    let odd = VERSIONS.iter().filter(|w| la.contains(**w) != lb.contains(**w)).count();
     (title * 0.5 + artist as u8 as f32 * 0.3 + time * 0.2 - 0.25 * odd as f32).clamp(0., 1.)
 }
 

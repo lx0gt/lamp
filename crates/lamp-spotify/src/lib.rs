@@ -18,7 +18,7 @@ use librespot_core::session::Session;
 use librespot_core::spotify_id::SpotifyId;
 use librespot_core::SpotifyUri;
 use librespot_playback::audio_backend;
-use librespot_playback::config::{AudioFormat, PlayerConfig};
+use librespot_playback::config::{AudioFormat, Bitrate, PlayerConfig};
 use librespot_playback::mixer::softmixer::SoftMixer;
 use librespot_playback::mixer::{Mixer, MixerConfig};
 use librespot_playback::player::{Player, PlayerEvent};
@@ -183,7 +183,7 @@ impl Spotify {
         let on = a.listen().await?;
         open_in_browser(&a.url(SCOPES));
         let code = tokio::select! {
-            r = a.wait(on, Duration::from_secs(300)) => r?,
+            r = a.wait(on, Duration::from_secs(600)) => r?,
             _ = self.stop.notified() => return Err(anyhow!("cancelled")),
         };
         let token = a.token(&code).await?;
@@ -240,7 +240,7 @@ impl Spotify {
         let mixer = Arc::new(SoftMixer::open(MixerConfig::default()).map_err(|e| anyhow!("{e}"))?);
         mixer.set_volume((*self.volume.lock().unwrap() * u16::MAX as f64) as u16);
         let backend = audio_backend::find(None).ok_or_else(|| anyhow!("no audio output"))?;
-        let player = Player::new(PlayerConfig::default(), session.clone(), mixer.get_soft_volume(), move || backend(None, AudioFormat::default()));
+        let player = Player::new(PlayerConfig { bitrate: Bitrate::Bitrate320, ..Default::default() }, session.clone(), mixer.get_soft_volume(), move || backend(None, AudioFormat::default()));
 
         let mut events = player.get_player_event_channel();
         let on_event = self.on_event.clone();
@@ -300,12 +300,12 @@ impl Spotify {
         Ok(out)
     }
 
-    /// Titles, artists and covers for a list of songs, in the same order.
-    async fn details(&self, ids: Vec<String>) -> anyhow::Result<Vec<Track>> {
+    /// Everything Spotify knows about these songs, by id.
+    async fn raw(&self, ids: &[String]) -> anyhow::Result<HashMap<String, proto::metadata::Track>> {
         use proto::extended_metadata::{BatchedEntityRequest, EntityRequest, ExtensionQuery};
         use proto::extension_kind::ExtensionKind;
         let s = self.session().await?;
-        let mut found: HashMap<String, Track> = HashMap::new();
+        let mut found: HashMap<String, proto::metadata::Track> = HashMap::new();
         for part in ids.chunks(300) {
             let mut req = BatchedEntityRequest::new();
             let mut head = proto::extended_metadata::BatchedEntityRequestHeader::new();
@@ -319,18 +319,27 @@ impl Spotify {
             let res = s.spclient().get_extended_metadata(req).await.map_err(|e| anyhow!("{e}"))?;
             for d in res.extended_metadata.iter().flat_map(|a| &a.extension_data) {
                 if let (Some(id), Ok(t)) = (id_in(&d.entity_uri, "track"), proto::metadata::Track::parse_from_bytes(&d.extension_data.value)) {
-                    found.insert(id.to_string(), from_meta(id, t));
+                    found.insert(id.to_string(), t);
                 }
             }
         }
         if found.is_empty() && !ids.is_empty() {
             anyhow::bail!("Spotify sent no song details");
         }
-        Ok(ids.iter().filter_map(|id| found.get(id).cloned()).filter(|t| !t.title.is_empty()).collect())
+        Ok(found)
+    }
+    /// Titles, artists and covers for a list of songs, in the same order.
+    async fn details(&self, ids: Vec<String>) -> anyhow::Result<Vec<Track>> {
+        let mut found = self.raw(&ids).await?;
+        Ok(ids.iter().filter_map(|id| found.remove(id).map(|t| from_meta(id, t))).filter(|t| !t.title.is_empty()).collect())
     }
 
     /// The songs of anything Spotify can play through: liked songs, a search, …
     async fn songs_of(&self, uri: &str, limit: usize) -> anyhow::Result<Vec<Track>> {
+        let ids = self.ids_of(uri, limit).await?;
+        self.details(ids).await
+    }
+    async fn ids_of(&self, uri: &str, limit: usize) -> anyhow::Result<Vec<String>> {
         let s = self.session().await?;
         let ctx = s.spclient().get_context(uri).await.map_err(|e| anyhow!("{e}"))?;
         let mut seen = HashSet::new();
@@ -348,7 +357,30 @@ impl Spotify {
             }
         }
         ids.truncate(limit);
-        self.details(ids).await
+        Ok(ids)
+    }
+
+    /// An artist's most played songs, by the artist's name.
+    pub async fn artist_songs(&self, name: &str) -> anyhow::Result<Vec<Track>> {
+        let ids = self.ids_of(&format!("spotify:search:{}", browser::enc(name).replace("%20", "+")), 20).await?;
+        let want = name.to_lowercase();
+        let raw = self.raw(&ids).await?;
+        let gid = ids.iter().filter_map(|i| raw.get(i)).flat_map(|t| &t.artist).find(|a| a.name().to_lowercase() == want).map(|a| a.gid().to_vec()).ok_or_else(|| anyhow!("{name} isn't on Spotify"))?;
+        let id = SpotifyId::from_raw(&gid).and_then(|i| i.to_base62()).map_err(|e| anyhow!("{e}"))?;
+        self.songs_of(&format!("spotify:artist:{id}"), 20).await
+    }
+
+    /// An album's songs, by its name and artist.
+    pub async fn album_songs(&self, name: &str, artist: &str) -> anyhow::Result<Vec<Track>> {
+        let ids = self.ids_of(&format!("spotify:search:{}", browser::enc(&format!("{name} {artist}")).replace("%20", "+")), 30).await?;
+        let (want, by) = (name.to_lowercase(), artist.to_lowercase());
+        let raw = self.raw(&ids).await?;
+        let of = |t: &&proto::metadata::Track| by.is_empty() || t.artist.iter().chain(&t.album.artist).any(|a| a.name().to_lowercase() == by);
+        let all: Vec<_> = ids.iter().filter_map(|i| raw.get(i)).filter(of).collect();
+        let hit = all.iter().find(|t| t.album.name().to_lowercase() == want).or_else(|| all.iter().find(|t| t.album.name().to_lowercase().starts_with(&want)));
+        let gid = hit.map(|t| t.album.gid().to_vec()).ok_or_else(|| anyhow!("that album isn't on Spotify"))?;
+        let id = SpotifyId::from_raw(&gid).and_then(|i| i.to_base62()).map_err(|e| anyhow!("{e}"))?;
+        self.songs_of(&format!("spotify:album:{id}"), 200).await
     }
 
     pub async fn liked(&self, limit: u32) -> anyhow::Result<Vec<Track>> {
@@ -421,6 +453,12 @@ impl Spotify {
         let id = SpotifyId::from_base62(track_id).map_err(|e| anyhow!("{e}"))?;
         l.player.load(SpotifyUri::Track { id }, true, 0);
         Ok(())
+    }
+    /// Fetch the song after this one early, so it starts without a wait.
+    pub async fn preload(&self, track_id: &str) {
+        if let (Some(l), Ok(id)) = (self.live.lock().await.as_ref(), SpotifyId::from_base62(track_id)) {
+            l.player.preload(SpotifyUri::Track { id });
+        }
     }
     pub async fn play(&self) {
         if let Some(l) = self.live.lock().await.as_ref() {

@@ -10,5 +10,6 @@ serde.workspace = true
 lamp-core.workspace = true
 anyhow.workspace = true
 async-trait.workspace = true
+tokio.workspace = true
 tracing.workspace = true
 rustypipe = { version = "0.11", features = ["userdata"] }

@@ -18,7 +18,7 @@ pub const STYLES: [(Style, &str); 5] = [(Style::Flow, "flow"), (Style::Vinyl, "v
 const MAX: usize = 12;
 /// covers either side of the current one
 pub const SIDE: usize = 3;
-const PIC: u32 = 512;
+pub const PIC: u32 = 1024;
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable, Default)]

@@ -127,6 +127,9 @@ pub(crate) const WORDS: [(&str, &str, f32, &str); 8] = [
     ("neon", theme::HAND, 40., "a tube lights up"),
 ];
 
+/// Pixels across a cover on the Now page.
+const PIC: u32 = lamp_shelf::flow::PIC;
+
 fn key_of(url: &str) -> u64 {
     url.bytes().fold(0xcbf29ce484222325, |h, b| (h ^ b as u64).wrapping_mul(0x100000001b3))
 }
@@ -191,7 +194,7 @@ impl Lamp {
             self.st.sent.insert(j % 8, k ^ j as u64);
             let tx = t.tx.clone();
             rt().spawn_blocking(move || {
-                if let Ok(p) = art::bytes(&art::sized(&u, 544)).and_then(|b| art::square(&b, 512)) {
+                if let Ok(p) = art::bytes(&art::sized(&u, 1200)).and_then(|b| art::square(&b, PIC)) {
                     let _ = tx.send(Cmd::Picture(j, k, p));
                 }
             });
@@ -220,14 +223,14 @@ impl Lamp {
             .right(px(4.))
             .flex()
             .gap(px(8.))
-            .child(segments("stage", &[("beside", "both"), ("words", "words"), ("cover", "cover"), ("video", "video")], &mode, move |k, _, cx| {
+            .child(segments("stage", &[("beside", "both"), ("words", "lyrics"), ("cover", "cover"), ("video", "video")], &mode, move |k, _, cx| {
                 me.update(cx, |this, cx| {
                     this.settings.stage = k.into();
                     this.settings.save();
                     cx.notify();
                 })
             }))
-            .child(button("styles", "style").child(icon("style", 15.)).on_click(cx.listener(|this, _, _, cx| {
+            .child(button("styles", "looks").child(icon("style", 15.)).on_click(cx.listener(|this, _, _, cx| {
                 this.side = if this.side == Some(view::Side::Styles) { None } else { Some(view::Side::Styles) };
                 cx.notify();
             })));
@@ -244,10 +247,14 @@ impl Lamp {
     fn covers(&mut self, t: &Track, cx: &mut Context<Self>) -> gpui::AnyElement {
         let b = self.st.bounds.clone();
         let next = self.queue.tracks().get(self.queue.current_index().unwrap_or(0) + 1).cloned();
-        let from = match (&self.alt, t.service) {
-            (Some(_), s) => format!("{} · playing from YouTube Music", s.name()),
-            (None, s) => s.name().to_string(),
+        let s = self.voice().unwrap_or(t.service);
+        let from = match &self.why {
+            Some(w) => format!("Playing from {} · {w}", s.name()),
+            None => format!("Playing from {}", s.name()),
         };
+        let artists = self.artist_links("na", t, cx);
+        let album = t.album.clone().filter(|a| !a.is_empty()).map(|n| self.link("nl", n.clone(), find::Place::Album { name: n, artist: t.artists.first().cloned().unwrap_or_default() }, Some(t.service), cx));
+        let ad = self.ad;
         div()
             .size_full()
             .flex()
@@ -298,43 +305,11 @@ impl Lamp {
                     .gap(px(3.))
                     .px(px(24.))
                     .pb(px(18.))
-                    .child(div().max_w_full().truncate().text_size(px(29.)).font_weight(FontWeight::BOLD).line_height(relative(1.15)).child(t.title.clone()))
-                    .child(div().text_size(px(15.)).text_color(rgb(theme::MUTED)).max_w_full().truncate().child(t.artist_line()))
-                    .child(div().pt(px(5.)).max_w_full().truncate().text_size(px(12.)).text_color(rgb(theme::DIM)).child(match next {
-                        Some(n) => format!("{from}  ·  next: {} · {}", n.title, n.artist_line()),
-                        None => from,
-                    })),
+                    .child(div().max_w_full().truncate().text_size(px(29.)).font_weight(FontWeight::BOLD).line_height(relative(1.15)).when(ad.is_some(), |d| d.text_color(rgb(0xffc861))).child(ad.map(|l| format!("Advert · {} left", view::clock(l))).unwrap_or(t.title.clone())))
+                    .child(div().text_size(px(16.)).text_color(rgb(theme::MUTED)).max_w_full().flex().justify_center().gap(px(8.)).min_w_0().child(artists).when_some(album, |d, a| d.child(div().flex_none().child("·")).child(a)))
+                    .child(div().pt(px(7.)).max_w_full().flex().items_center().gap(px(7.)).text_size(px(13.5)).text_color(rgb(theme::FG)).child(view::badge("now-badge", s, 17.)).child(div().min_w_0().truncate().child(from)))
+                    .children(next.map(|n| div().pt(px(2.)).max_w_full().truncate().text_size(px(13.)).text_color(rgb(theme::MUTED)).child(format!("Next: {} · {}", n.title, n.artist_line())))),
             )
-            .into_any_element()
-    }
-
-    fn video(&mut self, cx: &mut Context<Self>) -> gpui::AnyElement {
-        let b = self.video_bounds.clone();
-        let av = self.av.clone();
-        let web = self.voice() == Some(Service::YouTubeMusic);
-        div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .gap(px(10.))
-            .child(
-                div().h(px(38.)).flex().items_center().gap(px(12.)).child(muted(13.).min_w_0().truncate().child(match (web, av.as_str()) {
-                    (false, _) => "Videos only work on YouTube Music.",
-                    (_, "none") => "No music video for this song.",
-                    (_, "video") => "Music video",
-                    _ => "Song",
-                })).when(web && av != "none", |d| {
-                    let to_video = av != "video";
-                    d.child(button("av", if to_video { "music video" } else { "back to the song" }).on_click(cx.listener(move |this, _, _, cx| {
-                        if let Some(p) = &this.player {
-                            let _ = p.switch_to_video(to_video);
-                            this.av_switched = true;
-                        }
-                        cx.notify();
-                    })))
-                }),
-            )
-            .child(div().relative().flex_1().min_h_0().rounded(px(18.)).bg(rgb(0x050407)).child(canvas(move |r, _, _| b.set(r), |_, _, _, _| {}).absolute().size_full()))
             .into_any_element()
     }
 
@@ -342,6 +317,10 @@ impl Lamp {
 
     fn words(&mut self, center: bool, window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
         let note = |a: &'static str, b: &'static str| div().size_full().flex().flex_col().justify_center().gap(px(6.)).when(center, |d| d.items_center()).child(hand(30.).child(a)).child(muted(14.).child(b)).into_any_element();
+        if let Some(left) = self.ad {
+            let t = self.queue.current().map(|t| t.title.clone()).unwrap_or_default();
+            return div().size_full().flex().flex_col().justify_center().gap(px(8.)).when(center, |d| d.items_center()).child(hand(44.).text_color(rgb(0xffc861)).child("advert")).child(div().text_size(px(17.)).child(format!("{} left, then {t}", view::clock(left)))).into_any_element();
+        }
         let id = self.queue.current().map(|t| t.id.clone()).unwrap_or_default();
         let ly = self.lyrics.as_ref().filter(|(i, _)| *i == id).map(|(_, l)| l.clone());
         let lines = match ly {
@@ -410,9 +389,9 @@ impl Lamp {
                 .relative()
                 .rounded(px(18.))
                 .overflow_hidden()
-                .bg(rgba(0x05040799))
-                .child(div().absolute().top_0().w_full().h(relative(0.13)).bg(rgb(0x050407)))
-                .child(div().absolute().bottom_0().w_full().h(relative(0.13)).bg(rgb(0x050407)))
+                .bg(rgba(0x06050599))
+                .child(div().absolute().top_0().w_full().h(relative(0.13)).bg(rgb(0x060505)))
+                .child(div().absolute().bottom_0().w_full().h(relative(0.13)).bg(rgb(0x060505)))
                 .child(
                     div().absolute().bottom(relative(0.18)).w_full().px(px(40.)).flex().justify_center().text_center().font_family(font).italic().text_size(px(fsize)).line_height(relative(1.25)).child(arrive(("cine", cur.unwrap_or(0)), div().child(text))),
                 )
@@ -433,7 +412,7 @@ impl Lamp {
             // and it melts away at the top and bottom of the page
             let melt = scroll_at(i + 1).map(|(y, h)| (((y + h * 0.5).min(vh - y - h * 0.5)) / 76.).clamp(0., 1.)).unwrap_or(1.);
             // the further from the sung line, the more it sinks into the dark
-            let fade = if on { 1. } else if d < 0 { (0.26 - 0.035 * away).max(0.08) } else { (0.46 - 0.055 * away).max(0.12) };
+            let fade = if on { 1. } else if d < 0 { (0.56 - 0.04 * away).max(0.34) } else { (0.74 - 0.05 * away).max(0.46) };
             let k = (((pos + 0.25 - line.at) / secs(i)) as f32).clamp(0., 1.);
             let at = line.at;
             let base = div()
@@ -507,7 +486,7 @@ impl Lamp {
                     .items_center()
                     .gap(px(2.))
                     .rounded(px(12.))
-                    .bg(rgba(0x14121c8c))
+                    .bg(rgba(0x171412d8))
                     .child(round("nudge-", "left", 28., None, "Words are early: show them later").on_click(cx.listener(|this, _, _, cx| this.nudge_lyrics(-0.3, cx))))
                     .child(muted(11.5).child("timing"))
                     .child(round("nudge+", "right", 28., None, "Words are late: show them sooner").on_click(cx.listener(|this, _, _, cx| this.nudge_lyrics(0.3, cx)))),
@@ -525,7 +504,7 @@ fn fill(text: &str, k: f32, accent: u32) -> Vec<gpui::Div> {
             let n = w.chars().count() as f32 + 1.;
             let f = ((k * total - seen) / n).clamp(0., 1.);
             seen += n;
-            div().text_color(rgb(theme::mix(0x86829a, theme::mix(accent, 0xffffff, 0.2), f))).child(w.to_string())
+            div().text_color(rgb(theme::mix(0xa39a8e, theme::mix(accent, 0xffffff, 0.2), f))).child(w.to_string())
         })
         .collect()
 }

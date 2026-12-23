@@ -10,7 +10,7 @@ use wry::raw_window_handle::{HandleError, HasWindowHandle, RawWindowHandle, Wind
 use wry::{WebView, WebViewBuilder};
 
 pub mod apple;
-pub use apple::{AmPlaylist, AmTrack, AppleEvent, ApplePlayer};
+pub use apple::{AmAlbum, AmArtist, AmPlaylist, AmTrack, AppleEvent, ApplePlayer};
 
 const YTM_BRIDGE: &str = include_str!("ytm_bridge.js");
 /// Google refuses sign-in from browsers it doesn't recognise, so the page introduces itself as Chrome.
@@ -240,6 +240,22 @@ impl YtmWebPlayer {
         let payload = serde_json::json!({ "cmd": "snippet", "id": video_id, "value": start });
         self.webview.evaluate_script(&format!("window.__lamp && window.__lamp({payload});"))?;
         Ok(())
+    }
+
+    /// Show this music video, silent, beside a song that plays somewhere else. `at`: where in the video the song is now.
+    pub fn clip(&self, video_id: &str, at: f64) -> anyhow::Result<()> {
+        let payload = serde_json::json!({ "cmd": "clip", "id": video_id, "value": at });
+        self.webview.evaluate_script(&format!("window.__lamp && window.__lamp({payload});"))?;
+        Ok(())
+    }
+    /// Where the video should be by now.
+    pub fn follow(&self, at: f64, playing: bool) -> anyhow::Result<()> {
+        let payload = serde_json::json!({ "cmd": "follow", "value": at, "playing": playing });
+        self.webview.evaluate_script(&format!("window.__lamp && window.__lamp({payload});"))?;
+        Ok(())
+    }
+    pub fn unfollow(&self) -> anyhow::Result<()> {
+        self.cmd("unfollow", None)
     }
 
     /// Show only the picture (for the Video page), or go back to normal.

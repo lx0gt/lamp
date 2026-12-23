@@ -1,21 +1,24 @@
 //! midnite lamp: the GPUI app.
 //!
-//! `Shell` is the window: the lit wall behind, lamp's pages in the middle, the light around the edge in front.
+//! `Shell` is the window: the lit wall behind, lamp's pages in front.
 //! `Lamp` is everything else: what's playing, your libraries, and the pages. The light moves many times a second and
 //! the pages don't, so they're separate views and the pages are only redrawn when something on them changed.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod art;
+mod clip;
 mod connect;
 mod crash;
 mod desk;
 mod discord;
+mod find;
 mod ghost;
 mod hue;
 mod icons;
 mod input;
 mod island;
+mod looks;
 mod lyrics;
 mod matching;
 mod media;
@@ -65,6 +68,8 @@ pub(crate) enum Page {
     Library,
     Records,
     Playlist,
+    /// an artist, album or mood
+    Place,
     /// the song playing now: covers and words
     Now,
     Stats,
@@ -83,7 +88,14 @@ pub(crate) struct List {
     pub p: PlaylistSummary,
     pub from: From,
 }
+/// A page you left, as it was, so Back really goes back.
+pub(crate) struct Been {
+    page: Page,
+    open: Option<Open>,
+    spot: Option<find::Spot>,
+}
 /// The playlist page.
+#[derive(Clone)]
 pub(crate) struct Open {
     pub list: List,
     pub tracks: Vec<Track>,
@@ -93,6 +105,10 @@ pub(crate) struct Open {
 
 pub(crate) enum Msg {
     Web(lamp_webplay::Event),
+    /// the second page, showing a music video
+    Clip(lamp_webplay::Event),
+    /// Spotify couldn't start this song: its id and why
+    SpTrouble(String, String),
     Sp(lamp_spotify::Event),
     Am(lamp_webplay::AppleEvent),
     Key(media::Key),
@@ -107,16 +123,17 @@ pub(crate) enum Msg {
 
 pub(crate) enum ArtSlot {
     Loading,
-    Ready(Arc<gpui::RenderImage>, [u32; 3], room::Tiny),
+    /// picture, three colours, and the small version that lights the room: true, and kept warm
+    Ready(Arc<gpui::RenderImage>, [u32; 3], room::Tiny, room::Tiny),
     Failed,
 }
 
 /// Every text box in lamp.
 pub(crate) struct Fields {
     pub search: Entity<input::TextInput>,
-    pub bar: Entity<input::TextInput>,
+    /// find in the open playlist
+    pub within: Entity<input::TextInput>,
     pub filter: Entity<input::TextInput>,
-    /// Apple Team ID (or a whole pass, for whoever has one)
     pub hue_ip: Entity<input::TextInput>,
     pub name: Entity<input::TextInput>,
     pub relay: Entity<input::TextInput>,
@@ -182,10 +199,9 @@ pub(crate) struct Lamp {
 
     // what's on the pages
     page: Page,
-    back: Vec<Page>,
+    back: Vec<Been>,
     home: Option<Home>,
     home_error: Option<String>,
-    mood: Option<&'static str>,
     liked: Vec<Track>,
     lists: Vec<List>,
     own: Vec<store::OwnList>,
@@ -194,17 +210,18 @@ pub(crate) struct Lamp {
     library_error: Option<String>,
     open: Option<Open>,
     bringing: Option<(usize, usize)>,
-    results: Vec<Track>,
-    searched: String,
-    searching: bool,
-    search_error: Option<String>,
+    pub(crate) spot: Option<find::Spot>,
+    pub(crate) find: find::Search,
+    pub(crate) clip: clip::Clip,
+    clip_out: bool,
+    /// take the keyboard away from the text box on the next redraw
+    pub(crate) blur: bool,
     lists_state: RefCell<HashMap<&'static str, (gpui::ListState, usize)>>,
     stats: Option<store::Stats>,
     stats_year: bool,
     plays_dirty: bool,
     tab: &'static str,
     side: Option<view::Side>,
-    bar: Option<view::Bar>,
     menu: Option<view::Menu>,
     toasts: Vec<(SharedString, Instant)>,
     /// an update is going in: lamp restarts in a moment
@@ -220,6 +237,17 @@ pub(crate) struct Lamp {
     shuffled: bool,
     /// the YouTube Music id standing in for a song its own service can't play
     alt: Option<String>,
+    /// why it isn't playing on its own service
+    pub(crate) why: Option<String>,
+    /// an advert is playing before the song: seconds left
+    pub(crate) ad: Option<f64>,
+    /// the song a player has lined up after this one
+    ahead: Option<String>,
+    /// tries at getting this song started
+    tries: u8,
+    started: Instant,
+    /// another copy of the song on Spotify, when the first wouldn't play
+    sp_id: Option<String>,
     found: HashMap<String, String>,
     fetching_mix: bool,
     pos: f64,
@@ -243,7 +271,8 @@ pub(crate) struct Lamp {
     polaroids: HashMap<String, Option<(Arc<gpui::RenderImage>, f32, f32)>>,
     accent: u32,
     palette: [u32; 3],
-    level: Option<(f32, [f32; 24])>,
+    hue_sent: [u32; 3],
+    level: Option<f32>,
     level_at: Instant,
     beats: u32,
     pulse: f32,
@@ -326,9 +355,9 @@ impl Lamp {
 
         let mut field = |hint: &str, text: &str| cx.new(|cx| input::TextInput::new(hint, text, cx));
         let f = Fields {
-            search: field("songs, artists, lyrics", ""),
-            bar: field("search songs or commands", ""),
-            filter: field("find in your library", ""),
+            search: field("search songs, artists, albums", ""),
+            within: field("find in this playlist", ""),
+            filter: field("find in liked songs", ""),
             hue_ip: field("192.168.1.20", &settings.hue_ip),
             name: field("your name", &settings.name),
             relay: field(together::RELAY, &settings.relay),
@@ -394,7 +423,6 @@ impl Lamp {
             back: Vec::new(),
             home: None,
             home_error: None,
-            mood: None,
             liked: Vec::new(),
             lists: Vec::new(),
             own: store::own_lists(),
@@ -403,17 +431,17 @@ impl Lamp {
             library_error: None,
             open: None,
             bringing: None,
-            results: Vec::new(),
-            searched: String::new(),
-            searching: false,
-            search_error: None,
+            spot: None,
+            find: Default::default(),
+            clip: Default::default(),
+            clip_out: false,
+            blur: false,
             lists_state: Default::default(),
             stats: None,
             stats_year: true,
             plays_dirty: true,
             tab: "accounts",
             side: None,
-            bar: None,
             menu: None,
             toasts: Vec::new(),
             updating: false,
@@ -423,6 +451,12 @@ impl Lamp {
             past: Vec::new(),
             shuffled: false,
             alt: None,
+            why: None,
+            ad: None,
+            ahead: None,
+            tries: 0,
+            started: now,
+            sp_id: None,
             found: HashMap::new(),
             fetching_mix: false,
             pos: 0.,
@@ -444,6 +478,7 @@ impl Lamp {
             polaroids: HashMap::new(),
             accent: theme::ACCENT,
             palette: [0xffb86b, 0xff7a5c, 0x9b6bff],
+            hue_sent: [0; 3],
             level: None,
             level_at: now,
             beats: 0,
@@ -511,7 +546,7 @@ impl Lamp {
                     if let Ok(Some(n)) = rt().spawn_blocking(update::check).await {
                         // just opened and not in use yet: do it now, before you start anything
                         let Ok(now) = this.update(cx, |l, cx| {
-                            l.updating = first && !update::start_hidden() && l.opened_at.elapsed() < Duration::from_secs(8) && l.queue.is_empty() && l.page == Page::Home && l.bar.is_none() && !matches!(l.connect, Some(connect::Connect::With(_)));
+                            l.updating = first && !update::start_hidden() && l.opened_at.elapsed() < Duration::from_secs(8) && l.queue.is_empty() && l.page == Page::Home && !matches!(l.connect, Some(connect::Connect::With(_)));
                             cx.notify();
                             l.updating
                         }) else {
@@ -598,7 +633,7 @@ impl Lamp {
                 this.art.insert(
                     key,
                     match res {
-                        Ok(Ok(a)) => ArtSlot::Ready(a.image, a.palette, a.tiny),
+                        Ok(Ok(a)) => ArtSlot::Ready(a.image, a.palette, a.tiny, a.warm),
                         _ => ArtSlot::Failed,
                     },
                 );
@@ -611,39 +646,52 @@ impl Lamp {
     }
 
     /// The song's cover decides the colours of everything.
-    pub(crate) fn now_art(&self) -> Option<(&Arc<gpui::RenderImage>, [u32; 3], &room::Tiny)> {
+    pub(crate) fn now_art(&self) -> Option<(&Arc<gpui::RenderImage>, [u32; 3], &room::Tiny, &room::Tiny)> {
         let u = self.queue.current()?.artwork.as_ref()?;
         match self.art.get(&format!("{} {u}", view::BIG)) {
-            Some(ArtSlot::Ready(i, p, t)) => Some((i, *p, t)),
+            Some(ArtSlot::Ready(i, p, t, w)) => Some((i, *p, t, w)),
             _ => None,
         }
     }
-    fn refresh_light(&mut self) {
+    pub(crate) fn refresh_light(&mut self) {
         if let Some(p) = self.now_art().map(|a| a.1) {
+            // Hue lamps get the cover's true colours; the screen only if you like it that way
+            if self.settings.hue_on && p != self.hue_sent {
+                self.hue_sent = p;
+                let _ = self.hue.send(hue::Cmd::Colours(p));
+            }
+            let p = match self.settings.room.as_str() {
+                "cover" => p,
+                "plain" => [theme::ACCENT; 3],
+                _ => p.map(room::warm_hex),
+            };
             if p != self.palette {
                 self.palette = p;
-                if self.settings.hue_on {
-                    let _ = self.hue.send(hue::Cmd::Colours(p));
-                }
             }
         }
     }
 
+    /// Remember this page before another takes its place.
+    pub(crate) fn leave(&mut self) {
+        let (page, open, spot) = (self.page, &self.open, &self.spot);
+        self.back.push(Been { page, open: open.clone().filter(|_| page == Page::Playlist), spot: spot.clone().filter(|_| page == Page::Place) });
+        if self.back.len() > 30 {
+            self.back.remove(0);
+        }
+    }
     pub(crate) fn go(&mut self, p: Page, cx: &mut Context<Self>) {
         if self.page != p {
-            self.back.push(self.page);
-            if self.back.len() > 40 {
-                self.back.remove(0);
-            }
+            self.leave();
             self.page = p;
         }
         self.menu = None;
-        self.bar = None;
         cx.notify();
     }
     pub(crate) fn go_back(&mut self, cx: &mut Context<Self>) {
-        if let Some(p) = self.back.pop() {
-            self.page = p;
+        if let Some(b) = self.back.pop() {
+            self.page = b.page;
+            self.open = b.open.or(self.open.take());
+            self.spot = b.spot.or(self.spot.take());
             cx.notify();
         }
     }
@@ -667,14 +715,10 @@ impl Lamp {
     fn on_msg(&mut self, msg: Msg, cx: &mut Context<Self>) {
         let voice = self.voice();
         match msg {
-            Msg::Web(lamp_webplay::Event::Levels { e, b, s }) => {
+            Msg::Web(lamp_webplay::Event::Levels { e, b, .. }) => {
                 // no redraw here: the light picks this up on its own beat
                 if voice == Some(Service::YouTubeMusic) {
-                    let mut bands = [0f32; 24];
-                    for (d, v) in bands.iter_mut().zip(s) {
-                        *d = v as f32 / 255.;
-                    }
-                    self.level = Some((e, bands));
+                    self.level = Some(e);
                     self.level_at = Instant::now();
                     if b {
                         self.beats = self.beats.wrapping_add(1);
@@ -687,7 +731,7 @@ impl Lamp {
             Msg::Web(lamp_webplay::Event::At(at)) => self.page_at(at, cx),
             Msg::Web(lamp_webplay::Event::Time { signed_in, photo, .. }) if voice != Some(Service::YouTubeMusic) => self.page_account(signed_in, photo, cx),
             Msg::Web(lamp_webplay::Event::Ended { .. }) if voice != Some(Service::YouTubeMusic) => {}
-            Msg::Web(lamp_webplay::Event::Time { id, pos, dur, playing, ready, av, signed_in, photo, .. }) => {
+            Msg::Web(lamp_webplay::Event::Time { id, pos, dur, playing, ready, av, signed_in, photo, ad }) => {
                 self.page_account(signed_in, photo, cx);
                 if self.connect == Some(connect::Connect::With(Service::YouTubeMusic)) {
                     return; // the page is busy signing in
@@ -698,6 +742,18 @@ impl Lamp {
                     return;
                 }
                 self.av = av;
+                if ad {
+                    // the advert's clock says nothing about the song
+                    if self.ad.is_none() {
+                        tracing::info!("an advert before the song");
+                    }
+                    self.ad = Some((dur - pos).max(0.));
+                    self.report(self.pos, playing, cx);
+                    return;
+                }
+                if self.ad.take().is_some() {
+                    self.state_changed();
+                }
                 if ready && self.loading {
                     self.loading = false;
                     self.send_volume(self.volume);
@@ -763,7 +819,15 @@ impl Lamp {
                     }
                     lamp_webplay::AppleEvent::Trouble { id, error } => {
                         tracing::warn!("Apple Music couldn't play {id:?}: {error}");
-                        self.not_on_apple(id, "playing from YouTube Music instead", cx);
+                        let e = error.to_lowercase();
+                        let why = if e.contains("restrict") {
+                            "explicit songs are off on your Apple account"
+                        } else if e.contains("unavail") || e.contains("not found") || e.contains("not_found") {
+                            "not on Apple Music here"
+                        } else {
+                            "Apple Music didn't start it"
+                        };
+                        self.not_on_apple(id, why, cx);
                     }
                     lamp_webplay::AppleEvent::Note(n) => tracing::info!("Apple Music {n}"),
                     lamp_webplay::AppleEvent::Time { id, preview: true, active, .. } => {
@@ -772,17 +836,18 @@ impl Lamp {
                             tracing::warn!("Apple only gave a preview of {id:?} (subscribed: {active:?})");
                             // without a subscription it's the same for every song; otherwise only this one
                             self.am_taste = active == Some(false);
-                            let why = if self.am_taste { "no Apple Music subscription, playing from YouTube Music" } else { "Apple only gave a preview, playing from YouTube Music" };
+                            let why = if self.am_taste { "no Apple Music subscription" } else { "Apple only gave a preview" };
                             self.not_on_apple(id, why, cx);
                         }
                     }
-                    lamp_webplay::AppleEvent::Time { pos, dur, playing, authorized, asking, .. } => {
+                    lamp_webplay::AppleEvent::Time { id, pos, dur, playing, authorized, asking, .. } => {
                         if asking && !self.am_asking {
                             tracing::info!("Apple's sign-in is up");
                         }
                         self.am_asking = asking;
                         self.apple_account(authorized, cx);
-                        if voice == Some(Service::AppleMusic) {
+                        // reports about the song before this one don't count
+                        if voice == Some(Service::AppleMusic) && id.as_ref() == self.queue.current().map(|t| &t.id) && (playing || !self.loading) {
                             if playing && self.loading {
                                 self.loading = false;
                                 if let Some(s) = self.room_seek.take() {
@@ -795,8 +860,8 @@ impl Lamp {
                             self.report(pos, playing, cx);
                         }
                     }
-                    lamp_webplay::AppleEvent::Ended { .. } => {
-                        if voice == Some(Service::AppleMusic) {
+                    lamp_webplay::AppleEvent::Ended { id, .. } => {
+                        if voice == Some(Service::AppleMusic) && id.as_ref() == self.queue.current().map(|t| &t.id) {
                             self.next(true, cx);
                         }
                     }
@@ -807,7 +872,7 @@ impl Lamp {
                 if voice != Some(Service::Spotify) {
                     return;
                 }
-                let cur = self.queue.current().map(|t| t.id.clone()).unwrap_or_default();
+                let cur = self.sp_id.clone().or(self.queue.current().map(|t| t.id.clone())).unwrap_or_default();
                 match ev {
                     lamp_spotify::Event::Playing { id, pos_ms } if id == cur => {
                         self.loading = false;
@@ -830,17 +895,19 @@ impl Lamp {
                         }
                     }
                     lamp_spotify::Event::Ended { id } if id == cur => self.next(true, cx),
-                    lamp_spotify::Event::Unavailable { id } if id == cur => {
-                        // not in this country, or gone: play the same song from YouTube Music
-                        if let Some(t) = self.queue.current().cloned() {
-                            self.toast("playing from YouTube Music instead", cx);
-                            self.play_elsewhere(&t, cx);
-                        }
-                    }
+                    lamp_spotify::Event::Unavailable { id } if id == cur => self.spotify_trouble("Spotify couldn't play it here", cx),
                     _ => {}
                 }
                 cx.notify();
             }
+            Msg::SpTrouble(id, e) => {
+                let cur = self.sp_id.clone().or(self.queue.current().map(|t| t.id.clone()));
+                if voice == Some(Service::Spotify) && cur.as_ref() == Some(&id) {
+                    tracing::warn!("Spotify: {e}");
+                    self.spotify_trouble("Spotify didn't answer", cx);
+                }
+            }
+            Msg::Clip(ev) => self.on_clip(ev, cx),
             Msg::Shelf(ev) => self.on_shelf(ev, cx),
             Msg::Room(m) => self.on_room(m, cx),
             Msg::Say(s) => self.toast(s, cx),
@@ -857,6 +924,8 @@ impl Lamp {
                     self.hear(if self.dur > 0. { p.min(self.dur) } else { p });
                     cx.notify();
                 }
+                self.look_ahead(cx);
+                self.tell_clip();
                 self.run_sleep(cx);
                 if self.sleep != player::Sleep::Off {
                     cx.notify();
@@ -942,6 +1011,7 @@ impl Lamp {
         self.run_shelf(window, cx);
         self.make_preview(window, cx);
         self.run_stage(window, cx);
+        self.run_clip(window, cx);
     }
 
     /// The web pages are windows of their own, and the last one you clicked in keeps the keyboard until it's taken back.
@@ -954,7 +1024,7 @@ impl Lamp {
     /// The hidden page shows itself in two places: the video on the Now page, and Google's sign-in.
     fn place_web(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(p) = &self.player else { return };
-        let video = self.page == Page::Now && self.settings.stage == "video" && self.queue.current().is_some() && self.bar.is_none() && self.menu.is_none() && self.connect.is_none();
+        let video = self.page == Page::Now && self.settings.stage == "video" && self.queue.current().is_some() && self.voice() == Some(Service::YouTubeMusic) && self.av != "none" && self.menu.is_none() && self.connect.is_none();
         // Google's page shows while it has something to ask; lamp covers the hops before and after
         let sign = self.connect == Some(connect::Connect::With(Service::YouTubeMusic)) && self.yt.asking();
         if video != self.video_shown {
@@ -1024,10 +1094,8 @@ impl Lamp {
 pub(crate) struct Shell {
     pub lamp: Entity<Lamp>,
     wall: Option<Arc<gpui::RenderImage>>,
-    edge: Option<Arc<gpui::RenderImage>>,
-    fresh: Option<(Arc<gpui::RenderImage>, Arc<gpui::RenderImage>)>,
+    fresh: Option<Arc<gpui::RenderImage>>,
     aspect: f32,
-    glow: f32,
     active: bool,
 }
 
@@ -1067,14 +1135,12 @@ impl Shell {
                     let st = &l.settings;
                     (
                         room::Input {
-                            art: now.map(|n| n.2.clone()),
+                            art: now.map(|n| if st.room == "cover" { n.2.clone() } else { n.3.clone() }),
                             palette: l.palette,
                             playing: l.playing,
                             level: l.level,
                             beats: l.beats,
-                            mode: room::MODES.iter().find(|m| m.1 == st.room_mode).map(|m| m.0).unwrap_or(room::Mode::Aurora),
-                            edge: st.room_edge,
-                            wall: st.room_wall,
+                            wall: st.room != "plain",
                             glow: st.room_glow,
                             aspect: s.aspect,
                         },
@@ -1100,17 +1166,16 @@ impl Shell {
                     .spawn(async move {
                         let mut r = room;
                         let o = r.step(&inp, dt);
-                        let pics = (!o.settled || !rest).then(|| (art::from_bgra(o.wall, room::W as u32, room::H as u32), art::from_bgra(o.edge, room::W as u32, room::H as u32)));
-                        (r, (pics, o.pulse, o.energy, o.settled))
+                        let pics = (!o.settled || !rest).then(|| art::from_bgra(o.wall, room::W as u32, room::H as u32));
+                        (r, (pics, o.pulse, o.settled))
                     })
                     .await;
                 room = r;
-                let (pics, pulse, energy, settled) = out;
+                let (pics, pulse, settled) = out;
                 rest = settled;
-                if let Some((Some(w), Some(e))) = pics {
+                if let Some(Some(w)) = pics {
                     let _ = this.update(cx, |s, cx| {
-                        s.fresh = Some((w, e));
-                        s.glow = energy;
+                        s.fresh = Some(w);
                         s.lamp.update(cx, |l, _| l.pulse = pulse);
                         cx.notify();
                     });
@@ -1118,23 +1183,19 @@ impl Shell {
             }
         })
         .detach();
-        Self { lamp, wall: None, edge: None, fresh: None, aspect: 1.6, glow: 0., active: true }
+        Self { lamp, wall: None, fresh: None, aspect: 1.6, active: true }
     }
 }
 
 impl Render for Shell {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let vp = window.viewport_size();
         self.aspect = (f32::from(vp.width) / f32::from(vp.height).max(1.)).clamp(0.4, 5.);
-        if let Some((w, e)) = self.fresh.take() {
-            for old in [self.wall.replace(w), self.edge.replace(e)].into_iter().flatten() {
+        if let Some(w) = self.fresh.take() {
+            if let Some(old) = self.wall.replace(w) {
                 let _ = window.drop_image(old); // frames live in GPU memory until dropped
             }
         }
-        let line = {
-            let l = self.lamp.read(cx);
-            if l.settings.room_edge { theme::a(l.accent, (0.10 + self.glow * 0.25 + l.pulse * 0.5) * l.settings.room_glow) } else { 0 }
-        };
         div()
             .size_full()
             .relative()
@@ -1144,8 +1205,6 @@ impl Render for Shell {
             .text_color(rgb(theme::FG))
             .when_some(self.wall.clone(), |d, w| d.child(img(w).absolute().size_full().object_fit(gpui::ObjectFit::Fill)))
             .child(gpui::AnyView::from(self.lamp.clone()).cached(gpui::StyleRefinement::default().absolute().top_0().left_0().size_full()))
-            .when_some(self.edge.clone(), |d, e| d.child(img(e).absolute().size_full().object_fit(gpui::ObjectFit::Fill)))
-            .child(div().absolute().top_0().left_0().size_full().border_1().border_color(rgba(line)))
     }
 }
 

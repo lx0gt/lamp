@@ -5,7 +5,7 @@
 
 use anyhow::{anyhow, Context};
 use async_trait::async_trait;
-use lamp_core::{Service, Source, Stream, Track};
+use lamp_core::{Album, Artist, Service, Source, Stream, Track};
 use rustypipe::client::{ClientType, RustyPipe};
 use rustypipe::model::{AudioCodec, AudioFormat, TrackItem};
 use rustypipe::param::StreamFilter;
@@ -192,6 +192,10 @@ pub struct Home {
     pub playlists: Vec<PlaylistSummary>,
 }
 
+fn to_album(a: rustypipe::model::AlbumItem) -> Album {
+    Album { artwork: best_thumb(&a.cover), artist: a.artists.first().map(|x| x.name.clone()).unwrap_or_default(), year: a.year, single: a.album_type != rustypipe::model::AlbumType::Album, name: a.name }
+}
+
 fn best_thumb(t: &[rustypipe::model::Thumbnail]) -> Option<String> {
     t.iter().max_by_key(|c| c.width).map(|c| c.url.clone())
 }
@@ -219,6 +223,61 @@ impl YouTubeMusic {
             }
         }
         Ok(home)
+    }
+
+    /// Artists and albums for a search.
+    pub async fn faces(&self, query: &str) -> anyhow::Result<(Vec<(String, Option<String>)>, Vec<Album>)> {
+        let q = self.rp.query();
+        let (a, b) = tokio::join!(q.music_search_artists(query), q.music_search_albums(query));
+        let artists = a.map(|a| a.items.items.into_iter().map(|a| (a.name, best_thumb(&a.avatar))).collect()).unwrap_or_default();
+        let albums = b.map(|b| b.items.items.into_iter().map(to_album).collect()).unwrap_or_default();
+        Ok((artists, albums))
+    }
+
+    pub async fn artist(&self, name: &str) -> anyhow::Result<Artist> {
+        let q = self.rp.query();
+        let found = q.music_search_artists(name).await?.items.items;
+        let hit = found.iter().find(|a| a.name.to_lowercase() == name.to_lowercase()).or(found.first()).ok_or_else(|| anyhow!("{name} isn't on YouTube Music"))?;
+        let a = q.music_artist(&hit.id, true).await?;
+        // the page itself lists five songs; their playlist has the rest
+        let mut tracks: Vec<Track> = Vec::new();
+        if let Some(p) = &a.tracks_playlist_id {
+            tracks = self.playlist_tracks(p, 30).await.unwrap_or_default();
+        }
+        if tracks.is_empty() {
+            tracks = a.tracks.into_iter().map(to_track).collect();
+        }
+        Ok(Artist { artwork: best_thumb(&hit.avatar).or_else(|| best_thumb(&a.header_image)), name: a.name, tracks, albums: a.albums.into_iter().map(to_album).collect() })
+    }
+
+    pub async fn album(&self, name: &str, artist: &str) -> anyhow::Result<(Album, Vec<Track>)> {
+        let q = self.rp.query();
+        let found = q.music_search_albums(format!("{name} {artist}")).await?.items.items;
+        let (n, by) = (name.to_lowercase(), artist.to_lowercase());
+        let of = |a: &&rustypipe::model::AlbumItem| by.is_empty() || a.artists.iter().any(|x| x.name.to_lowercase().contains(&by) || by.contains(&x.name.to_lowercase()));
+        let hit = found.iter().filter(of).find(|a| a.name.to_lowercase() == n).or_else(|| found.iter().filter(of).find(|a| a.name.to_lowercase().starts_with(&n) || n.starts_with(&a.name.to_lowercase()))).ok_or_else(|| anyhow!("that album isn't on YouTube Music"))?;
+        let a = q.music_album(&hit.id).await?;
+        let mut card = to_album(hit.clone());
+        card.artwork = best_thumb(&a.cover).or(card.artwork);
+        let tracks = a
+            .tracks
+            .into_iter()
+            .map(|t| {
+                let mut t = to_track(t);
+                t.artwork = card.artwork.clone();
+                t.album = Some(card.name.clone());
+                if t.artists.is_empty() {
+                    t.artists = vec![card.artist.clone()];
+                }
+                t
+            })
+            .collect();
+        Ok((card, tracks))
+    }
+
+    /// Music videos for a song.
+    pub async fn videos(&self, query: &str) -> anyhow::Result<Vec<Track>> {
+        Ok(self.rp.query().music_search_videos(query).await?.items.items.into_iter().map(to_track).collect())
     }
 
     /// Liked songs (needs sign-in). Up to `limit`.

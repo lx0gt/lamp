@@ -38,9 +38,8 @@ pub struct Settings {
     /// a song its own service can't play is found on another one
     pub find_elsewhere: bool,
     pub endless: bool,
-    pub room_wall: bool,
-    pub room_edge: bool,
-    pub room_mode: String,
+    /// what lights the room: "warm" (the cover, kept warm), "cover" (its true colours) or "plain"
+    pub room: String,
     pub room_glow: f32,
     /// fewer frames, for laptops and while gaming
     pub easy: bool,
@@ -50,6 +49,8 @@ pub struct Settings {
     pub stage: String,
     /// seconds added to a song's lyric timing, by song
     pub nudge: std::collections::HashMap<String, f64>,
+    /// seconds a music video is moved against its song, by video
+    pub clip_nudge: std::collections::HashMap<String, f64>,
     pub rail_small: bool,
     /// x, y, width, height, maximised
     pub window: Option<(f32, f32, f32, f32, bool)>,
@@ -86,15 +87,14 @@ impl Default for Settings {
             mixed: false,
             find_elsewhere: true,
             endless: true,
-            room_wall: true,
-            room_edge: true,
-            room_mode: "aurora".into(),
+            room: "warm".into(),
             room_glow: 1.0,
             easy: false,
             lyric_style: "rise".into(),
             cover_style: "flow".into(),
             stage: "beside".into(),
             nudge: Default::default(),
+            clip_nudge: Default::default(),
             rail_small: false,
             window: None,
             tray: false,

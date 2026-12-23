@@ -1,19 +1,9 @@
-//! The room the song lights: the cover, melted into slow liquid colour behind everything, and a thin rim of light
-//! where the window ends. The colour stays behind the panels and at one even depth, whatever the cover, so words are
-//! always readable; the rim stays on the rim. Both are worked out small and stretched.
+//! The room the song lights: the cover, melted into slow liquid colour behind everything. It stays behind the panels
+//! and at one even depth, whatever the cover, so words are always readable. Worked out small and stretched.
 
 pub const W: usize = 256;
 pub const H: usize = 144;
 const T: usize = 20;
-
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Mode {
-    Aurora,
-    Comet,
-    Spectrum,
-    Pulse,
-}
-pub const MODES: [(Mode, &str); 4] = [(Mode::Aurora, "aurora"), (Mode::Comet, "comet"), (Mode::Spectrum, "spectrum"), (Mode::Pulse, "pulse")];
 
 /// A cover boiled down to 20×20 colours.
 pub type Tiny = std::sync::Arc<Vec<[f32; 3]>>;
@@ -24,11 +14,9 @@ pub struct Input {
     pub art: Option<Tiny>,
     pub palette: [u32; 3],
     pub playing: bool,
-    /// loudness 0..1 and 24 bands; None when the service can't be measured
-    pub level: Option<(f32, [f32; 24])>,
+    /// loudness 0..1; None when the service can't be measured
+    pub level: Option<f32>,
     pub beats: u32,
-    pub mode: Mode,
-    pub edge: bool,
     pub wall: bool,
     pub glow: f32,
     pub aspect: f32,
@@ -39,25 +27,49 @@ pub struct Room {
     old: Option<Tiny>,
     fade: f32,
     pal: [[f32; 3]; 3],
-    phase: f32,
     drift: f32,
     energy: f32,
     pulse: f32,
     pulse_to: f32,
     beats: u32,
-    spec: [f32; 24],
     time: f32,
 }
 
 pub struct Out {
     /// BGRA, W×H
     pub wall: Vec<u8>,
-    pub edge: Vec<u8>,
     /// how strongly the beat is felt right now
     pub pulse: f32,
     pub energy: f32,
     /// nothing is changing any more: lamp can stop asking for a while
     pub settled: bool,
+}
+
+/// The same colour, moved to the warm side if it's green, blue or violet: every song still lights the room its own way,
+/// and the room never turns cold. 0..255 a channel.
+pub fn warm(c: [f32; 3]) -> [f32; 3] {
+    let (hi, lo) = (c[0].max(c[1]).max(c[2]), c[0].min(c[1]).min(c[2]));
+    let d = hi - lo;
+    if d < 1. {
+        return c;
+    }
+    let h = 60. * if hi == c[0] { ((c[1] - c[2]) / d).rem_euclid(6.) } else if hi == c[1] { (c[2] - c[0]) / d + 2. } else { (c[0] - c[1]) / d + 4. };
+    let (h, k) = match h {
+        h if !(52. ..328.).contains(&h) => return c,
+        h if h < 190. => (52. - (h - 52.) / 138. * 22., 0.62), // greens: amber
+        h => (18. - (h - 190.) / 138. * 50., 0.62),            // blues and violets: clay, then rose
+    };
+    let (hi, d) = (hi * 0.96, d * k);
+    let x = |n: f32| {
+        let t = (n + h.rem_euclid(360.) / 60.).rem_euclid(6.);
+        hi - d * t.min(4. - t).clamp(0., 1.)
+    };
+    [x(5.), x(3.), x(1.)]
+}
+/// The same for 0xRRGGBB.
+pub fn warm_hex(c: u32) -> u32 {
+    let [r, g, b] = warm(rgb(c)).map(|v| v.round() as u32);
+    r << 16 | g << 8 | b
 }
 
 fn rgb(c: u32) -> [f32; 3] {
@@ -66,7 +78,7 @@ fn rgb(c: u32) -> [f32; 3] {
 
 impl Default for Room {
     fn default() -> Self {
-        Self { now: None, old: None, fade: 1., pal: [rgb(0xffb86b), rgb(0xff7a5c), rgb(0x9b6bff)], phase: 0., drift: 0., energy: 0., pulse: 0., pulse_to: 0., beats: 0, spec: [0.; 24], time: 0. }
+        Self { now: None, old: None, fade: 1., pal: [rgb(0xffb86b), rgb(0xff7a5c), rgb(0x9b6bff)], drift: 0., energy: 0., pulse: 0., pulse_to: 0., beats: 0, time: 0. }
     }
 }
 
@@ -107,7 +119,7 @@ impl Room {
         // a song lamp can't measure (Spotify, Apple Music) still breathes slowly
         let target = match (inp.playing, &inp.level) {
             (false, _) => 0.,
-            (true, Some((e, _))) => *e,
+            (true, Some(e)) => *e,
             (true, None) => 0.34 + 0.10 * (self.time * 1.1).sin(),
         };
         let k = if target > self.energy { 0.30 } else if inp.playing { 0.08 } else { 0.045 };
@@ -120,22 +132,9 @@ impl Room {
         }
         self.pulse_to *= 0.02f32.powf(dt);
         self.pulse += (self.pulse_to - self.pulse) * (dt * 26.).min(1.);
-        self.phase += dt * (0.012 + self.energy * 0.035);
         self.drift += dt * if inp.playing { 1. } else { 0.25 };
-        if let Some((_, s)) = &inp.level {
-            for (a, b) in self.spec.iter_mut().zip(s) {
-                *a += (if inp.playing { *b } else { 0. } - *a) * (dt * 16.).min(1.);
-            }
-        } else {
-            let t = self.time;
-            let on = inp.playing as u8 as f32;
-            for (i, a) in self.spec.iter_mut().enumerate() {
-                let w = on * (0.28 + 0.2 * (t * 1.7 + i as f32 * 0.9).sin() * (t * 0.6 + i as f32 * 0.31).cos());
-                *a += (w - *a) * (dt * 4.).min(1.);
-            }
-        }
         let settled = !inp.playing && self.fade >= 1. && self.energy < 0.004 && self.pulse < 0.01 && colour_left < 0.8;
-        Out { wall: self.wall(inp), edge: self.edge(inp), pulse: self.pulse, energy: self.energy, settled }
+        Out { wall: self.wall(inp), pulse: self.pulse, energy: self.energy, settled }
     }
 
     fn wall(&self, inp: &Input) -> Vec<u8> {
@@ -147,7 +146,7 @@ impl Room {
         // two copies of the cover turn slowly past each other
         let turn = |a: f32| a.sin_cos();
         let ((s1, c1), (s2, c2)) = (turn(t * 0.55), turn(2.2 - t * 0.38));
-        let swell = 1. + 0.10 * self.energy + 0.07 * self.pulse;
+        let swell = (0.30 + 0.70 * inp.glow) * (1. + 0.10 * self.energy + 0.07 * self.pulse);
         for y in 0..H {
             for x in 0..W {
                 let i = y * W + x;
@@ -194,83 +193,6 @@ impl Room {
         }
         out
     }
-
-    fn edge(&self, inp: &Input) -> Vec<u8> {
-        let mut out = vec![0u8; W * H * 4];
-        if !inp.edge || inp.glow <= 0. {
-            return out;
-        }
-        let lift = 0.30 + self.energy * 0.55 + self.pulse * 0.45;
-        let round = 2. * (inp.aspect + 1.);
-        let tau = std::f32::consts::TAU;
-        // how bright the rim is at `s` (0..1 around the window), and its colour there
-        let bright = |s: f32| -> f32 {
-            match inp.mode {
-                Mode::Aurora => {
-                    let a = 0.5 + 0.5 * ((s * 2. + self.phase * 1.6) * tau).sin();
-                    let b = 0.5 + 0.5 * ((s * 3. - self.phase * 2.3) * tau + 1.1).sin();
-                    (0.16 + 1.15 * a * b) * lift
-                }
-                Mode::Comet => {
-                    let mut k = 0.05;
-                    for h in 0..2 {
-                        let behind = (self.phase * 2.4 + h as f32 * 0.5 - s).rem_euclid(1.);
-                        k += (-behind * 9.).exp() * (0.55 + lift * 0.8) * (1. - (-(1. - behind) * 38.).exp());
-                    }
-                    k
-                }
-                Mode::Spectrum => {
-                    // bass at the middle of the bottom and top, treble toward the corners
-                    let f = ((s * 2.).rem_euclid(1.) * 2. - 1.).abs() * 23.;
-                    let (i, t) = (f as usize, f.fract());
-                    let e = self.spec[i.min(23)] * (1. - t) + self.spec[(i + 1).min(23)] * t;
-                    0.06 + e * 1.35
-                }
-                Mode::Pulse => 0.14 + self.energy * 0.3 + self.pulse * 1.1,
-            }
-        };
-        let colour = |s: f32| -> [f32; 3] {
-            let f = (s + self.phase * 0.7).rem_euclid(1.) * 3.;
-            let (i, t) = (f as usize % 3, f.fract());
-            let t = t * t * (3. - 2. * t);
-            std::array::from_fn(|k| self.pal[i][k] + (self.pal[(i + 1) % 3][k] - self.pal[i][k]) * t)
-        };
-        // the light at every place around the window, once; then every point near the rim takes from its nearest sides
-        const N: usize = 512;
-        let ring: Vec<(f32, [f32; 3])> = (0..N).map(|i| { let s = i as f32 / N as f32; (bright(s) * inp.glow, colour(s)) }).collect();
-        let at = |d: f32| ring[((d / round).rem_euclid(1.) * N as f32) as usize % N];
-        let reach = 0.075;
-        for y in 0..H {
-            for x in 0..W {
-                let (u, v) = ((x as f32 + 0.5) / W as f32 * inp.aspect, (y as f32 + 0.5) / H as f32);
-                if u.min(inp.aspect - u).min(v).min(1. - v) > reach {
-                    continue;
-                }
-                let a = inp.aspect;
-                let mut sum = [0f32; 3];
-                // top, right, bottom, left: how far from it, and where along the way round
-                for (d, s) in [(v, u), (a - u, a + v), (1. - v, a + 1. + (a - u)), (u, 2. * a + 1. + (1. - v))] {
-                    if d < reach {
-                        let (b, c) = at(s);
-                        // bright at the very edge, a soft breath of it further in, nothing beyond
-                        let k = ((-d * 130.).exp() * 0.95 + (-d * 42.).exp() * 0.30) * (1. - d / reach) * b;
-                        for i in 0..3 {
-                            sum[i] += c[i] * k;
-                        }
-                    }
-                }
-                let m = sum[0].max(sum[1]).max(sum[2]);
-                if m > 0.4 {
-                    let i = (y * W + x) * 4;
-                    for k in 0..3 {
-                        out[i + 2 - k] = (sum[k] / m * 255.) as u8;
-                    }
-                    out[i + 3] = ((1. - (-m / 190.).exp()) * 255.) as u8;
-                }
-            }
-        }
-        out
-    }
 }
 
 /// A cover's colour, taken down to the depth of the room: every cover ends up about equally dark, with its own colour
@@ -292,7 +214,7 @@ fn deep(c: [f32; 3], lamp: [f32; 3]) -> [f32; 3] {
 mod tests {
     use super::*;
     fn input(playing: bool) -> Input {
-        Input { art: None, palette: [0xff5fb8, 0x5ee7ff, 0x9b6bff], playing, level: None, beats: 0, mode: Mode::Aurora, edge: true, wall: true, glow: 1., aspect: 1.7 }
+        Input { art: None, palette: [0xff5fb8, 0x5ee7ff, 0x9b6bff], playing, level: None, beats: 0, wall: true, glow: 1., aspect: 1.7 }
     }
     #[test]
     fn rests_when_nothing_plays() {
@@ -320,23 +242,29 @@ mod tests {
         let (Ok(covers), Ok(out)) = (std::env::var("LAMP_COVERS"), std::env::var("LAMP_OUT")) else { return };
         for (n, c) in covers.split(' ').enumerate() {
             let a = crate::art::make(&std::fs::read(c).unwrap(), 300).unwrap();
-            for (m, name) in MODES {
+            for name in ["warm", "cover"] {
                 let mut i = input(true);
-                (i.art, i.palette, i.mode) = (Some(a.tiny.clone()), a.palette, m);
+                i.art = Some(if name == "warm" { a.tiny.iter().map(|c| warm(*c)).collect::<Vec<_>>().into() } else { a.tiny.clone() });
+                i.palette = a.palette;
                 let mut r = Room::default();
                 let mut o = r.step(&i, 0.03);
                 for k in 0..400 {
                     i.beats = k / 16;
                     o = r.step(&i, 0.03);
                 }
-                let mut img = image::RgbaImage::new(W as u32, H as u32);
-                for (k, p) in img.pixels_mut().enumerate() {
-                    let (w, e) = (&o.wall[k * 4..], &o.edge[k * 4..]);
-                    let al = e[3] as f32 / 255.;
-                    *p = image::Rgba(std::array::from_fn(|c| if c == 3 { 255 } else { (w[2 - c] as f32 * (1. - al) + e[2 - c] as f32 * al) as u8 }));
-                }
+                let img = image::RgbaImage::from_fn(W as u32, H as u32, |x, y| {
+                    let k = (y as usize * W + x as usize) * 4;
+                    image::Rgba([o.wall[k + 2], o.wall[k + 1], o.wall[k], 255])
+                });
                 img.save(format!("{out}/room{n}_{name}.png")).unwrap();
             }
+        }
+    }
+    #[test]
+    fn never_cold() {
+        for c in [0x2050ff, 0x20c060, 0x10b0b0, 0x7030e0, 0xd040d0, 0xff8020, 0xc02020, 0x808080] {
+            let [r, g, b] = warm(rgb(c));
+            assert!(r >= g && r >= b, "{c:06x} became {r} {g} {b}");
         }
     }
 }

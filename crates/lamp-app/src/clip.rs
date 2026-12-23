@@ -1,0 +1,318 @@
+//! The music video beside a song, whoever plays the sound: YouTube's video for it runs silent in lamp's second page and
+//! follows the song's clock. Talking and intros that aren't music are skipped where SponsorBlock's listeners marked them.
+
+use crate::ui::*;
+use crate::*;
+
+#[derive(Default)]
+pub(crate) struct Clip {
+    /// the song it's for
+    song: String,
+    /// videos that could be it, best first; None while looking
+    found: Option<Vec<Track>>,
+    at: usize,
+    /// parts of the video that aren't in the song
+    skip: Vec<(f64, f64)>,
+    /// what the page was told to show
+    shown: Option<String>,
+    pub ad: bool,
+    pub live: bool,
+}
+
+/// Where the video is when the song is at `pos`.
+pub(crate) fn on_video(pos: f64, skip: &[(f64, f64)]) -> f64 {
+    skip.iter().fold(pos, |p, (a, b)| if p >= *a { p + (b - a) } else { p })
+}
+
+/// Videos that could be this song's own, best first.
+pub(crate) fn rank(t: &Track, found: Vec<Track>) -> Vec<Track> {
+    let mut l: Vec<(f32, Track)> = found
+        .into_iter()
+        // the same artist isn't enough: it has to be this song
+        .filter(|v| matching::same_title(&t.title, &v.title))
+        .map(|v| {
+            let title = v.title.to_lowercase();
+            let own = t.artists.iter().any(|a| v.artist_line().to_lowercase().contains(&a.to_lowercase()));
+            let not = ["lyric", "letra", "legendado", "sub.", "cover", "karaoke", "reaction", "8d", "slowed", "sped up", "nightcore", "tutorial", "instrumental", "audio"].iter().filter(|w| title.contains(**w)).count();
+            let far = match (t.duration_ms, v.duration_ms) {
+                (Some(a), Some(b)) => (a.abs_diff(b) as f32 / 1000. / 60.).min(2.),
+                _ => 0.5,
+            };
+            (matching::score(t, &v) + own as u8 as f32 * 0.5 - not as f32 * 0.35 - far * 0.25 + title.contains("official") as u8 as f32 * 0.1, v)
+        })
+        .filter(|(s, _)| *s > 0.45)
+        .collect();
+    l.sort_by(|a, b| b.0.total_cmp(&a.0));
+    l.into_iter().map(|(_, v)| v).take(6).collect()
+}
+
+/// Only the first letters of a hash go out, so nobody learns which video it is.
+fn not_music(id: &str) -> anyhow::Result<Vec<(f64, f64)>> {
+    use sha2::Digest;
+    let h: String = sha2::Sha256::digest(id.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
+    let mut r = ureq::get(format!("https://sponsor.ajay.app/api/skipSegments/{}?category=music_offtopic", &h[..4])).config().timeout_global(Some(Duration::from_secs(8))).build().call()?;
+    let v: serde_json::Value = serde_json::from_str(&r.body_mut().read_to_string()?)?;
+    let mut l: Vec<(f64, f64)> = v
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|x| x["videoID"] == id)
+        .flat_map(|x| x["segments"].as_array().cloned().unwrap_or_default())
+        .filter(|s| s["actionType"].as_str().is_none_or(|a| a == "skip"))
+        .filter_map(|s| Some((s["segment"][0].as_f64()?, s["segment"][1].as_f64()?)))
+        .filter(|(a, b)| b > a)
+        .collect();
+    l.sort_by(|a, b| a.0.total_cmp(&b.0));
+    // overlapping marks count once
+    let mut out: Vec<(f64, f64)> = Vec::new();
+    for s in l {
+        match out.last_mut() {
+            Some(o) if s.0 <= o.1 => o.1 = o.1.max(s.1),
+            _ => out.push(s),
+        }
+    }
+    Ok(out)
+}
+
+impl Lamp {
+    /// YouTube Music's own Song/Video switch does it best, when it plays the song and has one.
+    fn own_video(&self) -> bool {
+        self.voice() == Some(Service::YouTubeMusic) && self.av != "none"
+    }
+    pub(crate) fn wants_clip(&self) -> bool {
+        self.page == Page::Now && self.settings.stage == "video" && self.queue.current().is_some() && self.parked.is_none() && !self.own_video() && self.ad.is_none() && !self.loading
+    }
+    fn clip_at(&self) -> f64 {
+        let n = self.clip.shown.as_ref().and_then(|v| self.settings.clip_nudge.get(v)).copied().unwrap_or(0.);
+        on_video(self.clock(), &self.clip.skip) + n
+    }
+
+    /// Once per redraw: find the video, show it, put it away.
+    pub(crate) fn run_clip(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // a song on YouTube Music with a video of its own: just switch it over
+        if self.page == Page::Now && self.settings.stage == "video" && self.voice() == Some(Service::YouTubeMusic) && self.av == "song" && !self.av_switched && !self.loading && self.ad.is_none() {
+            if let Some(p) = &self.player {
+                let _ = p.switch_to_video(true);
+                self.av_switched = true;
+            }
+        }
+        let want = self.wants_clip();
+        if want {
+            let t = self.queue.current().cloned().unwrap();
+            if self.clip.song != t.id {
+                self.clip = Clip { song: t.id.clone(), shown: self.clip.shown.take(), ..Default::default() };
+                self.find_clip(t, cx);
+            }
+        }
+        let id = self.clip.found.as_ref().filter(|_| want).and_then(|f| f.get(self.clip.at)).map(|v| v.id.clone());
+        let mut out = false;
+        if let Some(p) = &self.preview {
+            if id != self.clip.shown {
+                match &id {
+                    Some(v) => {
+                        let _ = p.set_volume(0.);
+                        let _ = p.clip(v, on_video(self.clock(), &self.clip.skip));
+                    }
+                    None => {
+                        let _ = p.unfollow();
+                    }
+                }
+                self.clip.shown = id.clone();
+                (self.clip.live, self.clip.ad) = (false, false);
+            }
+            out = id.is_some() && self.clip.live && self.menu.is_none() && self.connect.is_none();
+            let b = self.video_bounds.get();
+            if out && b.size.width > px(10.) {
+                let _ = p.show_at(f32::from(b.origin.x) as f64, f32::from(b.origin.y) as f64, f32::from(b.size.width) as f64, f32::from(b.size.height) as f64);
+            } else if self.clip_out {
+                let _ = p.hide();
+                self.keyboard_back(window, cx);
+            }
+        }
+        self.clip_out = out;
+    }
+
+    fn find_clip(&mut self, t: Track, cx: &mut Context<Self>) {
+        let key = matching::version(&t);
+        if let Some(v) = store::get::<Vec<Track>>("clip", &key, 24 * 14) {
+            self.clip.found = Some(v);
+            return self.clip_marks(cx);
+        }
+        let y = self.ytm.clone();
+        let t2 = t.clone();
+        let ask = services::job(async move { y.videos(&format!("{} {}", t2.artists.first().cloned().unwrap_or_default(), t2.title)).await });
+        cx.spawn(async move |this, cx| {
+            let res = ask.await;
+            let _ = this.update(cx, |this, cx| {
+                if this.clip.song != t.id {
+                    return;
+                }
+                let l = rank(&t, res.unwrap_or_default());
+                if !l.is_empty() {
+                    store::put("clip", &key, &l);
+                }
+                this.clip.found = Some(l);
+                this.clip_marks(cx);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+    fn clip_marks(&mut self, cx: &mut Context<Self>) {
+        self.clip.skip.clear();
+        let Some(id) = self.clip.found.as_ref().and_then(|f| f.get(self.clip.at)).map(|v| v.id.clone()) else { return };
+        let i2 = id.clone();
+        let job = rt().spawn_blocking(move || not_music(&i2));
+        cx.spawn(async move |this, cx| {
+            if let Ok(Ok(s)) = job.await {
+                let _ = this.update(cx, |this, _| {
+                    if this.clip.found.as_ref().and_then(|f| f.get(this.clip.at)).is_some_and(|v| v.id == id) {
+                        this.clip.skip = s;
+                    }
+                });
+            }
+        })
+        .detach();
+    }
+
+    /// Twice a second, and whenever the song jumps: tell the video where to be.
+    pub(crate) fn tell_clip(&self) {
+        if let (Some(p), true) = (&self.preview, self.clip.shown.is_some()) {
+            let _ = p.follow(self.clip_at(), self.playing && !self.loading && self.ad.is_none());
+        }
+    }
+
+    pub(crate) fn on_clip(&mut self, ev: lamp_webplay::Event, cx: &mut Context<Self>) {
+        if self.clip.shown.is_none() {
+            return;
+        }
+        match ev {
+            lamp_webplay::Event::Time { id, ready, ad, .. } if id == self.clip.shown => {
+                if (ready, ad) != (self.clip.live, self.clip.ad) {
+                    (self.clip.live, self.clip.ad) = (ready, ad);
+                    cx.notify();
+                }
+            }
+            // the page started over on the way: say it again
+            lamp_webplay::Event::Page { .. } => self.tell_clip(),
+            lamp_webplay::Event::Stuck { id, status, says, .. } if id == self.clip.shown => {
+                tracing::warn!("the video didn't start: {status} {says}");
+                self.other_clip(cx);
+            }
+            _ => {}
+        }
+    }
+
+    fn other_clip(&mut self, cx: &mut Context<Self>) {
+        let n = self.clip.found.as_ref().map(|f| f.len()).unwrap_or(0);
+        if n > 1 {
+            self.clip.at = (self.clip.at + 1) % n;
+            self.clip_marks(cx);
+        }
+        cx.notify();
+    }
+    fn nudge_clip(&mut self, by: f64, cx: &mut Context<Self>) {
+        let Some(v) = self.clip.shown.clone() else { return };
+        let n = self.settings.clip_nudge.entry(v).or_default();
+        *n = ((*n + by) * 4.).round() / 4.;
+        self.save_soon = true;
+        self.tell_clip();
+        cx.notify();
+    }
+
+    pub(crate) fn video(&mut self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let b = self.video_bounds.clone();
+        let own = self.own_video();
+        let to_video = self.av != "video";
+        let now = (!own).then(|| self.clip.found.clone()).flatten();
+        let pick = now.as_ref().and_then(|f| f.get(self.clip.at)).cloned();
+        let line = if self.ad.is_some() {
+            "Advert first".to_string()
+        } else if own {
+            if to_video { "Song".into() } else { "Music video".into() }
+        } else {
+            match (&now, &pick) {
+                (None, _) => "Looking for the video\u{2026}".into(),
+                (_, None) => "No music video for this song.".into(),
+                (_, Some(_)) if self.clip.ad => "Advert before the video. Your song keeps playing.".into(),
+                (_, Some(v)) => format!("{} · {}", v.title, v.artist_line()),
+            }
+        };
+        let n = self.clip.shown.as_ref().and_then(|v| self.settings.clip_nudge.get(v)).copied().unwrap_or(0.);
+        let many = now.as_ref().is_some_and(|f| f.len() > 1);
+        let waits = !own && (now.is_none() || (pick.is_some() && !self.clip.live));
+        let art = self.queue.current().and_then(|t| t.artwork.clone());
+        let still = self.art(art.as_ref(), 220., 16., cx);
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .gap(px(10.))
+            .child(
+                div()
+                    .h(px(38.))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
+                    .child(muted(13.5).min_w_0().max_w(px(420.)).truncate().child(line))
+                    .when(own, |d| {
+                        d.child(button("av", if to_video { "music video" } else { "back to the song" }).on_click(cx.listener(move |this, _, _, cx| {
+                            if let Some(p) = &this.player {
+                                let _ = p.switch_to_video(to_video);
+                                this.av_switched = true;
+                            }
+                            cx.notify();
+                        })))
+                    })
+                    .when(many, |d| d.child(button("clip-other", "another video").on_click(cx.listener(|this, _, _, cx| this.other_clip(cx)))))
+                    .when(pick.is_some(), |d| {
+                        d.child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .child(round("clip-", "left", 30., None, "Show the video later").on_click(cx.listener(|this, _, _, cx| this.nudge_clip(-0.25, cx))))
+                                .child(muted(12.5).child(if n == 0. { "in sync".to_string() } else { format!("{n:+.2} s") }))
+                                .child(round("clip+", "right", 30., None, "Show the video sooner").on_click(cx.listener(|this, _, _, cx| this.nudge_clip(0.25, cx)))),
+                        )
+                    }),
+            )
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .rounded(px(18.))
+                    .bg(rgb(0x080605))
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(14.))
+                    .child(canvas(move |r, _, _| b.set(r), |_, _, _, _| {}).absolute().size_full())
+                    .child(still)
+                    .when(waits, |d| d.child(ghost("clip-wait", Some(120.), 6., 3.))),
+            )
+            .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn the_video_waits_for_its_intro() {
+        let s = [(0., 20.), (100., 130.)];
+        assert_eq!(on_video(0., &s), 20.);
+        assert_eq!(on_video(79., &s), 99.);
+        assert_eq!(on_video(81., &s), 131.);
+        assert_eq!(on_video(5., &[]), 5.);
+    }
+    #[test]
+    fn the_real_video_wins() {
+        let v = |title: &str, by: &str, s: u64| Track { id: title.into(), service: Service::YouTubeMusic, title: title.into(), artists: vec![by.into()], album: None, duration_ms: Some(s * 1000), artwork: None };
+        let l = rank(&v("Nude", "Radiohead", 255), vec![v("Nude - Radiohead (cover)", "Someone", 240), v("Radiohead - Nude (Lyrics)", "GTL", 256), v("Nude", "Radiohead", 257), v("Creep", "Radiohead", 240)]);
+        assert_eq!(l[0].title, "Nude");
+        assert!(!l.iter().any(|x| x.title == "Creep"));
+    }
+}

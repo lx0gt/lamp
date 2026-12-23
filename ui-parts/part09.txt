@@ -1,3 +1,41 @@
+    + '<div class="islTop"><span id="islLogo">' + LAMP_SVG + 'lamp</span><button id="islHome" hidden title="Put the bar back in its place at the top">' + O('<path d="M12 19V6M6 11l6-6 6 6"/>') + '</button><button id="islGear" title="Island options">' + O('<circle cx="12" cy="12" r="3"/><path d="M12 3v2.500M12 18.500V21M3 12h2.500M18.500 12H21M5.600 5.600l1.800 1.800M16.600 16.600l1.800 1.800M5.600 18.400l1.800-1.800M16.600 7.400l1.800-1.800"/>') + '</button><button id="islX" title="Back to the full lamp window">' + O('<path d="M9 4H4v5M15 20h5v-5M4 4l6 6M20 20l-6-6"/>') + '</button></div>'
+    + '<button id="islTuck"></button><div id="islSet" hidden><div class="r"><span class="k">look</span>' + ISL_STYLES.map(s => '<button class="c" data-style="' + s[0] + '">' + s[1] + '</button>').join("") + '</div>'
+    + '<div class="r"><span class="k">size</span><button class="c" data-size="s">small</button><button class="c" data-size="m">medium</button><button class="c" data-size="l">large</button><span class="k" style="margin-left:10px;width:auto">show</span><button class="c" id="islWords" title="Show the line being sung">words</button><button class="c" id="islExtra" title="Show shuffle and repeat">more buttons</button><span class="k" style="margin-left:10px;width:auto">hide to</span><button class="c" data-hide="top" title="The island hides at the top of the screen">top</button><button class="c" data-hide="bottom" title="The island hides at the bottom of the screen">bottom</button></div>'
+    + '<div class="r"><span class="k">window</span><button class="c" id="islTopT" title="Keep the bar above every other window">stay on top</button><button class="c" id="islHome2" title="Put the bar back in its place at the top of the screen">back to its place</button><span class="k" style="margin-left:10px;width:auto">volume</span><input type="range" id="islVol" min="0" max="100" aria-label="Volume"><button class="c" id="islDone" aria-pressed="true">done</button></div></div></div>';
+  const tab = document.createElement("button"); tab.id = "islTab"; tab.title = "Bring the island back";
+  tab.innerHTML = '<span class="lg" style="display:grid;opacity:1">' + LAMP_SVG + '</span><span id="islTabT"></span><i id="islTabArrow" style="display:grid"></i>';
+  el.appendChild(tab);
+  document.body.appendChild(el);
+  tab.onclick = () => islTuckSet(false);
+  $("islTuck").onclick = () => islTuckSet(true);
+  el.querySelectorAll("#islSet [data-hide]").forEach(b => b.onclick = () => islSet("hide", b.dataset.hide));
+  $("islPrev").onclick = () => prev(); $("islNext").onclick = () => next(); $("islPlay").onclick = () => toggle();
+  $("islLike").onclick = () => { const h = $("likeBtn"); if (h) h.click(); };
+  $("islShuf").onclick = () => $("shufBtn").click(); $("islRep").onclick = () => $("repBtn").click();
+  $("islX").onclick = () => setIsland(false);
+  $("islGear").onclick = () => islOpts($("islSet").hidden); $("islDone").onclick = () => islOpts(false);
+  el.querySelectorAll("#islSet [data-style]").forEach(b => b.onclick = () => islSet("style", b.dataset.style));
+  el.querySelectorAll("#islSet [data-size]").forEach(b => b.onclick = () => { islSet("size", b.dataset.size); islResize(); });
+  $("islWords").onclick = () => { islSet("words", !islCfg().words); islResize(); };
+  $("islExtra").onclick = () => islSet("extra", !islCfg().extra);
+  $("islTopT").onclick = () => { const v = !islCfg().top; islSet("top", v); NATIVE.core.invoke("island_top", { top: v }).catch(() => {}); };
+  const home = () => { islMoved = false; islApply(); NATIVE.core.invoke("island_home", { w: islDims().w }).catch(() => {}); };
+  $("islHome").onclick = home; $("islHome2").onclick = home;
+  $("islVol").oninput = e => { vol.value = e.target.value; vol.dispatchEvent(new Event("input", { bubbles: true })); };
+  $("islSeek").onclick = e => { const r = e.currentTarget.getBoundingClientRect(), d = cur().duration || 0; if (d) seekTo(Math.max(0, Math.min(1, (e.clientX - r.left)/r.width))*d); };
+  // drag the bar anywhere on the screen by its empty parts; the arrow that appears puts it back
+  el.addEventListener("mousedown", e => { if (e.button !== 0 || e.target.closest("button,input,#islSeek,#islSet")) return; islMoved = true; $("islHome").hidden = false; NATIVE.core.invoke("win_drag").catch(() => {}); });
+  el.addEventListener("dblclick", e => { if (!islTucked && !e.target.closest("button,input,#islSeek,#islSet")) setIsland(false); });
+  islApply();
+  const ib = document.createElement("button"); ib.className = "tbtn"; ib.id = "islBtn"; ib.title = "Shrink lamp to a small bar at the top of the screen (I)";
+  ib.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="5" y="4" width="14" height="7" rx="3.500"/><path d="M8 16h8M10 20h4" opacity=".5"/></svg><span class="t">island</span>';
+  $("queueBtn").after(ib); ib.onclick = () => setIsland(true);
+  document.addEventListener("keydown", e => {
+    if (e.ctrlKey || e.metaKey || e.altKey || e.target.matches("textarea,input")) return;
+    if (e.key.toLowerCase() === "i") setIsland(!islOn); else if (e.key === "Escape" && islOn){ if (islTucked) islTuckSet(false); else if (!$("islSet").hidden) islOpts(false); else setIsland(false); }
+  });
+  if ($("ytmVer")) $("ytmVer").textContent = "lamp update " + LAMP_UPDATE + " \u00b7 press / to search";
+  const nb = $("ytmNewsBtn"); if (nb) nb.onclick = () => lampNews("what's new in lamp", LAMP_NEW, "lamp update " + LAMP_UPDATE);
 }
 
 /* ---------- Discord: show the song on your profile, with an off switch ----------
@@ -211,30 +249,3 @@ html.native .lk{cursor:pointer;transition:color .25s,text-shadow .3s} html.nativ
 const HOME2_CSS = `
 #lampDesk{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:22px 40px;margin:0 22px 8px;padding:26px 30px;border-radius:24px;overflow:hidden;border:1px solid rgba(255,255,255,.1);background:linear-gradient(135deg,rgba(255,255,255,.06),rgba(255,255,255,.015));animation:homeIn .6s cubic-bezier(.2,1.1,.3,1) both}
 #lampDesk::before{content:'';position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse 44% 130% at 76% -18%,color-mix(in srgb,var(--accent) 52%,transparent),transparent 70%),radial-gradient(ellipse 30% 60% at 8% 120%,color-mix(in srgb,var(--accent3,var(--accent)) 30%,transparent),transparent 70%);animation:deskGlow 7s ease-in-out infinite alternate}
-@keyframes deskGlow{from{opacity:.75}to{opacity:1}}
-#lampDesk>*{position:relative}
-#lampDesk .hi{flex:1 1 260px;min-width:0}
-#lampDesk h1{margin:0;font-family:var(--f-hand);font-weight:400;font-size:clamp(38px,4.6vw,64px);line-height:1;text-shadow:0 0 34px color-mix(in srgb,var(--accent) 55%,transparent)}
-#lampDesk small{display:block;margin-top:10px;color:var(--muted);font-family:var(--f-hand);font-size:20px}
-#lampDesk .spot{flex:0 1 430px;min-width:0;display:flex;align-items:center;gap:22px;text-align:left}
-#lampDesk .spot .im{flex:none;width:132px;height:132px;border-radius:12px;background:#15151c center/cover;rotate:-5deg;box-shadow:0 22px 40px -14px rgba(0,0,0,.9),0 0 46px -6px var(--accent);transition:rotate .5s cubic-bezier(.2,1.5,.35,1),scale .5s cubic-bezier(.2,1.5,.35,1)}
-#lampDesk .spot:hover .im{rotate:0deg;scale:1.06}
-#lampDesk .spot .t{min-width:0;display:grid;gap:3px}
-#lampDesk .spot i{font-style:normal;font-family:var(--f-hand);font-size:16px;color:var(--accent)}
-#lampDesk .spot b{font-weight:400;font-size:21px;line-height:1.15;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-#lampDesk .spot span{color:var(--muted);font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#lampDesk .spot em{justify-self:start;margin-top:9px;font-style:normal;font-family:var(--f-hand);font-size:18px;padding:5px 18px;border-radius:999px;background:var(--fg);color:#0b0b10;transition:transform .35s cubic-bezier(.2,1.5,.4,1),box-shadow .3s}
-#lampDesk .spot:hover em{transform:translateX(4px);box-shadow:0 0 22px -2px var(--accent)}
-#homeChips{gap:11px;padding:10px 22px 14px}
-#homeChips button{border-radius:999px;font-family:var(--f-hand);font-size:19px;height:38px;background:transparent;border:1px dashed rgba(255,255,255,.28)}
-#homeChips button:nth-child(odd){rotate:-1.6deg} #homeChips button:nth-child(even){rotate:1.3deg}
-#homeChips button:hover{rotate:0deg;border-style:solid;background:rgba(255,255,255,.08)}
-#homeChips button[aria-pressed=true]{rotate:0deg;border:1px solid var(--accent);background:color-mix(in srgb,var(--accent) 26%,transparent);color:var(--fg);box-shadow:0 0 22px -4px var(--accent)}
-.hsec .hh b::before{content:'';display:inline-block;width:9px;height:9px;margin-right:11px;border-radius:50%;vertical-align:middle;background:var(--accent);box-shadow:0 0 14px 3px var(--accent)}
-.hsec .hh b{font-size:27px}
-.hsec:nth-of-type(even) .hh b::before{background:var(--accent3,var(--accent));box-shadow:0 0 14px 3px var(--accent3,var(--accent))}
-.hrow.scatter{gap:10px;padding-top:16px;padding-bottom:20px}
-.hrow.scatter .hcard{width:176px;padding:8px 8px 10px;border-radius:5px;background:#f1ece2;color:#17171d;box-shadow:0 16px 28px -14px rgba(0,0,0,.9);transition:transform .45s cubic-bezier(.2,1.5,.35,1),rotate .45s cubic-bezier(.2,1.5,.35,1),box-shadow .4s}
-.hrow.scatter .hcard:nth-child(4n+1){rotate:-3.2deg}.hrow.scatter .hcard:nth-child(4n+2){rotate:2.1deg;margin-top:10px}.hrow.scatter .hcard:nth-child(4n+3){rotate:-1.2deg}.hrow.scatter .hcard:nth-child(4n){rotate:3.4deg;margin-top:6px}
-.hrow.scatter .hcard:hover{rotate:0deg;transform:translateY(-10px) scale(1.04);box-shadow:0 30px 44px -16px rgba(0,0,0,.95),0 0 34px -8px var(--accent);z-index:2;position:relative}
-.hrow.scatter .hcard .im{width:160px;height:160px;border-radius:2px;box-shadow:none}

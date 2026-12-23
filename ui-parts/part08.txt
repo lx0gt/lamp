@@ -1,3 +1,58 @@
+html.native .qi b,html.native .rp b{font-size:16px;font-weight:400}
+html.native .qi span,html.native .rp span{font-size:14px}
+html.native .hint{font-size:14.500px}
+html.native .tile .cap b{font-family:var(--f-hand);font-size:18px;font-weight:400}
+html.native .tile .cap span{font-size:13px}
+html.native .meta p,html.native #mArtist{font-size:17px}
+html.native .np b,html.native #npTitle{font-size:16.500px;font-weight:400}
+html.native #toast{font-family:var(--f-hand);font-size:16px}
+html.native #newsCard ul{font-size:16.500px!important}
+html.native #isl{font-family:var(--f-hand)}
+html.native #islT{font-size:21px;font-weight:400} html.native #islA{font-size:15.500px} html.native #islBar{font-size:13px}
+html.native #islR p{font-family:var(--il-font,var(--f-display));font-style:var(--il-style,normal);text-transform:var(--il-case,none);letter-spacing:var(--il-space,0);font-weight:var(--il-weight,400);font-size:calc(13.500px*var(--il-scale,1));transform-origin:0 50%} html.native #islR p.on{font-size:calc(16px*var(--il-scale,1));font-weight:var(--il-weight,700)}
+html.native #islSet .k{font-family:var(--f-hand);font-size:14px;text-transform:none;letter-spacing:0;font-weight:400;width:52px}
+html.native #islSet .c{font-size:14.500px}
+html.native #islLogo{font:400 15px/1 var(--f-hand);letter-spacing:0}
+html.native #ytmStat{font-family:ui-monospace,Consolas,monospace}
+/* while a picked song is loading, a soft light runs along the progress bar and the play button breathes */
+@keyframes ytmRun{from{background-position:-40% 0}to{background-position:140% 0}}
+@keyframes ytmBreathe{50%{box-shadow:0 0 0 7px color-mix(in srgb,var(--accent) 28%,transparent),0 0 26px -2px var(--accent)}}
+html.ytmwait #seek{background-image:linear-gradient(90deg,transparent 0,color-mix(in srgb,var(--accent) 85%,#fff) 50%,transparent 100%);background-size:36% 100%;background-repeat:no-repeat;animation:ytmRun 1.1s linear infinite;border-radius:99px}
+html.ytmwait #playBtn{animation:ytmBreathe 1.2s ease-in-out infinite}
+html.ytmwait #islSeek i{background-image:linear-gradient(90deg,transparent 0,var(--accent,#ff5fb8) 50%,transparent 100%);background-size:36% 100%;background-repeat:no-repeat;animation:ytmRun 1.1s linear infinite}
+/* each cover is its own object: the one under the pointer lifts off the row, grows a little and catches the light */
+.flow .cv:not(.on){transition:transform 1.2s cubic-bezier(.16,1,.3,1),translate .55s cubic-bezier(.2,1.5,.35,1),scale .55s cubic-bezier(.2,1.5,.35,1),opacity .8s var(--ease),filter .45s var(--ease),box-shadow .45s var(--ease),border-radius .7s var(--ease)}
+.flow .cv:not(.on):hover,.flow .cv.hov:not(.on){translate:0 -18px;scale:1.08;z-index:300!important;filter:brightness(1.1) saturate(1.1)!important;box-shadow:0 46px 70px -24px rgba(0,0,0,.9),0 0 0 1px rgba(255,255,255,.22),0 0 38px -6px var(--accent)}
+.flow .cv:not(.on):active{translate:0 -8px;scale:1.02;transition-duration:1.2s,.12s,.12s,.8s,.45s,.45s,.7s}
+.flow .cv.on:hover{box-shadow:0 34px 70px -22px rgba(0,0,0,.85),0 0 0 1px rgba(255,255,255,.2),0 0 46px -8px var(--accent)}
+.flow[data-cover=vinyl] .cv.on:hover{box-shadow:0 24px 70px -18px var(--accent),0 0 0 6px rgba(0,0,0,.55),0 0 0 7px rgba(255,255,255,.2)}
+/* vinyl: every cover is a record, the one playing spins */
+.flow[data-cover=vinyl] .cv{border-radius:50%;background-color:#0c0c10;box-shadow:0 18px 44px -16px rgba(0,0,0,.8),0 0 0 5px rgba(0,0,0,.55),0 0 0 6px rgba(255,255,255,.08)}
+.flow[data-cover=vinyl] .cv::before{content:"";position:absolute;inset:0;border-radius:50%;background:repeating-radial-gradient(circle,transparent 0 3px,rgba(0,0,0,.14) 3px 4px)}
+.flow[data-cover=vinyl] .cv::after{content:"";position:absolute;left:50%;top:50%;width:17%;aspect-ratio:1;translate:-50% -50%;border-radius:50%;background:var(--ink);box-shadow:0 0 0 .5em rgba(12,12,16,.55),0 0 0 calc(.5em + 2px) rgba(255,255,255,.14),inset 0 0 0 2px rgba(255,255,255,.18)}
+.flow[data-cover=vinyl] .cv:not(.on){filter:saturate(.85) brightness(.8)}
+.flow[data-cover=vinyl] .cv:not(.on):hover{filter:none}
+@keyframes rowIn{from{opacity:0;transform:translateY(10px)}}
+#ctxList li{animation:rowIn .4s cubic-bezier(.2,1,.3,1) both}
+#toast{transition:opacity .35s var(--ease),transform .5s cubic-bezier(.2,1.4,.4,1)}
+html.native .tile{transition:border-color .3s var(--ease),transform .5s cubic-bezier(.2,1.5,.4,1),box-shadow .3s var(--ease)}
+html.native .pbtn,html.native .tbtn{transition:background .3s var(--ease),border-color .3s var(--ease),color .3s var(--ease),transform .45s cubic-bezier(.2,1.5,.4,1),box-shadow .3s var(--ease)}
+html.native .pbtn:hover,html.native .tbtn:hover{transform:translateY(-1.500px)} html.native .pbtn:active,html.native .tbtn:active{transform:scale(.95)}
+html.native .qi{transition:background .3s var(--ease),transform .4s cubic-bezier(.2,1.5,.4,1)} html.native .qi:hover{transform:translateX(3px)}
+/* long song names stay inside their panel: the list can shrink, names end in "..." and nothing slides sideways */
+.panel{overflow-x:hidden}
+.qlist{grid-template-columns:minmax(0,1fr)}
+.qlist li{min-width:0}
+.qsearch{box-sizing:border-box;max-width:100%}
+.qi b,.qi span{max-width:100%}
+`;
+const ISL_CSS = `
+html.native body{transition:opacity .28s ease,transform .42s cubic-bezier(.22,1,.3,1);transform-origin:var(--mox,50%) var(--moy,50%)}
+html.morph body{opacity:0!important;transform:scale(var(--msc,.9))}
+html.morph-set body{transition:none!important}
+#morphPlate{position:fixed;inset:0;z-index:2147483000;border-radius:26px;display:grid;place-items:center;pointer-events:none;opacity:0;transition:opacity .2s ease;background:radial-gradient(120% 140% at 50% 0%,color-mix(in srgb,var(--accent,#ff5fb8) 20%,#0d0d13),#0d0d13 62%);box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--accent,#ff5fb8) 55%,transparent),inset 0 0 70px -24px var(--accent,#ff5fb8)}
+#morphPlate svg{width:clamp(26px,22vh,64px);height:clamp(26px,22vh,64px);color:#f6f3ea;filter:drop-shadow(0 0 16px var(--accent,#ff5fb8));animation:plateGlow 1.1s ease-in-out infinite alternate}
+@keyframes plateGlow{from{opacity:.7;scale:.94}to{opacity:1;scale:1.04}}
 html.morph #morphPlate{opacity:0}
 @media (prefers-reduced-motion:reduce){#morphPlate svg{animation:none}}
 html.island,html.island body{background:transparent!important;overflow:hidden!important}
@@ -68,6 +123,9 @@ html.island #isl{display:block}
 #isl.s-neon{--bg:rgba(3,3,6,.97)} #isl.s-neon #islBox::after{padding:2.5px;opacity:1;filter:saturate(1.4)} #isl.s-neon #islBox{box-shadow:0 0 calc(8px + var(--b)*8px) 0 var(--accent,#ff5fb8),inset 0 0 26px -8px var(--accent2,#5ee7ff)} #isl.s-neon #islBox::before{opacity:.1}
 #isl.s-glass{--bgs:#23232d} #isl.s-mono{--bgs:#000}
 #isl.s-aurora{--bg:#06060b;--bgs:#06060b} #isl.s-aurora #islBox::before{inset:-60%;filter:blur(22px) saturate(1.9);opacity:calc(.62 + var(--b)*.3);animation-duration:9s} #isl.s-aurora #islBox{box-shadow:0 0 0 1px rgba(255,255,255,.16),0 0 calc(14px + var(--b)*18px) -4px var(--accent,#ff5fb8)}
+#isl.s-ice{--ink:#e8f7ff;--bg:#06101a;--bgs:#06101a;--line:rgba(150,215,255,.26)} #isl.s-ice #islBox::before{background:radial-gradient(60% 90% at 50% -20%,#8fd3ff,transparent 70%);inset:0;filter:blur(18px);opacity:calc(.38 + var(--b)*.35);animation:none} #isl.s-ice #islBox{box-shadow:0 0 calc(12px + var(--b)*16px) -3px #8fd3ff,inset 0 0 0 1px rgba(190,230,255,.3),inset 0 10px 22px -14px rgba(255,255,255,.5)} #isl.s-ice #islSeek b{background:#8fd3ff} #isl.s-ice #islLogo{color:#bfe6ff}
+#isl.s-gold{--ink:#fff2c8;--bg:#120e04;--bgs:#120e04;--line:rgba(246,214,110,.3)} #isl.s-gold #islBox::before{background:linear-gradient(100deg,transparent 30%,rgba(246,226,122,.7) 48%,transparent 62%);inset:0;filter:blur(14px);opacity:calc(.3 + var(--b)*.4);animation:none} #isl.s-gold #islBox{box-shadow:0 0 calc(10px + var(--b)*14px) -3px #d4a63a,inset 0 0 0 1.5px rgba(246,214,110,.55)} #isl.s-gold #islSeek b{background:linear-gradient(90deg,#8a6a1f,#f6e27a)} #isl.s-gold #islLogo{color:#f6e27a}
+#isl.s-vapor{--ink:#fff;--bg:#140a24;--bgs:#140a24;--line:rgba(255,122,198,.3)} #isl.s-vapor #islBox::before{background:linear-gradient(180deg,#7a5cff,#ff7ac6 55%,#ffe66d);inset:0;filter:blur(20px);opacity:calc(.42 + var(--b)*.35);animation:none} #isl.s-vapor #islBox{box-shadow:0 0 calc(12px + var(--b)*16px) -3px #ff7ac6,inset 0 0 0 1px rgba(40,220,255,.4)} #isl.s-vapor #islSeek b{background:linear-gradient(90deg,#28dcff,#ff7ac6)} #isl.s-vapor #islLogo{color:#ff9bd6}
 #isl.s-candle{--ink:#ffe9c9;--bg:#150d07;--bgs:#150d07;--line:rgba(255,190,120,.24)} #isl.s-candle #islBox::before{background:radial-gradient(46% 70% at 50% 118%,#ffb054,transparent 70%);inset:0;filter:blur(16px);opacity:calc(.5 + var(--b)*.45);animation:none} #isl.s-candle #islBox{box-shadow:0 0 calc(12px + var(--b)*16px) -3px #ff9d42,inset 0 0 0 1px rgba(255,190,120,.22)} #isl.s-candle #islSeek b{background:#ffb054} #isl.s-candle #islLogo{color:#ffcf8f}
 #isl.s-paper{--ink:#17161c;--bg:#f3efe4;--bgs:#f3efe4;--line:rgba(0,0,0,.12)} #isl.s-paper #islBox::before{opacity:calc(.16 + var(--b)*.1)} #isl.s-paper #islPlay{color:#f3efe4!important} #isl.s-paper #islR p.on{text-shadow:none} #isl.s-paper #islArt{box-shadow:0 8px 20px -10px rgba(0,0,0,.5)}
 `;
@@ -193,41 +251,3 @@ if (NATIVE){
     + '<button id="islRep" class="x" title="Repeat">' + O('<path d="M17 2l4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14M7 22l-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>') + '</button>'
     + '<button id="islLike" title="Like this song" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 20.500s-7.500-4.600-7.500-10.200A4.300 4.300 0 0 1 12 7.600a4.300 4.300 0 0 1 7.500 2.700c0 5.600-7.500 10.200-7.500 10.200z"/></svg></button></div></div></div>'
     + '<div id="islR"><p></p><p class="on"></p><p></p></div>'
-    + '<div class="islTop"><span id="islLogo">' + LAMP_SVG + 'lamp</span><button id="islHome" hidden title="Put the bar back in its place at the top">' + O('<path d="M12 19V6M6 11l6-6 6 6"/>') + '</button><button id="islGear" title="Island options">' + O('<circle cx="12" cy="12" r="3"/><path d="M12 3v2.500M12 18.500V21M3 12h2.500M18.500 12H21M5.600 5.600l1.800 1.800M16.600 16.600l1.800 1.800M5.600 18.400l1.800-1.800M16.600 7.400l1.800-1.800"/>') + '</button><button id="islX" title="Back to the full lamp window">' + O('<path d="M9 4H4v5M15 20h5v-5M4 4l6 6M20 20l-6-6"/>') + '</button></div>'
-    + '<button id="islTuck"></button><div id="islSet" hidden><div class="r"><span class="k">look</span>' + ISL_STYLES.map(s => '<button class="c" data-style="' + s[0] + '">' + s[1] + '</button>').join("") + '</div>'
-    + '<div class="r"><span class="k">size</span><button class="c" data-size="s">small</button><button class="c" data-size="m">medium</button><button class="c" data-size="l">large</button><span class="k" style="margin-left:10px;width:auto">show</span><button class="c" id="islWords" title="Show the line being sung">words</button><button class="c" id="islExtra" title="Show shuffle and repeat">more buttons</button><span class="k" style="margin-left:10px;width:auto">hide to</span><button class="c" data-hide="top" title="The island hides at the top of the screen">top</button><button class="c" data-hide="bottom" title="The island hides at the bottom of the screen">bottom</button></div>'
-    + '<div class="r"><span class="k">window</span><button class="c" id="islTopT" title="Keep the bar above every other window">stay on top</button><button class="c" id="islHome2" title="Put the bar back in its place at the top of the screen">back to its place</button><span class="k" style="margin-left:10px;width:auto">volume</span><input type="range" id="islVol" min="0" max="100" aria-label="Volume"><button class="c" id="islDone" aria-pressed="true">done</button></div></div></div>';
-  const tab = document.createElement("button"); tab.id = "islTab"; tab.title = "Bring the island back";
-  tab.innerHTML = '<span class="lg" style="display:grid;opacity:1">' + LAMP_SVG + '</span><span id="islTabT"></span><i id="islTabArrow" style="display:grid"></i>';
-  el.appendChild(tab);
-  document.body.appendChild(el);
-  tab.onclick = () => islTuckSet(false);
-  $("islTuck").onclick = () => islTuckSet(true);
-  el.querySelectorAll("#islSet [data-hide]").forEach(b => b.onclick = () => islSet("hide", b.dataset.hide));
-  $("islPrev").onclick = () => prev(); $("islNext").onclick = () => next(); $("islPlay").onclick = () => toggle();
-  $("islLike").onclick = () => { const h = $("likeBtn"); if (h) h.click(); };
-  $("islShuf").onclick = () => $("shufBtn").click(); $("islRep").onclick = () => $("repBtn").click();
-  $("islX").onclick = () => setIsland(false);
-  $("islGear").onclick = () => islOpts($("islSet").hidden); $("islDone").onclick = () => islOpts(false);
-  el.querySelectorAll("#islSet [data-style]").forEach(b => b.onclick = () => islSet("style", b.dataset.style));
-  el.querySelectorAll("#islSet [data-size]").forEach(b => b.onclick = () => { islSet("size", b.dataset.size); islResize(); });
-  $("islWords").onclick = () => { islSet("words", !islCfg().words); islResize(); };
-  $("islExtra").onclick = () => islSet("extra", !islCfg().extra);
-  $("islTopT").onclick = () => { const v = !islCfg().top; islSet("top", v); NATIVE.core.invoke("island_top", { top: v }).catch(() => {}); };
-  const home = () => { islMoved = false; islApply(); NATIVE.core.invoke("island_home", { w: islDims().w }).catch(() => {}); };
-  $("islHome").onclick = home; $("islHome2").onclick = home;
-  $("islVol").oninput = e => { vol.value = e.target.value; vol.dispatchEvent(new Event("input", { bubbles: true })); };
-  $("islSeek").onclick = e => { const r = e.currentTarget.getBoundingClientRect(), d = cur().duration || 0; if (d) seekTo(Math.max(0, Math.min(1, (e.clientX - r.left)/r.width))*d); };
-  // drag the bar anywhere on the screen by its empty parts; the arrow that appears puts it back
-  el.addEventListener("mousedown", e => { if (e.button !== 0 || e.target.closest("button,input,#islSeek,#islSet")) return; islMoved = true; $("islHome").hidden = false; NATIVE.core.invoke("win_drag").catch(() => {}); });
-  el.addEventListener("dblclick", e => { if (!islTucked && !e.target.closest("button,input,#islSeek,#islSet")) setIsland(false); });
-  islApply();
-  const ib = document.createElement("button"); ib.className = "tbtn"; ib.id = "islBtn"; ib.title = "Shrink lamp to a small bar at the top of the screen (I)";
-  ib.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="5" y="4" width="14" height="7" rx="3.500"/><path d="M8 16h8M10 20h4" opacity=".5"/></svg><span class="t">island</span>';
-  $("queueBtn").after(ib); ib.onclick = () => setIsland(true);
-  document.addEventListener("keydown", e => {
-    if (e.ctrlKey || e.metaKey || e.altKey || e.target.matches("textarea,input")) return;
-    if (e.key.toLowerCase() === "i") setIsland(!islOn); else if (e.key === "Escape" && islOn){ if (islTucked) islTuckSet(false); else if (!$("islSet").hidden) islOpts(false); else setIsland(false); }
-  });
-  if ($("ytmVer")) $("ytmVer").textContent = "lamp update " + LAMP_UPDATE + " \u00b7 press / to search";
-  const nb = $("ytmNewsBtn"); if (nb) nb.onclick = () => lampNews("what's new in lamp", LAMP_NEW, "lamp update " + LAMP_UPDATE);

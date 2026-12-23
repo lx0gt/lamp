@@ -131,6 +131,7 @@ pub(crate) enum ArtSlot {
 /// Every text box in lamp.
 pub(crate) struct Fields {
     pub search: Entity<input::TextInput>,
+    pub sp_key: Entity<input::TextInput>,
     /// find a record in the store
     pub shop: Entity<input::TextInput>,
     /// find in the open playlist
@@ -159,6 +160,7 @@ pub(crate) struct Lamp {
     sp_account: Option<lamp_spotify::Account>,
     sp_connecting: bool,
     sp_try: usize,
+    sp_step: connect::SpStep,
     sp_error: Option<String>,
     /// Spotify reports the clock only when it changes state; lamp counts from here.
     sp_anchor: Option<(Instant, f64)>,
@@ -239,8 +241,6 @@ pub(crate) struct Lamp {
     shuffled: bool,
     /// the YouTube Music id standing in for a song its own service can't play
     alt: Option<String>,
-    /// why it isn't playing on its own service
-    pub(crate) why: Option<String>,
     /// an advert is playing before the song: seconds left
     pub(crate) ad: Option<f64>,
     /// the song a player has lined up after this one
@@ -358,6 +358,7 @@ impl Lamp {
         let mut field = |hint: &str, text: &str| cx.new(|cx| input::TextInput::new(hint, text, cx));
         let f = Fields {
             search: field("search songs, artists, albums", ""),
+            sp_key: field("paste the key", ""),
             shop: field("find a record", ""),
             within: field("find in this playlist", ""),
             filter: field("find in liked songs", ""),
@@ -367,6 +368,7 @@ impl Lamp {
             code: field("paste a room code", ""),
             list_name: field("name it", ""),
         };
+        f.sp_key.update(cx, |i, _| i.secret = true);
         Self::wire_fields(&f, cx);
 
         let source = match settings.source.as_str() {
@@ -394,6 +396,7 @@ impl Lamp {
             sp_account: None,
             sp_connecting: false,
             sp_try: 0,
+            sp_step: Default::default(),
             sp_error: None,
             sp_anchor: None,
             apple: None,
@@ -454,7 +457,6 @@ impl Lamp {
             past: Vec::new(),
             shuffled: false,
             alt: None,
-            why: None,
             ad: None,
             ahead: None,
             tries: 0,
@@ -507,6 +509,9 @@ impl Lamp {
             want_full: false,
             strips: Default::default(),
         };
+        if std::env::var_os("LAMP_SHOW_STEP").is_some() {
+            me.connect = Some(connect::Connect::SpotifyStep); // for looking at it without such an account
+        }
         me.load_home(cx);
         me.load_library(cx);
         me.wake_spotify(false, cx);

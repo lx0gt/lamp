@@ -433,7 +433,6 @@ impl Lamp {
         let relay = self.boxed(&self.f.relay.clone(), window, cx).w(px(320.));
         let rows = [
             self.toggle_row("t-end", "Endless mix", "Adds similar songs when the queue runs out.", |s| s.endless, |l, v, _| l.settings.endless = v, cx),
-            self.toggle_row("t-else", "Find songs elsewhere", "Uses YouTube Music when Spotify or Apple Music can't play a song.", |s| s.find_elsewhere, |l, v, _| l.settings.find_elsewhere = v, cx),
             self.toggle_row("t-hist", "Remember what I play", "For your stats. Stays on this PC.", |s| s.history, |l, v, _| l.settings.history = v, cx),
             #[cfg(windows)]
             self.toggle_row("t-tray", "Keep playing in the tray", "", |s| s.tray, |l, v, _| l.settings.tray = v, cx),

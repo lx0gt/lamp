@@ -16,6 +16,16 @@ pub(crate) enum Connect {
     Pick,
     With(Service),
     Done(Service),
+    /// what some Spotify accounts need before other apps may play their music
+    SpotifyStep,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum SpStep {
+    #[default]
+    Key,
+    Busy,
+    Pick,
 }
 
 pub(crate) const SERVICES: [Service; 3] = [Service::YouTubeMusic, Service::Spotify, Service::AppleMusic];
@@ -294,6 +304,49 @@ impl Lamp {
         .detach();
     }
 
+    /// The key goes straight to Spotify's own player, which keeps it; then lamp waits to be picked in Spotify.
+    pub(crate) fn save_spotify_key(&mut self, cx: &mut Context<Self>) {
+        let key = self.f.sp_key.read(cx).text().trim().to_string();
+        let Some(sp) = self.spotify.clone().filter(|_| !key.is_empty() && self.sp_step != SpStep::Busy) else { return };
+        self.sp_step = SpStep::Busy;
+        self.sp_error = None;
+        let sp2 = sp.clone();
+        let ask = services::job(async move { sp.set_key(&key).await });
+        cx.spawn(async move |this, cx| {
+            let res = ask.await;
+            let Ok(ok) = this.update(cx, |this, cx| {
+                this.f.sp_key.clone().update(cx, |i, cx| i.set_text("", cx));
+                let ok = res.is_ok();
+                (this.sp_step, this.sp_error) = match res {
+                    Ok(()) => (SpStep::Pick, None),
+                    Err(e) => (SpStep::Key, Some(e)),
+                };
+                cx.notify();
+                ok
+            }) else {
+                return;
+            };
+            if !ok {
+                return;
+            }
+            let res = services::job(async move { sp2.wait_paired().await }).await;
+            let _ = this.update(cx, |this, cx| {
+                match res {
+                    Ok(()) => {
+                        this.sp_step = SpStep::Key;
+                        if this.connect == Some(Connect::SpotifyStep) {
+                            this.connected_now(Service::Spotify, cx);
+                        }
+                    }
+                    Err(e) => (this.sp_step, this.sp_error) = (SpStep::Key, Some(e)),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
     // ---------- Apple Music ----------
 
     fn connect_apple(&mut self, cx: &mut Context<Self>) {
@@ -460,12 +513,13 @@ impl Lamp {
             None => div().size(px(42.)).flex_none().flex().items_center().justify_center().rounded(px(13.)).bg(rgba(0xffffff14)).child(icon(mark, 20.).text_color(rgb(if on { accent } else { theme::MUTED }))).into_any_element(),
         };
         let back = s == Service::Spotify && self.settings.spotify_linked && !on;
+        let step = s == Service::Spotify && on && self.spotify_plays() && self.spotify.as_ref().is_some_and(|s| s.needs_step());
         let line: String = match (s, on) {
             (Service::YouTubeMusic, true) => "library and playback".into(),
             (Service::YouTubeMusic, false) => "sign in with Google".into(),
             (Service::Spotify, true) => {
                 let who = self.sp_account.clone().unwrap_or_default();
-                if who.premium { who.name } else { format!("{} · free, plays from YouTube Music", who.name) }
+                if step { "one more step to play your music".into() } else if who.premium { who.name } else { format!("{} · free", who.name) }
             }
             (Service::Spotify, false) if back && self.sp_connecting => "coming back\u{2026}".into(),
             (Service::Spotify, false) if back => "can't reach Spotify right now".into(),
@@ -496,6 +550,13 @@ impl Lamp {
             .when(!on && !back, |d| d.cursor_pointer().hover(|s| s.bg(rgba(theme::HOVER))).on_click(cx.listener(move |this, _, _, cx| this.open_connect(Connect::With(s), cx))))
             .child(face)
             .child(div().flex_1().min_w_0().child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).child(s.name())).child(muted(12.5).child(line)))
+            .when(step, |d| {
+                d.child(button("sp-step", "finish").border_color(rgb(accent)).on_click(cx.listener(|this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.sp_error = None;
+                    this.open_connect(Connect::SpotifyStep, cx)
+                })))
+            })
             .child(act)
             .into_any_element()
     }
@@ -585,6 +646,26 @@ impl Lamp {
                 .into_any_element(),
                 460.,
             ),
+            Connect::SpotifyStep => {
+                let err = self.sp_error.clone();
+                let num = |n: &'static str| hand(30.).w(px(26.)).flex_none().text_color(rgb(accent)).child(n);
+                let steps = match self.sp_step {
+                    SpStep::Pick => div().flex().flex_col().gap(px(14.)).child(mid().child(self.glow(54., true)).child(hand(30.).child("last one")).child(div().text_size(px(15.)).max_w(px(380.)).child("Open Spotify on this PC or your phone, tap the devices icon and pick \u{201c}lamp\u{201d}.")).child(muted(13.).max_w(px(380.)).child("Your phone has to be on the same Wi-Fi. If Windows asks about the network, allow it."))),
+                    SpStep::Busy => div().child(mid().py(px(20.)).child(self.glow(54., true)).child(hand(30.).child("setting it up\u{2026}"))),
+                    SpStep::Key => {
+                        let field = self.boxed(&self.f.sp_key.clone(), window, cx);
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(16.))
+                            .child(div().text_size(px(14.5)).child("Spotify wants a key from you before lamp can play its music. You only do this once."))
+                            .child(div().flex().items_center().gap(px(12.)).child(num("1")).child(div().flex_1().text_size(px(14.)).child("Make a key on Spotify's page and copy it.")).child(button("sp-page", "open the page").on_click(|_, _, _| lamp_spotify::open_in_browser(lamp_spotify::soloist::KEY_PAGE))))
+                            .child(div().flex().items_center().gap(px(12.)).child(num("2")).child(div().flex_1().min_w_0().child(field)).child(solid("sp-key", None, "next").on_click(cx.listener(|this, _, _, cx| this.save_spotify_key(cx)))))
+                            .children(err.map(bad))
+                    }
+                };
+                ("c-spkey", div().flex().flex_col().gap(px(16.)).child(hand(32.).pr(px(40.)).child("play from Spotify")).child(steps).into_any_element(), 520.)
+            }
             Connect::With(Service::AppleMusic) => {
                 let b = self.video_bounds.clone();
                 let asking = self.am_asking;

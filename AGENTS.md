@@ -33,3 +33,5 @@ the workflows, and new dependencies.
 - The pocket player must be stepped before it is placed, and hover must go by where it's headed (`zone`), not by its
   live shape. Otherwise it flickers while turning.
 - Idle must stay idle: nothing may redraw when nothing moves.
+
+Playing Spotify: librespot first; if Spotify refuses this account song keys, its own player (`soloist.rs`, needs the listener's key once); then YouTube Music. All of it is silent: never name these parts or explain a switch in the UI. The small badge with the service that's really playing stays.

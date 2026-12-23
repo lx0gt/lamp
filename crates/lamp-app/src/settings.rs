@@ -37,8 +37,6 @@ pub struct Settings {
     pub pocket_hide_full: bool,
     /// Library shows every connected service together.
     pub mixed: bool,
-    /// a song its own service can't play is found on another one
-    pub find_elsewhere: bool,
     pub endless: bool,
     /// what lights the room: "warm" (the cover, kept warm), "cover" (its true colours) or "plain"
     pub room: String,
@@ -88,7 +86,6 @@ impl Default for Settings {
             pocket_y: 0.42,
             pocket_hide_full: true,
             mixed: false,
-            find_elsewhere: true,
             endless: true,
             room: "warm".into(),
             room_glow: 1.0,

@@ -576,30 +576,6 @@ impl Lamp {
         }))
     }
 
-    /// Play this song from a service of your choice.
-    pub(crate) fn play_from(&mut self, t: Track, s: Service, cx: &mut Context<Self>) {
-        if t.service == s {
-            return self.play_one(t, cx);
-        }
-        let ask = self.ask_search(s, &format!("{} {}", t.title, t.artist_line()));
-        cx.spawn(async move |this, cx| {
-            let res = ask.await;
-            let _ = this.update(cx, |this, cx| match res.map(|f| matching::best(&t, &f).cloned()) {
-                Ok(Some(m)) => {
-                    let mut m = m;
-                    m.artwork = m.artwork.or(t.artwork.clone());
-                    this.play_one(m, cx)
-                }
-                Ok(None) => this.toast(format!("{} doesn't have this song", s.name()), cx),
-                Err(e) => this.toast(format!("{}: {e}", s.name()), cx),
-            });
-        })
-        .detach();
-    }
-    pub(crate) fn other_players(&self, t: &Track) -> Vec<Service> {
-        self.players().into_iter().filter(|s| *s != t.service).collect()
-    }
-
 }
 
 #[cfg(test)]

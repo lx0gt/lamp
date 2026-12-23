@@ -497,13 +497,9 @@ impl Lamp {
             },
             _ => div().into_any_element(),
         };
-        // who is really making the sound, and why if it isn't the song's own service
+        // who is really making the sound, 
         let source = self.voice().filter(|_| t.is_some()).map(|s| {
-            let say = match (self.loading, &self.why) {
-                (true, None) => format!("{} · loading\u{2026}", s.name()),
-                (_, Some(w)) => format!("{} · {w}", s.name()),
-                _ => s.name().to_string(),
-            };
+            let say = if self.loading { format!("{} · loading\u{2026}", s.name()) } else { s.name().to_string() };
             div().id("dock-from").flex().items_center().gap(px(6.)).min_w_0().text_size(px(12.5)).text_color(rgb(theme::FG)).tooltip(tip(say.clone())).child(badge("dock-badge", s, 14.)).child(div().min_w_0().truncate().child(say))
         });
         let ad = self.ad.is_some();
@@ -872,6 +868,7 @@ impl Lamp {
                 cx.notify();
             }
         });
+        on(&f.sp_key, cx, |this, e, cx| if let E::Submit = e { this.save_spotify_key(cx) });
         on(&f.code, cx, |this, e, cx| if let E::Submit = e { this.join_typed(cx) });
         on(&f.hue_ip, cx, |this, e, cx| if let E::Submit = e { this.pair_hue(cx) });
         on(&f.name, cx, |this, e, cx| {
@@ -938,7 +935,6 @@ impl Lamp {
         let Some(m) = &self.menu else { return div().into_any_element() };
         let (t, at, queued, own, lists) = (m.track.clone(), m.at, m.queued, m.own.clone(), m.lists);
         let vp = window.viewport_size();
-        let others = self.other_players(&t);
         let item = |id: &'static str, ic: &'static str, label: String| {
             div().id(id).h(px(36.)).px(px(10.)).flex().flex_none().items_center().gap(px(11.)).rounded(px(10.)).text_size(px(13.5)).cursor_pointer().hover(|s| s.bg(rgba(0xffffff1c))).child(icon(ic, 16.).text_color(rgb(theme::MUTED))).child(div().min_w_0().truncate().child(label))
         };
@@ -986,13 +982,6 @@ impl Lamp {
                     let (from, artist) = (t.service, t.artists.first().cloned().unwrap_or_default());
                     item("m-album", "records", "Go to the album".into()).on_click(cx.listener(move |this, _, _, cx| this.open_place(Place::Album { name: n.clone(), artist: artist.clone() }, Some(from), cx)))
                 }))
-                .children(others.into_iter().enumerate().map(|(i, s)| {
-                    let t = t.clone();
-                    item(["m-p0", "m-p1", "m-p2"][i.min(2)], "play", format!("Play from {}", s.name())).on_click(cx.listener(move |this, _, _, cx| {
-                        this.menu = None;
-                        this.play_from(t.clone(), s, cx);
-                    }))
-                }))
                 .child(item("m-list", "plus", "Add to a playlist".into()).on_click(cx.listener(|this, _, _, cx| {
                     if let Some(m) = &mut this.menu {
                         m.lists = true;
@@ -1036,7 +1025,7 @@ impl Lamp {
                     })))
                 });
         }
-        let h = 330. + 36. * self.other_players(&t).len() as f32;
+        let h = 330.;
         div()
             .id("menu-back")
             .absolute()

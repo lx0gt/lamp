@@ -4359,6 +4359,7 @@ dependencies = [
  "anyhow",
  "async-trait",
  "base64 0.22.1",
+ "futures-util",
  "lamp-core",
  "librespot-core",
  "librespot-playback",
@@ -4369,8 +4370,10 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "tokio",
+ "tokio-tungstenite",
  "tracing",
  "ureq",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]

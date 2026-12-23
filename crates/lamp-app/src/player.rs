@@ -117,7 +117,6 @@ impl Lamp {
             return;
         };
         self.alt = None;
-        self.why = None;
         self.ad = None;
         self.sp_id = None;
         self.ahead = None;
@@ -133,7 +132,7 @@ impl Lamp {
         self.player_error = None;
         let elsewhere = match t.service {
             Service::YouTubeMusic => false,
-            Service::Spotify if self.spotify_plays() => {
+            Service::Spotify if self.spotify_plays() && !self.spotify.as_ref().is_some_and(|s| s.cant_play()) => {
                 self.hush_others(Service::Spotify);
                 self.spotify_load(t.id.clone());
                 false
@@ -215,16 +214,27 @@ impl Lamp {
         tracing::warn!("{why}: {} (try {n})", t.title);
         let still = move |this: &Self, t: &Track| this.tries == n && this.alt.is_none() && this.queue.current().is_some_and(|c| c.id == t.id && c.service == t.service);
         match n {
-            1 => cx
-                .spawn(async move |this, cx| {
-                    cx.background_executor().timer(Duration::from_millis(700)).await;
-                    let _ = this.update(cx, |this, _| {
-                        if still(this, &t) {
+            1 => {
+                let Some(sp) = self.spotify.clone() else { return };
+                let id = t.id.clone();
+                let look = rt().spawn(async move { sp.look_into(&id).await });
+                cx.spawn(async move |this, cx| {
+                    let refused = look.await.unwrap_or(false);
+                    if !refused {
+                        cx.background_executor().timer(Duration::from_millis(700)).await;
+                    }
+                    let _ = this.update(cx, |this, cx| {
+                        if !still(this, &t) {
+                        } else if this.spotify.as_ref().is_some_and(|s| s.cant_play()) {
+                            this.play_elsewhere(&t, why, cx);
+                        } else {
+                            this.started = Instant::now();
                             this.spotify_load(t.id.clone());
                         }
                     });
                 })
-                .detach(),
+                .detach()
+            }
             2 => {
                 let ask = self.ask_search(Service::Spotify, &format!("{} {}", t.title, t.artists.first().cloned().unwrap_or_default()));
                 cx.spawn(async move |this, cx| {
@@ -317,14 +327,8 @@ impl Lamp {
     /// This song's own service can't play it: find the same recording on YouTube Music and play that.
     pub(crate) fn play_elsewhere(&mut self, t: &Track, why: &str, cx: &mut Context<Self>) {
         tracing::info!("playing {} from YouTube Music: {why}", t.title);
-        self.why = Some(why.to_string());
         self.loading = true;
         self.sp_anchor = None;
-        if !self.settings.find_elsewhere {
-            self.loading = false;
-            self.player_error = Some(format!("connect {} to play this", t.service.name()));
-            return;
-        }
         if let Some(id) = self.found.get(&t.id).cloned() {
             self.alt = Some(id.clone());
             self.play_on_web(&id);

@@ -18,7 +18,7 @@ pub const SCENES: [(&str, &str); 14] = [
     ("strings", "a harp of light"),
     ("record", "the song's record"),
     ("bokeh", "city lights"),
-    ("sunset", "a striped sun"),
+    ("acid", "loops from the rave"),
     ("rain", "on the window"),
     ("beams", "stage lights"),
     ("floor", "a dance floor"),
@@ -34,7 +34,7 @@ fn source(name: &str) -> &'static str {
         "strings" => include_str!("viz/strings.wgsl"),
         "record" => include_str!("viz/record.wgsl"),
         "bokeh" => include_str!("viz/bokeh.wgsl"),
-        "sunset" => include_str!("viz/sunset.wgsl"),
+        "acid" => concat!(include_str!("viz/vj.wgsl"), include_str!("viz/acid.wgsl")),
         "rain" => include_str!("viz/rain.wgsl"),
         "beams" => include_str!("viz/beams.wgsl"),
         "floor" => include_str!("viz/floor.wgsl"),
@@ -43,7 +43,7 @@ fn source(name: &str) -> &'static str {
 }
 
 include!("viz/crowd/hops.rs");
-const RAVE: &str = include_str!("viz/rave.wgsl");
+const RAVE: &str = concat!(include_str!("viz/vj.wgsl"), include_str!("viz/rave.wgsl"));
 pub const COVER: u32 = 512;
 const ROWS: u32 = 128;
 const HDR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
@@ -228,7 +228,7 @@ pub struct Viz {
     cover: (wgpu::Texture, wgpu::TextureView),
     /// the people at the show; a single dot until someone needs them
     folk: Sheet,
-    wall: Sheet,
+    mark: Sheet,
     past: (wgpu::Texture, wgpu::TextureView),
     rows: Vec<u8>,
     row_due: f32,
@@ -278,20 +278,24 @@ fn people(g: &crate::gpu::Gpu) -> Option<Sheet> {
     }
     Some(sheet(g, out, 6))
 }
-/// What plays on the big screen (made by tools/crowd too): strange empty places with how near everything is as alpha,
-/// then midnite's logo as the distance to its edge.
-fn wall(g: &crate::gpu::Gpu) -> Option<Sheet> {
-    macro_rules! place { ($n:literal) => { (&include_bytes!(concat!("viz/wall/", $n, ".jpg"))[..], &include_bytes!(concat!("viz/wall/", $n, "-near.jpg"))[..]) } }
-    let mut out = vec![];
-    for (c, near) in [place!("pool"), place!("field"), place!("hall"), place!("stairs"), place!("house")] {
-        let (c, near) = (read(c)?.to_rgb8(), read(near)?.to_luma8());
-        let (w, h) = c.dimensions();
-        let px = c.enumerate_pixels().flat_map(|(x, y, c)| [c[0], c[1], c[2], near.get_pixel((x / 2).min(near.width() - 1), (y / 2).min(near.height() - 1))[0]]).collect();
-        out.push((w, h, px));
-    }
-    let logo = read(include_bytes!("viz/wall/logo.png"))?.to_luma8();
-    out.push((logo.width(), logo.height(), logo.pixels().flat_map(|p| [p[0]; 4]).collect()));
-    Some(sheet(g, out, 4))
+/// midnite's logo as the distance to its edge, half the picture's height being 1; more inside than out.
+fn mark(g: &crate::gpu::Gpu) -> Option<Sheet> {
+    let i = read(include_bytes!("viz/logo.png"))?.to_luma16();
+    let px: Vec<u16> = i.pixels().map(|p| half_float(p[0] as f32 / 32767.5 - 1.)).collect();
+    let t = texture(&g.device, i.width(), i.height(), 1, wgpu::TextureFormat::R16Float, wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST);
+    g.queue.write_texture(
+        t.0.as_image_copy(),
+        bytemuck::cast_slice(&px),
+        wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(i.width() * 2), rows_per_image: Some(i.height()) },
+        wgpu::Extent3d { width: i.width(), height: i.height(), depth_or_array_layers: 1 },
+    );
+    Some(t)
+}
+/// A number between -2 and 2 in the 16 bits a graphics card likes.
+fn half_float(v: f32) -> u16 {
+    let b = v.to_bits();
+    let (sign, e) = (((b >> 16) & 0x8000) as u16, ((b >> 23) & 0xff) as i32 - 112);
+    if e <= 0 { sign } else { sign | ((e as u16) << 10) | ((b >> 13) & 0x3ff) as u16 }
 }
 type Sheet = (wgpu::Texture, wgpu::TextureView);
 /// Pictures of one size stacked into one texture, with smaller copies for far away.
@@ -352,7 +356,7 @@ impl Viz {
         let tex_e = |b| wgpu::BindGroupLayoutEntry { binding: b, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, count: None };
         let smp_e = |b| wgpu::BindGroupLayoutEntry { binding: b, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None };
         let arr_e = |b| wgpu::BindGroupLayoutEntry { binding: b, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2Array, multisampled: false }, count: None };
-        let bgl = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("visuals"), entries: &[uni_e(0), tex_e(1), tex_e(2), tex_e(3), smp_e(4), smp_e(5), arr_e(6), arr_e(7)] });
+        let bgl = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("visuals"), entries: &[uni_e(0), tex_e(1), tex_e(2), tex_e(3), smp_e(4), smp_e(5), arr_e(6), tex_e(7)] });
         let fbgl = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("visuals end"), entries: &[uni_e(0), tex_e(1), tex_e(2), smp_e(3), tex_e(4)] });
         let end = pipeline(d, "visuals end", concat!(include_str!("full.wgsl"), include_str!("viz/final.wgsl")), &fbgl, wgpu::TextureFormat::Bgra8Unorm);
         let down = pipeline(d, "glow down", concat!(include_str!("full.wgsl"), include_str!("viz/down.wgsl")), &fbgl, HDR);
@@ -370,7 +374,7 @@ impl Viz {
             funi: buf(16),
             cover: texture(d, COVER, COVER, 6, wgpu::TextureFormat::Rgba8Unorm, use_),
             folk: sheet(g, vec![(1, 1, vec![0; 4]); 2], 1),
-            wall: sheet(g, vec![(1, 1, vec![0; 4]); 2], 1),
+            mark: mark(g).ok_or_else(|| anyhow::anyhow!("no logo"))?,
             past: texture(d, 32, ROWS, 1, wgpu::TextureFormat::Rgba8Unorm, use_),
             rows: vec![0; (32 * ROWS * 4) as usize],
             row_due: 0.,
@@ -517,9 +521,9 @@ impl Viz {
             self.scene = SCENES[0].0.into();
         }
         if !self.scenes.contains_key(&self.scene) {
-            if self.scene == "rave" {
-                if let (Some(p), Some(w)) = (people(g), wall(g)) {
-                    (self.folk, self.wall) = (p, w);
+            if self.scene == "rave" && self.folk.0.width() == 1 {
+                if let Some(p) = people(g) {
+                    self.folk = p;
                 }
             }
             let src = [include_str!("full.wgsl"), include_str!("viz/common.wgsl"), source(&self.scene)].concat();
@@ -534,7 +538,7 @@ impl Viz {
             run: self.run,
             rave: [self.sho.energy, self.sho.phase, self.sho.lights, self.sho.flash],
             show: [self.sho.dark, self.sho.count, self.sho.drop, self.sho.crowd],
-            cam: [self.sho.iris, self.sho.since_drop, self.sho.warm, 0.],
+            cam: [self.sho.iris, self.sho.since_drop, self.sho.warm, (self.sho.bpm > 165.) as u8 as f32],
             hops: HOPS,
             c,
             spec: s.spec,
@@ -562,7 +566,7 @@ impl Viz {
                 wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::Sampler(&self.clamp) },
                 wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::Sampler(&self.mirror) },
                 wgpu::BindGroupEntry { binding: 6, resource: tv(&self.folk.1) },
-                wgpu::BindGroupEntry { binding: 7, resource: tv(&self.wall.1) },
+                wgpu::BindGroupEntry { binding: 7, resource: tv(&self.mark.1) },
             ],
         });
         let finish = |a: &wgpu::TextureView, glow: &wgpu::TextureView| g.device.create_bind_group(&wgpu::BindGroupDescriptor {

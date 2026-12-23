@@ -5,7 +5,6 @@
 // u.show: blackout, beats counted, the drop, the crowd's clock
 // u.cam: the camera's exposure, seconds since the drop, the lamps' slow warm afterglow
 @group(0) @binding(6) var folk: texture_2d_array<f32>;
-@group(0) @binding(7) var wall: texture_2d_array<f32>;
 const F: f32 = 0.98;          // the lens
 const EYE: f32 = 2.08;
 const ROWS: i32 = 10;
@@ -82,8 +81,6 @@ fn lamp_(p: vec2<f32>, at: vec2<f32>, size: f32) -> f32 {
 }
 fn box_(p: vec2<f32>, c: vec2<f32>, h: vec2<f32>) -> f32 { return sd_rect(p - c, h, 0.0); }
 
-/// midnite's logo, `q` with 1 at the top of the screen: x how far inside its edge.
-fn logo(q: vec2<f32>) -> f32 { return (textureSampleLevel(wall, smp, vec2<f32>(q.x / 4.267 + 0.5, 0.5 - q.y * 0.5), 5, 0.0).r - 0.5) * 2.0; }
 /// How much of the logo is up right now: on every drop, on the last two beats of a phrase, and now and then by itself.
 /// Quiet songs get it slowly and rarely.
 fn branded() -> f32 {
@@ -94,51 +91,31 @@ fn branded() -> f32 {
     // and it stays up while the music is stopped
     return max(max(mix(slow, hit, step(0.5, hard)), step(u.cam.y, 1.9)), 1.0 - u.beat.w);
 }
-/// A place that isn't anywhere: the camera drifts into it, near things sliding past far ones.
-fn place(q: vec2<f32>, which: i32, go: f32, sway: vec2<f32>) -> vec3<f32> {
-    let s0 = vec2<f32>(q.x / 4.267, -q.y * 0.5); var s = s0;
-    for (var i = 0; i < 4; i++) {
-        let near = textureSampleLevel(wall, smp, s + 0.5, which, 1.0).a; let inv = near * near;
-        s = s0 * (1.0 - min(go * inv, 0.75)) + sway * inv;
-    }
-    return textureSampleLevel(wall, smp, s + 0.5, which, 0.0).rgb;
-}
-/// What's on the big screen, `q` with 1 at its top: strange places that change with the bars, breaking up as it gets
-/// harder, and the logo.
+/// What's on the big screen, `q` with 1 at its top: loops cut to the bars, torn by the beat, and the logo.
 fn screen(q: vec2<f32>) -> vec3<f32> {
-    let n = floor(u.show.y + 0.5); let ph = u.rave.y; let e = u.rave.x; let t = u.run.x; let hard = smoothstep(0.45, 0.75, e);
-    let len = select(16.0, 4.0, hard > 0.5); let cut = floor(n / len); let into = (n % len + ph) / len;
-    let which = i32((cut * 2.0 + floor(cut / 5.0)) % 5.0);
-    let kick = u.beat.x * hard;
-    var g = q;
-    // torn into strips on the beat
-    let strip = floor(q.y * 7.0 + 11.0 * hash2(vec2<f32>(n, 1.0))); let torn = step(0.62, hash2(vec2<f32>(strip, n)));
-    g.x += torn * (hash2(vec2<f32>(strip, n + 9.0)) - 0.5) * 0.9 * kick;
-    let look = floor(hash2(vec2<f32>(cut, 4.0)) * 4.0);
-    if (hard > 0.5 && look > 2.5) { g.x = abs(g.x) - 0.5; }
-    if (hard > 0.5 && look == 1.0) { g = (fract(g * vec2<f32>(0.4687, 1.0) * 0.5 * 2.0 + 0.5) - 0.5) * vec2<f32>(4.267, 2.0) * 0.999; }
-    let go = 0.10 + 1.0 * into + 0.35 * kick; let sway = vec2<f32>(sin(t * 0.5), 0.5 * cos(t * 0.37)) * 0.05;
-    // old video: colours that don't line up
-    let split = vec2<f32>(0.012 + 0.07 * kick, 0.0);
-    var c = vec3<f32>(place(g + split, which, go, sway).r, place(g, which, go, sway).g, place(g - split, which, go, sway).b);
-    c = pow(c, vec3<f32>(2.2));
-    let l = dot(c, vec3<f32>(0.3, 0.55, 0.15));
-    // now and then only two colours are left of it
-    if (hard > 0.5 && look == 2.0) { c = mix(pal(0.08 * n) * 0.05, pal(0.5 + 0.08 * n) * 1.7, smoothstep(0.22, 0.88, sqrt(l))); }
-    c *= 0.93 + 0.07 * sin(q.y * 210.0 + t * 9.0);
-    // the screen blinks from one place to the next
-    let lid = abs(q.y) - 1.35 * smoothstep(0.0, 0.07 * 8.0 / len, into) * smoothstep(1.0, 1.0 - 0.07 * 8.0 / len, into) * sqrt(max(1.0 - 0.10 * q.x * q.x, 0.0));
-    c *= smoothstep(0.05, -0.05, lid);
-    let on = branded();
+    let n = floor(u.show.y + 0.5); let ph = u.rave.y; let e = u.rave.x; let hard = smoothstep(0.45, 0.75, e);
+    let t = u.run.x * (0.5 + 0.4 * hard); let kick = u.beat.x * hard; let k = push(hard);
+    let on = branded(); var c = vec3<f32>(0.0);
+    let strip = floor(q.y * 7.0 + 11.0 * hash2(vec2<f32>(n, 1.0))); let torn = step(0.72, hash2(vec2<f32>(strip, n)));
+    var g = q; g.x += torn * (hash2(vec2<f32>(strip, n + 9.0)) - 0.5) * 0.7 * kick;
+    if (on < 0.99) {
+        let len = select(16.0, 4.0, hard > 0.5); let cut = floor(n / len); let look = floor(hash2(vec2<f32>(cut, 4.0)) * 5.0);
+        // sometimes side by side with itself, sometimes four of it
+        if (hard > 0.5 && look > 3.5) { g.x = abs(g.x) - 1.0667; }
+        if (hard > 0.5 && look == 1.0) { g = (fract(g * vec2<f32>(0.46875, 1.0) * 0.5 + 0.5 + 0.5) - 0.5) * vec2<f32>(4.267, 2.0); g = vec2<f32>(abs(g.x) - 1.0667, abs(g.y) - 0.5) * 2.0 * vec2<f32>(sign(g.x + 0.0001), sign(g.y + 0.0001)); }
+        c = loop_(g, i32((cut * 4.0) % 9.0), t, k, step(0.5, hash2(vec2<f32>(cut, 8.0))));
+    }
     if (on > 0.0) {
-        let d = logo((q - vec2<f32>(0.0, 0.07)) / (1.32 + 0.16 * kick + 0.05 * sin(t * 0.7)) + vec2<f32>(torn * 0.06 * kick, 0.0));
-        let shape = smoothstep(-0.008, 0.008, d);
+        let own = pal(0.1 * n + 0.3); let at = vec2<f32>(g.x, q.y) - vec2<f32>(0.0, 0.05); let flat_ = floor(n / 2.0) % 2.0 > 0.5 && hard > 0.5;
+        let d = logo(at / 1.34);
         // it sends its own outline outward
         let ring = smoothstep(0.32, 0.5, abs(fract(d * 3.2 + u.rave.z * 0.6) - 0.5)) * exp(d * 1.6) * step(d, 0.0);
-        let own = pal(0.1 * n + 0.3); let back = mix(c * 0.10 + own * ring * 0.75, c * 0.55 + own * ring * 0.25, 1.0 - hard);
-        c = mix(c, mix(back, vec3<f32>(1.25), shape), on);
+        var l = own * ring * 0.8;
+        if (flat_) { l = mix(l, vec3<f32>(1.25), smoothstep(-0.008, 0.008, d)); } else { let m = chrome(vec2<f32>(mix(q.x, g.x, 0.25), at.y) * 0.92, u.rave.z * 0.8 + u.res.w * 0.25, kick); l = mix(l * 0.8, m.rgb, m.a); }
+        c = mix(c, l, on);
     }
-    return c * (1.15 + 0.95 * e + 0.5 * kick);
+    c = min(c, vec3<f32>(3.0));
+    return c * (1.25 + 0.75 * e + 0.4 * kick) * mix(1.35, 1.0, on);
 }
 
 fn draw(uv: vec2<f32>, p0: vec2<f32>) -> vec3<f32> {
@@ -159,7 +136,7 @@ fn draw(uv: vec2<f32>, p0: vec2<f32>) -> vec3<f32> {
     let key = strobe * 2.2 + tung * 1.5;
     let wash = pal(floor(n / 16.0) * 0.31 + 0.10); let wash2 = pal(floor(n / 16.0) * 0.31 + 0.52);
     let room = (0.05 + 0.30 * e) * (1.0 - 0.94 * u.show.x) * (0.3 + 0.7 * u.beat.w);
-    let wall_on = (0.25 + 0.65 * e) * (1.0 - 0.72 * u.show.x * (1.0 - branded())) * (0.5 + 0.5 * u.beat.w);
+    let wall_on = (0.25 + 0.65 * e) * (1.0 - 0.40 * u.show.x * (1.0 - branded())) * (0.5 + 0.5 * u.beat.w);
 
     // ------------------------------------------------ the crowd, nearest first
     var col = vec3<f32>(0.0); var through = 1.0; var first = 30.0;

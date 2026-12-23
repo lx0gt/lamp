@@ -632,7 +632,7 @@ fn visual_picture(k: &str) -> Option<Arc<gpui::Image>> {
         "record" => include_bytes!("../assets/visuals/record.jpg"),
         "silk" => include_bytes!("../assets/visuals/silk.jpg"),
         "strings" => include_bytes!("../assets/visuals/strings.jpg"),
-        "sunset" => include_bytes!("../assets/visuals/sunset.jpg"),
+        "acid" => include_bytes!("../assets/visuals/acid.jpg"),
         "tunnel" => include_bytes!("../assets/visuals/tunnel.jpg"),
         _ => return None,
     };

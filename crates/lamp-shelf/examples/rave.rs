@@ -14,7 +14,7 @@ fn main() -> anyhow::Result<()> {
     let (w, h) = (854, 480);
     let (fps, bpm) = (30., 128.);
     let mut n = 0;
-    for i in 0..(17. * fps) as usize {
+    for i in 0..(24. * fps) as usize {
         let t = i as f32 / fps;
         let loud = if t < 7. { 0.30 } else if t < 9. { 0.30 + 0.1 * (t - 7.) } else { 0.72 };
         let beat = (t * bpm / 60.).fract() < bpm / 60. / fps;

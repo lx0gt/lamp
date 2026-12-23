@@ -214,6 +214,7 @@
     if (!v || v.__lamp) return; v.__lamp = true;
     ["play", "pause", "playing", "seeked", "ended", "loadedmetadata", "volumechange", "waiting", "stalled"].forEach((n) => v.addEventListener(n, () => pushState()));
     v.addEventListener("timeupdate", () => { if (Date.now() - lastPush > 600) pushState(); });
+    v.addEventListener("ended", () => endWatch(v));
   }
   function diag(v) {
     return { ctx: ctx ? ctx.state : "none", taps, noTap, paused: v ? v.paused : null, muted: v ? v.muted : null, vol: v ? Math.round(v.volume * 100) : null,
@@ -251,6 +252,7 @@
     try { const a = (md && md.artwork) || []; if (a.length) art = a[a.length - 1].src || ""; } catch (e) {}
     if (!art) { const img = document.querySelector("ytmusic-player-bar img.image, #song-image img"); art = (img && img.src) || ""; }
     const q = queueNow();
+    hear(currentId());
     if (key !== artKey) { artKey = key; artData = ""; if (/^https:/.test(art)) loadArt(art, key); }
     emit("ytm-state", {
       ready: true, title: String(title).slice(0, 160), artist: String(artist).slice(0, 160),
@@ -493,10 +495,53 @@
     const pl = /^[\w-]{2,80}$/.test(list || "") ? list : "RDAMVM" + id;
     location.assign("https://music.youtube.com/watch?v=" + id + "&list=" + pl);
   }
+  // ---------- never run out: when the queue has nothing after this song, carry on with songs of the same feel ----------
+  const SEEN = "lampHeard";
+  function heard() { try { const a = JSON.parse(sessionStorage.getItem(SEEN) || "[]"); return Array.isArray(a) ? a.filter((x) => typeof x === "string").slice(-300) : []; } catch (e) { return []; } }
+  let heardLast = "";
+  function hear(id) {
+    if (!id || id === heardLast || !/^[\w-]{6,20}$/.test(id)) return; heardLast = id;
+    try { const a = heard().filter((x) => x !== id); a.push(id); sessionStorage.setItem(SEEN, JSON.stringify(a.slice(-300))); } catch (e) {}
+  }
+  function atEnd() {
+    const items = queueEls(); if (!items.length) return false;
+    const at = items.findIndex((el) => el.hasAttribute("selected"));
+    return at >= 0 && at === items.length - 1;
+  }
+  let carryAt = 0;
+  async function carryOn() {
+    if (Date.now() - carryAt < 8000) return; carryAt = Date.now();
+    const id = currentId(); if (!/^[\w-]{6,20}$/.test(id)) return;
+    try {
+      const res = await api("next", { videoId: id, playlistId: "RDAMVM" + id, isAudioOnly: true, enablePersistentPlaylistPanel: true }), out = [];
+      panel(res, out, 0);
+      const past = new Set(heard()), rest = out.filter((x) => x.id !== id && /^[\w-]{6,20}$/.test(x.id));
+      const pick = rest.find((x) => !past.has(x.id)) || rest[0];
+      if (pick) { note("queue", "carried on"); playId(pick.id, "RDAMVM" + id); }
+    } catch (e) { note("carry on", e); carryAt = 0; }
+  }
+  function nextSong() {
+    jumpGen++;
+    const rp = repeatNow();
+    if (atEnd() && !/ALL|ONE/.test(rp)) { carryOn(); return; }
+    click("ytmusic-player-bar .next-button");
+  }
+  // a song that ended by itself with nothing after it: the same
+  function endWatch(v) {
+    setTimeout(() => { try { if (v && v.isConnected && v.ended && atEnd() && !/ALL|ONE/.test(repeatNow())) carryOn(); } catch (e) {} }, 3000);
+  }
   let jumpGen = 0;
   function jump(i, id) {
     const gen = ++jumpGen;
-    const items = queueEls(), el = items[qFrom + i]; if (!el) { if (id) playId(id, new URLSearchParams(location.search).get("list") || ""); return; }
+    const items = queueEls();
+    // go by the song itself when lamp named one: the place it counted can be a moment out of date
+    let el = items[qFrom + i];
+    if (id && !(el && (el.data || {}).videoId === id)) {
+      let best = -1; const near = qFrom + i;
+      items.forEach((x, k) => { if ((x.data || {}).videoId === id && (best < 0 || Math.abs(k - near) < Math.abs(best - near))) best = k; });
+      if (best >= 0) el = items[best];
+    }
+    if (!el) { if (id) playId(id, new URLSearchParams(location.search).get("list") || ""); return; }
     const b = el.querySelector("ytmusic-play-button-renderer") || el.querySelector(".thumbnail-overlay, .left-items");
     if (b) b.click(); else el.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
     // if the page ignored the click, start that song directly
@@ -520,7 +565,7 @@
     else if (c.cmd === "retap") { try { localStorage.removeItem(NO_TAP); } catch (e) {} noTap = false; }
     else if (c.cmd === "ping") { /* the state that follows every command is the answer */ }
     else if (c.cmd === "pause") { if (v) v.pause(); }
-    else if (c.cmd === "next") { jumpGen++; click("ytmusic-player-bar .next-button"); }
+    else if (c.cmd === "next") nextSong();
     else if (c.cmd === "prev") { jumpGen++; click("ytmusic-player-bar .previous-button"); }
     else if (c.cmd === "seek" && v && isFinite(+c.value)) v.currentTime = Math.max(0, +c.value);
     else if (c.cmd === "volume" && isFinite(+c.value)) setVolume(Math.max(0, Math.min(1, +c.value)));

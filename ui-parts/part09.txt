@@ -1,8 +1,71 @@
+#isl{position:fixed;inset:0;z-index:300;display:none;zoom:var(--z,1);padding:9px;--b:0;cursor:grab;user-select:none;-webkit-user-select:none;
+  --ink:#f4f1ea;--bg:rgba(7,7,11,.95);--line:rgba(255,255,255,.08);color:var(--ink)}
+html.island #isl{display:block}
+#islBox{position:relative;height:100%;border-radius:30px;background:var(--bg);overflow:hidden;display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);
+  box-shadow:0 0 0 1px var(--line),0 0 calc(10px + var(--b)*10px) -2px var(--accent,#ff5fb8);animation:islIn .6s cubic-bezier(.2,1.25,.3,1) both}
+#isl.nowords #islBox{grid-template-columns:minmax(0,1fr)} #isl.nowords #islR{display:none}
+@keyframes islIn{from{opacity:0;transform:scale(.9) translateY(-10px)}}
+#islBox::before{content:"";position:absolute;inset:-40%;background:radial-gradient(40% 50% at 18% 40%,var(--accent,#ff5fb8),transparent 70%),radial-gradient(40% 50% at 82% 60%,var(--accent2,#5ee7ff),transparent 70%);filter:blur(46px);opacity:calc(.2 + var(--b)*.16);animation:bgSpin 40s linear infinite;pointer-events:none}
+#islBox::after{content:"";position:absolute;inset:0;border-radius:inherit;padding:1.5px;background:conic-gradient(from var(--ia,0deg),var(--accent,#ff5fb8),var(--accent2,#5ee7ff),var(--accent3,#9b6bff),var(--accent,#ff5fb8));-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;opacity:calc(.45 + var(--b)*.5);pointer-events:none}
+#islBox>*{position:relative;z-index:1}
+#islL{display:grid;grid-template-columns:auto minmax(0,1fr);gap:16px;align-items:center;padding:16px 10px 16px 18px}
+#islArt{width:112px;height:112px;border-radius:16px;background:#111 center/cover;box-shadow:0 10px 26px -10px #000;transform:scale(calc(1 + var(--b)*.035));transition:background-image .5s}
+#islT{font-weight:700;font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-right:6px}
+#isl.nowords #islT,#isl.nowords #islA{padding-right:96px}
+#islA{font-size:13px;opacity:.6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+#islBar{display:grid;grid-template-columns:auto 1fr auto;gap:9px;align-items:center;font-size:11px;opacity:.75;margin-top:10px;font-variant-numeric:tabular-nums}
+#islSeek{height:14px;display:grid;align-items:center;cursor:pointer}
+#islSeek i{display:block;height:4px;border-radius:4px;background:color-mix(in srgb,var(--ink) 16%,transparent);overflow:hidden}
+#islSeek b{display:block;height:100%;width:0;border-radius:4px;background:linear-gradient(90deg,var(--accent,#ff5fb8),var(--accent2,#5ee7ff))}
+#islC{display:flex;align-items:center;gap:4px;margin-top:8px}
+#isl button{color:inherit;cursor:pointer;transition:background .25s,transform .3s cubic-bezier(.2,1.4,.4,1),opacity .25s,color .25s}
+#islC button,.islTop button{width:34px;height:34px;border-radius:50%;display:grid;place-items:center}
+#islC button:hover,.islTop button:hover{background:color-mix(in srgb,var(--ink) 12%,transparent)} #isl button:active{transform:scale(.88)}
+#islC svg{width:20px;height:20px} .islTop svg{width:17px;height:17px}
+#islC .x{opacity:.5} #islC .x.on{opacity:1;color:var(--accent,#ff5fb8)} #isl.noextra #islC .x{display:none}
+#islPlay{width:40px!important;height:40px!important;background:var(--ink);color:#0b0b10!important}
+#islLike.on{color:var(--accent,#ff5fb8)}
+#islR{display:grid;align-content:center;gap:7px;padding:30px 20px 14px 16px;border-left:1px solid var(--line);min-width:0}
+#islR p{margin:0;font-size:13.5px;line-height:1.3;opacity:.38;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:opacity .4s}
+#islR p.on{opacity:1;font-weight:700;font-size:16px;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;text-shadow:0 0 18px color-mix(in srgb,var(--accent,#ff5fb8) 70%,transparent)}
+.islTop{position:absolute!important;top:9px;right:12px;z-index:3!important;display:flex;align-items:center;gap:0}
+.islTop button{width:28px;height:28px;opacity:.55} .islTop button:hover{opacity:1}
+#islLogo{display:flex;align-items:center;gap:5px;margin-right:6px;font:600 11px/1 var(--f-ui,system-ui);letter-spacing:.04em;opacity:.7;color:var(--accent,#ff5fb8);filter:drop-shadow(0 0 calc(3px + var(--b)*7px) var(--accent,#ff5fb8));pointer-events:none}
+#islLogo svg{width:17px;height:17px}
+#islHome{color:var(--accent,#ff5fb8)!important;opacity:1!important}
+#islSet{position:absolute!important;inset:0;z-index:5!important;background:var(--bgs,#0a0a0f);border-radius:inherit;padding:14px 18px;display:grid;gap:9px;align-content:center;cursor:default;animation:islIn .35s cubic-bezier(.2,1.2,.3,1) both}
+#islSet[hidden]{display:none}
+#islSet .r{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;min-width:0}
+#islSet{overflow:hidden}
+#islSet .k{font:600 10.5px/1 var(--f-ui,system-ui);letter-spacing:.06em;text-transform:uppercase;opacity:.5;width:46px;flex:none}
+#islSet .c{height:27px;padding:0 11px;border-radius:999px;border:1px solid color-mix(in srgb,var(--ink) 18%,transparent);font-size:12px;white-space:nowrap}
+#islSet .c:hover{background:color-mix(in srgb,var(--ink) 10%,transparent)}
+#islSet .c[aria-pressed=true]{background:var(--ink);color:#0b0b10;border-color:transparent}
+#isl.s-paper #islSet .c[aria-pressed=true]{color:#f4f1ea}
+#islVol{flex:1;min-width:60px;accent-color:var(--accent,#ff5fb8);height:4px}
+#islDone{margin-left:auto}
+/* tucked away: only a small tab stays at the edge of the screen, with an arrow that brings the island back */
+#islTuck{position:absolute!important;left:50%;bottom:9px;translate:-50% 50%;z-index:4!important;width:54px;height:15px;border-radius:99px;display:grid;place-items:center;background:var(--bgs,#0a0a0f);box-shadow:0 0 0 1px var(--line);opacity:.0;transition:opacity .3s,width .3s cubic-bezier(.2,1.4,.4,1)!important}
+#isl:hover #islTuck{opacity:.9} #islTuck:hover{width:70px;color:var(--accent,#ff5fb8)}
+#islTuck svg{width:14px;height:14px}
+#isl.hide-top #islTuck{bottom:auto;top:9px;translate:-50% -50%}
+#islTab{display:none;position:absolute;inset:0;align-items:center;justify-content:center;gap:7px;border-radius:0 0 15px 15px;background:var(--bg);color:var(--ink);box-shadow:inset 0 0 0 1px var(--line),inset 0 calc(-6px - var(--b)*8px) 14px -8px var(--accent,#ff5fb8);cursor:pointer;font-size:12.500px;white-space:nowrap;overflow:hidden;animation:islIn .45s cubic-bezier(.2,1.25,.3,1) both}
+#islTab svg{width:15px;height:15px;flex:none} #islTab .lg{color:var(--accent,#ff5fb8);filter:drop-shadow(0 0 calc(2px + var(--b)*6px) var(--accent,#ff5fb8))}
+#islTab span{max-width:150px;overflow:hidden;text-overflow:ellipsis;opacity:.8}
+#islTab:hover{color:var(--accent,#ff5fb8)}
+#isl.tucked{padding:0;zoom:1} #isl.tucked #islBox{display:none} #isl.tucked #islTab{display:flex}
+#isl.tucked.hide-bottom #islTab{border-radius:15px 15px 0 0;box-shadow:inset 0 0 0 1px var(--line),inset 0 calc(6px + var(--b)*8px) 14px -8px var(--accent,#ff5fb8)}
+/* looks */
+#isl.s-mono{--bg:#000} #isl.s-mono #islBox::before,#isl.s-mono #islBox::after{display:none} #isl.s-mono #islBox{box-shadow:0 0 0 1px rgba(255,255,255,.14)} #isl.s-mono #islSeek b{background:var(--ink)} #isl.s-mono #islLogo{color:var(--ink);filter:none} #isl.s-mono #islR p.on{text-shadow:none}
+#isl.s-cover #islBox::before{inset:-12%;background:var(--cv) center/cover;filter:blur(26px) saturate(1.6) brightness(.5);opacity:1;animation:none}
+#isl.s-cover{--bg:#0a0a0e}
 #isl.s-glass{--bg:rgba(34,34,44,.62);--line:rgba(255,255,255,.2)} #isl.s-glass #islBox{backdrop-filter:blur(24px) saturate(1.6);-webkit-backdrop-filter:blur(24px) saturate(1.6)} #isl.s-glass #islBox::before{opacity:calc(.3 + var(--b)*.2)}
 #isl.s-neon{--bg:rgba(3,3,6,.97)} #isl.s-neon #islBox::after{padding:2.5px;opacity:1;filter:saturate(1.4)} #isl.s-neon #islBox{box-shadow:0 0 calc(8px + var(--b)*8px) 0 var(--accent,#ff5fb8),inset 0 0 26px -8px var(--accent2,#5ee7ff)} #isl.s-neon #islBox::before{opacity:.1}
 #isl.s-glass{--bgs:#23232d} #isl.s-mono{--bgs:#000}
 #isl.s-aurora{--bg:#06060b;--bgs:#06060b} #isl.s-aurora #islBox::before{inset:-60%;filter:blur(22px) saturate(1.9);opacity:calc(.62 + var(--b)*.3);animation-duration:9s} #isl.s-aurora #islBox{box-shadow:0 0 0 1px rgba(255,255,255,.16),0 0 calc(14px + var(--b)*18px) -4px var(--accent,#ff5fb8)}
 #isl.s-aero{--ink:#fff;--bg:#0f6ed0;--bgs:#0f6ed0;--line:rgba(255,255,255,.65)} #isl.s-aero #islBox::before{background:linear-gradient(180deg,rgba(255,255,255,.75),rgba(255,255,255,.05));inset:2px 2px 50% 2px;filter:none;opacity:calc(.5 + var(--b)*.2);animation:none;border-radius:inherit} #isl.s-aero #islBox{box-shadow:0 0 calc(12px + var(--b)*18px) -2px #4fc3ff,inset 0 0 0 1.5px rgba(255,255,255,.7),inset 0 -14px 22px -10px rgba(90,230,160,.7)} #isl.s-aero #islSeek b{background:linear-gradient(90deg,#8dffb0,#fff)} #isl.s-aero #islLogo{color:#fff}
+#isl.s-cyber{--ink:#eaffff;--bg:#05060c;--bgs:#05060c;--line:rgba(25,240,255,.45)} #isl.s-cyber #islBox::before{background:linear-gradient(90deg,#ff2bd6,transparent 30%,transparent 70%,#19f0ff);inset:0;filter:blur(16px);opacity:calc(.35 + var(--b)*.4);animation:none} #isl.s-cyber #islBox{box-shadow:-3px 0 calc(10px + var(--b)*14px) -3px #ff2bd6,3px 0 calc(10px + var(--b)*14px) -3px #19f0ff,inset 0 0 0 1px rgba(25,240,255,.5)} #isl.s-cyber #islSeek b{background:linear-gradient(90deg,#ff2bd6,#19f0ff)} #isl.s-cyber #islLogo{color:#19f0ff}
+#isl.s-sakura{--ink:#fff0f6;--bg:#2a0f22;--bgs:#2a0f22;--line:rgba(255,160,200,.4)} #isl.s-sakura #islBox::before{background:radial-gradient(60% 100% at 50% -20%,#ff9cc6,transparent 70%);inset:0;filter:blur(18px);opacity:calc(.4 + var(--b)*.3);animation:none} #isl.s-sakura #islBox{box-shadow:0 0 calc(12px + var(--b)*16px) -3px #ff8fc0,inset 0 0 0 1px rgba(255,190,220,.45)} #isl.s-sakura #islSeek b{background:linear-gradient(90deg,#ff8fc0,#ffe1ee)} #isl.s-sakura #islLogo{color:#ffb7d6}
 #isl.s-ice{--ink:#e8f7ff;--bg:#06101a;--bgs:#06101a;--line:rgba(150,215,255,.26)} #isl.s-ice #islBox::before{background:radial-gradient(60% 90% at 50% -20%,#8fd3ff,transparent 70%);inset:0;filter:blur(18px);opacity:calc(.38 + var(--b)*.35);animation:none} #isl.s-ice #islBox{box-shadow:0 0 calc(12px + var(--b)*16px) -3px #8fd3ff,inset 0 0 0 1px rgba(190,230,255,.3),inset 0 10px 22px -14px rgba(255,255,255,.5)} #isl.s-ice #islSeek b{background:#8fd3ff} #isl.s-ice #islLogo{color:#bfe6ff}
 #isl.s-gold{--ink:#fff2c8;--bg:#120e04;--bgs:#120e04;--line:rgba(246,214,110,.3)} #isl.s-gold #islBox::before{background:radial-gradient(70% 100% at 50% -30%,#f6e27a,transparent 70%);inset:0;filter:blur(16px);opacity:calc(.3 + var(--b)*.35);animation:none} #isl.s-gold #islBox{box-shadow:0 0 calc(10px + var(--b)*14px) -3px #d4a63a,inset 0 0 0 1.5px rgba(246,214,110,.55)} #isl.s-gold #islSeek b{background:linear-gradient(90deg,#8a6a1f,#f6e27a)} #isl.s-gold #islLogo{color:#f6e27a}
 #isl.s-vapor{--ink:#fff;--bg:#140a24;--bgs:#140a24;--line:rgba(255,122,198,.3)} #isl.s-vapor #islBox::before{background:linear-gradient(180deg,#7a5cff,#ff7ac6 55%,#ffe66d);inset:0;filter:blur(20px);opacity:calc(.42 + var(--b)*.35);animation:none} #isl.s-vapor #islBox{box-shadow:0 0 calc(12px + var(--b)*16px) -3px #ff7ac6,inset 0 0 0 1px rgba(40,220,255,.4)} #isl.s-vapor #islSeek b{background:linear-gradient(90deg,#28dcff,#ff7ac6)} #isl.s-vapor #islLogo{color:#ff9bd6}
@@ -175,77 +238,3 @@ if (NATIVE){
    lamp talks to the Discord app on this PC, which puts "Listening to lamp" on your profile. */
 if (NATIVE){
   const dcCfg = () => { const c = S.dc && typeof S.dc === "object" ? S.dc : {}; return { on: !!c.on, id: /^\d{15,22}$/.test(c.id || "") ? c.id : "" }; };
-  const g = document.createElement("div"); g.className = "grp"; g.id = "dcGrp";
-  g.innerHTML = '<div class="lab">Discord</div>'
-    + '<div class="row"><label for="dcOn">Show my song on my Discord profile</label><span class="sw"><input type="checkbox" id="dcOn"><i></i></span></div>'
-    + '<input class="qsearch" id="dcId" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="Discord application ID (numbers)" aria-label="Discord application ID">'
-    + '<p class="hint" id="dcMsg"></p>'
-    + '<p class="hint">One-time setup: in your browser open <b style="user-select:text;-webkit-user-select:text">discord.com/developers/applications</b>, press New Application, name it <b>lamp</b>, then copy its Application ID and paste it here. That name is what your friends see.</p>';
-  $("drawer").appendChild(g);
-  let dcT = 0, dcKey = "", dcState = "";
-  const say = t => { $("dcMsg").textContent = t; };
-  function dcActivity(){
-    const t = cur(); if (!t || !playing) return null;
-    const pad = s => { s = String(s || "").slice(0, 120); return s.length < 2 ? s + " \u00b7" : s; };
-    const a = { type: 2, details: pad(t.title), state: pad(t.artist), assets: { large_text: "midnite lamp" } };
-    const cv = t.kind === "link" ? (ytmRecents()[0] && ytmRecents()[0].title === t.title ? ytmRecents()[0].thumb : (ytmUrl(t.cover) || "")) : "";
-    if (cv) a.assets.large_image = cv;
-    const dur = t.duration || 0, pos = position();
-    if (dur > 0){ const now = Date.now(); a.timestamps = { start: Math.round(now - pos*1000), end: Math.round(now + (dur - pos)*1000) }; }
-    return a;
-  }
-  async function dcPush(force){
-    const c = dcCfg(); if (!c.on || !c.id) return;
-    const a = dcActivity(), key = a ? a.details + "|" + a.state + "|" + Math.round(((a.timestamps || {}).start || 0)/4000) : "none";
-    if (!force && key === dcKey) return; dcKey = key;
-    try { await NATIVE.core.invoke("discord_set", { clientId: c.id, activity: a }); dcState = "ok"; say(a ? "showing on Discord: " + a.details : "connected. nothing is showing while the music is paused."); }
-    catch(e){ dcState = "err"; dcKey = ""; say(String(e && e.message || e).slice(0, 160)); }
-  }
-  function dcOff(){ dcKey = ""; const c = dcCfg(); if (c.id) NATIVE.core.invoke("discord_set", { clientId: c.id, activity: null }).catch(() => {}).then(() => NATIVE.core.invoke("discord_off").catch(() => {})); say("off. nothing about your music goes to Discord."); }
-  function dcShow(){ const c = dcCfg(); $("dcOn").checked = c.on; if (document.activeElement !== $("dcId")) $("dcId").value = c.id; if (!c.on) say("off. nothing about your music goes to Discord."); else if (!c.id) say("paste your application ID to switch it on."); }
-  $("dcOn").onchange = e => { S.dc = Object.assign({}, dcCfg(), { on: e.target.checked }); save(); dcShow(); if (e.target.checked) dcPush(true); else dcOff(); };
-  $("dcId").oninput = e => { const v = e.target.value.replace(/\D/g, "").slice(0, 22); S.dc = Object.assign({}, dcCfg(), { id: v }); save(); if (/^\d{15,22}$/.test(v)){ if (dcCfg().on) dcPush(true); } else say(v ? "an application ID is 17 to 20 numbers long." : "paste your application ID to switch it on."); };
-  dcShow();
-  // Discord allows a status change every few seconds, so changes are gathered and sent calmly
-  setInterval(() => { if (dcCfg().on && dcCfg().id) dcPush(false); }, 5000);
-}
-
-/* ---------- the view switch says what each view is ---------- */
-if (NATIVE){
-  const seg = document.querySelector(".seg");
-  if (seg){
-    const O = d => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg>';
-    const V = {
-      beside: ["both", "The cover and the lyrics side by side", '<rect x="3" y="6.500" width="9" height="11" rx="2.500"/><path d="M15.500 9h5.500M15.500 12h5.500M15.500 15h3.500"/>'],
-      words: ["lyrics", "Only the lyrics, big and centred", '<path d="M5 7h14M5 12h14M5 17h9"/>'],
-      cover: ["cover", "Only the covers", '<rect x="5" y="5" width="14" height="14" rx="3.500"/><circle cx="12" cy="12" r="2.600"/>']
-    };
-    seg.querySelectorAll("button").forEach(b => {
-      const v = V[b.dataset.view]; if (!v){ b.remove(); return; }   // the small player is the island now
-      b.innerHTML = O(v[2]) + '<span class="t">' + v[0] + '</span>'; b.title = v[1] + " (V switches)"; b.setAttribute("aria-label", v[1]);
-    });
-    if (S.view === "mini"){ S.view = "beside"; save(); }
-    const st = document.createElement("style");
-    st.textContent = "html.native .seg{display:inline-grid!important;grid-template-columns:repeat(3,minmax(0,1fr))}html.native .seg::before{width:calc((100% - 4px)/3)}html.native .seg button{display:flex!important;align-items:center;justify-content:center;gap:6px;padding:0 13px;font-size:15px;white-space:nowrap}html.native .seg button svg{flex:none}html.native .seg button .t{display:inline!important}@media (max-width:1250px){html.native .seg button .t{display:none!important}}";
-    document.head.appendChild(st);
-    // V goes round the three views only
-    document.addEventListener("keydown", e => {
-      if (e.key.toLowerCase() !== "v" || e.ctrlKey || e.metaKey || e.altKey || e.target.matches("textarea,input")) return;
-      e.stopImmediatePropagation(); const order = ["beside", "words", "cover"]; const nv = order[(order.indexOf(S.view) + 1) % 3]; setView(nv);
-      // say what just happened: a stray V used to hide the cover or the words with no word of why
-      toast("view: " + ({ beside: "cover and lyrics", words: "lyrics only", cover: "cover only" })[nv] + ". press V to change it.");
-    }, true);
-  }
-}
-
-/* ---------- lamp's own window frame: no grey Windows title bar; lamp's top strip drags the window and holds its buttons ---------- */
-if (NATIVE){
-  const st = document.createElement("style");
-  st.textContent = "#winctl{position:fixed;top:11px;right:13px;z-index:70;display:flex;gap:6px}"
-    + "#winctl button{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;color:var(--muted);border:1px solid var(--line);background:rgba(255,255,255,.06);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);transition:background .25s,color .25s,transform .35s cubic-bezier(.2,1.5,.4,1),border-color .25s}"
-    + "#winctl button:hover{color:var(--fg);background:rgba(255,255,255,.14);transform:scale(1.1)}#winctl button:active{transform:scale(.9)}"
-    + "#winctl svg{width:13px;height:13px}#winX:hover{background:#e5484d!important;border-color:#e5484d!important;color:#fff!important}"
-    + "@media (max-width:1720px){html.native .top{padding-right:118px}}html.island #winctl{display:none}";
-  document.head.appendChild(st);
-  const O = d => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg>';
-  const wc = document.createElement("div"); wc.id = "winctl";

@@ -1,3 +1,18 @@
+    $("ytmSearch").focus(); if (!ytmReq && ytmSigned) ytmAsk("browse", "VLLM", "liked songs");
+  };
+  let ytmTypeT = 0, ytmLastQ = "";
+  const ytmFind = q => { clearTimeout(ytmTypeT); if (!q || q === ytmLastQ) return; ytmLastQ = q; ytmAsk("search", q.slice(0,120), '"' + q.slice(0,40) + '"'); };
+  $("ytmSearch").addEventListener("keydown", e => { if (e.key === "Enter"){ ytmLastQ = ""; ytmFind(e.target.value.trim()); } });
+  $("ytmLiked").onclick = () => ytmAsk("browse", "VLLM", "liked songs");
+  $("ytmLists").onclick = () => ytmAsk("browse", "FEmusic_liked_playlists", "playlists");
+  $("ytmHome").onclick = () => { homeLoad("", ""); setHome(true); };
+  $("ytmAlbums").onclick = () => ytmAsk("browse", "FEmusic_liked_albums", "albums");
+  $("ytmRecent").onclick = () => {
+    ytmCrumb = "recent"; $("ytmCrumb").textContent = "recent"; $("ytmBack").hidden = ytmTrail.length < 1; $("ytmAll").hidden = true; ytmRows = 0;
+    const items = ytmRecents().map(x => ({ title: x.title, sub: x.artist, thumb: x.thumb, id: x.id }));
+    ytmShowList({ req: ++ytmReq, items, list: "" }); if (!items.length){ $("ytmMsg").hidden = false; $("ytmMsg").textContent = "nothing yet. songs you play show up here."; }
+  };
+  $("ytmSearch").addEventListener("input", e => { clearTimeout(ytmTypeT); const q = e.target.value.trim(); if (q.length < 2){ ytmLastQ = ""; return; } ytmTypeT = setTimeout(() => ytmFind(q), 550); });
   $("ytmSite").onclick = () => { NATIVE.core.invoke("ytm_show", { show: true }).catch(() => {}); };
   $("ytmFix").onclick = () => { ytmSend("retap").catch(() => {}); ytmSend("reload").catch(() => {}); ytmSynced = false; toast("restarting YouTube Music. give it a few seconds, then pick a song."); };
   $("ytmStatBtn").onclick = () => {
@@ -105,7 +120,21 @@ const X_COVERS = {
   cascade: { note: "tumbling down the page", hide: ad => ad > 3, x: (d, i, w, ad) => `translate(${d*w*.44}px,${d*w*.17}px) rotate(${d*-7}deg) rotateY(${d === 0 ? 0 : -18}deg) scale(${Math.max(.55, 1 - ad*.09)})` },
   halo:    { note: "in a ring around the song", hide: ad => ad > 4, x: (d, i, w, ad) => { if (d === 0) return "scale(.86)"; const a = (d > 0 ? -90 + (d - .5)*36 : -90 + (d + .5)*36)*Math.PI/180; return `translate(${Math.cos(a)*w*1.02}px,${Math.sin(a)*w*.94 + w*.34}px) scale(.3)`; } }
 };
+Object.assign(X_COVERS, {
+  fan:       { note: "a hand of cards", hide: ad => ad > 4, x: (d, i, w, ad) => `translateX(${d*w*.36}px) translateY(${ad*ad*w*.045}px) rotate(${d*12}deg)` },
+  orbit:     { note: "circling the song", hide: ad => ad > 3, x: (d, i, w, ad) => { const a = d*38*Math.PI/180; return `translateX(${Math.sin(a)*w*1.2}px) translateZ(${(Math.cos(a) - 1)*w*1.1}px) rotateY(${d*38}deg)`; } },
+  spiral:    { note: "winding outward", hide: ad => ad > 5, x: (d, i, w, ad) => `translate(${Math.sin(d*.85)*ad*w*.42}px,${(1 - Math.cos(d*.85))*-w*.3}px) rotate(${d*18}deg) scale(${Math.max(.3, 1 - ad*.16)})` },
+  billboard: { note: "one big, the rest in a row below", hide: ad => ad > 5, x: (d, i, w, ad) => d === 0 ? `translateY(${-w*.08}px) scale(1.04)` : `translate(${d*w*.25}px,${w*.62}px) scale(.2)` },
+  wall:      { note: "hung along a slanted wall", hide: (ad, d) => d < -2 || d > 4, x: (d, i, w, ad) => d === 0 ? `translateZ(${w*.1}px) rotateY(-20deg)` : `translateX(${d*w*.82}px) translateZ(${-d*w*.42}px) rotateY(-34deg)` },
+  scatter:   { note: "tossed on a desk", hide: ad => ad > 3, x: (d, i, w, ad) => { const f = n => { const v = Math.sin((i + 1)*n)*43758.5453; return (v - Math.floor(v)) - .5; }; return d === 0 ? "scale(1)" : `translate(${d*w*.58 + f(12.9898)*w*.14}px,${f(78.233)*w*.26}px) rotate(${f(39.425)*30}deg) scale(.76)`; } }
+});
 const X_STYLES = [
+  {id:"chalk",   name:"chalk",   note:"drawn on a blackboard", font:"Cabin+Sketch:wght@700"},
+  {id:"stencil", name:"stencil", note:"sprayed through a stencil", font:"Saira+Stencil+One"},
+  {id:"vapor",   name:"vapor",   note:"a retro sunset sign", font:"Monoton"},
+  {id:"ink",     name:"ink",     note:"a brush, still wet", font:"Rock+Salt"},
+  {id:"frost",   name:"frost",   note:"cold wide letters", font:"Unbounded:wght@700"},
+  {id:"story",   name:"story",   note:"a line from a novel", font:"Playfair+Display:ital,wght@1,700"},
   {id:"chrome",  name:"chrome",  note:"polished metal", font:"Audiowide"},
   {id:"hilite",  name:"highlighter",  note:"a highlighter on the line", font:"Permanent+Marker"},
   {id:"pixel",   name:"pixel",   note:"an old arcade screen", font:"Press+Start+2P"},
@@ -138,6 +167,28 @@ const X_CSS = `
 .st-cursive .ln{font-family:"Caveat",var(--f-hand);font-weight:700;font-size:calc(var(--lsz)*1.22px);line-height:1.05;color:rgba(255,255,255,.2)}
 .st-cursive .ln.past{color:rgba(255,255,255,.1);filter:blur(.6px)}
 .st-cursive .ln.on{color:var(--fg);transform:rotate(-1.200deg) translateX(.2em);text-shadow:0 0 22px color-mix(in srgb,var(--accent) 70%,transparent)}
+.flow[data-cover=fan] .cv,.flow[data-cover=orbit] .cv,.flow[data-cover=spiral] .cv,.flow[data-cover=billboard] .cv,.flow[data-cover=scatter] .cv,.flow[data-cover=wall] .cv{-webkit-box-reflect:unset}
+.flow[data-cover=billboard] .cv:not(.on){border-radius:10%;box-shadow:0 10px 26px -10px rgba(0,0,0,.8),0 0 0 2px rgba(255,255,255,.14)}
+.flow[data-cover=billboard] .cv:not(.on):hover,.flow[data-cover=billboard] .cv.hov:not(.on){translate:0 0;scale:1.16}
+.flow[data-cover=scatter] .cv:not(.on){box-shadow:0 18px 30px -14px rgba(0,0,0,.9),0 0 0 5px #f1eee6}
+.st-chalk .ln{font-family:"Cabin Sketch",var(--f-hand);font-weight:700;font-size:calc(var(--lsz)*1.02px);color:rgba(255,255,255,.2)}
+.st-chalk .ln.past{color:rgba(255,255,255,.1);filter:blur(.7px)}
+.st-chalk .ln.on{color:#f6f3ea;transform:rotate(-.8deg);text-shadow:0 0 1px rgba(255,255,255,.6),.05em .05em 0 rgba(255,255,255,.12);text-decoration:underline solid color-mix(in srgb,var(--accent) 80%,#fff) .07em;text-underline-offset:.2em}
+.st-stencil .ln{font-family:"Saira Stencil One",var(--f-display);font-size:calc(var(--lsz)*.98px);letter-spacing:.03em;text-transform:uppercase;color:rgba(255,255,255,.16)}
+.st-stencil .ln.past{color:rgba(255,255,255,.09)}
+.st-stencil .ln.on{color:var(--accent);transform:rotate(-1deg);filter:drop-shadow(0 0 .35em color-mix(in srgb,var(--accent) 55%,transparent)) drop-shadow(.04em .06em 0 rgba(0,0,0,.6))}
+.st-vapor .ln{font-family:"Monoton",var(--f-display);font-size:calc(var(--lsz)*.8px);line-height:1.25;color:rgba(255,255,255,.14)}
+.st-vapor .ln.past{color:rgba(255,255,255,.08)}
+.st-vapor .ln.on{background:linear-gradient(180deg,#ffe66d 0,#ff7ac6 48%,#7a5cff 100%);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 0 14px rgba(255,122,198,.55)) drop-shadow(.06em .08em 0 rgba(40,220,255,.55))}
+.st-ink .ln{font-family:"Rock Salt",var(--f-hand);font-size:calc(var(--lsz)*.7px);line-height:1.7;color:rgba(255,255,255,.18)}
+.st-ink .ln.past{color:rgba(255,255,255,.1)}
+.st-ink .ln.on{color:var(--fg);transform:rotate(-1.6deg) scale(1.04);text-shadow:.03em .05em 0 color-mix(in srgb,var(--accent) 85%,#000),0 0 26px color-mix(in srgb,var(--accent) 45%,transparent)}
+.st-frost .ln{font-family:"Unbounded",var(--f-display);font-weight:700;font-size:calc(var(--lsz)*.74px);letter-spacing:.01em;color:rgba(255,255,255,.14)}
+.st-frost .ln.past{color:rgba(255,255,255,.08)}
+.st-frost .ln.on{background:linear-gradient(180deg,#fff 0,#dff4ff 40%,#8fd3ff 75%,#b9a8ff 100%);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 0 18px rgba(143,211,255,.55)) drop-shadow(0 1px 0 rgba(255,255,255,.5))}
+.st-story .ln{font-family:"Playfair Display",serif;font-style:italic;font-weight:700;font-size:calc(var(--lsz)*1.02px);color:rgba(255,255,255,.2)}
+.st-story .ln.past{color:rgba(255,255,255,.1)}
+.st-story .ln.on{color:var(--fg);text-shadow:0 0 30px color-mix(in srgb,var(--accent) 50%,transparent);border-left:.12em solid var(--accent);padding-left:.5em}
 .meta .tag:empty{display:none}
 html.native .meta{grid-template-columns:minmax(0,1fr);min-width:0;width:100%}
 html.native .meta h1{max-width:100%;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;padding-bottom:.08em}
@@ -167,7 +218,7 @@ html.native .meta p,html.native .meta .tag{max-width:100%;overflow:hidden;text-o
   };
 })();
 
-/* ---------- backgrounds: nineteen rooms for the music, picked like the cover styles ----------
+/* ---------- backgrounds: twenty-five rooms for the music, picked like the cover styles ----------
    Each one is plain CSS painted from the cover (--cv) and its three colours, so it changes with every song.
    A few of them breathe with the beat through --b. */
 const BG_STYLES = [
@@ -176,7 +227,9 @@ const BG_STYLES = [
   {id:"mirror", note:"a wall of covers"}, {id:"grain", note:"film grain"}, {id:"stripes", note:"sliding bands"},
   {id:"grid", note:"night drive"}, {id:"stars", note:"a clear sky"}, {id:"waves", note:"ripples on the beat"},
   {id:"rings", note:"rings on the beat"}, {id:"dusk", note:"evening fade"}, {id:"halo", note:"a glow behind the cover"},
-  {id:"glass", note:"bright frosted glass"}, {id:"dots", note:"printed in dots"}, {id:"scan", note:"old screen lines"}, {id:"noir", note:"black and white"}
+  {id:"glass", note:"bright frosted glass"}, {id:"dots", note:"printed in dots"}, {id:"scan", note:"old screen lines"}, {id:"noir", note:"black and white"},
+  {id:"bokeh", note:"city lights, out of focus"}, {id:"sunset", note:"a striped sun going down"}, {id:"rain", note:"rain on the window"},
+  {id:"beams", note:"stage lights from above"}, {id:"record", note:"a giant record turning"}, {id:"floor", note:"a dance floor"}
 ];
 const BG_CSS = `
 .bgx{position:absolute;inset:0;overflow:hidden;pointer-events:none;background:#07070b;--bl:70px;--A:var(--accent,#ff5fb8);--B:var(--accent2,#5ee7ff);--C:var(--accent3,#9b6bff)}
@@ -211,64 +264,3 @@ html[data-bg]:not([data-bg=blur]) #wall{opacity:0!important}
 .bgx[data-bg=grid]::before{background:linear-gradient(180deg,#05040c 0,color-mix(in srgb,var(--C) 38%,#05040c) 46%,color-mix(in srgb,var(--A) 55%,#05040c) 58%,#05040c 58.4%)}
 .bgx[data-bg=grid]::after{inset:58% -60% -12% -60%;background:linear-gradient(color-mix(in srgb,var(--B) 80%,transparent) 2px,transparent 2px) 0 0/100% 16%,linear-gradient(90deg,color-mix(in srgb,var(--B) 80%,transparent) 2px,transparent 2px) 0 0/4% 100%;transform:perspective(420px) rotateX(64deg);transform-origin:50% 0;opacity:calc(.4 + var(--b,0)*.35);animation:bgRoad 1.6s linear infinite}
 .bgx[data-bg=stars]::before{background:radial-gradient(1.6px 1.6px at 8% 18%,#fff,transparent),radial-gradient(1.2px 1.2px at 21% 62%,#fff,transparent),radial-gradient(1.8px 1.8px at 33% 30%,#fff,transparent),radial-gradient(1.2px 1.2px at 44% 78%,#fff,transparent),radial-gradient(1.5px 1.5px at 57% 14%,#fff,transparent),radial-gradient(1.2px 1.2px at 66% 52%,#fff,transparent),radial-gradient(1.9px 1.9px at 76% 26%,#fff,transparent),radial-gradient(1.2px 1.2px at 87% 70%,#fff,transparent),radial-gradient(1.4px 1.4px at 93% 40%,#fff,transparent),radial-gradient(1.2px 1.2px at 14% 88%,#fff,transparent),radial-gradient(1.5px 1.5px at 51% 46%,#fff,transparent),radial-gradient(1.1px 1.1px at 72% 90%,#fff,transparent);background-size:50% 50%;opacity:.8;animation:bgTwinkle 5s ease-in-out infinite}
-.bgx[data-bg=stars]::after{background:radial-gradient(60% 50% at 30% 20%,color-mix(in srgb,var(--C) 30%,transparent),transparent 70%),radial-gradient(50% 50% at 80% 80%,color-mix(in srgb,var(--A) 22%,transparent),transparent 70%)}
-.bgx[data-bg=waves]::before{inset:-10%;background:repeating-radial-gradient(130% 62% at 50% 118%,transparent 0 5.4%,color-mix(in srgb,var(--A) 34%,transparent) 5.4% 6%,transparent 6% 11%,color-mix(in srgb,var(--B) 26%,transparent) 11% 11.5%);transform-origin:50% 100%;transform:scale(calc(1 + var(--b,0)*.07));transition:transform .12s}
-.bgx[data-bg=waves]::after{background:linear-gradient(180deg,rgba(5,5,8,.85),transparent 60%)}
-.bgx[data-bg=rings]::before{inset:-20%;background:repeating-radial-gradient(circle at 50% 46%,transparent 0 6.4%,color-mix(in srgb,var(--B) 38%,transparent) 6.4% 6.8%);transform:scale(calc(1 + var(--b,0)*.14));transition:transform .12s;opacity:.8}
-.bgx[data-bg=rings]::after{background:radial-gradient(34% 34% at 50% 46%,color-mix(in srgb,var(--A) 26%,transparent),transparent 70%)}
-.bgx[data-bg=dusk]::before{background:linear-gradient(180deg,color-mix(in srgb,var(--A) 52%,#000) 0,color-mix(in srgb,var(--C) 34%,#000) 55%,#050508)}
-.bgx[data-bg=halo]::before{inset:-10%;background:radial-gradient(circle at 50% 44%,transparent 0 17%,color-mix(in srgb,var(--A) 70%,transparent) 22%,color-mix(in srgb,var(--B) 40%,transparent) 30%,transparent 44%);filter:blur(calc(var(--bl)*.42));opacity:calc(.5 + var(--b,0)*.45)}
-.bgx[data-bg=glass]::before{inset:-20%;background:var(--cv) center/cover;filter:blur(var(--bl)) saturate(2.1) brightness(1.2);opacity:.9}
-.bgx[data-bg=glass]::after{background:linear-gradient(160deg,rgba(255,255,255,.1),rgba(255,255,255,0) 40%,rgba(0,0,0,.25))}
-.bgx[data-bg=dots]::before{inset:-20%;background:var(--cv) center/cover;filter:blur(calc(var(--bl)*.5)) saturate(1.8) brightness(.8)}
-.bgx[data-bg=dots]::after{background:radial-gradient(circle,transparent 1.3px,rgba(4,4,8,.86) 1.9px) 0 0/7px 7px}
-.bgx[data-bg=scan]::before{inset:-20%;background:var(--cv) center/cover;filter:blur(calc(var(--bl)*.6)) saturate(1.6) brightness(.6)}
-.bgx[data-bg=scan]::after{background:repeating-linear-gradient(0deg,rgba(0,0,0,.42) 0 2px,transparent 2px 4px);animation:bgTwinkle 7s ease-in-out infinite}
-.bgx[data-bg=noir]::before{inset:-20%;background:var(--cv) center/cover;filter:blur(calc(var(--bl)*.5)) grayscale(1) contrast(1.25) brightness(.62)}
-.bgx[data-bg=noir]::after{background:radial-gradient(70% 70% at 50% 45%,transparent,rgba(0,0,0,.78))}
-`;
-function bgMode(){ return BG_STYLES.some(b => b.id === S.bg) ? S.bg : "blur"; }
-function applyBg(){
-  const m = bgMode(); document.documentElement.dataset.bg = m; const el = $("bgx"); if (el) el.dataset.bg = m;
-  document.querySelectorAll("#bgTiles .tile").forEach(b => b.setAttribute("aria-pressed", b.dataset.bg === m));
-}
-function setBg(id){ S.bg = id; save(); applyBg(); const b = BG_STYLES.find(x => x.id === bgMode()); toast("background: " + b.id + ". " + b.note + "."); }
-(function initBg(){
-  const st = document.createElement("style"); st.textContent = BG_CSS; document.head.appendChild(st);
-  const el = document.createElement("div"); el.id = "bgx"; el.className = "bgx"; el.setAttribute("aria-hidden", "true"); $("wall").after(el);
-  const grp = document.createElement("div"); grp.className = "grp";
-  const lab = document.createElement("div"); lab.className = "lab"; lab.textContent = "the background";
-  const box = document.createElement("div"); box.className = "tiles"; box.id = "bgTiles"; grp.append(lab, box);
-  const cg = $("coverTiles").closest(".grp"); if (cg) cg.after(grp); else $("stylePanel").appendChild(grp);
-  BG_STYLES.forEach(b => {
-    const t = document.createElement("button"); t.className = "tile"; t.dataset.bg = b.id;
-    const pv = document.createElement("div"); pv.className = "bgx"; pv.dataset.bg = b.id;
-    const cap = document.createElement("div"); cap.className = "cap";
-    const nb = document.createElement("b"); nb.textContent = b.id; const ns = document.createElement("span"); ns.textContent = b.note; cap.append(nb, ns);
-    t.append(pv, cap); t.onclick = () => setBg(b.id); box.appendChild(t);
-  });
-  applyBg();
-  // keep the cover and the beat flowing into the background
-  let lastCv = null, lastB = -1;
-  (function tick(){
-    requestAnimationFrame(tick);
-    const t = cur(); if (t && t.cover !== lastCv){ lastCv = t.cover; document.documentElement.style.setProperty("--cv", `url("${t.cover}")`); }
-    const m = el.dataset.bg;
-    if (m === "spot" || m === "grid" || m === "waves" || m === "rings" || m === "halo"){ const b = Math.round(pulse*40)/40; if (b !== lastB){ lastB = b; el.style.setProperty("--b", b); } }
-  })();
-})();
-
-/* ---------- updates: lamp checks its own GitHub page, offers the new version, and says what changed ---------- */
-const LAMP_UPDATE = 68;
-// what someone sees the very first time lamp opens
-const LAMP_WELCOME = [
-  "lamp plays your YouTube Music. Open the library, sign in once, and your liked songs, playlists and albums are here.",
-  "Make it yours: the Aa button has cover styles, lyric styles, backgrounds and music video looks.",
-  "home has moods and picks for you, and search puts the real song first.",
-  "island turns lamp into a small bar that stays on top while you do other things.",
-  "Leave the mouse still and lamp goes quiet, so only the covers and the words stay.",
-  "Press the lamp in the corner for settings. When there is an update, an update button appears at the top."
-];
-const LAMP_NEW = [
-  "All of it now: every liked song, whole playlists and all your albums load, not only the first part, and home keeps going with the rest of its rows. A song you start on its own gets an endless mix with the same feel.",
-  "The music video keeps much closer step with the song: lamp checks three times a second and closes small slips by running the video a touch faster or slower. For a video cut differently from the song, a new Video timing slider under the video looks slides the picture earlier or later for that song.",

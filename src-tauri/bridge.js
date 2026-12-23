@@ -214,6 +214,7 @@
     if (!v || v.__lamp) return; v.__lamp = true;
     ["play", "pause", "playing", "seeked", "ended", "loadedmetadata", "volumechange", "waiting", "stalled"].forEach((n) => v.addEventListener(n, () => pushState()));
     v.addEventListener("timeupdate", () => { if (Date.now() - lastPush > 600) pushState(); });
+    v.addEventListener("ended", () => endWatch(v));
   }
   function diag(v) {
     return { ctx: ctx ? ctx.state : "none", taps, noTap, paused: v ? v.paused : null, muted: v ? v.muted : null, vol: v ? Math.round(v.volume * 100) : null,
@@ -251,6 +252,7 @@
     try { const a = (md && md.artwork) || []; if (a.length) art = a[a.length - 1].src || ""; } catch (e) {}
     if (!art) { const img = document.querySelector("ytmusic-player-bar img.image, #song-image img"); art = (img && img.src) || ""; }
     const q = queueNow();
+    hear(currentId());
     if (key !== artKey) { artKey = key; artData = ""; if (/^https:/.test(art)) loadArt(art, key); }
     emit("ytm-state", {
       ready: true, title: String(title).slice(0, 160), artist: String(artist).slice(0, 160),
@@ -294,6 +296,18 @@
   function collect(node, out, depth) {
     if (!node || typeof node !== "object" || out.length >= 150 || depth > 40) return;
     if (Array.isArray(node)) { for (const n of node) collect(n, out, depth + 1); return; }
+    // the big "top result" card at the head of a search is very often the exact song that was asked for
+    const card = node.musicCardShelfRenderer;
+    if (card) {
+      try {
+        const tr = (card.title && card.title.runs) || [], nav = (tr[0] && tr[0].navigationEndpoint) || card.onTap || {};
+        const w = nav.watchEndpoint || (card.onTap && card.onTap.watchEndpoint) || null, b = nav.browseEndpoint || (card.onTap && card.onTap.browseEndpoint) || null;
+        const title = runs(card.title), id = (w && w.videoId) || "", browse = (b && b.browseId) || "";
+        if (title && (id || browse)) out.push({ title: title.slice(0, 140), sub: runs(card.subtitle).slice(0, 140), thumb: thumbOf(card.thumbnail), id, browse: id ? "" : browse, list: (w && w.playlistId) || "", card: true });
+      } catch (e) {}
+      collect(card.contents, out, depth + 1);
+      return;
+    }
     const r = node.musicResponsiveListItemRenderer;
     if (r) {
       try {
@@ -467,6 +481,30 @@
   }
   // search: the real songs come first (the studio version by the artist), then everything else YouTube Music found,
   // so a live upload or a slowed-down copy never sits above the song itself
+  // ---------- putting the song that was asked for first ----------
+  // Every word typed counts: in the song's name most, in the artist or album next. A live take, a slowed or sped-up
+  // edit, a cover, a remix or a karaoke track drops down unless that word was typed. Ties keep YouTube Music's order.
+  const VARIANT = ["live", "slowed", "reverb", "reverbed", "sped", "nightcore", "remix", "cover", "karaoke", "instrumental", "acoustic", "8d", "mashup", "tribute", "lofi", "bass", "boosted", "edit", "version", "demo", "concert", "session"];
+  function words(t) { return String(t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/['\u2019`]/g, "").split(/[^a-z0-9\u00c0-\uffff]+/).filter(Boolean); }
+  function rank(q, items) {
+    const qw = words(q); if (!qw.length) return items.slice();
+    const qs = new Set(qw);
+    return items.map((x, i) => {
+      const tw = words(x.title), sw = words(String(x.sub || "").replace(/^(song|video)\s*\u2022/i, "")), ts = new Set(tw), ss = new Set(sw);
+      let sc = 0, hit = 0;
+      for (const w of qs) {
+        if (ts.has(w)) { sc += 3; hit++; } else if (ss.has(w)) { sc += 2.5; hit++; }
+        else if (w.length > 2 && (tw.some((t) => t.startsWith(w)) || sw.some((t) => t.startsWith(w)))) { sc += 1.5; hit += .5; }
+      }
+      if (hit >= qs.size) sc += 5;
+      let pen = 0; for (const v of VARIANT) if (ts.has(v) && !qs.has(v)) pen += 5;
+      sc -= Math.min(pen, 10);
+      sc -= tw.filter((t) => !qs.has(t)).length * .25;   // the plain title beats the same title with extras tacked on
+      if (/^video\b/i.test(x.sub || "")) sc -= 1;        // a song before its video, all else equal
+      sc -= i * .12;
+      return { x, sc, i };
+    }).sort((a, b) => b.sc - a.sc || a.i - b.i).map((o) => o.x);
+  }
   async function search(req, q) {
     listReq = req;
     try {
@@ -477,11 +515,17 @@
       const rest = [], top = [], seen = {};
       collect(all, rest, 0);
       if (songs) { try { collect(songs, top, 0); } catch (e) {} }
-      const first = top.filter((x) => x && x.id).slice(0, 6).map((x) => Object.assign({}, x, { sub: /^song\b/i.test(x.sub || "") ? x.sub : "Song \u2022 " + (x.sub || "") }));
-      first.forEach((x) => { seen[x.id] = 1; });
       const isSong = (x) => /^song\b/i.test((x && x.sub) || "");
+      // every song either answer holds, each once, then ordered by how well it fits what was typed
+      const pool = [];
+      const put = (x) => { if (x && x.id && !seen[x.id]) { seen[x.id] = 1; pool.push(x); } };
+      rest.filter((x) => x && x.id && (x.card || isSong(x))).forEach((x) => put(/^(song|video)\b/i.test(x.sub || "") ? x : Object.assign({}, x, { sub: "Song \u2022 " + (x.sub || "") })));
+      top.filter((x) => x && x.id).slice(0, 20).forEach((x) => put(Object.assign({}, x, { sub: isSong(x) ? x.sub : "Song \u2022 " + (x.sub || "") })));
+      const songsOut = rank(q, pool);
       const others = rest.filter((x) => x && !(x.id && seen[x.id]));
-      const out = first.concat(others.filter(isSong), others.filter((x) => !isSong(x)));
+      // typed an artist or an album? its card stays on top, with the songs right under it
+      const lead = others.filter((x) => x.card), tail = others.filter((x) => !x.card);
+      const out = lead.concat(songsOut.slice(0, 12), tail, songsOut.slice(12)).map((x) => ({ title: x.title, sub: x.sub, thumb: x.thumb, id: x.id, browse: x.browse, list: x.list }));
       if (listReq === req) emit("ytm-list", { req, items: out, list: "" });
     } catch (e) { if (listReq === req) emit("ytm-list", { req, error: String((e && e.message) || e).slice(0, 160) }); }
   }
@@ -493,10 +537,53 @@
     const pl = /^[\w-]{2,80}$/.test(list || "") ? list : "RDAMVM" + id;
     location.assign("https://music.youtube.com/watch?v=" + id + "&list=" + pl);
   }
+  // ---------- never run out: when the queue has nothing after this song, carry on with songs of the same feel ----------
+  const SEEN = "lampHeard";
+  function heard() { try { const a = JSON.parse(sessionStorage.getItem(SEEN) || "[]"); return Array.isArray(a) ? a.filter((x) => typeof x === "string").slice(-300) : []; } catch (e) { return []; } }
+  let heardLast = "";
+  function hear(id) {
+    if (!id || id === heardLast || !/^[\w-]{6,20}$/.test(id)) return; heardLast = id;
+    try { const a = heard().filter((x) => x !== id); a.push(id); sessionStorage.setItem(SEEN, JSON.stringify(a.slice(-300))); } catch (e) {}
+  }
+  function atEnd() {
+    const items = queueEls(); if (!items.length) return false;
+    const at = items.findIndex((el) => el.hasAttribute("selected"));
+    return at >= 0 && at === items.length - 1;
+  }
+  let carryAt = 0;
+  async function carryOn() {
+    if (Date.now() - carryAt < 8000) return; carryAt = Date.now();
+    const id = currentId(); if (!/^[\w-]{6,20}$/.test(id)) return;
+    try {
+      const res = await api("next", { videoId: id, playlistId: "RDAMVM" + id, isAudioOnly: true, enablePersistentPlaylistPanel: true }), out = [];
+      panel(res, out, 0);
+      const past = new Set(heard()), rest = out.filter((x) => x.id !== id && /^[\w-]{6,20}$/.test(x.id));
+      const pick = rest.find((x) => !past.has(x.id)) || rest[0];
+      if (pick) { note("queue", "carried on"); playId(pick.id, "RDAMVM" + id); }
+    } catch (e) { note("carry on", e); carryAt = 0; }
+  }
+  function nextSong() {
+    jumpGen++;
+    const rp = repeatNow();
+    if (atEnd() && !/ALL|ONE/.test(rp)) { carryOn(); return; }
+    click("ytmusic-player-bar .next-button");
+  }
+  // a song that ended by itself with nothing after it: the same
+  function endWatch(v) {
+    setTimeout(() => { try { if (v && v.isConnected && v.ended && atEnd() && !/ALL|ONE/.test(repeatNow())) carryOn(); } catch (e) {} }, 3000);
+  }
   let jumpGen = 0;
   function jump(i, id) {
     const gen = ++jumpGen;
-    const items = queueEls(), el = items[qFrom + i]; if (!el) { if (id) playId(id, new URLSearchParams(location.search).get("list") || ""); return; }
+    const items = queueEls();
+    // go by the song itself when lamp named one: the place it counted can be a moment out of date
+    let el = items[qFrom + i];
+    if (id && !(el && (el.data || {}).videoId === id)) {
+      let best = -1; const near = qFrom + i;
+      items.forEach((x, k) => { if ((x.data || {}).videoId === id && (best < 0 || Math.abs(k - near) < Math.abs(best - near))) best = k; });
+      if (best >= 0) el = items[best];
+    }
+    if (!el) { if (id) playId(id, new URLSearchParams(location.search).get("list") || ""); return; }
     const b = el.querySelector("ytmusic-play-button-renderer") || el.querySelector(".thumbnail-overlay, .left-items");
     if (b) b.click(); else el.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
     // if the page ignored the click, start that song directly
@@ -520,7 +607,7 @@
     else if (c.cmd === "retap") { try { localStorage.removeItem(NO_TAP); } catch (e) {} noTap = false; }
     else if (c.cmd === "ping") { /* the state that follows every command is the answer */ }
     else if (c.cmd === "pause") { if (v) v.pause(); }
-    else if (c.cmd === "next") { jumpGen++; click("ytmusic-player-bar .next-button"); }
+    else if (c.cmd === "next") nextSong();
     else if (c.cmd === "prev") { jumpGen++; click("ytmusic-player-bar .previous-button"); }
     else if (c.cmd === "seek" && v && isFinite(+c.value)) v.currentTime = Math.max(0, +c.value);
     else if (c.cmd === "volume" && isFinite(+c.value)) setVolume(Math.max(0, Math.min(1, +c.value)));

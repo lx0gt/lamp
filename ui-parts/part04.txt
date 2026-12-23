@@ -354,6 +354,9 @@ function seekTo(sec){
 }
 function next(auto){
   if (!auto && cur() && cur().kind === "link" && linkProc){ linkCmd("TrySkipNextAsync()"); return; }
+  // YouTube Music's own queue: ask it for its next song, however fast the presses come. Counting places here went
+  // wrong when the list on screen was a moment behind, and at its last cover it wrapped round to the first one.
+  if (!auto && NATIVE && cur() && cur().kind === "link" && queue.includes(linkTrack)){ skipLean(1); ytmSend("next").catch(() => {}); return; }
   if (auto && sleepEnd){ sleepEnd = false; setSleep(0); pause(); pausedAt = 0; toast("good night."); return; }
   if (shuffle && queue.length > 1){ let n; do { n = Math.floor(Math.random()*queue.length); } while (n === idx); return load(n, true); }
   if (auto && !repeat && idx === queue.length-1){ pause(); pausedAt = 0; return; }
@@ -362,7 +365,16 @@ function next(auto){
 function prev(){
   if (cur() && cur().kind === "link" && linkProc){ linkCmd("TrySkipPreviousAsync()"); return; }
   if (position() > 3){ seekTo(0); return; }
+  if (NATIVE && cur() && cur().kind === "link" && queue.includes(linkTrack)){ skipLean(-1); ytmSend("prev").catch(() => {}); return; }
   load(idx-1, playing);
+}
+/* the covers lean the way you skipped the instant you press, so a skip never feels ignored while the song loads */
+var skipLeanT = 0;
+function skipLean(dir){
+  const f = $("flow"); if (!f || document.documentElement.classList.contains("rest")) return;
+  f.classList.remove("lean-l", "lean-r"); void f.offsetWidth;
+  f.classList.add(dir > 0 ? "lean-l" : "lean-r");
+  clearTimeout(skipLeanT); skipLeanT = setTimeout(() => f.classList.remove("lean-l", "lean-r"), 420);
 }
 function load(i, autoplay){
   const was = cur();
@@ -444,21 +456,3 @@ setInterval(async () => {
   try { sib = room.peers().filter(p => p.isMe && !p.sameTab).map(p => p.presence && p.presence.dbg).filter(x => typeof x === "string" && / app=1 /.test(x))[0] || null; } catch(e){}
   const key = d + "|" + sib;
   if (key !== lastDbg){ lastDbg = key; room.presence({dbg: d, sib: sib ? clean(sib).slice(0, 900) : null}).catch(() => {}); }
-}, 3000);
-
-/* ---------- one-click link button (installed app only): does the same as the switch in the queue panel ---------- */
-$("linkBtn").onclick = () => { const box = $("oLink"); box.checked = !S.link; box.dispatchEvent(new Event("change")); };
-setInterval(() => {
-  const b = $("linkBtn"), on = !!(S.link && linkProc);
-  b.hidden = !(desk && desk.childProcess);
-  b.classList.toggle("lit", on);
-  const label = on ? (linkData ? "linked: " + linkApp() : "linked, waiting for music") : "link Spotify / YouTube Music";
-  if ($("linkLbl").textContent !== label) $("linkLbl").textContent = label;
-}, 1000);
-
-/* ---------- native lamp: YouTube Music runs inside the app ----------
-   In the native build a hidden YouTube Music window plays the music. Its bridge script tells lamp the song, cover, position,
-   upcoming queue and live sound levels, and lamp's buttons are passed back to it.
-   linkApp, linkCmd, upNext, renderLink and autoLink here replace the ones above. */
-const NATIVE = window.__TAURI__ || null;
-var ytmNext = [], ytmFreq = new Uint8Array(512), ytmLevelsAt = 0, realAn = null, ytmSeen = false, ytmQKey = "";

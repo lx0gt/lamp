@@ -1,9 +1,9 @@
 {
-  "update": 68,
+  "update": 75,
   "notes": [
-    "Every liked song, whole playlists and a longer home, plus an endless mix from any song you start.",
-    "The music video keeps much closer step with the song, with a timing slider for videos cut differently.",
-    "Fixed: when a song ended by itself, the words could stop and lamp could keep showing the old song.",
-    "Scroll bars sit inside their panels, and panels and the island move smoothly."
+    "The vinyl keeps spinning while it tilts under your mouse.",
+    "A switch for the cover tilt in lamp settings, and pressing V now says which view you switched to.",
+    "Search finds the real song first, and there is a search box on home.",
+    "A big batch of new looks for covers, lyrics, backgrounds, the music video and the island."
   ]
 }

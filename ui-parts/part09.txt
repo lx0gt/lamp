@@ -1,3 +1,170 @@
+  const tab = document.createElement("button"); tab.id = "islTab"; tab.title = "Bring the island back";
+  tab.innerHTML = '<span class="lg" style="display:grid;opacity:1">' + LAMP_SVG + '</span><span id="islTabT"></span><i id="islTabArrow" style="display:grid"></i>';
+  el.appendChild(tab);
+  document.body.appendChild(el);
+  tab.onclick = () => islTuckSet(false);
+  $("islTuck").onclick = () => islTuckSet(true);
+  el.querySelectorAll("#islSet [data-hide]").forEach(b => b.onclick = () => islSet("hide", b.dataset.hide));
+  $("islPrev").onclick = () => prev(); $("islNext").onclick = () => next(); $("islPlay").onclick = () => toggle();
+  $("islLike").onclick = () => { const h = $("likeBtn"); if (h) h.click(); };
+  $("islShuf").onclick = () => $("shufBtn").click(); $("islRep").onclick = () => $("repBtn").click();
+  $("islX").onclick = () => setIsland(false);
+  $("islGear").onclick = () => islOpts($("islSet").hidden); $("islDone").onclick = () => islOpts(false);
+  el.querySelectorAll("#islSet [data-style]").forEach(b => b.onclick = () => islSet("style", b.dataset.style));
+  el.querySelectorAll("#islSet [data-size]").forEach(b => b.onclick = () => { islSet("size", b.dataset.size); islResize(); });
+  $("islWords").onclick = () => { islSet("words", !islCfg().words); islResize(); };
+  $("islExtra").onclick = () => islSet("extra", !islCfg().extra);
+  $("islTopT").onclick = () => { const v = !islCfg().top; islSet("top", v); NATIVE.core.invoke("island_top", { top: v }).catch(() => {}); };
+  const home = () => { islMoved = false; islApply(); NATIVE.core.invoke("island_home", { w: islDims().w }).catch(() => {}); };
+  $("islHome").onclick = home; $("islHome2").onclick = home;
+  $("islVol").oninput = e => { vol.value = e.target.value; vol.dispatchEvent(new Event("input", { bubbles: true })); };
+  $("islSeek").onclick = e => { const r = e.currentTarget.getBoundingClientRect(), d = cur().duration || 0; if (d) seekTo(Math.max(0, Math.min(1, (e.clientX - r.left)/r.width))*d); };
+  // drag the bar anywhere on the screen by its empty parts; the arrow that appears puts it back
+  el.addEventListener("mousedown", e => { if (e.button !== 0 || e.target.closest("button,input,#islSeek,#islSet")) return; islMoved = true; $("islHome").hidden = false; NATIVE.core.invoke("win_drag").catch(() => {}); });
+  el.addEventListener("dblclick", e => { if (!islTucked && !e.target.closest("button,input,#islSeek,#islSet")) setIsland(false); });
+  islApply();
+  const ib = document.createElement("button"); ib.className = "tbtn"; ib.id = "islBtn"; ib.title = "Shrink lamp to a small bar at the top of the screen (I)";
+  ib.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="5" y="4" width="14" height="7" rx="3.500"/><path d="M8 16h8M10 20h4" opacity=".5"/></svg><span class="t">island</span>';
+  $("queueBtn").after(ib); ib.onclick = () => setIsland(true);
+  document.addEventListener("keydown", e => {
+    if (e.ctrlKey || e.metaKey || e.altKey || e.target.matches("textarea,input")) return;
+    if (e.key.toLowerCase() === "i") setIsland(!islOn); else if (e.key === "Escape" && islOn){ if (islTucked) islTuckSet(false); else if (!$("islSet").hidden) islOpts(false); else setIsland(false); }
+  });
+  if ($("ytmVer")) $("ytmVer").textContent = "lamp update " + LAMP_UPDATE + " \u00b7 press / to search";
+  const nb = $("ytmNewsBtn"); if (nb) nb.onclick = () => lampNews("what's new in lamp", LAMP_NEW, "lamp update " + LAMP_UPDATE);
+}
+
+/* ---------- Discord: show the song on your profile, with an off switch ----------
+   lamp talks to the Discord app on this PC, which puts "Listening to lamp" on your profile. */
+if (NATIVE){
+  const dcCfg = () => { const c = S.dc && typeof S.dc === "object" ? S.dc : {}; return { on: !!c.on, id: /^\d{15,22}$/.test(c.id || "") ? c.id : "" }; };
+  const g = document.createElement("div"); g.className = "grp"; g.id = "dcGrp";
+  g.innerHTML = '<div class="lab">Discord</div>'
+    + '<div class="row"><label for="dcOn">Show my song on my Discord profile</label><span class="sw"><input type="checkbox" id="dcOn"><i></i></span></div>'
+    + '<input class="qsearch" id="dcId" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="Discord application ID (numbers)" aria-label="Discord application ID">'
+    + '<p class="hint" id="dcMsg"></p>'
+    + '<p class="hint">One-time setup: in your browser open <b style="user-select:text;-webkit-user-select:text">discord.com/developers/applications</b>, press New Application, name it <b>lamp</b>, then copy its Application ID and paste it here. That name is what your friends see.</p>';
+  $("drawer").appendChild(g);
+  let dcT = 0, dcKey = "", dcState = "";
+  const say = t => { $("dcMsg").textContent = t; };
+  function dcActivity(){
+    const t = cur(); if (!t || !playing) return null;
+    const pad = s => { s = String(s || "").slice(0, 120); return s.length < 2 ? s + " \u00b7" : s; };
+    const a = { type: 2, details: pad(t.title), state: pad(t.artist), assets: { large_text: "midnite lamp" } };
+    const cv = t.kind === "link" ? (ytmRecents()[0] && ytmRecents()[0].title === t.title ? ytmRecents()[0].thumb : (ytmUrl(t.cover) || "")) : "";
+    if (cv) a.assets.large_image = cv;
+    const dur = t.duration || 0, pos = position();
+    if (dur > 0){ const now = Date.now(); a.timestamps = { start: Math.round(now - pos*1000), end: Math.round(now + (dur - pos)*1000) }; }
+    return a;
+  }
+  async function dcPush(force){
+    const c = dcCfg(); if (!c.on || !c.id) return;
+    const a = dcActivity(), key = a ? a.details + "|" + a.state + "|" + Math.round(((a.timestamps || {}).start || 0)/4000) : "none";
+    if (!force && key === dcKey) return; dcKey = key;
+    try { await NATIVE.core.invoke("discord_set", { clientId: c.id, activity: a }); dcState = "ok"; say(a ? "showing on Discord: " + a.details : "connected. nothing is showing while the music is paused."); }
+    catch(e){ dcState = "err"; dcKey = ""; say(String(e && e.message || e).slice(0, 160)); }
+  }
+  function dcOff(){ dcKey = ""; const c = dcCfg(); if (c.id) NATIVE.core.invoke("discord_set", { clientId: c.id, activity: null }).catch(() => {}).then(() => NATIVE.core.invoke("discord_off").catch(() => {})); say("off. nothing about your music goes to Discord."); }
+  function dcShow(){ const c = dcCfg(); $("dcOn").checked = c.on; if (document.activeElement !== $("dcId")) $("dcId").value = c.id; if (!c.on) say("off. nothing about your music goes to Discord."); else if (!c.id) say("paste your application ID to switch it on."); }
+  $("dcOn").onchange = e => { S.dc = Object.assign({}, dcCfg(), { on: e.target.checked }); save(); dcShow(); if (e.target.checked) dcPush(true); else dcOff(); };
+  $("dcId").oninput = e => { const v = e.target.value.replace(/\D/g, "").slice(0, 22); S.dc = Object.assign({}, dcCfg(), { id: v }); save(); if (/^\d{15,22}$/.test(v)){ if (dcCfg().on) dcPush(true); } else say(v ? "an application ID is 17 to 20 numbers long." : "paste your application ID to switch it on."); };
+  dcShow();
+  // Discord allows a status change every few seconds, so changes are gathered and sent calmly
+  setInterval(() => { if (dcCfg().on && dcCfg().id) dcPush(false); }, 5000);
+}
+
+/* ---------- the view switch says what each view is ---------- */
+if (NATIVE){
+  const seg = document.querySelector(".seg");
+  if (seg){
+    const O = d => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg>';
+    const V = {
+      beside: ["both", "The cover and the lyrics side by side", '<rect x="3" y="6.500" width="9" height="11" rx="2.500"/><path d="M15.500 9h5.500M15.500 12h5.500M15.500 15h3.500"/>'],
+      words: ["lyrics", "Only the lyrics, big and centred", '<path d="M5 7h14M5 12h14M5 17h9"/>'],
+      cover: ["cover", "Only the covers", '<rect x="5" y="5" width="14" height="14" rx="3.500"/><circle cx="12" cy="12" r="2.600"/>']
+    };
+    seg.querySelectorAll("button").forEach(b => {
+      const v = V[b.dataset.view]; if (!v){ b.remove(); return; }   // the small player is the island now
+      b.innerHTML = O(v[2]) + '<span class="t">' + v[0] + '</span>'; b.title = v[1] + " (V switches)"; b.setAttribute("aria-label", v[1]);
+    });
+    if (S.view === "mini"){ S.view = "beside"; save(); }
+    const st = document.createElement("style");
+    st.textContent = "html.native .seg{display:inline-grid!important;grid-template-columns:repeat(3,minmax(0,1fr))}html.native .seg::before{width:calc((100% - 4px)/3)}html.native .seg button{display:flex!important;align-items:center;justify-content:center;gap:6px;padding:0 13px;font-size:15px;white-space:nowrap}html.native .seg button svg{flex:none}html.native .seg button .t{display:inline!important}@media (max-width:1250px){html.native .seg button .t{display:none!important}}";
+    document.head.appendChild(st);
+    // V goes round the three views only
+    document.addEventListener("keydown", e => {
+      if (e.key.toLowerCase() !== "v" || e.ctrlKey || e.metaKey || e.altKey || e.target.matches("textarea,input")) return;
+      e.stopImmediatePropagation(); const order = ["beside", "words", "cover"]; const nv = order[(order.indexOf(S.view) + 1) % 3]; setView(nv);
+      // say what just happened: a stray V used to hide the cover or the words with no word of why
+      toast("view: " + ({ beside: "cover and lyrics", words: "lyrics only", cover: "cover only" })[nv] + ". press V to change it.");
+    }, true);
+  }
+}
+
+/* ---------- lamp's own window frame: no grey Windows title bar; lamp's top strip drags the window and holds its buttons ---------- */
+if (NATIVE){
+  const st = document.createElement("style");
+  st.textContent = "#winctl{position:fixed;top:11px;right:13px;z-index:70;display:flex;gap:6px}"
+    + "#winctl button{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;color:var(--muted);border:1px solid var(--line);background:rgba(255,255,255,.06);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);transition:background .25s,color .25s,transform .35s cubic-bezier(.2,1.5,.4,1),border-color .25s}"
+    + "#winctl button:hover{color:var(--fg);background:rgba(255,255,255,.14);transform:scale(1.1)}#winctl button:active{transform:scale(.9)}"
+    + "#winctl svg{width:13px;height:13px}#winX:hover{background:#e5484d!important;border-color:#e5484d!important;color:#fff!important}"
+    + "@media (max-width:1720px){html.native .top{padding-right:118px}}html.island #winctl{display:none}";
+  document.head.appendChild(st);
+  const O = d => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg>';
+  const wc = document.createElement("div"); wc.id = "winctl";
+  wc.innerHTML = '<button id="winMin" title="Minimise">' + O('<path d="M5 12h14"/>') + '</button><button id="winMax" title="Make the window fill the screen, or shrink it back">' + O('<rect x="5" y="5" width="14" height="14" rx="3"/>') + '</button><button id="winX" title="Close lamp">' + O('<path d="M6 6l12 12M18 6L6 18"/>') + '</button>';
+  document.body.appendChild(wc);
+  const ctl = a => NATIVE.core.invoke("win_ctl", { action: a }).catch(() => {});
+  $("winMin").onclick = () => ctl("min"); $("winMax").onclick = () => ctl("max"); $("winX").onclick = () => ctl("close");
+  // the strip along the top is the handle: drag it to move the window, double-click it to fill the screen
+  const inBar = e => !islOn && e.clientY < 60 && !e.target.closest("button,input,a,select,textarea,.seg,.panel,#winctl,#newsCard,#isl,#brand,[role=button]");
+  document.addEventListener("mousedown", e => { if (e.button === 0 && e.detail < 2 && inBar(e)) NATIVE.core.invoke("win_drag").catch(() => {}); });
+  document.addEventListener("dblclick", e => { if (inBar(e)) ctl("max"); });
+}
+
+/* ---------- lamp fits its window: any size, wide or tall, and an open panel moves the music aside instead of covering it ---------- */
+if (NATIVE){
+  const st = document.createElement("style");
+  st.textContent = [
+    "html.native .stage{transition:padding .55s cubic-bezier(.2,1,.3,1)}",
+    // a bigger window gets bigger covers, bigger words and a wider stage, instead of the same small picture in the middle
+    "html.native .stage,html.native .top{max-width:calc(1440px*var(--fit,1))}html.native .app[data-view=words] .stage{max-width:calc(980px*var(--fit,1))}",
+    "html.native .cv{width:min(34vh,calc(290px*var(--fit,1)))}html.native .flow{height:min(44vh,calc(360px*var(--fit,1)))}",
+    "html.native .meta{margin-top:calc(min(34vh,290px*var(--fit,1))*.3)}html.native .meta h1{font-size:calc(clamp(22px,2.5vw,32px)*var(--fit,1))}",
+    "html.native .ln{font-size:calc(var(--lsz)*var(--fit,1)*1px)}html.native .lyr{gap:calc(16px*var(--fit,1))}",
+    "html.native .player{max-width:calc(1120px*var(--fit2,1))}",
+    "html.native .top{padding-right:118px}",
+    // very wide screens (21:9, 32:9) spread the covers and the words further apart instead of leaving the sides empty
+    "@media (min-aspect-ratio:21/10){html.native .stage,html.native .top{max-width:min(92vw,calc(1800px*var(--fit,1)))}}",
+    // a small window keeps the same layout as a big one, only smaller, and never scrolls
+    "@media (max-width:900px){html.native body{overflow:hidden}html.native .app{height:100%;min-height:0}html.native .lyrics{height:auto}}",
+    "@media (max-width:900px) and (min-aspect-ratio:11/10){html.native .app[data-view=beside] .stage{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr)}html.native .player{grid-template-columns:minmax(0,1fr) auto minmax(0,1fr)}html.native .right{justify-content:flex-end}}",
+    // beside the covers, the words sit a little lower and further right, level with the middle of the covers
+    "@media (min-aspect-ratio:11/10){html.native .app[data-view=beside] .stage{column-gap:calc(24px + 3.5vw)}html.native .app[data-view=beside] .lyr{top:52%}}",
+    // the top bar sheds its words before it runs out of room, and wraps rather than cutting anything off
+    "html.native .top{flex-wrap:wrap;row-gap:8px}",
+    "@media (max-width:1680px){html.native .brand small,html.native #status span{display:none}html.native #status{padding:0 9px}}",
+    "@media (max-width:1460px){html.native #addBtn .t,html.native #folderBtn .t,html.native #styleBtn .t,html.native #setBtn .t{display:none}}",
+    "@media (max-width:1180px){html.native .top .tbtn .t{display:none!important}html.native .seg button .t{display:none!important}html.native .tbtn{padding:0 11px}}",
+    // wide window: an open panel on the left pushes the covers and words to the right of it
+    "@media (min-aspect-ratio:11/10){html.lp-open .stage{padding-left:min(424px,40vw)}}",
+    "@media (min-aspect-ratio:11/10) and (max-width:1320px){html.lp-open .app[data-view=beside] .stage{grid-template-columns:minmax(0,1fr)}html.lp-open .app[data-view=beside] .lyrics{display:none}}",
+    // tall window: covers on top, words underneath; an open panel takes the top part and the music moves below it
+    "@media (max-aspect-ratio:11/10){html.native .app[data-view=beside] .stage{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1.15fr) minmax(0,1fr);gap:8px}"
+      + "html.native .app[data-view=beside] .flowWrap{-webkit-mask-image:none;mask-image:none}"
+      + "html.native .app[data-view=beside] .lyrics{text-align:center}"
+      + "html.lp-open .panel.left{max-height:42vh}html.lp-open .stage{padding-top:calc(42vh + 6px)}"
+      + "html.lp-open .app[data-view=beside] .stage{grid-template-rows:minmax(0,1fr)}html.lp-open .app[data-view=beside] .lyrics{display:none}}",
+    // short window: the covers shrink with it
+    "@media (max-height:720px){html.native .flow{--cw:min(30vh,240px)}}"
+  ].join("");
+  document.head.appendChild(st);
+  let fitT = 0;
+  const fitSet = () => { // every window shape gets its own measure: wide ones are judged against a wide page, tall and square ones against a tall page
+    const tall = innerWidth/innerHeight <= 1.1, k = islOn ? 1 : Math.max(1, Math.min(tall ? innerWidth/760 : innerWidth/1440, tall ? innerHeight/1000 : innerHeight/820, 1.7)), r = document.documentElement; r.dataset.fit = k.toFixed(3); r.style.setProperty("--fit", k.toFixed(3)); r.style.setProperty("--fit2", (1 + (k - 1)*.5).toFixed(3)); };
+  fitSet(); addEventListener("resize", fitSet);
+  const refit = () => { clearTimeout(fitT); fitT = setTimeout(() => { if (islOn) return; layoutFlow(); lyKey = null; updateTime(true); }, 600); };
+  const sync = () => { const open = ["ytmPanel", "queuePanel", "drawer"].some(id => $(id) && !$(id).hidden && (id !== "drawer" || $(id).classList.contains("left"))); if (document.documentElement.classList.contains("lp-open") !== open){ document.documentElement.classList.toggle("lp-open", open); refit(); track(); } };
   // while the covers and words slide aside for a panel, everything tied to them moves with them, frame by frame:
   // the music video stays on the covers, and the words keep their place, instead of catching up afterwards in a second step
   let trackN = 0;
@@ -100,182 +267,3 @@ const HOME2_CSS = `
 #homeChips button:hover{rotate:0deg;border-style:solid;background:rgba(255,255,255,.08)}
 #homeChips button[aria-pressed=true]{rotate:0deg;border:1px solid var(--accent);background:color-mix(in srgb,var(--accent) 26%,transparent);color:var(--fg);box-shadow:0 0 22px -4px var(--accent)}
 .hsec .hh b::before{content:'';display:inline-block;width:9px;height:9px;margin-right:11px;border-radius:50%;vertical-align:middle;background:var(--accent);box-shadow:0 0 14px 3px var(--accent)}
-.hsec .hh b{font-size:27px}
-.hsec:nth-of-type(even) .hh b::before{background:var(--accent3,var(--accent));box-shadow:0 0 14px 3px var(--accent3,var(--accent))}
-.hrow.scatter{gap:10px;padding-top:16px;padding-bottom:20px}
-.hrow.scatter .hcard{width:176px;padding:8px 8px 10px;border-radius:5px;background:#f1ece2;color:#17171d;box-shadow:0 16px 28px -14px rgba(0,0,0,.9);transition:transform .45s cubic-bezier(.2,1.5,.35,1),rotate .45s cubic-bezier(.2,1.5,.35,1),box-shadow .4s}
-.hrow.scatter .hcard:nth-child(4n+1){rotate:-3.2deg}.hrow.scatter .hcard:nth-child(4n+2){rotate:2.1deg;margin-top:10px}.hrow.scatter .hcard:nth-child(4n+3){rotate:-1.2deg}.hrow.scatter .hcard:nth-child(4n){rotate:3.4deg;margin-top:6px}
-.hrow.scatter .hcard:hover{rotate:0deg;transform:translateY(-10px) scale(1.04);box-shadow:0 30px 44px -16px rgba(0,0,0,.95),0 0 34px -8px var(--accent);z-index:2;position:relative}
-.hrow.scatter .hcard .im{width:160px;height:160px;border-radius:2px;box-shadow:none}
-.hrow.scatter .hcard:hover .im{box-shadow:none}
-.hrow.scatter .hcard b{font-family:var(--f-hand);font-size:18px;margin-top:8px;-webkit-line-clamp:1}
-.hrow.scatter .hcard span{color:#5c5a63;-webkit-line-clamp:1}
-.hrow.crate{gap:0;scroll-snap-type:none;padding-top:10px}
-.hrow.crate .hcard{position:relative;margin-right:-84px;transform:perspective(800px) rotateY(40deg);transform-origin:left center;transition:transform .55s cubic-bezier(.2,1.2,.3,1),margin .55s cubic-bezier(.2,1.2,.3,1)}
-.hrow.crate .hcard:last-child{margin-right:0}
-.hrow.crate .hcard:hover,.hrow.crate .hcard:focus-visible{transform:perspective(800px) rotateY(0deg) translateY(-8px);margin-right:18px;z-index:2}
-.hrow.crate .hcard .im{box-shadow:-10px 14px 26px -12px rgba(0,0,0,.95),inset 3px 0 0 rgba(255,255,255,.22)}
-.hrow.crate .hcard b,.hrow.crate .hcard span{opacity:0;transition:opacity .35s}
-.hrow.crate .hcard:hover b,.hrow.crate .hcard:hover span,.hrow.crate .hcard:focus-visible b,.hrow.crate .hcard:focus-visible span{opacity:1}
-.hrow.spot{display:grid;grid-auto-flow:column;grid-template-rows:repeat(3,66px);grid-auto-columns:270px;gap:11px 16px;justify-content:start}
-.hrow.spot .hcard{width:auto;display:grid;grid-template-columns:66px minmax(0,1fr);grid-template-rows:1fr 1fr;column-gap:13px;padding-right:8px;border-radius:13px;transition:background .25s,transform .4s cubic-bezier(.2,1.5,.4,1)}
-.hrow.spot .hcard:hover{transform:translateX(5px);background:rgba(255,255,255,.07)}
-.hrow.spot .hcard .im{width:66px;height:66px;border-radius:10px;grid-row:1/3}
-.hrow.spot .hcard .im::after{width:28px;height:28px;right:19px;bottom:19px;background-size:16px}
-.hrow.spot .hcard b{margin:0;align-self:end;-webkit-line-clamp:1}.hrow.spot .hcard span{margin:0;align-self:start;-webkit-line-clamp:1}
-.hrow.spot .hcard:first-child{grid-row:1/4;width:100%;display:block;position:relative;padding:0;border-radius:18px;overflow:hidden;box-shadow:0 20px 40px -18px rgba(0,0,0,.95),0 0 40px -12px var(--accent)}
-.hrow.spot .hcard:first-child:hover{transform:translateY(-6px) scale(1.02);background:none}
-.hrow.spot .hcard:first-child .im{width:100%;height:220px;border-radius:0}
-.hrow.spot .hcard:first-child .im::after{width:44px;height:44px;right:12px;bottom:auto;top:12px;background-size:24px}
-.hrow.spot .hcard:first-child b,.hrow.spot .hcard:first-child span{position:absolute;left:0;right:0;padding:0 14px;text-shadow:0 2px 10px #000}
-.hrow.spot .hcard:first-child b{bottom:30px;font-family:var(--f-hand);font-size:22px}
-.hrow.spot .hcard:first-child span{bottom:11px;color:rgba(255,255,255,.8)}
-.hrow.spot .hcard:first-child::after{content:'';position:absolute;inset:45% 0 0;background:linear-gradient(transparent,rgba(8,8,12,.92));pointer-events:none}
-.hrow.spot .hcard:first-child b,.hrow.spot .hcard:first-child span{z-index:1}
-@media (max-width:1100px){.hrow.scatter .hcard{width:148px}.hrow.scatter .hcard .im{width:132px;height:132px}.hrow.crate .hcard{margin-right:-66px}}
-.hrow{scroll-snap-type:none}
-#ytmRes>li{content-visibility:auto;contain-intrinsic-size:auto 60px}
-#homeFresh{width:34px;height:34px;flex:none;border-radius:50%;display:grid;place-items:center;border:1px solid var(--line);color:var(--muted);transition:background .25s,color .25s,box-shadow .3s}
-#homeFresh[hidden]{display:none}
-#homeFresh:hover{background:rgba(255,255,255,.12);color:var(--fg);box-shadow:0 0 18px -4px var(--accent)}
-#homeFresh.spin svg{animation:freshSpin .8s cubic-bezier(.3,1.3,.4,1)}
-@keyframes freshSpin{to{transform:rotate(360deg)}}
-@media (prefers-reduced-motion:reduce){#lampDesk::before{animation:none}#homeFresh.spin svg{animation:none}}
-`;
-var homeReq = 0, homeMood = "", homeChipsDone = false, homeMix = false, homeLay = 0;
-function setHome(on, page){
-  const v = $("homeView"); if (!v || v._leaving || v.hidden === !on) return;
-  if (!on){ lampLeave(v, () => { v.hidden = true; }); } else v.hidden = false;
-  const b = $("homeBtn"); if (b){ b.classList.toggle("lit", on); b.setAttribute("aria-expanded", on); }
-  if (on){ PANELS.forEach(([p, bt]) => { $(p).hidden = true; $(bt).setAttribute("aria-expanded", false); }); if (!page && (v.dataset.mode !== "home" || !$("homeBody").children.length || $("homeBody").querySelector(".msg"))) homeLoad(homeMood, homeMoodName); }
-}
-var homeMoodName = "", pageReq = 0, ytmArtistId = "", ytmVid = "";
-function pageMode(m, title){
-  $("homeView").dataset.mode = m; if ($("homeFresh")) $("homeFresh").hidden = m !== "home"; $("homeTitle").textContent = m === "home" ? "home" : (title || "");
-  $("homeChips").hidden = m !== "home"; $("homeBack").hidden = m === "home";
-}
-function pageWait(m, title, msg){
-  pageMode(m, title); homeReq = 0; pageReq = (Date.now() % 1e9) + 1;
-  const body = $("homeBody"); body.textContent = ""; const d = document.createElement("div"); d.className = "msg"; d.textContent = msg; body.appendChild(d);
-  setHome(true, true);
-  const r = pageReq; setTimeout(() => { if (r === pageReq && body.querySelector(".msg")) d.textContent = "YouTube Music didn't answer. try again in a moment."; }, 12000);
-  return pageReq;
-}
-function openArtist(){
-  if (!NATIVE || !(cur() && cur().kind === "link")) return;
-  if (!ytmArtistId){ toast("lamp doesn't know this artist's page yet. try again in a second."); return; }
-  ytmSend("artist", pageWait("artist", cur().artist, "opening " + cur().artist + "\u2026"), ytmArtistId).catch(() => {});
-}
-function openRelated(){
-  if (!NATIVE || !(cur() && cur().kind === "link")) return;
-  if (!ytmVid){ toast("give it a second, the song is still loading."); return; }
-  ytmSend("related", pageWait("related", "goes well with \u201c" + cur().title + "\u201d", "finding songs like this one\u2026"), ytmVid).catch(() => {});
-}
-function pageShow(d){
-  if (!d || d.req !== pageReq) return;
-  const body = $("homeBody"); body.textContent = "";
-  const ok = (w) => w && typeof w.id === "string" && /^[\w-]{6,20}$/.test(w.id) ? w.id + "|" + (typeof w.list === "string" && /^[\w-]{2,80}$/.test(w.list) ? w.list : "") : "";
-  if (d.kind === "artist" && !d.error){
-    const name = String(d.name || (cur() && cur().artist) || "").slice(0, 120); $("homeTitle").textContent = name;
-    const hero = document.createElement("div"); hero.id = "pageHero";
-    const img = ytmUrl(d.image); if (img) hero.style.setProperty("--hero", `url("${img}")`);
-    const h1 = document.createElement("h1"); h1.textContent = name;
-    const sub = document.createElement("small"); sub.textContent = String(d.sub || "").slice(0, 120);
-    const ab = document.createElement("p"); ab.textContent = String(d.about || "").slice(0, 900); ab.title = "Click to read all of it"; ab.onclick = () => ab.classList.toggle("all");
-    const row = document.createElement("div"); row.className = "acts";
-    const mk = (label, w, ic) => { const t = ok(w); if (!t) return; const b = document.createElement("button"); b.className = "pbtn"; b.innerHTML = ic; const sp = document.createElement("span"); sp.textContent = label; b.appendChild(sp);
-      b.onclick = () => { toast("starting " + label + " of " + name.slice(0, 40) + "\u2026"); ytmCtx = null; ytmCtxDraw(); ytmSend("playId", null, t).catch(() => {}); setHome(false); }; row.appendChild(b); };
-    const O = p => '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round">' + p + '</svg>';
-    mk("shuffle", d.shuffle, O('<path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/>')); mk("mix", d.radio, O('<circle cx="12" cy="12" r="2.500"/><path d="M7.500 7.500a6.400 6.400 0 0 0 0 9M16.500 7.500a6.400 6.400 0 0 1 0 9M4.600 4.600a10.500 10.500 0 0 0 0 14.800M19.400 4.600a10.500 10.500 0 0 1 0 14.800"/>'));
-    hero.append(h1, sub); if (ab.textContent) hero.appendChild(ab); if (row.children.length) hero.appendChild(row);
-    body.appendChild(hero);
-  }
-  homeSecs(d, d.kind === "related" && typeof d.list === "string" ? d.list : "");
-  body.scrollTop = 0;
-}
-function homeLoad(params, name){
-  homeMood = params || ""; homeMoodName = name || ""; homeReq = (Date.now() % 1e9) + 1; pageReq = 0; pageMode("home");
-  const body = $("homeBody"); body.textContent = ""; const m = document.createElement("div"); m.className = "msg"; m.textContent = name ? "finding " + name.toLowerCase() + "\u2026" : "opening your home\u2026"; body.appendChild(m);
-  $("homeChips").querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", (b.dataset.p || "") === homeMood && !!homeMood));
-  ytmSend("home", homeReq, homeMood).catch(() => { m.textContent = "couldn't reach YouTube Music."; });
-  const r = homeReq; setTimeout(() => { if (r === homeReq && body.querySelector(".msg")) m.textContent = "YouTube Music didn't answer. it may still be starting, so try again in a moment."; }, 12000);
-}
-function homeShow(d){
-  if (!d || d.req !== homeReq) return;
-  // more rows arriving for the page that is already showing: add them underneath
-  if (d.append){ if ($("homeView").dataset.mode !== "home" || !Array.isArray(d.shelves) || !d.shelves.length || $("homeBody").querySelector(".msg")) return; const keep = $("homeBody").scrollTop; homeLay = (homeLay + $("homeBody").querySelectorAll(".hrow").length) % 3; homeSecs(d, ""); $("homeBody").scrollTop = keep; return; }
-  const ok = s => typeof s === "string" && /^[\w%.~=-]{1,600}$/.test(s);
-  const cb = $("homeChips"), chips = Array.isArray(d.chips) ? d.chips.filter(c => c && typeof c.title === "string" && ok(c.params)).slice(0, 20) : [];
-  if (chips.length && !homeChipsDone){
-    homeChipsDone = true; cb.textContent = "";
-    chips.forEach(c => { const b = document.createElement("button"); b.textContent = c.title.slice(0, 40); b.dataset.p = c.params; b.setAttribute("aria-pressed", "false");
-      b.onclick = () => { if (homeMood === c.params) homeLoad("", ""); else homeLoad(c.params, b.textContent); }; cb.appendChild(b); });
-  }
-  cb.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", (b.dataset.p || "") === homeMood && !!homeMood));
-  pageMode("home");
-  const body = $("homeBody"); body.textContent = "";
-  if (homeMix && Array.isArray(d.shelves)){
-    // after a refresh: every row dealt in a new order, and the rows themselves moved around
-    const mix = a => { for (let i = a.length - 1; i > 0; i--){ const j = Math.floor(Math.random()*(i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
-    d.shelves.forEach(s => { if (s && Array.isArray(s.items) && s.kind !== "list") mix(s.items); }); mix(d.shelves); homeLay = Math.floor(Math.random()*3);
-  }
-  homeMix = false;
-  if (!homeMood && !d.error) homeDesk(d);
-  homeSecs(d, "");
-}
-// the top of lamp's home: a greeting in lamp's hand, and one pick sitting under the light
-function homeDesk(d){
-  const body = $("homeBody"), hr = new Date().getHours();
-  const hi = hr < 5 ? "still up?" : hr < 12 ? "good morning" : hr < 18 ? "good afternoon" : "good evening";
-  let pick = null; (Array.isArray(d.shelves) ? d.shelves : []).some(s => (s && Array.isArray(s.items) ? s.items : []).some(x => { if (x && typeof x.title === "string" && x.title && typeof x.id === "string" && /^[\w-]{6,20}$/.test(x.id) && ytmUrl(x.thumb)){ pick = x; return true; } return false; }));
-  const desk = document.createElement("div"); desk.id = "lampDesk";
-  const tx = document.createElement("div"); tx.className = "hi";
-  const h1 = document.createElement("h1"); h1.textContent = hi; const sm = document.createElement("small"); sm.textContent = "here is what's under the lamp right now."; tx.append(h1, sm); desk.appendChild(tx);
-  if (pick){
-    const sp = document.createElement("button"); sp.className = "spot"; sp.title = "Play " + pick.title.slice(0, 80);
-    const im = document.createElement("div"); im.className = "im"; im.style.backgroundImage = 'url("' + ytmUrl(pick.thumb) + '")';
-    const t = document.createElement("div"); t.className = "t"; const k = document.createElement("i"); k.textContent = "under the light";
-    const b = document.createElement("b"); b.textContent = pick.title.slice(0, 90); const a = document.createElement("span"); a.textContent = String(pick.sub || "").slice(0, 90);
-    const go = document.createElement("em"); go.textContent = "play it";
-    t.append(k, b, a, go); sp.append(im, t);
-    const pl = typeof pick.list === "string" && /^[\w-]{2,80}$/.test(pick.list) ? pick.list : "";
-    sp.onclick = () => { toast("starting " + b.textContent.slice(0, 60) + "\u2026"); ytmCtx = null; ytmCtxDraw(); ytmSend("playId", null, pick.id + "|" + pl).catch(() => {}); setHome(false); };
-    desk.appendChild(sp);
-  }
-  body.appendChild(desk);
-}
-function homeSecs(d, list0){
-  const body = $("homeBody");
-  const secs = Array.isArray(d.shelves) ? d.shelves.filter(s => s && Array.isArray(s.items) && s.items.length).slice(0, 14) : [];
-  if (d.error || !secs.length){ const m = document.createElement("div"); m.className = "msg"; m.textContent = d.error ? "couldn't open this: " + String(d.error).slice(0, 140) : "nothing here right now."; body.appendChild(m); return; }
-  const chev = p => '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round"><path d="' + p + '"/></svg>';
-  let lay = homeLay;
-  secs.forEach((s, si) => {
-    const sec = document.createElement("section"); sec.className = "hsec"; sec.style.animationDelay = Math.min(si, 6)*70 + "ms";
-    const hh = document.createElement("div"); hh.className = "hh"; const tt = document.createElement("div");
-    if (s.sub){ const sm = document.createElement("small"); sm.textContent = String(s.sub).slice(0, 80); tt.appendChild(sm); }
-    const hb = document.createElement("b"); hb.textContent = String(s.title || "for you").slice(0, 80); tt.appendChild(hb);
-    const sp = document.createElement("div"); sp.className = "sp";
-    const row = document.createElement("div"); row.className = s.kind === "list" ? "hlist" : "hrow";
-    const lf = document.createElement("button"); lf.innerHTML = chev("M15 6l-6 6 6 6"); lf.title = "Back along the row"; lf.onclick = () => { row.scrollLeft -= row.clientWidth*.8; };
-    const rt = document.createElement("button"); rt.innerHTML = chev("M9 6l6 6-6 6"); rt.title = "Further along the row"; rt.onclick = () => { row.scrollLeft += row.clientWidth*.8; };
-    if (s.kind === "list") hh.append(tt, sp); else hh.append(tt, sp, lf, rt);
-    s.items.slice(0, 24).forEach(x => {
-      if (!x || typeof x.title !== "string" || !x.title) return;
-      const id = typeof x.id === "string" && /^[\w-]{6,20}$/.test(x.id) ? x.id : "", br = typeof x.browse === "string" && /^[\w-]{2,80}$/.test(x.browse) ? x.browse : "";
-      const pl = typeof x.list === "string" && /^[\w-]{2,80}$/.test(x.list) ? x.list : (list0 || "");
-      if (!id && !br) return;
-      const c = document.createElement("button"); c.className = "hcard" + (id ? "" : " list");
-      const im = document.createElement("div"); im.className = "im"; const u = ytmUrl(x.thumb); if (u) im.style.backgroundImage = `url("${u}")`;
-      const tb = document.createElement("b"); tb.textContent = x.title.slice(0, 120); const ts = document.createElement("span"); ts.textContent = String(x.sub || "").slice(0, 120);
-      c.append(im, tb, ts); c.title = tb.textContent;
-      c.onclick = () => {
-        if (id){ toast("starting " + tb.textContent.slice(0, 60) + "\u2026"); ytmCtx = null; ytmCtxDraw(); ytmSend("playId", null, id + "|" + pl).catch(() => {}); setHome(false); }
-        else { setHome(false); openPanel("ytmPanel"); if ($("ytmPanel").hidden) openPanel("ytmPanel"); ytmKind = /^MPRE/.test(br) ? "album" : /^VL|^PL|^RD|^OLAK/.test(br) ? "playlist" : ""; ytmAsk("browse", br, tb.textContent.slice(0, 60)); }
-      };
-      row.appendChild(c);
-    });
-    if (!row.children.length) return;
-    // lamp lays each row out its own way: one big pick with the rest beside it, photos tossed on a desk, records in a crate
-    if (s.kind !== "list"){ let L = ["spot", "scatter", "crate"][lay++ % 3]; const n = row.children.length; if (L === "spot" && n < 4) L = "scatter"; if (L === "crate" && n < 6) L = "scatter"; row.classList.add(L); }
-    sec.append(hh, row); body.appendChild(sec);

@@ -1,9 +1,9 @@
 {
-  "update": 68,
+  "update": 69,
   "notes": [
+    "A check for updates button in the library, with a line that says where things stand.",
     "Every liked song, whole playlists and a longer home, plus an endless mix from any song you start.",
-    "The music video keeps much closer step with the song, with a timing slider for videos cut differently.",
-    "Fixed: when a song ended by itself, the words could stop and lamp could keep showing the old song.",
-    "Scroll bars sit inside their panels, and panels and the island move smoothly."
+    "The music video keeps much closer step with the song.",
+    "Fixed: when a song ended by itself, the words could stop and lamp could keep showing the old song."
   ]
 }

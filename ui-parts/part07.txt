@@ -62,7 +62,7 @@ function setBg(id){ S.bg = id; save(); applyBg(); const b = BG_STYLES.find(x => 
 })();
 
 /* ---------- updates: lamp checks its own GitHub page, offers the new version, and says what changed ---------- */
-const LAMP_UPDATE = 80;
+const LAMP_UPDATE = 84;
 // what someone sees the very first time lamp opens
 const LAMP_WELCOME = [
   "lamp plays your YouTube Music. Open the library, sign in once, and your liked songs, playlists and albums are here.",
@@ -73,6 +73,16 @@ const LAMP_WELCOME = [
   "Press the lamp in the corner for settings. When there is an update, an update button appears at the top."
 ];
 const LAMP_NEW = [
+  "Accent colour: in the looks panel, let lamp follow each song\u2019s colours or pick one of eight to keep.",
+  "Carry on where you stopped: when lamp opens with nothing playing, it offers your last song at the second you left it.",
+  "Share card: the card by the lyrics can now be the song with its cover as well as a lyric line.",
+  "Visualizer: press Z, or visualizer by the lyrics, and the whole window dances to the music. Click to switch between bars, rings and waves.",
+  "Listening stats now end with the big picture: your top artists and songs across every week lamp has counted.",
+  "Share card: the share card button by the lyrics turns a line into a picture you can copy or save.",
+  "The sleep timer now works with YouTube Music: a slow fade out, or a stop when the song ends.",
+  "A short tour for new users, also under tour at the bottom of the library.",
+  "Saved looks: in the looks panel, name the look you have and save it, then bring it back with one press. You can also tie a look to an artist so lamp switches to it whenever they play.",
+  "Press ? to see every keyboard shortcut.",
   "The covers beside the playing one now barely lean under your mouse; the playing cover keeps its full tilt.",
   "The looks panel is easier to get around: buttons at its top jump to words, covers, background, video and size, and surprise me picks a random look for you.",
   "Coming back from the island, the window returns to exactly where it was, at the size it was.",
@@ -213,50 +223,3 @@ if (NATIVE){
     cb.onclick = async () => { cb.disabled = true; say("looking\u2026"); updGo = false; await checkUpdate(true); cb.disabled = false; toast(updSay); };
     // the what's-new card again, for when "nice" was pressed too fast: right beside the update button, and from the version line
     const nb2 = document.createElement("button"); nb2.className = "pbtn"; nb2.id = "ytmNewsBtn2"; nb2.textContent = "what\u2019s new"; nb2.title = "Show what changed in the latest updates";
-    nb2.onclick = () => lampNews("what\u2019s new in lamp", LAMP_NEW, "lamp update " + LAMP_UPDATE);
-    ver.style.cursor = "pointer"; ver.title = "Show what changed in the latest updates"; ver.addEventListener("click", () => nb2.click());
-    row.appendChild(cb); row.appendChild(nb2); ver.before(row); ver.before(line);
-    const nb1 = $("ytmNewsBtn"); if (nb1) nb1.hidden = true;
-  }
-  ub.onclick = () => {
-    if (!upd || updBusy) return;
-    updBusy = true; label("downloading\u2026");
-    NATIVE.core.invoke("update_install", { build: upd.build }).catch(e => { updBusy = false; label("update"); toast("couldn't start the update: " + String(e && e.message || e).slice(0,100)); });
-  };
-  NATIVE.event.listen("update-state", e => {
-    const s = String(e.payload || "");
-    if (s === "installing"){ label("installing\u2026"); toast(IS_MAC ? "the new lamp is opening in Finder. drag it onto Applications, then open it." : "installing the update. lamp closes and opens again by itself."); }
-    else if (s === "failed"){ updBusy = false; label("update"); toast("the update didn't download. check your internet and press update again."); }
-  });
-  // keep looking while lamp is open, so a new update shows up without closing and reopening
-  const updLook = gap => { if (Date.now() - updAt > gap) checkUpdate(); };
-  setTimeout(checkUpdate, 2500);
-  setInterval(() => updLook(40*1000), 10*1000);
-  addEventListener("focus", () => updLook(15*1000));
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) updLook(15*1000); });
-  // after an update (or a first install), say what's new once
-  let seen = 0; try { seen = +localStorage.getItem("midnite.lamp.seenUpdate") || 0; } catch(e){}
-  if (seen !== LAMP_UPDATE){
-    try { localStorage.setItem("midnite.lamp.seenUpdate", String(LAMP_UPDATE)); } catch(e){}
-    setTimeout(() => lampNews(seen ? "lamp is updated" : "welcome to lamp", seen ? LAMP_NEW.slice(0, 6).concat(LAMP_NEW.slice(-1)) : LAMP_WELCOME, "lamp update " + LAMP_UPDATE), 3600);
-  }
-}
-
-/* ---------- island: lamp as a small bar at the top of the screen ----------
-   Same app, same music; the window shrinks to a rounded bar with the cover, the controls and the line being sung.
-   It has its own looks, sizes and options, kept in S.isl. */
-var islOn = false, islT = null, islKey = "", islBusy = false, islMoved = false, islLyK = null, islTucked = false;
-const ISL_STYLES = [["glow","glow"],["mono","mono"],["cover","cover"],["glass","glass"],["neon","neon"],["paper","paper"],["aurora","aurora"],["candle","candle"],["ice","ice"],["gold","gold"],["vapor","vapor"]];
-const ISL_SIZES = { s:.74, m:1, l:1.22 };
-const LAMP_SVG = '<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 9Q32 7 42 9L53 33Q32 37 11 33Z"/><path d="M32 36V52"/><path d="M20 56Q32 50 44 56Q32 59 20 56Z"/><path d="M21 27L26 17L30 25L35 16L38 25Q42 23 45 19" stroke-width="3.400"/></svg>';
-function islCfg(){ const c = S.isl && typeof S.isl === "object" ? S.isl : {}; return { style: ISL_STYLES.some(s => s[0] === c.style) ? c.style : "glow", size: ISL_SIZES[c.size] ? c.size : "m", words: c.words !== false, top: c.top !== false, extra: c.extra !== false, hide: c.hide === "bottom" ? "bottom" : "top" }; }
-function islDims(){ const c = islCfg(), z = ISL_SIZES[c.size]; return { z, w: Math.round((c.words ? 820 : 452)*z), h: Math.round(196*z) }; }
-const HAND_CSS = `
-/* everything written in lamp's own hand, like the "by midnite" on the top bar. The lyric fonts stay as you picked them. */
-html.native{--f-ui:var(--f-hand);--f-body:var(--f-hand)}
-html.native body{font-family:var(--f-hand);font-size:16.500px;letter-spacing:.01em}
-html.native button,html.native input,html.native select,html.native textarea{font-family:var(--f-hand)}
-html.native .meta h1,html.native .panel h2,html.native .sheet h2,html.native .drop b,html.native #newsCard h2{font-family:var(--f-hand);font-weight:400;letter-spacing:0}
-html.native .meta h1{font-size:clamp(28px,3vw,40px);line-height:1.02}
-html.native .panel h2,html.native .sheet h2{font-size:25px}
-html.native .tbtn{font-size:16.500px;font-weight:400}

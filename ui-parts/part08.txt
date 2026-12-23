@@ -1,14 +1,3 @@
-html.native .qi b,html.native .rp b{font-size:16px;font-weight:400}
-html.native .qi span,html.native .rp span{font-size:14px}
-html.native .hint{font-size:14.500px}
-html.native .tile .cap b{font-family:var(--f-hand);font-size:18px;font-weight:400}
-html.native .tile .cap span{font-size:13px}
-html.native .meta p,html.native #mArtist{font-size:17px}
-html.native .np b,html.native #npTitle{font-size:16.500px;font-weight:400}
-html.native #toast{font-family:var(--f-hand);font-size:16px}
-html.native #newsCard ul{font-size:16.500px!important}
-html.native #isl{font-family:var(--f-hand)}
-html.native #islT{font-size:21px;font-weight:400} html.native #islA{font-size:15.500px} html.native #islBar{font-size:13px}
 html.native #islR p{font-family:var(--il-font,var(--f-display));font-style:var(--il-style,normal);text-transform:var(--il-case,none);letter-spacing:var(--il-space,0);font-weight:var(--il-weight,400);font-size:calc(13.500px*var(--il-scale,1));transform-origin:0 50%} html.native #islR p.on{font-size:calc(16px*var(--il-scale,1));font-weight:var(--il-weight,700)}
 html.native #islSet .k{font-family:var(--f-hand);font-size:14px;text-transform:none;letter-spacing:0;font-weight:400;width:52px}
 html.native #islSet .c{font-size:14.500px}
@@ -251,3 +240,6 @@ if (NATIVE){
     + '<button id="islRep" class="x" title="Repeat">' + O('<path d="M17 2l4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14M7 22l-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>') + '</button>'
     + '<button id="islLike" title="Like this song" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 20.500s-7.500-4.600-7.500-10.200A4.300 4.300 0 0 1 12 7.600a4.300 4.300 0 0 1 7.500 2.700c0 5.600-7.500 10.200-7.500 10.200z"/></svg></button></div></div></div>'
     + '<div id="islR"><p></p><p class="on"></p><p></p></div>'
+    + '<div class="islTop"><span id="islLogo">' + LAMP_SVG + 'lamp</span><button id="islHome" hidden title="Put the bar back in its place at the top">' + O('<path d="M12 19V6M6 11l6-6 6 6"/>') + '</button><button id="islGear" title="Island options">' + O('<circle cx="12" cy="12" r="3"/><path d="M12 3v2.500M12 18.500V21M3 12h2.500M18.500 12H21M5.600 5.600l1.800 1.800M16.600 16.600l1.800 1.800M5.600 18.400l1.800-1.800M16.600 7.400l1.800-1.800"/>') + '</button><button id="islX" title="Back to the full lamp window">' + O('<path d="M9 4H4v5M15 20h5v-5M4 4l6 6M20 20l-6-6"/>') + '</button></div>'
+    + '<button id="islTuck"></button><div id="islSet" hidden><div class="r"><span class="k">look</span>' + ISL_STYLES.map(s => '<button class="c" data-style="' + s[0] + '">' + s[1] + '</button>').join("") + '</div>'
+    + '<div class="r"><span class="k">size</span><button class="c" data-size="s">small</button><button class="c" data-size="m">medium</button><button class="c" data-size="l">large</button><span class="k" style="margin-left:10px;width:auto">show</span><button class="c" id="islWords" title="Show the line being sung">words</button><button class="c" id="islExtra" title="Show shuffle and repeat">more buttons</button><span class="k" style="margin-left:10px;width:auto">hide to</span><button class="c" data-hide="top" title="The island hides at the top of the screen">top</button><button class="c" data-hide="bottom" title="The island hides at the bottom of the screen">bottom</button></div>'

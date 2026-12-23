@@ -1,9 +1,9 @@
 {
-  "update": 69,
+  "update": 70,
   "notes": [
-    "A check for updates button in the library, with a line that says where things stand.",
-    "Every liked song, whole playlists and a longer home, plus an endless mix from any song you start.",
-    "The music video keeps much closer step with the song.",
-    "Fixed: when a song ended by itself, the words could stop and lamp could keep showing the old song."
+    "Skip as fast as you like: lamp follows YouTube Music's own next song, so the queue no longer jumps back to the start.",
+    "When a queue runs out, lamp carries on with more songs of the same feel.",
+    "The covers lean the way you skipped the instant you press.",
+    "A check for updates button in the library, with a line that says where things stand."
   ]
 }

@@ -23,7 +23,7 @@ fn fs(i: FullOut) -> @location(0) vec4<f32> {
     let r = length(p);
     var o = vec4<f32>(0.0);
     // its shadow, and light spilling from under it
-    o = over(o, u.c.rgb, (0.16 + 0.12 * u.ring.z) * u.c.w * exp(-max(r - R, 0.0) * 7.0));
+    o = over(o, u.c.rgb, (0.16 + 0.12 * u.ring.z) * u.c.w * exp(-max(r - R, 0.0) * 7.0) * smoothstep(0.23, 0.0, r - R));
     o = over(o, vec3<f32>(0.0), 0.5 * exp(-max(length(p + vec2<f32>(0.0, 0.05)) - R, 0.0) * 12.0) * step(R, r));
 
     // what's next, like cards on a wheel

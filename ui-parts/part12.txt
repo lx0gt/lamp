@@ -1,130 +1,3 @@
-html.mv-on[data-mv=backdrop][data-mvx=noir] #mvLayer{filter:grayscale(1) contrast(1.2) brightness(.5)}
-html.mv-on[data-mv=backdrop][data-mvx=tint] #mvLayer{filter:grayscale(1) contrast(1.1) brightness(.62)}
-html.mv-on[data-mv=backdrop][data-mvx=tint] #mvLayer::after{opacity:.78;background:linear-gradient(135deg,var(--accent),var(--accent3));mix-blend-mode:multiply}
-html[data-mv=stage][data-mvx=polaroid] #mvLayer{border-radius:4px;border:12px solid #f4f1e8;border-bottom-width:46px;box-sizing:border-box;rotate:-2.2deg;box-shadow:0 34px 70px -24px rgba(0,0,0,.95),0 0 0 1px rgba(0,0,0,.2)}
-html.mv-on[data-mv=stage][data-mvx=polaroid] #mvLayer{filter:saturate(1.15) contrast(1.05) sepia(.12)}
-html[data-mv=cinema][data-mvx=film] #mvLayer{border-radius:6px;box-shadow:0 30px 80px -26px rgba(0,0,0,.95)}
-html.mv-on[data-mv=cinema][data-mvx=film] #mvLayer{filter:sepia(.28) contrast(1.08) saturate(.9)}
-html.mv-on[data-mv=cinema][data-mvx=film] #mvLayer::after{opacity:1;background:repeating-linear-gradient(90deg,#08080a 0 12px,#e9e6dc 12px 28px,#08080a 28px 40px) 0 6px/100% 14px no-repeat,repeating-linear-gradient(90deg,#08080a 0 12px,#e9e6dc 12px 28px,#08080a 28px 40px) 0 calc(100% - 6px)/100% 14px no-repeat,linear-gradient(#08080a,#08080a) 0 0/100% 26px no-repeat,linear-gradient(#08080a,#08080a) 0 100%/100% 26px no-repeat}
-@keyframes mvGlow{50%{box-shadow:0 0 110px 4px var(--accent),0 0 200px 30px color-mix(in srgb,var(--accent3) 50%,transparent),0 0 0 1px rgba(255,255,255,.2)}}
-html[data-mv=stage][data-mvx=glow] #mvLayer{border-radius:28px;box-shadow:0 0 70px -6px var(--accent),0 0 150px 0 color-mix(in srgb,var(--accent3) 40%,transparent),0 0 0 1px rgba(255,255,255,.2);animation:mvGlow 5s ease-in-out infinite}
-.tile .mvpv[data-mv=noir] i{inset:0;border-radius:0;opacity:.5;background:linear-gradient(135deg,#bbb,#333)}
-.tile .mvpv[data-mv=tint] i{inset:0;border-radius:0;opacity:.7;background:linear-gradient(135deg,var(--accent),var(--accent3))}
-.tile .mvpv[data-mv=polaroid] i{left:14%;top:14%;width:36%;height:60%;border-radius:2px;border:3px solid #f4f1e8;border-bottom-width:11px;rotate:-4deg}
-.tile .mvpv[data-mv=film] i{left:6%;top:22%;width:88%;height:50%;border-radius:2px;border-block:5px dashed #e9e6dc}
-.tile .mvpv[data-mv=glow] i{left:12%;top:24%;width:38%;height:46%;box-shadow:0 0 22px 2px var(--accent)}
-.tile .mvpv::after{content:'';position:absolute;left:10%;right:10%;bottom:6%;height:5px;border-radius:5px;background:rgba(255,255,255,.2)}
-`;
-var mvSong = "", mvLeft = "", mvDone = "", mvLoose = "", mvSeeks = [], mvLen = 0;
-var mvId = "", mvShown = "", mvBad = {}, mvFrame = null, mvTime = -1, mvTimeAt = 0, mvReady = false;
-function mvMode(){ return MV_STYLES.some(m => m.id === S.mv) ? S.mv : "off"; }
-// the video's own subtitles stay off: lamp shows the words itself
-// the video's own shape (older videos are squarer than today's), so it fills its place with no black bars at the sides
-var mvA = 16/9, mvAFor = "";
-function mvShape(id){
-  if (mvAFor === id) return; mvAFor = id; mvA = 16/9; const root = document.documentElement; root.style.setProperty("--mva", "1.778"); root.classList.remove("mv-soft");
-  if (!/^[\w-]{6,20}$/.test(id)) return;
-  const use = j => {
-    const a = j ? (+j.width)/(+j.height) : NaN; if (!(a > .9 && a < 2.6)) throw new Error("no shape");
-    if (mvAFor !== id) return;
-    mvA = Math.abs(a - 16/9) < .06 ? 16/9 : a; root.style.setProperty("--mva", mvA.toFixed(3)); mvPlace();
-  };
-  // the page asks first; if YouTube won't answer a page, the app itself asks; if neither works, the video's sides are faded out
-  fetch("https://www.youtube.com/oembed?format=json&url=" + encodeURIComponent("https://www.youtube.com/watch?v=" + id)).then(r => r.ok ? r.json() : Promise.reject(new Error("blocked"))).then(use)
-    .catch(() => (NATIVE ? NATIVE.core.invoke("video_shape", { id }).then(t => use(JSON.parse(String(t || "null")))) : Promise.reject(new Error("no app"))))
-    .catch(() => { if (mvAFor === id) root.classList.add("mv-soft"); });
-}
-function mvNoSubs(){ mvPost("unloadModule", ["captions"]); mvPost("unloadModule", ["cc"]); mvPost("setOption", ["captions", "track", {}]); mvPost("setOption", ["cc", "track", {}]); }
-function mvPost(func, args){ try { if (mvFrame && mvFrame.contentWindow) mvFrame.contentWindow.postMessage(JSON.stringify({ event: "command", func, args: args || [] }), "*"); } catch(e){} }
-function mvClose(){ mvLen = 0; mvRateNow = 1; if (mvFrame){ const f = mvFrame; mvFrame = null; setTimeout(() => f.remove(), 700); } mvShown = ""; mvReady = false; mvTime = -1; document.documentElement.classList.remove("mv-on"); }
-function mvPlace(){
-  const L = $("mvLayer"), m = MV_BASE[mvMode()] || mvMode(); if (!L) return;
-  let r = null;
-  if (m === "strip"){ const f = document.querySelector(".stage"); if (f){ const b = f.getBoundingClientRect(); r = [0, b.top + b.height*.12, innerWidth, b.height*.7]; } }
-  else if (m === "split"){ const f = document.querySelector(".flowWrap"); if (f){ const b = f.getBoundingClientRect(); r = [b.left, b.top, b.width, b.height]; } }
-  else if (m === "porthole"){ const f = document.querySelector(".flow"); if (f){ const b = f.getBoundingClientRect(), cw = Math.min(innerHeight*.34, 290*(+document.documentElement.dataset.fit || 1)), z = Math.min(b.width - 30, b.height + 60, cw*1.45); r = [b.left + (b.width - z)/2, b.top + (b.height - z)/2, z, z]; } }
-  else if (m === "stage" || m === "tv"){ const f = document.querySelector(".flowWrap"); if (f){ const b = f.getBoundingClientRect(), w = Math.min(b.width - 24, (b.height - 150)*mvA), h = w*(1/mvA); r = [b.left + (b.width - w)/2, b.top + Math.max(8, (b.height - 150 - h)/2), w, h]; } }
-  else if (m === "cinema"){ const f = document.querySelector(".stage"); if (f){ const b = f.getBoundingClientRect(), pl = parseFloat(getComputedStyle(f).paddingLeft) || 0, pt = parseFloat(getComputedStyle(f).paddingTop) || 0, aw = b.width - pl, ah = b.height - pt, w = Math.min(aw, ah*mvA), h = w*(1/mvA); r = [b.left + pl + (aw - w)/2, b.top + pt + (ah - h)/2, w, h]; } }
-  else if (m === "corner"){ const w = Math.min(380, innerWidth*.3), h = w*(1/mvA); r = [innerWidth - w - 22, innerHeight - h - 132, w, h]; }
-  if (r && r[2] > 80){ L.style.left = r[0] + "px"; L.style.top = r[1] + "px"; L.style.width = r[2] + "px"; L.style.height = r[3] + "px"; }
-  else { L.style.left = L.style.top = "0px"; L.style.width = "100vw"; L.style.height = "100vh"; }
-}
-function mvSync(){
-  const t = cur(), m = mvMode(), btn = $("mvBtn"), root = document.documentElement;
-  root.dataset.mv = MV_BASE[m] || m; if (MV_BASE[m]) root.dataset.mvx = m; else delete root.dataset.mvx;
-  const want = NATIVE && t && t.kind === "link" && m !== "off" && mvId && !mvBad[mvId] && mvDone !== mvId ? mvId : "";
-  if (btn){ btn.hidden = !(t && t.kind === "link"); btn.classList.toggle("on", m !== "off" && !!want); btn.classList.toggle("none", !mvId || !!mvBad[mvId]); btn.title = !mvId ? "This song has no video" : mvBad[mvId] ? "This video can't be shown outside YouTube" : m === "off" ? "Show the music video" : "Hide the music video"; }
-  if (want !== mvShown){
-    mvClose();
-    if (want){
-      mvShown = want; mvShape(want); const f = document.createElement("iframe"); mvFrame = f;
-      f.allow = "autoplay; encrypted-media; picture-in-picture"; f.referrerPolicy = "strict-origin-when-cross-origin"; f.setAttribute("tabindex", "-1"); f.title = "Music video";
-      f.src = "https://www.youtube-nocookie.com/embed/" + want + "?autoplay=1&mute=1&controls=0&disablekb=1&fs=0&playsinline=1&rel=0&iv_load_policy=3&cc_load_policy=0&enablejsapi=1&start=" + Math.max(0, Math.floor(position())) + "&origin=" + encodeURIComponent(location.origin);
-      f.onload = () => { if (mvFrame !== f) return; try { f.contentWindow.postMessage(JSON.stringify({ event: "listening", id: "lampmv", channel: "widget" }), "*"); } catch(e){} mvPost("mute"); mvNoSubs(); };
-      $("mvLayer").appendChild(f);
-    }
-  }
-  mvPlace();
-  if (!mvFrame) return;
-  // keep the picture in step with the music
-  if (mvReady){
-    root.classList.add("mv-on");
-    if (playing) mvPost("playVideo"); else mvPost("pauseVideo");
-    root.classList.toggle("mv-paused", !playing);
-  }
-}
-// Keeping the picture in step with the song, a few times a second. Small slips are closed by running the video a touch
-// faster or slower for a moment (no jump to see); only a big slip makes it jump, and never in circles.
-var mvRateNow = 1, mvRateAt = 0;
-function mvRate(r){ if (r === mvRateNow) return; if (mvTime >= 0){ mvTime += (Date.now() - mvTimeAt)/1000*mvRateNow; mvTimeAt = Date.now(); } mvRateNow = r; mvPost("setPlaybackRate", [r]); }
-function mvNudge(){ const m = S.mvOff && typeof S.mvOff === "object" ? +S.mvOff[mvShown] : 0; return isFinite(m) ? Math.max(-15, Math.min(15, m)) : 0; }
-function mvTune(){
-  if (!mvFrame || !mvReady || mvTime < 0) return;
-  if (!playing){ mvRate(1); return; }
-  const now = mvTime + (Date.now() - mvTimeAt)/1000*mvRateNow, pos = position() + mvNudge();
-  const end = mvLen > 5 ? mvLen - 2 : Infinity, songEnd = cur() && cur().duration > 5 ? cur().duration - 1 : Infinity;
-  if (pos < 0 || pos >= end || position() >= songEnd){ mvRate(1); return; }
-  const d = pos - now;   // more than zero: the video is behind the song
-  if (Math.abs(d) > 1.6 && mvLoose !== mvShown){
-    const t = Date.now(); mvSeeks = mvSeeks.filter(x => t - x < 15000); mvSeeks.push(t);
-    if (mvSeeks.length > 4){ mvLoose = mvShown; mvRate(1); return; }
-    mvRate(1); mvPost("seekTo", [pos + .25, true]); mvTime = pos; mvTimeAt = t;
-  } else if (d > .14) mvRate(1.25);
-  else if (d < -.14) mvRate(.75);
-  else mvRate(1);
-}
-function setMv(id){
-  S.mv = id; save(); document.querySelectorAll("#mvTiles .tile").forEach(b => b.setAttribute("aria-pressed", b.dataset.mv === id)); mvSync();
-  if (id !== "off" && cur() && cur().kind === "link") toast(!mvId ? "this song has no video. lamp shows one whenever a song has it." : mvBad[mvId] ? "this video can't be shown outside YouTube." : "video: " + id + ".");
-}
-if (NATIVE){
-  const st = document.createElement("style"); st.textContent = MV_CSS; document.head.appendChild(st);
-  const L = document.createElement("div"); L.id = "mvLayer"; L.setAttribute("aria-hidden", "true"); ($("bgx") || $("wall")).after(L);
-  // the video's own voice: ready, its clock, and "can't be shown here"
-  addEventListener("message", e => {
-    if (!mvFrame || e.source !== mvFrame.contentWindow || !/^https:\/\/www\.youtube(-nocookie)?\.com$/.test(e.origin)) return;
-    let d = null; try { d = typeof e.data === "string" ? JSON.parse(e.data) : e.data; } catch(x){ return; }
-    if (!d) return;
-    if (d.event === "onReady" || d.event === "initialDelivery" || d.event === "infoDelivery"){
-      const i = d.info || {};
-      if (typeof i.currentTime === "number"){ mvTime = i.currentTime; mvTimeAt = Date.now(); }
-      if (typeof i.duration === "number" && i.duration > 0) mvLen = i.duration;
-      // the video reached its end: it steps aside until the next song, instead of starting over
-      if (i.playerState === 0 && mvShown){ mvDone = mvShown; mvSync(); return; }
-      if (i.playerState === 1 || i.playerState === 2 || i.playerState === 3){ if (!mvReady){ mvNoSubs(); [600, 1500, 3000, 6000].forEach(t => setTimeout(mvNoSubs, t)); } else if (i.playerState === 1) mvNoSubs(); mvReady = true; }
-      if (typeof i.muted === "boolean" && !i.muted) mvPost("mute");
-    } else if (d.event === "onError"){ if (mvShown) mvBad[mvShown] = 1; mvClose(); mvSync(); if (mvMode() !== "off") toast("this video can't be shown outside YouTube. back to the covers."); }
-  });
-  NATIVE.event.listen("ytm-state", e => { const d = e.payload || {}; if (!d.title) return; let id = typeof d.mv === "string" && /^[\w-]{6,20}$/.test(d.mv) ? d.mv : "";
-    // a new song never keeps the last song's video: if the same video is named again for a different song, it is left over, so drop it
-    const song = typeof d.vid === "string" ? d.vid : "";
-    if (song !== mvSong){ mvSong = song; mvLeft = mvId && id === mvId ? id : ""; mvDone = ""; mvLoose = ""; mvSeeks = []; }
-    if (mvLeft && id === mvLeft) id = ""; else if (id) mvLeft = "";
-    if (id !== mvId){ mvId = id; mvSync(); } });
-  setInterval(mvSync, 1500); setInterval(mvTune, 350); addEventListener("resize", () => setTimeout(mvPlace, 60));
-  // a button by the lyrics button, and tiles in the styles panel
-  const mb = document.createElement("button"); mb.className = "ib tog"; mb.id = "mvBtn"; mb.hidden = true;
-  mb.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5.500" width="13" height="13" rx="3"/><path d="M16 10.500l5-3v9l-5-3z"/></svg>';
   $("lyrBtn").before(mb);
   mb.onclick = () => { const m = mvMode(); if (m === "off") setMv(MV_STYLES.some(x => x.id === S.mvLast && x.id !== "off") ? S.mvLast : "backdrop"); else { S.mvLast = m; setMv("off"); } };
   const grp = document.createElement("div"); grp.className = "grp";
@@ -271,3 +144,177 @@ if (NATIVE){
   st.textContent = "html.native #setBtn{display:none!important}"
     + sbr("", "scrollbar-width:auto;scrollbar-color:auto")
     + sbr("::-webkit-scrollbar", "width:13px;height:13px;background:transparent")
+    + sbr("::-webkit-scrollbar-track", "background:transparent;margin:22px 0")
+    + sbr("::-webkit-scrollbar-thumb", "background-color:rgba(255,255,255,.18);border:4.5px solid transparent;background-clip:padding-box;border-radius:999px;min-height:44px")
+    + sbr(":hover::-webkit-scrollbar-thumb", "background-color:rgba(255,255,255,.34)")
+    + sbr("::-webkit-scrollbar-thumb:active", "background-color:var(--accent)")
+    + sbr("::-webkit-scrollbar-corner", "background:transparent")
+    // no ring drawn round a button after a key press: on the island, the player bar, the covers or the logo
+    + "html.native #isl :focus-visible,html.native #isl :focus,html.native .player :focus-visible,html.native .cv:focus-visible,html.native .brand:focus-visible,html.native #winctl :focus-visible{outline:none!important}"
+    + "html.native .brand{cursor:pointer;border-radius:14px;outline-offset:6px}html.native .brand svg{transform-origin:50% 12%}"
+    + "html.native .brand:hover svg{filter:drop-shadow(0 0 12px var(--accent))}"
+    + "html.native .brand.nod svg{animation:lampNod .46s cubic-bezier(.3,1.4,.4,1)}html.native .brand.nod b{animation:lampPop .46s cubic-bezier(.3,1.4,.4,1)}"
+    + "@keyframes lampNod{0%{transform:none}28%{transform:scale(.8) rotate(-16deg)}62%{transform:scale(1.14) rotate(9deg);filter:drop-shadow(0 0 18px var(--accent)) brightness(1.4)}100%{transform:none}}"
+    + "@keyframes lampPop{0%{transform:none}30%{transform:scale(.94)}65%{transform:scale(1.05)}100%{transform:none}}"
+    + "@media (prefers-reduced-motion:reduce){html.native .brand.nod svg,html.native .brand.nod b{animation:none}}";
+  document.head.appendChild(st);
+  const b = $("brand"), dr = $("drawer"), sb = $("setBtn");
+  if (b && dr && sb){
+    dr.classList.add("left");
+    b.setAttribute("role", "button"); b.tabIndex = 0; b.title = "Lamp settings"; b.setAttribute("aria-label", "Lamp settings");
+    let wasOpen = false, nodT = null;
+    b.addEventListener("pointerdown", () => { wasOpen = !dr.hidden; }, true);
+    const go = () => {
+      b.classList.remove("nod"); void b.offsetWidth; b.classList.add("nod"); clearTimeout(nodT);
+      const open = !wasOpen; wasOpen = false;
+      nodT = setTimeout(() => { b.classList.remove("nod"); }, 520);
+      setTimeout(() => { if (dr.hidden === open) sb.click(); }, open ? 300 : 0);
+    };
+    b.addEventListener("click", e => { e.stopPropagation(); go(); });
+    b.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " "){ e.preventDefault(); wasOpen = !dr.hidden; go(); } });
+  }
+}
+
+/* ---------- a lifted cover stays lifted while the mouse is still over where it was, so no cover ever shakes under the pointer ---------- */
+if (NATIVE){
+  let hovEl = null, hovBox = null;
+  const drop = () => { if (hovEl) hovEl.classList.remove("hov"); hovEl = null; hovBox = null; };
+  $("flow").addEventListener("pointerover", e => {
+    const c = e.target && e.target.closest ? e.target.closest(".cv") : null; if (!c || c === hovEl) return;
+    drop(); if (c.classList.contains("on")) return;
+    const r = c.getBoundingClientRect(); hovEl = c; hovBox = [r.left - 6, r.top - 26, r.right + 6, r.bottom + 26]; c.classList.add("hov");
+  });
+  addEventListener("pointermove", e => { if (hovBox && (e.clientX < hovBox[0] || e.clientY < hovBox[1] || e.clientX > hovBox[2] || e.clientY > hovBox[3])) drop(); }, { passive: true });
+  ["pointerdown", "blur", "resize"].forEach(ev => addEventListener(ev, drop, { passive: true }));
+  document.addEventListener("pointerleave", drop);
+}
+
+/* ---------- a cover tilts under the mouse: the corner you point at dips away ---------- */
+(function(){
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const fw = document.querySelector(".flowWrap"); if (!fw) return;
+  const st = document.createElement("style");
+  st.textContent = ".flow .cv.tilt{rotate:var(--tiltx,0) var(--tilty,0) var(--tiltz,0) var(--tilta,0deg)!important;will-change:rotate}";
+  document.head.appendChild(st);
+  const MAX = 13;
+  let el = null, box = null, tx = 0, ty = 0, cx = 0, cy = 0, raf = 0;
+  function paint(){
+    raf = 0;
+    cx += (tx - cx) * .18; cy += (ty - cy) * .18;
+    const a = Math.hypot(cx, cy);
+    if (!el){ return; }
+    if (a < .05 && !tx && !ty && !box){ el.classList.remove("tilt"); el.style.removeProperty("--tiltx"); el.style.removeProperty("--tilty"); el.style.removeProperty("--tilta"); el.style.removeProperty("--tiltz"); el = null; cx = cy = 0; return; }
+    // a spinning record keeps spinning while it tilts: its turn (read from the spin itself, so there is no jump
+    // when the tilt lets go) and the tilt are folded into one rotation
+    let spin = null;
+    try { const an = el.getAnimations ? el.getAnimations().find(x => x.animationName === "spin") : null; if (an && an.currentTime != null){ const dur = (an.effect && an.effect.getTiming && +an.effect.getTiming().duration) || 7000; spin = ((+an.currentTime % dur) / dur) * Math.PI * 2; } } catch(e){}
+    if (spin != null){
+      const h = a * Math.PI / 360, sh = Math.sin(h), x1 = (cx / (a || 1)) * sh, y1 = (cy / (a || 1)) * sh, w1 = Math.cos(h), z2 = Math.sin(spin / 2), w2 = Math.cos(spin / 2);
+      const w = w1 * w2, x = w2 * x1 + y1 * z2, y = w2 * y1 - x1 * z2, z = w1 * z2, n = Math.hypot(x, y, z) || 1, ang = 2 * Math.acos(Math.max(-1, Math.min(1, w))) * 180 / Math.PI;
+      el.style.setProperty("--tiltx", (x / n).toFixed(4)); el.style.setProperty("--tilty", (y / n).toFixed(4)); el.style.setProperty("--tiltz", (z / n).toFixed(4)); el.style.setProperty("--tilta", ang.toFixed(2) + "deg");
+      raf = requestAnimationFrame(paint); return;
+    }
+    el.style.setProperty("--tiltx", (cx / (a || 1)).toFixed(3)); el.style.setProperty("--tilty", (cy / (a || 1)).toFixed(3)); el.style.removeProperty("--tiltz"); el.style.setProperty("--tilta", a.toFixed(2) + "deg");
+    if (Math.abs(tx - cx) > .02 || Math.abs(ty - cy) > .02 || !box) raf = requestAnimationFrame(paint);
+  }
+  function go(){ if (!raf) raf = requestAnimationFrame(paint); }
+  function drop(){ box = null; tx = ty = 0; go(); }
+  function clear(n){ n.classList.remove("tilt"); n.style.removeProperty("--tiltz"); n.style.removeProperty("--tiltx"); n.style.removeProperty("--tilty"); n.style.removeProperty("--tilta"); }
+  // an off switch, beside the other mouse choices in lamp settings
+  setTimeout(() => {
+    const g = $("calmGrp"); if (!g || $("tiltOnT")) return;
+    const row = document.createElement("div"); row.className = "row";
+    row.innerHTML = '<label for="tiltOnT">Covers tilt under the mouse</label><span class="sw"><input type="checkbox" id="tiltOnT"><i></i></span>';
+    const chips = $("calmChips"); if (chips) g.insertBefore(row, chips); else g.appendChild(row);
+    $("tiltOnT").checked = S.tilt !== false;
+    $("tiltOnT").onchange = e => { S.tilt = e.target.checked; save(); if (!S.tilt){ if (el) clear(el); el = null; box = null; tx = ty = cx = cy = 0; } };
+  }, 0);
+  fw.addEventListener("pointermove", e => {
+    if (e.pointerType === "touch" || S.tilt === false) return;
+    // the place of the cover is measured once, as the mouse arrives: measuring a cover while it tilts would make it shake
+    if (box && (e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom)) box = null;
+    if (!box){
+      const c = e.target && e.target.closest ? e.target.closest(".flow .cv") : null;
+      if (!c){ if (tx || ty) drop(); return; }
+      if (el && el !== c){ clear(el); cx = cy = 0; }
+      const r = c.getBoundingClientRect(); if (!r.width || !r.height) return;
+      el = c; box = { left: r.left, right: r.right, top: r.top, bottom: r.bottom, w: r.width, h: r.height }; el.classList.add("tilt");
+    }
+    const nx = ((e.clientX - box.left) / box.w - .5) * 2, ny = ((e.clientY - box.top) / box.h - .5) * 2;
+    // the song that is playing tilts fully; the covers beside it only lean a little
+    const mx = el && el.classList.contains("on") ? MAX : 1.6;
+    tx = -ny * mx; ty = nx * mx; go();
+  }, {passive:true});
+  fw.addEventListener("pointerleave", drop);
+  fw.addEventListener("pointerdown", () => { tx *= .4; ty *= .4; go(); }, {passive:true});
+  addEventListener("blur", drop);
+})();
+/* ---------- the looks panel: jump to a part of it, or let lamp pick a look ---------- */
+setTimeout(() => { try {
+  const sp = $("stylePanel"); if (!sp || $("lookJump")) return;
+  const cs = getComputedStyle(sp), pt = parseFloat(cs.paddingTop) || 20, px = parseFloat(cs.paddingLeft) || 20;
+  const bar = document.createElement("div"); bar.id = "lookJump"; bar.className = "chips";
+  const st = document.createElement("style");
+  st.textContent = "#lookJump{position:sticky;top:" + (-pt) + "px;z-index:3;display:flex;flex-wrap:wrap;gap:8px;margin:" + (-pt) + "px " + (-px) + "px 4px;padding:" + Math.max(10, pt - 6) + "px " + px + "px 10px;background:linear-gradient(180deg,rgba(26,22,32,.94) 70%,rgba(26,22,32,0));backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-radius:inherit}"
+    + "#lookJump button.dice{margin-left:auto;border-color:color-mix(in srgb,var(--accent) 60%,transparent);color:var(--fg)}#lookJump button.dice:active{transform:scale(.94) rotate(-4deg)}";
+  document.head.appendChild(st);
+  const spots = [["words", () => sp.querySelector("h2")], ["covers", () => $("coverTiles") && $("coverTiles").closest(".grp")], ["background", () => $("bgTiles") && $("bgTiles").closest(".grp")], ["video", () => $("mvTiles") && $("mvTiles").closest(".grp")], ["size", () => $("oSize") && $("oSize").closest(".sl")]];
+  spots.forEach(([name, find]) => {
+    if (!find()) return;
+    const b = document.createElement("button"); b.type = "button"; b.textContent = name; b.title = "Jump to " + name;
+    b.onclick = () => { const t = find(); if (!t) return; const y = t.getBoundingClientRect().top - sp.getBoundingClientRect().top + sp.scrollTop - bar.offsetHeight - 6; sp.scrollTo({ top: Math.max(0, y), behavior: "smooth" }); };
+    bar.appendChild(b);
+  });
+  const dice = document.createElement("button"); dice.type = "button"; dice.className = "dice"; dice.textContent = "surprise me"; dice.title = "Pick a random lyric style, cover style and background";
+  dice.onclick = () => {
+    const pick = sel => { const all = [...document.querySelectorAll(sel)].filter(t => t.getAttribute("aria-pressed") !== "true" && !t.hidden); const t = all[Math.floor(Math.random() * all.length)]; if (t) t.click(); return t; };
+    const a = pick("#tiles .tile"), b = pick("#coverTiles .tile"), c = pick("#bgTiles .tile");
+    const nm = t => t ? (t.dataset.style || t.dataset.cover || t.dataset.bg || "") : "";
+    toast("lyrics: " + nm(a) + " \u00b7 covers: " + nm(b) + " \u00b7 background: " + nm(c));
+  };
+  bar.appendChild(dice);
+  sp.insertBefore(bar, sp.firstChild);
+
+  // ---- your looks: save the look you have now under a name, bring it back with one press, or tie it to an artist ----
+  const lookNow = () => ({ style: S.style, cover: coverMode(), bg: bgMode(), mv: mvMode() });
+  const lookSame = (a, b) => a && b && a.style === b.style && a.cover === b.cover && a.bg === b.bg && a.mv === b.mv;
+  const lookApply = (k, quiet) => {
+    const hit = (sel, v) => { if (!v) return; const t = document.querySelector(sel + '="' + String(v).replace(/[^a-z0-9_-]/gi, "") + '"]'); if (t && t.getAttribute("aria-pressed") !== "true") t.click(); };
+    hit("#tiles [data-style", k.style); hit("#coverTiles [data-cover", k.cover); hit("#bgTiles [data-bg", k.bg); hit("#mvTiles [data-mv", k.mv);
+    if (!quiet) toast("look: " + k.name + "."); lookDraw();
+  };
+  if (!Array.isArray(S.looks)) S.looks = [];
+  if (!S.artistLooks || typeof S.artistLooks !== "object") S.artistLooks = {};
+  const lg = document.createElement("div"); lg.className = "grp"; lg.id = "lookGrp";
+  lg.innerHTML = '<div class="lab">your looks</div><div class="chips" id="lookChips"></div><div class="row" id="lookSaveRow" style="gap:8px"><input id="lookName" class="qsearch" type="text" maxlength="24" placeholder="name this look" aria-label="Name for this look" style="flex:1;min-width:0"><button type="button" class="pbtn" id="lookSave">save this look</button></div><div class="chips"><button type="button" id="lookArtist"></button></div>';
+  const ls = document.createElement("style");
+  ls.textContent = "#lookChips:empty::before{content:'no saved looks yet. set things how you like, name it, and save.';color:var(--muted);font-size:13px}#lookChips .lk{display:inline-flex;align-items:center;gap:6px;padding-right:6px}#lookChips .lk .x{opacity:.5;font-size:15px;line-height:1;padding:2px 5px;border-radius:99px}#lookChips .lk .x:hover{opacity:1;background:rgba(255,255,255,.14)}";
+  document.head.appendChild(ls);
+  bar.after(lg);
+  const artistNow = () => { try { return String((cur() && cur().artist) || "").split(/,|&| feat/i)[0].trim().slice(0, 60); } catch(e){ return ""; } };
+  function lookDraw(){
+    const box = $("lookChips"); if (!box) return; box.textContent = ""; const now = lookNow();
+    S.looks.forEach((k, i) => {
+      const b = document.createElement("button"); b.type = "button"; b.className = "lk"; b.setAttribute("aria-pressed", lookSame(k, now));
+      const t = document.createElement("span"); t.textContent = k.name; const x = document.createElement("span"); x.className = "x"; x.textContent = "\u00d7"; x.title = "Remove this look"; x.setAttribute("role", "button"); x.setAttribute("aria-label", "Remove " + k.name);
+      x.onclick = e => { e.stopPropagation(); S.looks.splice(i, 1); save(); lookDraw(); toast("removed " + k.name + "."); };
+      b.append(t, x); b.title = k.style + " \u00b7 " + k.cover + " \u00b7 " + k.bg + " \u00b7 video " + k.mv; b.onclick = () => lookApply(k);
+      box.appendChild(b);
+    });
+    const a = artistNow(), ab = $("lookArtist"); if (!ab) return;
+    ab.hidden = !a; if (!a) return;
+    const has = !!S.artistLooks[a.toLowerCase()];
+    ab.setAttribute("aria-pressed", has); ab.textContent = has ? "always this look for " + a + ": on" : "always use this look for " + a;
+    ab.title = has ? "Stop switching looks for " + a : "Whenever " + a + " plays, lamp switches to the look you have right now";
+  }
+  $("lookSave").onclick = () => {
+    const name = ($("lookName").value.trim() || "look " + (S.looks.length + 1)).slice(0, 24), k = Object.assign({ name }, lookNow());
+    const at = S.looks.findIndex(x => x.name.toLowerCase() === name.toLowerCase());
+    if (at >= 0) S.looks[at] = k; else { if (S.looks.length >= 12){ toast("twelve looks is the most. remove one first."); return; } S.looks.push(k); }
+    $("lookName").value = ""; save(); lookDraw(); toast("saved look: " + name + ".");
+  };
+  $("lookName").addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Enter") $("lookSave").click(); else if (e.key === "Escape") e.target.blur(); });
+  $("lookArtist").onclick = () => {
+    const a = artistNow(); if (!a) return; const key = a.toLowerCase();
+    if (S.artistLooks[key]){ delete S.artistLooks[key]; toast("looks no longer switch for " + a + "."); }
+    else { const keys = Object.keys(S.artistLooks); if (keys.length >= 60) delete S.artistLooks[keys[0]]; S.artistLooks[key] = Object.assign({ name: a }, lookNow()); toast("whenever " + a + " plays, lamp uses this look."); }

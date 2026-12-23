@@ -1,0 +1,300 @@
+    $("lcShut").onclick = shut;
+    const modeUi = () => { $("lcMode").textContent = songMode ? "lyric line" : "song card"; $("lcMode").hidden = !lines().length; $("lcPrev").hidden = $("lcNext").hidden = songMode; };
+    $("lcMode").onclick = () => { songMode = !songMode; modeUi(); draw(); }; modeUi();
+    $("lcPrev").onclick = () => { at = Math.max(0, at - 1); draw(); };
+    $("lcNext").onclick = () => { at = Math.min(lines().length - 1, at + 1); draw(); };
+    $("lcCopy").onclick = () => blob(async b => { try { if (!b) throw 0; await navigator.clipboard.write([new ClipboardItem({ "image/png": b })]); toast("picture copied. paste it anywhere."); } catch(e){ toast("couldn\u2019t copy here. try save picture."); } });
+    $("lcSave").onclick = () => blob(b => { if (!b){ toast("couldn\u2019t make the picture."); return; } const u = URL.createObjectURL(b), a = document.createElement("a"); a.href = u; a.download = "lamp lyric card.png"; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); toast("saved to your downloads."); });
+  };
+  addEventListener("keydown", e => { if (e.key === "Escape" && $("lcWrap")){ shut(); e.stopImmediatePropagation(); } }, true);
+})();
+
+/* ---------- a short tour for someone opening lamp for the first time ---------- */
+(function(){
+  if (!NATIVE) return;
+  const STOPS = [
+    ["ytmBtn", "your music", "Your YouTube Music lives here: liked songs, playlists, albums, and a search."],
+    ["homeBtn", "home", "Picks for you, with a search box at the top. Press R for a fresh set."],
+    ["styleBtn", "looks", "Change how the lyrics, covers, background and video look. Try surprise me."],
+    ["islBtn", "island", "Shrinks lamp to a small bar that floats over your other windows."],
+    ["brand", "settings", "Click the lamp for settings. Press ? any time for every keyboard shortcut."]
+  ];
+  let i = 0, box = null, ring = null;
+  function end(){ try { localStorage.setItem("midnite.lamp.tour", "1"); } catch(e){} if (box) box.remove(); if (ring) ring.remove(); box = ring = null; removeEventListener("resize", place); }
+  function place(){
+    if (!box) return; const s = STOPS[i], el = $(s[0]); if (!el || !el.offsetParent){ step(1); return; }
+    const r = el.getBoundingClientRect(), pad = 6;
+    ring.style.cssText = "position:fixed;z-index:181;pointer-events:none;border-radius:999px;border:2px solid var(--accent);box-shadow:0 0 0 9999px rgba(4,4,8,.55),0 0 26px 2px var(--accent);transition:all .45s cubic-bezier(.2,.8,.2,1);left:" + (r.left - pad) + "px;top:" + (r.top - pad) + "px;width:" + (r.width + pad*2) + "px;height:" + (r.height + pad*2) + "px";
+    box.querySelector("b").textContent = s[1]; box.querySelector("p").textContent = s[2]; box.querySelector("small").textContent = (i + 1) + " of " + STOPS.length; box.querySelector("#tourNext").textContent = i === STOPS.length - 1 ? "done" : "next";
+    const bw = Math.min(320, innerWidth - 24); box.style.width = bw + "px";
+    box.style.left = Math.max(12, Math.min(innerWidth - bw - 12, r.left + r.width/2 - bw/2)) + "px"; box.style.top = (r.bottom + 18) + "px";
+  }
+  function step(d){ i += d; if (i >= STOPS.length || i < 0){ end(); return; } place(); }
+  function start(){
+    if (box) return; i = 0;
+    ring = document.createElement("div"); box = document.createElement("div"); box.id = "tourBox"; box.setAttribute("role", "dialog"); box.setAttribute("aria-label", "A short tour of lamp");
+    box.style.cssText = "position:fixed;z-index:182;padding:16px 18px 14px;border-radius:18px;background:rgba(30,30,38,.96);border:1px solid rgba(255,255,255,.16);box-shadow:0 24px 60px -18px #000;display:grid;gap:8px;transition:left .45s cubic-bezier(.2,.8,.2,1),top .45s cubic-bezier(.2,.8,.2,1)";
+    box.innerHTML = '<b style="font-size:17px"></b><p style="margin:0;line-height:1.45;font-size:14px;color:var(--muted)"></p><div style="display:flex;align-items:center;gap:8px;margin-top:4px"><small style="color:var(--muted);margin-right:auto"></small><button class="pbtn" id="tourSkip">skip</button><button class="pbtn" id="tourNext">next</button></div>';
+    document.body.append(ring, box);
+    box.querySelector("#tourSkip").onclick = end; box.querySelector("#tourNext").onclick = () => step(1);
+    addEventListener("resize", place); place();
+  }
+  window.lampTour = start;
+  addEventListener("keydown", e => { if (!box) return; if (e.key === "Escape"){ end(); e.stopImmediatePropagation(); } else if (e.key === "Enter" || e.key === "ArrowRight"){ step(1); e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+  // first run only, once the welcome card has been closed
+  setTimeout(() => {
+    let done = "1"; try { done = localStorage.getItem("midnite.lamp.tour"); } catch(e){}
+    if (done || !window.__lampFirstRun || navigator.webdriver && !window.__tour) return;
+    const wait = setInterval(() => { if (!$("newsCard")){ clearInterval(wait); start(); } }, 700);
+  }, 5000);
+  // and from the library, any time
+  setTimeout(() => { const nb = $("ytmNewsBtn2"); if (!nb || $("tourBtn")) return; const b = document.createElement("button"); b.className = "pbtn"; b.id = "tourBtn"; b.textContent = "tour"; b.title = "A short walk through lamp"; b.onclick = () => { try { openPanel(null); } catch(e){} start(); }; nb.after(b); }, 0);
+})();
+
+/* ---------- visualizer: the whole window dances; Z or the button, Esc to leave ---------- */
+(function(){
+  const tools = document.querySelector(".lyTools"); if (!tools) return;
+  const btn = document.createElement("button"); btn.className = "chipb"; btn.id = "vizBtn"; btn.textContent = "visualizer"; btn.title = "Fill the window with a visualizer (Z)";
+  tools.insertBefore(btn, tools.firstChild);
+  const KINDS = ["bars", "rings", "wave"]; let wrap = null, can = null, raf = 0, kind = 0, t0 = 0, sm = new Float32Array(SPEC), hue = ["#ff5a7a", "#7a5cff", "#28dcff"];
+  function cols(){ const g = getComputedStyle(document.documentElement), v = n => (g.getPropertyValue(n) || "").trim(); hue = [v("--accent") || hue[0], v("--accent2") || v("--accent3") || hue[1], v("--accent3") || hue[2]]; }
+  function size(){ if (!can) return; const d = Math.min(2, devicePixelRatio || 1); can.width = Math.round(innerWidth * d); can.height = Math.round(innerHeight * d); }
+  function frame(ts){
+    raf = requestAnimationFrame(frame); if (!can) return;
+    const x = can.getContext("2d"), W = can.width, H = can.height, t = (ts - t0) / 1000;
+    // levels from the music where lamp hears them; a gentle idle motion where it doesn't
+    let live = 0; for (let i = 0; i < SPEC; i++) live += spec[i];
+    for (let i = 0; i < SPEC; i++){ const want = live > .05 ? spec[i] : (playing ? .16 + .12 * Math.sin(t * 2.2 + i * .45) + energy * .4 : .04); sm[i] += (Math.max(0, Math.min(1, want)) - sm[i]) * .25; }
+    x.clearRect(0, 0, W, H);
+    const bg = x.createRadialGradient(W/2, H*.55, 0, W/2, H*.55, Math.max(W, H)*.75); bg.addColorStop(0, "rgba(22,16,30,.96)"); bg.addColorStop(1, "rgba(4,4,8,.98)"); x.fillStyle = bg; x.fillRect(0, 0, W, H);
+    const grad = x.createLinearGradient(0, 0, W, 0); grad.addColorStop(0, hue[0]); grad.addColorStop(.5, hue[1]); grad.addColorStop(1, hue[2]);
+    if (KINDS[kind] === "bars"){
+      const n = SPEC, gap = W * .004, bw = (W * .86 - gap * (n - 1)) / n, x0 = W * .07, base = H * .68;
+      x.fillStyle = grad; x.shadowColor = hue[1]; x.shadowBlur = 24;
+      for (let i = 0; i < n; i++){ const h = Math.max(4, sm[i] * H * .5); x.beginPath(); x.roundRect(x0 + i * (bw + gap), base - h, bw, h, Math.min(bw/2, 10)); x.fill(); }
+      x.shadowBlur = 0; x.globalAlpha = .16;
+      for (let i = 0; i < n; i++){ const h = Math.max(2, sm[i] * H * .2); x.fillRect(x0 + i * (bw + gap), base + 8, bw, h); }
+      x.globalAlpha = 1;
+    } else if (KINDS[kind] === "rings"){
+      const cx = W/2, cy = H * .47, R = Math.min(W, H) * .2;
+      x.lineCap = "round"; x.shadowColor = hue[0]; x.shadowBlur = 20;
+      for (let i = 0; i < SPEC * 2; i++){ const k = i < SPEC ? i : SPEC * 2 - 1 - i, a = (i / (SPEC * 2)) * Math.PI * 2 - Math.PI / 2 + t * .15, len = 8 + sm[k] * R * 1.25;
+        x.strokeStyle = hue[i % 3]; x.lineWidth = Math.max(2, W * .004); x.beginPath(); x.moveTo(cx + Math.cos(a) * R, cy + Math.sin(a) * R); x.lineTo(cx + Math.cos(a) * (R + len), cy + Math.sin(a) * (R + len)); x.stroke(); }
+      x.shadowBlur = 0; let avg = 0; for (let i = 0; i < 8; i++) avg += sm[i]; avg /= 8;
+      x.fillStyle = hue[1]; x.globalAlpha = .25 + avg * .5; x.beginPath(); x.arc(cx, cy, R * (.72 + avg * .22), 0, Math.PI * 2); x.fill(); x.globalAlpha = 1;
+    } else {
+      x.lineWidth = Math.max(3, H * .006); x.lineJoin = "round"; x.shadowColor = hue[2]; x.shadowBlur = 26;
+      for (let L = 0; L < 3; L++){ x.strokeStyle = hue[L]; x.globalAlpha = 1 - L * .28; x.beginPath();
+        for (let i = 0; i <= 120; i++){ const u = i / 120, k = Math.min(SPEC - 1, Math.floor(u * SPEC)), amp = sm[k] * H * (.2 - L * .04), y = H * .5 + Math.sin(u * Math.PI * (4 + L) + t * (1.6 + L * .5)) * amp * Math.sin(u * Math.PI); if (i) x.lineTo(u * W, y); else x.moveTo(u * W, y); }
+        x.stroke(); }
+      x.globalAlpha = 1; x.shadowBlur = 0;
+    }
+  }
+  function words(){
+    if (!wrap) return; const t = cur() || {}, on = document.querySelector("#lyrics .ln.on");
+    wrap.querySelector(".vzT").textContent = t.title || ""; wrap.querySelector(".vzA").textContent = t.artist || ""; wrap.querySelector(".vzL").textContent = on ? (on.textContent || "").trim().slice(0, 160) : "";
+  }
+  let wT = 0;
+  function open(){
+    if (wrap) return; cols();
+    wrap = document.createElement("div"); wrap.id = "vizWrap";
+    wrap.style.cssText = "position:fixed;inset:0;z-index:170;cursor:pointer;animation:inFade .5s both";
+    wrap.innerHTML = '<canvas style="position:absolute;inset:0;width:100%;height:100%"></canvas><div style="position:absolute;left:0;right:0;bottom:7%;text-align:center;padding:0 8%;pointer-events:none"><div class="vzL" style="font-family:var(--f-display);font-weight:700;font-size:clamp(20px,3.2vw,40px);min-height:1.3em;text-shadow:0 2px 24px #000"></div><div class="vzT" style="margin-top:14px;font-size:17px"></div><div class="vzA" style="color:var(--muted);font-size:14px"></div></div><div style="position:absolute;top:18px;right:22px;color:var(--muted);font-size:13px;pointer-events:none">click to change \u00b7 Esc to leave</div>';
+    document.body.appendChild(wrap); can = wrap.querySelector("canvas"); size(); t0 = performance.now(); raf = requestAnimationFrame(frame);
+    wrap.onclick = () => { kind = (kind + 1) % KINDS.length; S.viz = kind; save(); toast("visualizer: " + KINDS[kind] + "."); };
+    kind = Math.max(0, Math.min(KINDS.length - 1, S.viz | 0)); words(); wT = setInterval(() => { words(); cols(); }, 400);
+    addEventListener("resize", size);
+  }
+  function shut(){ if (!wrap) return; cancelAnimationFrame(raf); clearInterval(wT); removeEventListener("resize", size); wrap.remove(); wrap = can = null; }
+  btn.onclick = open;
+  addEventListener("keydown", e => {
+    if (wrap && e.key === "Escape"){ shut(); e.stopImmediatePropagation(); return; }
+    if ((e.key === "z" || e.key === "Z") && !e.ctrlKey && !e.metaKey && !e.altKey && !/^(INPUT|TEXTAREA|SELECT)$/.test((e.target && e.target.tagName) || "")){ e.preventDefault(); wrap ? shut() : open(); }
+  }, true);
+})();
+
+/* ---------- stats: the big picture, every week lamp has counted, in one place ---------- */
+(function(){
+  if (typeof statsShow !== "function") return;
+  const show0 = statsShow;
+  statsShow = function(sel){
+    show0(sel);
+    try {
+      const wrap = $("statsWrap"); if (!wrap || $("statsAll")) return;
+      const songs = {}, arts = {}; let sec = 0, weeks = 0;
+      Object.keys(statsData).forEach(k => { const w = statsData[k]; if (!w || !w.songs) return; let any = false;
+        Object.values(w.songs).forEach(x => { if (!x || !(x.s > 0)) return; any = true; const id = x.t + "|" + x.a, o = songs[id] || (songs[id] = { t: x.t, a: x.a, s: 0 }); o.s += x.s;
+          const an = String(x.a || "").split(/,|&|\u2022/)[0].trim() || "?", ao = arts[an] || (arts[an] = { a: an, s: 0, n: {} }); ao.s += x.s; ao.n[id] = 1; });
+        if (any){ weeks++; sec += w.sec || 0; } });
+      if (!weeks) return;
+      const mk = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
+      const fmt = s => { const m = Math.round(s / 60); return m < 60 ? m + " min" : (m / 60).toFixed(m < 600 ? 1 : 0) + " hours"; };
+      const box = mk("div"); box.id = "statsAll"; box.style.cssText = "grid-column:1/-1;margin-top:10px;padding-top:18px;border-top:1px solid rgba(255,255,255,.1)";
+      box.append(mk("h3", "", "the big picture"), mk("div", "rng", "everything lamp has counted: " + weeks + (weeks === 1 ? " week" : " weeks") + ", " + fmt(sec) + " of music, " + Object.keys(songs).length + " different songs"));
+      const cols = mk("div"); cols.style.cssText = "display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:18px;margin-top:12px";
+      const list = (title, rows) => { const c = mk("div"); c.append(mk("div", "k", title)); const top = mk("div", "stTop"); rows.forEach((r, i) => { const row = mk("div", "r"); const d = mk("div"); d.append(mk("b", "", r[0]), mk("span", "", r[1])); row.append(mk("i", "", String(i + 1)), d, mk("em", "", r[2])); row.style.gridTemplateColumns = "22px 1fr auto"; top.append(row); }); c.append(top); return c; };
+      cols.append(
+        list("your artists", Object.values(arts).sort((a, b) => b.s - a.s).slice(0, 5).map(a => [a.a, Object.keys(a.n).length + (Object.keys(a.n).length === 1 ? " song" : " songs"), fmt(a.s)])),
+        list("your songs", Object.values(songs).sort((a, b) => b.s - a.s).slice(0, 5).map(x => [x.t, x.a, fmt(x.s)])));
+      box.append(cols); wrap.append(box);
+    } catch(e){ console.error(e); }
+  };
+})();
+
+/* ---------- accent colour: follow each song, or keep one you chose ---------- */
+setTimeout(() => { try {
+  const sp = $("stylePanel"), after = $("lookGrp"); if (!sp || $("toneGrp")) return;
+  const TONES = [["song", "from the song", null], ["rose", "rose", ["#ff4f8b", "#ff9a6b", "#c84bff"]], ["ocean", "ocean", ["#3aa8ff", "#33e0d0", "#6a7dff"]], ["lime", "lime", ["#a6f04a", "#3fe08a", "#e6f55a"]], ["gold", "gold", ["#ffc94a", "#ff8f3a", "#ffe9a0"]], ["violet", "violet", ["#9b6bff", "#e06bff", "#6b9bff"]], ["ember", "ember", ["#ff5a3c", "#ffb03a", "#ff3c78"]], ["ice", "ice", ["#bfe9ff", "#8fd3ff", "#d6c8ff"]], ["mono", "mono", ["#f2f2f2", "#bdbdbd", "#8a8a8a"]]];
+  const st = document.createElement("style");
+  st.textContent = TONES.filter(t => t[2]).map(t => "html[data-tone=" + t[0] + "]{--accent:" + t[2][0] + "!important;--accent2:" + t[2][1] + "!important;--accent3:" + t[2][2] + "!important}").join("")
+    + "#toneChips button{display:inline-flex;align-items:center;gap:7px}#toneChips button i{width:12px;height:12px;border-radius:50%;flex:none}";
+  document.head.appendChild(st);
+  const g = document.createElement("div"); g.className = "grp"; g.id = "toneGrp"; g.innerHTML = '<div class="lab">accent colour</div><div class="chips" id="toneChips"></div>';
+  if (after) after.after(g); else sp.insertBefore(g, sp.children[1] || null);
+  const ok = id => TONES.some(t => t[0] === id) ? id : "song";
+  function apply(){ const id = ok(S.tone); if (id === "song") delete document.documentElement.dataset.tone; else document.documentElement.dataset.tone = id; document.querySelectorAll("#toneChips button").forEach(b => b.setAttribute("aria-pressed", b.dataset.tone === id)); }
+  TONES.forEach(t => { const b = document.createElement("button"); b.type = "button"; b.dataset.tone = t[0]; const dot = document.createElement("i"); dot.style.background = t[2] ? "linear-gradient(135deg," + t[2][0] + "," + t[2][1] + ")" : "conic-gradient(#ff4f8b,#ffc94a,#3fe08a,#3aa8ff,#9b6bff,#ff4f8b)"; b.append(dot, document.createTextNode(t[1])); b.onclick = () => { S.tone = t[0]; save(); apply(); toast(t[2] ? "accent colour: " + t[1] + "." : "accent colour follows each song."); }; $("toneChips").appendChild(b); });
+  apply();
+} catch(e){ console.error(e); } }, 0);
+
+/* ---------- pick up where you left off: an offer when lamp opens with nothing playing ---------- */
+(function(){
+  if (!NATIVE) return;
+  const KEY = "midnite.lamp.last";
+  const live = () => { try { const t = cur(); return !!(t && t.kind === "link" && t.title && typeof ytmVid === "string" && /^[\w-]{6,20}$/.test(ytmVid)); } catch(e){ return false; } };
+  setInterval(() => { try { if (!live() || !playing) return; const t = cur(), pos = Math.floor(position()); if (pos < 5) return; localStorage.setItem(KEY, JSON.stringify({ id: ytmVid, title: String(t.title).slice(0, 120), artist: String(t.artist || "").slice(0, 120), pos, at: Date.now() })); } catch(e){} }, 5000);
+  let last = null; try { last = JSON.parse(localStorage.getItem(KEY) || "null"); } catch(e){}
+  if (!last || !/^[\w-]{6,20}$/.test(last.id || "") || typeof last.title !== "string") return;
+  setTimeout(() => {
+    if (live() || $("resumePill") || navigator.webdriver && !window.__resume) return;
+    const b = document.createElement("button"); b.id = "resumePill"; b.title = "Carry on from where you stopped";
+    b.style.cssText = "position:fixed;left:50%;bottom:118px;translate:-50% 0;z-index:60;display:flex;align-items:center;gap:10px;max-width:min(520px,90vw);padding:10px 18px;border-radius:999px;background:rgba(30,30,38,.92);border:1px solid rgba(255,255,255,.16);box-shadow:0 16px 40px -14px #000,0 0 30px -12px var(--accent);color:var(--fg);font:inherit;font-size:14px;animation:inFade .6s both;cursor:pointer";
+    const m = Math.floor(last.pos / 60), sec = String(last.pos % 60).padStart(2, "0");
+    const k = document.createElement("span"); k.textContent = "\u25b6"; k.style.color = "var(--accent)";
+    const tx = document.createElement("span"); tx.style.cssText = "overflow:hidden;text-overflow:ellipsis;white-space:nowrap"; tx.textContent = "carry on: " + last.title + (last.artist ? " \u00b7 " + last.artist : "") + " at " + m + ":" + sec;
+    b.append(k, tx); document.body.appendChild(b);
+    const gone = () => { b.remove(); clearInterval(w); };
+    const w = setInterval(() => { if (live()) gone(); }, 1000);   // you started something else: the offer steps aside
+    setTimeout(gone, 45000);
+    b.onclick = () => {
+      gone(); toast("carrying on with " + last.title.slice(0, 60) + "\u2026"); ytmSend("playId", null, last.id + "|").catch(() => {});
+      let tries = 0; const seekT = setInterval(() => { if (++tries > 40){ clearInterval(seekT); return; } try { if (live() && ytmVid === last.id && playing && position() < Math.max(3, last.pos - 3)){ clearInterval(seekT); if (last.pos > 8) seekTo(last.pos); } } catch(e){} }, 500);
+    };
+  }, 6500);
+})();
+
+/* ---------- skipping: lean ---------- */
+(function(){
+  const st = document.createElement("style");
+  st.textContent = "@keyframes leanL{0%{translate:0 0}35%{translate:-14px 0}100%{translate:0 0}}@keyframes leanR{0%{translate:0 0}35%{translate:14px 0}100%{translate:0 0}}"
+    + "#flow.lean-l{animation:leanL .42s cubic-bezier(.2,.7,.2,1)}#flow.lean-r{animation:leanR .42s cubic-bezier(.2,.7,.2,1)}"
+    + "@media (prefers-reduced-motion:reduce){#flow.lean-l,#flow.lean-r{animation:none}}";
+  document.head.appendChild(st);
+})();
+/* ---------- desktop app: float over the desktop ---------- */
+const OV = {frame:false, transparent:true, alwaysOnTop:true, hasShadow:false, resizable:false, dragHeight:0};
+let desk = null, deskState = "unavailable", overlayOn = false, ovB = null, ovPoll = null, ovHot = null, ovFail = 0, ovBusy = false;
+function appIcon(){
+  const c = document.createElement("canvas"); c.width = c.height = 256; const g = c.getContext("2d");
+  const bg = g.createLinearGradient(0,0,256,256); bg.addColorStop(0,"#1b1326"); bg.addColorStop(1,"#08080c");
+  g.fillStyle = bg; g.beginPath(); if (g.roundRect) g.roundRect(0,0,256,256,56); else g.rect(0,0,256,256); g.fill();
+  g.save(); g.clip(); const gl = g.createRadialGradient(128,96,10,128,110,150); gl.addColorStop(0,"rgba(255,95,184,.55)"); gl.addColorStop(1,"rgba(255,95,184,0)"); g.fillStyle = gl; g.fillRect(0,0,256,256); g.restore();
+  g.translate(32,30); g.scale(3,3); g.strokeStyle = "#f6f3ea"; g.lineCap = g.lineJoin = "round"; g.lineWidth = 4.2;
+  ["M22 9Q32 7 42 9L53 33Q32 37 11 33Z","M32 36V52","M20 56Q32 50 44 56Q32 59 20 56Z"].forEach(p => g.stroke(new Path2D(p)));
+  g.lineWidth = 3.4; g.stroke(new Path2D("M21 27L26 17L30 25L35 16L38 25Q42 23 45 19"));
+  return c.toDataURL("image/png");
+}
+async function applyOverlay(){
+  overlayOn = true; document.documentElement.classList.add("overlay");
+  $("ovBtn").classList.add("on"); $("ovBtn").setAttribute("aria-pressed", true); $("ovBtn").title = "Back to the window (Alt+Shift+L)";
+  try {
+    const [ds, wb] = await Promise.all([desk.screen.getAllDisplays(), desk.window.getBounds()]);
+    const mx = wb.x + wb.width/2, my = wb.y + wb.height/2;
+    const scr = ds.find(s => mx >= s.bounds.x && mx < s.bounds.x + s.bounds.width && my >= s.bounds.y && my < s.bounds.y + s.bounds.height) || ds[0];
+    await desk.window.setBounds(scr.bounds);
+    ovB = await desk.window.getBounds();
+    await desk.window.setIgnoreMouseEvents(true);
+  } catch(e){ toast("the overlay couldn't cover the screen: " + e.message); }
+  sizeEdge(); renderLyrics();
+  const pl = document.querySelector(".player");
+  clearInterval(ovPoll); ovHot = false; ovFail = 0;
+  // the window lets clicks through to the desktop; it only catches them while the pointer is over the player
+  ovPoll = setInterval(async () => {
+    if (ovBusy || !overlayOn || !ovB) return; ovBusy = true;
+    try {
+      const pt = await desk.screen.getCursorScreenPoint(), r = pl.getBoundingClientRect(), x = pt.x - ovB.x, y = pt.y - ovB.y, pad = 16;
+      const hot = x >= r.left - pad && x <= r.right + pad && y >= r.top - pad && y <= r.bottom + pad;
+      ovFail = 0;
+      if (hot !== ovHot){ ovHot = hot; pl.classList.toggle("hot", hot); await desk.window.setIgnoreMouseEvents(!hot); }
+    } catch(e){ if (++ovFail > 25){ ovBusy = false; exitOverlay(); return; } }
+    ovBusy = false;
+  }, 120);
+  toast("lamp is floating over your desktop. point at the player to use it.");
+}
+async function enterOverlay(fromClick){
+  if (!desk || !desk.window || overlayOn) return;
+  try {
+    const p = fromClick ? await desk.permissions.request(["overlay","shortcuts"]) : await desk.permissions.state();
+    if (p.overlay !== "granted"){ if (fromClick) toast(p.overlay === "denied" ? "floating is turned off for lamp. allow it in the app's permissions." : "floating over the desktop isn't available here."); return; }
+    S.overlay = true; S.ovTry = 1; save();
+    const r = await desk.window.setOptions(OV);
+    if (r.reloading) return;
+    if (r.applied === "now") applyOverlay(); else toast("quit lamp and open it again to start floating.");
+  } catch(e){ S.overlay = false; save(); toast("the overlay couldn't start: " + e.message); }
+}
+async function exitOverlay(){
+  clearInterval(ovPoll); ovPoll = null; S.overlay = false; S.ovTry = 0; save();
+  try { await desk.window.setIgnoreMouseEvents(false); } catch(e){}
+  try {
+    const r = await desk.window.setOptions({});
+    if (r.reloading) return;
+    if (r.applied !== "now") toast("quit lamp and open it again to get the window back.");
+  } catch(e){ toast("couldn't leave the overlay: " + e.message); }
+  overlayOn = false; document.documentElement.classList.remove("overlay");
+  $("ovBtn").classList.remove("on"); $("ovBtn").setAttribute("aria-pressed", false); $("ovBtn").title = "Float over the desktop";
+  sizeEdge(); layoutFlow(); renderLyrics();
+}
+async function initDesktop(){
+  let d = null;
+  try { d = window.claude && window.claude.use ? await window.claude.use("desktop") : null; } catch(e){}
+  desk = d; if (!d) return;
+  if (!d.window){ try { deskState = await d.install.state(); } catch(e){} return; }
+  d.app.dock.setIcon(appIcon()).catch(() => {});
+  let isOv = false, perm = "prompt";
+  try { const o = await d.window.getOptions(); isOv = !!(o.applied && o.applied.transparent); } catch(e){}
+  try { perm = await d.permissions.state("overlay"); } catch(e){}
+  try { if ((await d.permissions.state("shortcuts")) === "granted") await d.globalShortcut.register("Alt+Shift+L", () => { overlayOn ? exitOverlay() : enterOverlay(false); }); } catch(e){}
+  if (S.overlay && perm === "granted"){
+    if (isOv){ S.ovTry = 0; save(); applyOverlay(); }
+    else if ((S.ovTry|0) < 2){ S.ovTry = (S.ovTry|0) + 1; save(); try { await d.window.setOptions(OV); } catch(e){ S.overlay = false; save(); } }
+    else { S.overlay = false; S.ovTry = 0; save(); toast("the overlay couldn't start on this computer."); }
+  } else {
+    if (S.overlay){ S.overlay = false; save(); }
+    if (isOv){ try { await d.window.setOptions({}); } catch(e){} }
+  }
+}
+$("ovBtn").onclick = () => {
+  if (desk && desk.window) return overlayOn ? exitOverlay() : enterOverlay(true);
+  const ins = desk && desk.install;
+  if (ins && deskState === "installed" && ins.open) return ins.open().catch(() => {});
+  if (ins && deskState === "available") return ins.request().then(r => { if (r === "installed") toast("lamp is installing. open it from your apps, then press this button again."); }).catch(() => {});
+  toast("to float lamp over your desktop, open it in the Claude desktop app and choose Install as app.");
+};
+$("ovAdd").onclick = () => $("fileIn").click();
+initDesktop();
+
+/* ---------- boot ---------- */
+sizeEdge(); applyToggles(); setVol(S.vol); buildTiles(); renderFlow();
+$("app").dataset.view = S.view;
+document.querySelectorAll(".seg button").forEach(b => b.setAttribute("aria-pressed", b.dataset.view === S.view));
+$("lyrBtn").classList.toggle("on", S.view !== "cover");
+$("styleLbl").textContent = STYLES.find(s => s.id === S.style).name;
+document.querySelectorAll("#modeChips button").forEach(b => b.setAttribute("aria-pressed", b.dataset.mode === S.mode));
+renderTrack();
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { lyKey = null; updateTime(true); });
+energy = .55; setTimeout(() => { if (!playing){ energy = Math.max(energy, .85); wake(); } }, 1500); if (S.mode === "spectrum") for (let i=0;i<SPEC;i++) spec[i] = .25 + .5*Math.abs(Math.sin(i*.6));
+wake();
+})();
+</script>
+
+</body></html>

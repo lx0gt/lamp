@@ -1,0 +1,290 @@
+    + "@keyframes metaSwap{from{opacity:0;transform:translateY(14px);filter:blur(5px)}}@media (prefers-reduced-motion:reduce){html.native .meta.swap>*{animation:none}}";
+  document.head.appendChild(mst);
+  let metaKey = ""; const rt0 = renderTrack;
+  renderTrack = function(){
+    const t = cur(), k = t ? t.title + "|" + t.artist : "", r = rt0.apply(this, arguments);
+    if (k !== metaKey){ const first = !metaKey; metaKey = k; const m = document.querySelector(".meta"); if (m && !first){ m.classList.remove("swap"); void m.offsetWidth; m.classList.add("swap"); } }
+    return r;
+  };
+  arm();
+}
+
+/* ---------- the lamp itself is the settings button: press it, it gives a little nod, and the settings open ---------- */
+if (NATIVE){
+  const st = document.createElement("style");
+  // scroll bars that sit inside their panel: a slim rounded handle, set in from the edge and clear of the rounded corners
+  const SB = "html.native .panel,html.native #homeBody,html.native #newsCard>div,html.native #ctxPop";
+  const sbr = (suffix, rule) => SB.split(",").map(x => x + suffix).join(",") + "{" + rule + "}";
+  st.textContent = "html.native #setBtn{display:none!important}"
+    + sbr("", "scrollbar-width:auto;scrollbar-color:auto")
+    + sbr("::-webkit-scrollbar", "width:13px;height:13px;background:transparent")
+    + sbr("::-webkit-scrollbar-track", "background:transparent;margin:22px 0")
+    + sbr("::-webkit-scrollbar-thumb", "background-color:rgba(255,255,255,.18);border:4.5px solid transparent;background-clip:padding-box;border-radius:999px;min-height:44px")
+    + sbr(":hover::-webkit-scrollbar-thumb", "background-color:rgba(255,255,255,.34)")
+    + sbr("::-webkit-scrollbar-thumb:active", "background-color:var(--accent)")
+    + sbr("::-webkit-scrollbar-corner", "background:transparent")
+    // no ring drawn round a button after a key press: on the island, the player bar, the covers or the logo
+    + "html.native #isl :focus-visible,html.native #isl :focus,html.native .player :focus-visible,html.native .cv:focus-visible,html.native .brand:focus-visible,html.native #winctl :focus-visible{outline:none!important}"
+    + "html.native .brand{cursor:pointer;border-radius:14px;outline-offset:6px}html.native .brand svg{transform-origin:50% 12%}"
+    + "html.native .brand:hover svg{filter:drop-shadow(0 0 12px var(--accent))}"
+    + "html.native .brand.nod svg{animation:lampNod .46s cubic-bezier(.3,1.4,.4,1)}html.native .brand.nod b{animation:lampPop .46s cubic-bezier(.3,1.4,.4,1)}"
+    + "@keyframes lampNod{0%{transform:none}28%{transform:scale(.8) rotate(-16deg)}62%{transform:scale(1.14) rotate(9deg);filter:drop-shadow(0 0 18px var(--accent)) brightness(1.4)}100%{transform:none}}"
+    + "@keyframes lampPop{0%{transform:none}30%{transform:scale(.94)}65%{transform:scale(1.05)}100%{transform:none}}"
+    + "@media (prefers-reduced-motion:reduce){html.native .brand.nod svg,html.native .brand.nod b{animation:none}}";
+  document.head.appendChild(st);
+  const b = $("brand"), dr = $("drawer"), sb = $("setBtn");
+  if (b && dr && sb){
+    dr.classList.add("left");
+    b.setAttribute("role", "button"); b.tabIndex = 0; b.title = "Lamp settings"; b.setAttribute("aria-label", "Lamp settings");
+    let wasOpen = false, nodT = null;
+    b.addEventListener("pointerdown", () => { wasOpen = !dr.hidden; }, true);
+    const go = () => {
+      b.classList.remove("nod"); void b.offsetWidth; b.classList.add("nod"); clearTimeout(nodT);
+      const open = !wasOpen; wasOpen = false;
+      nodT = setTimeout(() => { b.classList.remove("nod"); }, 520);
+      setTimeout(() => { if (dr.hidden === open) sb.click(); }, open ? 300 : 0);
+    };
+    b.addEventListener("click", e => { e.stopPropagation(); go(); });
+    b.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " "){ e.preventDefault(); wasOpen = !dr.hidden; go(); } });
+  }
+}
+
+/* ---------- a lifted cover stays lifted while the mouse is still over where it was, so no cover ever shakes under the pointer ---------- */
+if (NATIVE){
+  let hovEl = null, hovBox = null;
+  const drop = () => { if (hovEl) hovEl.classList.remove("hov"); hovEl = null; hovBox = null; };
+  $("flow").addEventListener("pointerover", e => {
+    const c = e.target && e.target.closest ? e.target.closest(".cv") : null; if (!c || c === hovEl) return;
+    drop(); if (c.classList.contains("on")) return;
+    const r = c.getBoundingClientRect(); hovEl = c; hovBox = [r.left - 6, r.top - 26, r.right + 6, r.bottom + 26]; c.classList.add("hov");
+  });
+  addEventListener("pointermove", e => { if (hovBox && (e.clientX < hovBox[0] || e.clientY < hovBox[1] || e.clientX > hovBox[2] || e.clientY > hovBox[3])) drop(); }, { passive: true });
+  ["pointerdown", "blur", "resize"].forEach(ev => addEventListener(ev, drop, { passive: true }));
+  document.addEventListener("pointerleave", drop);
+}
+
+/* ---------- a cover tilts under the mouse: the corner you point at dips away ---------- */
+(function(){
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const fw = document.querySelector(".flowWrap"); if (!fw) return;
+  const st = document.createElement("style");
+  st.textContent = ".flow .cv.tilt{rotate:var(--tiltx,0) var(--tilty,0) var(--tiltz,0) var(--tilta,0deg)!important;will-change:rotate}";
+  document.head.appendChild(st);
+  const MAX = 13;
+  let el = null, box = null, tx = 0, ty = 0, cx = 0, cy = 0, raf = 0;
+  function paint(){
+    raf = 0;
+    cx += (tx - cx) * .18; cy += (ty - cy) * .18;
+    const a = Math.hypot(cx, cy);
+    if (!el){ return; }
+    if (a < .05 && !tx && !ty && !box){ el.classList.remove("tilt"); el.style.removeProperty("--tiltx"); el.style.removeProperty("--tilty"); el.style.removeProperty("--tilta"); el.style.removeProperty("--tiltz"); el = null; cx = cy = 0; return; }
+    // a spinning record keeps spinning while it tilts: its turn (read from the spin itself, so there is no jump
+    // when the tilt lets go) and the tilt are folded into one rotation
+    let spin = null;
+    try { const an = el.getAnimations ? el.getAnimations().find(x => x.animationName === "spin") : null; if (an && an.currentTime != null){ const dur = (an.effect && an.effect.getTiming && +an.effect.getTiming().duration) || 7000; spin = ((+an.currentTime % dur) / dur) * Math.PI * 2; } } catch(e){}
+    if (spin != null){
+      const h = a * Math.PI / 360, sh = Math.sin(h), x1 = (cx / (a || 1)) * sh, y1 = (cy / (a || 1)) * sh, w1 = Math.cos(h), z2 = Math.sin(spin / 2), w2 = Math.cos(spin / 2);
+      const w = w1 * w2, x = w2 * x1 + y1 * z2, y = w2 * y1 - x1 * z2, z = w1 * z2, n = Math.hypot(x, y, z) || 1, ang = 2 * Math.acos(Math.max(-1, Math.min(1, w))) * 180 / Math.PI;
+      el.style.setProperty("--tiltx", (x / n).toFixed(4)); el.style.setProperty("--tilty", (y / n).toFixed(4)); el.style.setProperty("--tiltz", (z / n).toFixed(4)); el.style.setProperty("--tilta", ang.toFixed(2) + "deg");
+      raf = requestAnimationFrame(paint); return;
+    }
+    el.style.setProperty("--tiltx", (cx / (a || 1)).toFixed(3)); el.style.setProperty("--tilty", (cy / (a || 1)).toFixed(3)); el.style.removeProperty("--tiltz"); el.style.setProperty("--tilta", a.toFixed(2) + "deg");
+    if (Math.abs(tx - cx) > .02 || Math.abs(ty - cy) > .02 || !box) raf = requestAnimationFrame(paint);
+  }
+  function go(){ if (!raf) raf = requestAnimationFrame(paint); }
+  function drop(){ box = null; tx = ty = 0; go(); }
+  function clear(n){ n.classList.remove("tilt"); n.style.removeProperty("--tiltz"); n.style.removeProperty("--tiltx"); n.style.removeProperty("--tilty"); n.style.removeProperty("--tilta"); }
+  // an off switch, beside the other mouse choices in lamp settings
+  setTimeout(() => {
+    const g = $("calmGrp"); if (!g || $("tiltOnT")) return;
+    const row = document.createElement("div"); row.className = "row";
+    row.innerHTML = '<label for="tiltOnT">Covers tilt under the mouse</label><span class="sw"><input type="checkbox" id="tiltOnT"><i></i></span>';
+    const chips = $("calmChips"); if (chips) g.insertBefore(row, chips); else g.appendChild(row);
+    $("tiltOnT").checked = S.tilt !== false;
+    $("tiltOnT").onchange = e => { S.tilt = e.target.checked; save(); if (!S.tilt){ if (el) clear(el); el = null; box = null; tx = ty = cx = cy = 0; } };
+  }, 0);
+  fw.addEventListener("pointermove", e => {
+    if (e.pointerType === "touch" || S.tilt === false) return;
+    // the place of the cover is measured once, as the mouse arrives: measuring a cover while it tilts would make it shake
+    if (box && (e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom)) box = null;
+    if (!box){
+      const c = e.target && e.target.closest ? e.target.closest(".flow .cv") : null;
+      if (!c){ if (tx || ty) drop(); return; }
+      if (el && el !== c){ clear(el); cx = cy = 0; }
+      const r = c.getBoundingClientRect(); if (!r.width || !r.height) return;
+      el = c; box = { left: r.left, right: r.right, top: r.top, bottom: r.bottom, w: r.width, h: r.height }; el.classList.add("tilt");
+    }
+    const nx = ((e.clientX - box.left) / box.w - .5) * 2, ny = ((e.clientY - box.top) / box.h - .5) * 2;
+    // the song that is playing tilts fully; the covers beside it only lean a little
+    const mx = el && el.classList.contains("on") ? MAX : 1.6;
+    tx = -ny * mx; ty = nx * mx; go();
+  }, {passive:true});
+  fw.addEventListener("pointerleave", drop);
+  fw.addEventListener("pointerdown", () => { tx *= .4; ty *= .4; go(); }, {passive:true});
+  addEventListener("blur", drop);
+})();
+/* ---------- the looks panel: jump to a part of it, or let lamp pick a look ---------- */
+setTimeout(() => { try {
+  const sp = $("stylePanel"); if (!sp || $("lookJump")) return;
+  const cs = getComputedStyle(sp), pt = parseFloat(cs.paddingTop) || 20, px = parseFloat(cs.paddingLeft) || 20;
+  const bar = document.createElement("div"); bar.id = "lookJump"; bar.className = "chips";
+  const st = document.createElement("style");
+  st.textContent = "#lookJump{position:sticky;top:" + (-pt) + "px;z-index:3;display:flex;flex-wrap:wrap;gap:8px;margin:" + (-pt) + "px " + (-px) + "px 4px;padding:" + Math.max(10, pt - 6) + "px " + px + "px 10px;background:linear-gradient(180deg,rgba(26,22,32,.94) 70%,rgba(26,22,32,0));backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-radius:inherit}"
+    + "#lookJump button.dice{margin-left:auto;border-color:color-mix(in srgb,var(--accent) 60%,transparent);color:var(--fg)}#lookJump button.dice:active{transform:scale(.94) rotate(-4deg)}";
+  document.head.appendChild(st);
+  const spots = [["words", () => sp.querySelector("h2")], ["covers", () => $("coverTiles") && $("coverTiles").closest(".grp")], ["background", () => $("bgTiles") && $("bgTiles").closest(".grp")], ["video", () => $("mvTiles") && $("mvTiles").closest(".grp")], ["size", () => $("oSize") && $("oSize").closest(".sl")]];
+  spots.forEach(([name, find]) => {
+    if (!find()) return;
+    const b = document.createElement("button"); b.type = "button"; b.textContent = name; b.title = "Jump to " + name;
+    b.onclick = () => { const t = find(); if (!t) return; const y = t.getBoundingClientRect().top - sp.getBoundingClientRect().top + sp.scrollTop - bar.offsetHeight - 6; sp.scrollTo({ top: Math.max(0, y), behavior: "smooth" }); };
+    bar.appendChild(b);
+  });
+  const dice = document.createElement("button"); dice.type = "button"; dice.className = "dice"; dice.textContent = "surprise me"; dice.title = "Pick a random lyric style, cover style and background";
+  dice.onclick = () => {
+    const pick = sel => { const all = [...document.querySelectorAll(sel)].filter(t => t.getAttribute("aria-pressed") !== "true" && !t.hidden); const t = all[Math.floor(Math.random() * all.length)]; if (t) t.click(); return t; };
+    const a = pick("#tiles .tile"), b = pick("#coverTiles .tile"), c = pick("#bgTiles .tile");
+    const nm = t => t ? (t.dataset.style || t.dataset.cover || t.dataset.bg || "") : "";
+    toast("lyrics: " + nm(a) + " \u00b7 covers: " + nm(b) + " \u00b7 background: " + nm(c));
+  };
+  bar.appendChild(dice);
+  sp.insertBefore(bar, sp.firstChild);
+
+  // ---- your looks: save the look you have now under a name, bring it back with one press, or tie it to an artist ----
+  const lookNow = () => ({ style: S.style, cover: coverMode(), bg: bgMode(), mv: mvMode() });
+  const lookSame = (a, b) => a && b && a.style === b.style && a.cover === b.cover && a.bg === b.bg && a.mv === b.mv;
+  const lookApply = (k, quiet) => {
+    const hit = (sel, v) => { if (!v) return; const t = document.querySelector(sel + '="' + String(v).replace(/[^a-z0-9_-]/gi, "") + '"]'); if (t && t.getAttribute("aria-pressed") !== "true") t.click(); };
+    hit("#tiles [data-style", k.style); hit("#coverTiles [data-cover", k.cover); hit("#bgTiles [data-bg", k.bg); hit("#mvTiles [data-mv", k.mv);
+    if (!quiet) toast("look: " + k.name + "."); lookDraw();
+  };
+  if (!Array.isArray(S.looks)) S.looks = [];
+  if (!S.artistLooks || typeof S.artistLooks !== "object") S.artistLooks = {};
+  const lg = document.createElement("div"); lg.className = "grp"; lg.id = "lookGrp";
+  lg.innerHTML = '<div class="lab">your looks</div><div class="chips" id="lookChips"></div><div class="row" id="lookSaveRow" style="gap:8px"><input id="lookName" class="qsearch" type="text" maxlength="24" placeholder="name this look" aria-label="Name for this look" style="flex:1;min-width:0"><button type="button" class="pbtn" id="lookSave">save this look</button></div><div class="chips"><button type="button" id="lookArtist"></button></div>';
+  const ls = document.createElement("style");
+  ls.textContent = "#lookChips:empty::before{content:'no saved looks yet. set things how you like, name it, and save.';color:var(--muted);font-size:13px}#lookChips .lk{display:inline-flex;align-items:center;gap:6px;padding-right:6px}#lookChips .lk .x{opacity:.5;font-size:15px;line-height:1;padding:2px 5px;border-radius:99px}#lookChips .lk .x:hover{opacity:1;background:rgba(255,255,255,.14)}";
+  document.head.appendChild(ls);
+  bar.after(lg);
+  const artistNow = () => { try { return String((cur() && cur().artist) || "").split(/,|&| feat/i)[0].trim().slice(0, 60); } catch(e){ return ""; } };
+  function lookDraw(){
+    const box = $("lookChips"); if (!box) return; box.textContent = ""; const now = lookNow();
+    S.looks.forEach((k, i) => {
+      const b = document.createElement("button"); b.type = "button"; b.className = "lk"; b.setAttribute("aria-pressed", lookSame(k, now));
+      const t = document.createElement("span"); t.textContent = k.name; const x = document.createElement("span"); x.className = "x"; x.textContent = "\u00d7"; x.title = "Remove this look"; x.setAttribute("role", "button"); x.setAttribute("aria-label", "Remove " + k.name);
+      x.onclick = e => { e.stopPropagation(); S.looks.splice(i, 1); save(); lookDraw(); toast("removed " + k.name + "."); };
+      b.append(t, x); b.title = k.style + " \u00b7 " + k.cover + " \u00b7 " + k.bg + " \u00b7 video " + k.mv; b.onclick = () => lookApply(k);
+      box.appendChild(b);
+    });
+    const a = artistNow(), ab = $("lookArtist"); if (!ab) return;
+    ab.hidden = !a; if (!a) return;
+    const has = !!S.artistLooks[a.toLowerCase()];
+    ab.setAttribute("aria-pressed", has); ab.textContent = has ? "always this look for " + a + ": on" : "always use this look for " + a;
+    ab.title = has ? "Stop switching looks for " + a : "Whenever " + a + " plays, lamp switches to the look you have right now";
+  }
+  $("lookSave").onclick = () => {
+    const name = ($("lookName").value.trim() || "look " + (S.looks.length + 1)).slice(0, 24), k = Object.assign({ name }, lookNow());
+    const at = S.looks.findIndex(x => x.name.toLowerCase() === name.toLowerCase());
+    if (at >= 0) S.looks[at] = k; else { if (S.looks.length >= 12){ toast("twelve looks is the most. remove one first."); return; } S.looks.push(k); }
+    $("lookName").value = ""; save(); lookDraw(); toast("saved look: " + name + ".");
+  };
+  $("lookName").addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Enter") $("lookSave").click(); else if (e.key === "Escape") e.target.blur(); });
+  $("lookArtist").onclick = () => {
+    const a = artistNow(); if (!a) return; const key = a.toLowerCase();
+    if (S.artistLooks[key]){ delete S.artistLooks[key]; toast("looks no longer switch for " + a + "."); }
+    else { const keys = Object.keys(S.artistLooks); if (keys.length >= 60) delete S.artistLooks[keys[0]]; S.artistLooks[key] = Object.assign({ name: a }, lookNow()); toast("whenever " + a + " plays, lamp uses this look."); }
+    save(); lookDraw();
+  };
+  sp.addEventListener("click", () => setTimeout(lookDraw, 60));
+  let lookArtistWas = "";
+  setInterval(() => {   // a new artist came on: switch to their look if they have one
+    const a = artistNow().toLowerCase(); if (a === lookArtistWas) return; lookArtistWas = a;
+    const k = a && S.artistLooks[a]; if (k && !lookSame(k, lookNow())) lookApply(k, true);
+    if (!sp.hidden) lookDraw();
+  }, 1500);
+  lookDraw();
+
+  // ---- every keyboard shortcut, on the ? key ----
+  addEventListener("keydown", e => {
+    if (e.key !== "?" || e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test((e.target && e.target.tagName) || "")) return;
+    e.preventDefault();
+    lampNews("keyboard shortcuts", ["Space: play or pause", "Right arrow: next song \u00b7 Left arrow: previous song", "Shift + arrows: skip 10 seconds forward or back", "V: switch between cover and lyrics, lyrics only, cover only", "L: lyrics on or off \u00b7 S: the looks panel \u00b7 Q: the queue", "F: fullscreen \u00b7 M: mute \u00b7 E: the lamp light on or off", "/ : search on home \u00b7 R: new picks on home \u00b7 Ctrl + F: search your library", "Z: the visualizer \u00b7 Esc: close whatever is open \u00b7 ? : this list"], "press ? any time");
+  });
+} catch(e){ console.error(e); } }, 0);
+/* ---------- sleep timer, for YouTube Music: a slow fade, then quiet ---------- */
+(function(){
+  if (!NATIVE) return;
+  const isLink = () => { try { return !!(cur() && cur().kind === "link"); } catch(e){ return false; } };
+  let fading = false, songWas = "";
+  setInterval(() => { try {
+    if (!isLink()){ songWas = ""; return; }
+    const song = (cur().title || "") + "\u2022" + (cur().artist || "");
+    // "when this song ends": the next song has just begun, so stop here
+    if (sleepEnd && songWas && song !== songWas && !fading){ sleepEnd = false; setSleep(0); pause(); toast("good night."); }
+    songWas = song;
+    // a timed sleep: over the last nine seconds the volume sinks to nothing, then lamp pauses and puts the volume back
+    if (sleepAt && !fading && playing && sleepAt - Date.now() <= 9000){
+      fading = true; const v0 = Math.max(0, Math.min(1, (+$("vol").value || S.vol || 80) / 100)), t0 = Date.now();
+      const step = setInterval(() => {
+        const k = Math.min(1, (Date.now() - t0) / 8500);
+        ytmSend("volume", v0 * (1 - k) * (1 - k)).catch(() => {});
+        if (k >= 1){ clearInterval(step); pause(); setTimeout(() => { ytmSend("volume", v0).catch(() => {}); fading = false; }, 1500); }
+      }, 350);
+    }
+  } catch(e){} }, 1000);
+})();
+
+/* ---------- lyric card: a line you love, as a picture to share ---------- */
+(function(){
+  const tools = document.querySelector(".lyTools"); if (!tools) return;
+  const btn = document.createElement("button"); btn.className = "chipb"; btn.id = "lyCardBtn"; btn.textContent = "share card"; btn.title = "Make a picture of a lyric line, or of the song with its cover, to share";
+  tools.insertBefore(btn, tools.firstChild);
+  const st = document.createElement("style");
+  st.textContent = ".lyTools{display:flex;gap:8px;align-items:center}#lcWrap{position:fixed;inset:0;z-index:190;display:grid;place-items:center;background:rgba(4,4,8,.6);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);padding:20px;animation:inFade .4s both}"
+    + "#lcBox{display:grid;gap:14px;justify-items:center;padding:20px;border-radius:26px;background:rgba(30,30,38,.92);border:1px solid rgba(255,255,255,.14);box-shadow:0 30px 90px -20px rgba(0,0,0,.85)}#lcCan{width:min(52vh,420px);height:auto;aspect-ratio:1;border-radius:16px;box-shadow:0 20px 50px -18px #000}#lcBox .row{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}";
+  document.head.appendChild(st);
+  const lines = () => [...document.querySelectorAll("#lyrics .ln:not(.note)")].map(e => (e.textContent || "").replace(/\s+/g, " ").trim()).filter(Boolean);
+  let at = 0, art = null, artFor = "", songMode = false;
+  function colors(){ const g = getComputedStyle(document.documentElement), v = n => (g.getPropertyValue(n) || "").trim(); return [v("--accent") || "#ff5a7a", v("--accent2") || v("--accent3") || "#7a5cff", v("--accent3") || "#28dcff"]; }
+  function wrap(ctx, text, maxW){ const out = []; let line = ""; for (const w of text.split(" ")){ const t = line ? line + " " + w : w; if (ctx.measureText(t).width > maxW && line){ out.push(line); line = w; } else line = t; } if (line) out.push(line); return out; }
+  function draw(){
+    const c = $("lcCan"); if (!c) return; const x = c.getContext("2d"), W = 1080, L = lines(), text = (L[at] || "").slice(0, 220), t = cur() || {}, [a, b, d] = colors();
+    x.clearRect(0, 0, W, W);
+    const g = x.createLinearGradient(0, 0, W, W); g.addColorStop(0, "#0b0a12"); g.addColorStop(1, "#15101c"); x.fillStyle = g; x.fillRect(0, 0, W, W);
+    let drew = false;
+    if (art){ try { x.save(); x.filter = "blur(60px) saturate(1.3) brightness(.55)"; x.drawImage(art, -140, -140, W + 280, W + 280); x.restore(); drew = true; } catch(e){ x.restore(); } }
+    if (!drew){ for (const [col, cx, cy, r] of [[a, 200, 220, 620], [b, 900, 380, 560], [d, 480, 980, 600]]){ const rg = x.createRadialGradient(cx, cy, 0, cx, cy, r); rg.addColorStop(0, col); rg.addColorStop(1, "transparent"); x.globalAlpha = .5; x.fillStyle = rg; x.fillRect(0, 0, W, W); } x.globalAlpha = 1; }
+    const vg = x.createRadialGradient(W/2, W/2, 200, W/2, W/2, 800); vg.addColorStop(0, "transparent"); vg.addColorStop(1, "rgba(0,0,0,.55)"); x.fillStyle = vg; x.fillRect(0, 0, W, W);
+    const fam = (getComputedStyle(document.documentElement).getPropertyValue("--f-display") || "").trim() || "system-ui,sans-serif";
+    if (songMode){   // the song itself: its cover, large, with the name under it
+      const S0 = 560, cx = (W - S0) / 2, cy = 130;
+      x.save(); x.shadowColor = "rgba(0,0,0,.6)"; x.shadowBlur = 60; x.shadowOffsetY = 24; x.beginPath(); x.roundRect(cx, cy, S0, S0, 36);
+      if (art){ x.fillStyle = "#111"; x.fill(); x.shadowColor = "transparent"; x.clip(); try { x.drawImage(art, cx, cy, S0, S0); } catch(e){} }
+      else { const cg = x.createLinearGradient(cx, cy, cx + S0, cy + S0); cg.addColorStop(0, a); cg.addColorStop(.55, b); cg.addColorStop(1, d); x.fillStyle = cg; x.fill(); }
+      x.restore();
+      x.textAlign = "center"; x.textBaseline = "middle"; x.fillStyle = "#fff"; let ts = 64; do { x.font = "700 " + ts + "px " + fam; ts -= 4; } while (x.measureText(String(t.title || "")).width > W - 160 && ts > 30);
+      x.fillText(String(t.title || "").slice(0, 60), W/2, 790); x.fillStyle = "rgba(255,255,255,.75)"; x.font = "400 38px " + fam; x.fillText(String(t.artist || "").slice(0, 50), W/2, 858);
+      x.fillStyle = a; x.fillRect(W/2 - 45, 918, 90, 8); x.fillStyle = "rgba(255,255,255,.5)"; x.font = "500 26px " + fam; x.fillText("now playing on midnite lamp", W/2, 980); x.textAlign = "left"; return;
+    }
+    let size = 92, rows; do { x.font = "700 " + size + "px " + fam; rows = wrap(x, text || "\u266a", W - 200); size -= 6; } while (rows.length * size * 1.22 > 560 && size > 40);
+    size += 6; x.font = "700 " + size + "px " + fam; x.fillStyle = "#fff"; x.textBaseline = "middle"; x.shadowColor = "rgba(0,0,0,.5)"; x.shadowBlur = 30;
+    const lh = size * 1.22, y0 = W/2 - 40 - (rows.length - 1) * lh / 2; rows.forEach((r, i) => x.fillText(r, 100, y0 + i * lh));
+    x.shadowBlur = 0; x.fillStyle = a; x.fillRect(100, y0 - lh/2 - 46, 90, 8);
+    if (art){ try { x.save(); x.beginPath(); x.roundRect(100, W - 210, 110, 110, 18); x.clip(); x.drawImage(art, 100, W - 210, 110, 110); x.restore(); } catch(e){ x.restore(); } }
+    const tx = art ? 236 : 100; x.fillStyle = "#fff"; x.font = "600 40px " + fam; x.fillText(String(t.title || "").slice(0, 34), tx, W - 176);
+    x.fillStyle = "rgba(255,255,255,.72)"; x.font = "400 32px " + fam; x.fillText(String(t.artist || "").slice(0, 40), tx, W - 128);
+    x.fillStyle = "rgba(255,255,255,.5)"; x.font = "500 26px " + fam; x.textAlign = "right"; x.fillText("midnite lamp", W - 100, W - 128); x.textAlign = "left";
+  }
+  function loadArt(){
+    const t = cur() || {}, url = String(t.artUrl || t.art || ""); if (!/^https:\/\//.test(url)){ art = null; artFor = ""; return; }
+    if (artFor === url) return; artFor = url; art = null;
+    const im = new Image(); im.crossOrigin = "anonymous"; im.onload = () => { if (artFor === url){ art = im; draw(); } }; im.onerror = () => {}; im.src = url;
+  }
+  function shut(){ const w = $("lcWrap"); if (w) w.remove(); }
+  function blob(cb){ const c = $("lcCan"); try { c.toBlob(b => cb(b), "image/png"); } catch(e){ art = null; draw(); try { c.toBlob(b => cb(b), "image/png"); } catch(e2){ cb(null); } } }
+  btn.onclick = () => {
+    const L = lines(); songMode = !L.length;   // no lyrics on screen: a card of the song itself
+    const on = [...document.querySelectorAll("#lyrics .ln:not(.note)")].findIndex(e => e.classList.contains("on")); at = Math.max(0, Math.min(L.length - 1, on < 0 ? 0 : on));
+    shut(); const w = document.createElement("div"); w.id = "lcWrap";
+    w.innerHTML = '<div id="lcBox" role="dialog" aria-label="Lyric card"><canvas id="lcCan" width="1080" height="1080"></canvas><div class="row"><button class="pbtn" id="lcPrev" title="The line before">\u2039 line</button><button class="pbtn" id="lcNext" title="The line after">line \u203a</button><button class="pbtn" id="lcMode" title="Switch between a lyric line and the song with its cover"></button><button class="pbtn" id="lcCopy">copy picture</button><button class="pbtn" id="lcSave">save picture</button><button class="pbtn" id="lcShut">close</button></div></div>';
+    document.body.appendChild(w); loadArt(); draw();
+    w.addEventListener("click", e => { if (e.target === w) shut(); });

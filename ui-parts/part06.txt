@@ -121,6 +121,8 @@ const X_COVERS = {
   halo:    { note: "in a ring around the song", hide: ad => ad > 4, x: (d, i, w, ad) => { if (d === 0) return "scale(.86)"; const a = (d > 0 ? -90 + (d - .5)*36 : -90 + (d + .5)*36)*Math.PI/180; return `translate(${Math.cos(a)*w*1.02}px,${Math.sin(a)*w*.94 + w*.34}px) scale(.3)`; } }
 };
 Object.assign(X_COVERS, {
+  gloss:     { note: "glassy tiles with a shine", hide: ad => ad > 3, x: (d, i, w, ad) => d === 0 ? "scale(1.04)" : `translateX(${d*w*.78}px) translateZ(${-ad*40}px) scale(.84)` },
+  pebble:    { note: "smooth pebbles, bobbing", hide: ad => ad > 4, x: (d, i, w, ad) => `translate(${d*w*.7}px,${Math.sin(d*1.3)*w*.08}px) scale(${Math.max(.4, 1 - ad*.13)})` },
   fan:       { note: "a hand of cards", hide: ad => ad > 4, x: (d, i, w, ad) => `translateX(${d*w*.36}px) translateY(${ad*ad*w*.045}px) rotate(${d*12}deg)` },
   orbit:     { note: "circling the song", hide: ad => ad > 3, x: (d, i, w, ad) => { const a = d*38*Math.PI/180; return `translateX(${Math.sin(a)*w*1.2}px) translateZ(${(Math.cos(a) - 1)*w*1.1}px) rotateY(${d*38}deg)`; } },
   spiral:    { note: "winding outward", hide: ad => ad > 5, x: (d, i, w, ad) => `translate(${Math.sin(d*.85)*ad*w*.42}px,${(1 - Math.cos(d*.85))*-w*.3}px) rotate(${d*18}deg) scale(${Math.max(.3, 1 - ad*.16)})` },
@@ -129,6 +131,9 @@ Object.assign(X_COVERS, {
   scatter:   { note: "tossed on a desk", hide: ad => ad > 3, x: (d, i, w, ad) => { const f = n => { const v = Math.sin((i + 1)*n)*43758.5453; return (v - Math.floor(v)) - .5; }; return d === 0 ? "scale(1)" : `translate(${d*w*.58 + f(12.9898)*w*.14}px,${f(78.233)*w*.26}px) rotate(${f(39.425)*30}deg) scale(.76)`; } }
 });
 const X_STYLES = [
+  {id:"aero",  name:"aero",  note:"glossy sky-blue letters", font:"Nunito:wght@800"},
+  {id:"gel",   name:"gel",   note:"a shiny gel button", font:"Baloo+2:wght@800"},
+  {id:"dew",   name:"dew",   note:"soft, fresh and glowing", font:"Quicksand:wght@700"},
   {id:"chalk",   name:"chalk",   note:"drawn on a blackboard", font:"Cabin+Sketch:wght@700"},
   {id:"stencil", name:"stencil", note:"sprayed through a stencil", font:"Saira+Stencil+One"},
   {id:"vapor",   name:"vapor",   note:"a retro sunset sign", font:"Monoton"},
@@ -189,6 +194,19 @@ const X_CSS = `
 .st-story .ln{font-family:"Playfair Display",serif;font-style:italic;font-weight:700;font-size:calc(var(--lsz)*1.02px);color:rgba(255,255,255,.2)}
 .st-story .ln.past{color:rgba(255,255,255,.1)}
 .st-story .ln.on{color:var(--fg);text-shadow:0 0 30px color-mix(in srgb,var(--accent) 50%,transparent);border-left:.12em solid var(--accent);padding-left:.5em}
+.flow[data-cover=gloss] .cv{border-radius:18%;box-shadow:inset 0 0 0 2px rgba(255,255,255,.6),0 20px 44px -14px rgba(0,130,255,.65),0 0 0 1px rgba(0,90,200,.35)}
+.flow[data-cover=gloss] .cv::after{content:"";position:absolute;inset:3% 3% 48% 3%;border-radius:16% 16% 50% 50%/22% 22% 14% 14%;background:linear-gradient(180deg,rgba(255,255,255,.6),rgba(255,255,255,.06));pointer-events:none}
+.flow[data-cover=pebble] .cv{border-radius:44% 48% 46% 50%/48% 44% 50% 46%;-webkit-box-reflect:unset;box-shadow:inset 0 6px 14px -4px rgba(255,255,255,.7),inset 0 -10px 18px -8px rgba(0,60,140,.6),0 18px 36px -14px rgba(0,150,255,.7)}
+.st-aero .ln{font-family:"Nunito",var(--f-display);font-weight:800;font-size:calc(var(--lsz)*1px);color:rgba(255,255,255,.2)}
+.st-aero .ln.past{color:rgba(255,255,255,.1)}
+.st-aero .ln.on{background:linear-gradient(180deg,#ffffff 0,#dff6ff 30%,#7fd4ff 52%,#2ea0ff 53%,#8fe3ff 100%);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 1px 0 rgba(255,255,255,.75)) drop-shadow(0 3px 2px rgba(0,60,150,.55)) drop-shadow(0 0 22px rgba(60,180,255,.7))}
+.st-gel .ln{font-family:"Baloo 2",var(--f-display);font-weight:800;font-size:calc(var(--lsz)*.96px);color:rgba(255,255,255,.2)}
+.st-gel .ln.past{color:rgba(255,255,255,.1)}
+.st-gel .ln.on{width:fit-content;max-width:100%;color:#fff;padding:.1em .7em .14em;border-radius:1em;background:linear-gradient(180deg,rgba(190,240,255,.85) 0,rgba(90,200,255,.8) 48%,rgba(20,140,245,.88) 50%,rgba(90,215,255,.85) 100%);box-shadow:inset 0 2px 0 rgba(255,255,255,.85),inset 0 -3px 6px rgba(0,60,150,.45),0 12px 30px -10px rgba(0,140,255,.85),0 0 0 1px rgba(0,90,200,.5);text-shadow:0 1px 0 rgba(0,70,160,.7),0 0 14px rgba(255,255,255,.5)}
+.lyrics.center.st-gel .ln.on{margin-inline:auto}
+.st-dew .ln{font-family:"Quicksand",var(--f-display);font-weight:700;font-size:calc(var(--lsz)*.98px);letter-spacing:.01em;color:rgba(255,255,255,.2)}
+.st-dew .ln.past{color:rgba(255,255,255,.1)}
+.st-dew .ln.on{color:#f2fffb;text-shadow:0 0 18px rgba(110,255,215,.85),0 0 46px rgba(60,190,255,.6),0 2px 0 rgba(255,255,255,.35)}
 .meta .tag:empty{display:none}
 html.native .meta{grid-template-columns:minmax(0,1fr);min-width:0;width:100%}
 html.native .meta h1{max-width:100%;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;padding-bottom:.08em}
@@ -229,30 +247,4 @@ const BG_STYLES = [
   {id:"rings", note:"rings on the beat"}, {id:"dusk", note:"evening fade"}, {id:"halo", note:"a glow behind the cover"},
   {id:"glass", note:"bright frosted glass"}, {id:"dots", note:"printed in dots"}, {id:"scan", note:"old screen lines"}, {id:"noir", note:"black and white"},
   {id:"bokeh", note:"city lights, out of focus"}, {id:"sunset", note:"a striped sun going down"}, {id:"rain", note:"rain on the window"},
-  {id:"beams", note:"stage lights from above"}, {id:"record", note:"a giant record turning"}, {id:"floor", note:"a dance floor"}
-];
-const BG_CSS = `
-.bgx{position:absolute;inset:0;overflow:hidden;pointer-events:none;background:#07070b;--bl:70px;--A:var(--accent,#ff5fb8);--B:var(--accent2,#5ee7ff);--C:var(--accent3,#9b6bff)}
-#bgx{position:fixed;z-index:0;opacity:1;transition:opacity 1.2s var(--ease,ease)}
-#bgx[data-bg=blur]{display:none}
-#wall.off~#bgx{opacity:0}
-html.overlay #bgx{display:none}
-html[data-bg]:not([data-bg=blur]) #wall{opacity:0!important}
-.tile .bgx{position:relative;height:92px;--bl:11px}
-.tile .bgx::before,.tile .bgx::after{animation-play-state:paused!important}
-.bgx::before,.bgx::after{content:"";position:absolute;inset:0;transition:opacity .8s}
-@keyframes bgSpin{to{transform:rotate(360deg) scale(1.15)}}
-@keyframes bgPan{to{background-position:100% 60%}}
-@keyframes bgSlide{to{background-position:240px 0}}
-@keyframes bgRoad{to{background-position:0 16%,0 0}}
-@keyframes bgTwinkle{50%{opacity:.35}}
-@keyframes bgKen{from{transform:scale(1.05) translate(-1.5%,-1%)}to{transform:scale(1.22) translate(1.5%,1%)}}
-.bgx[data-bg=blur]::before{inset:-20%;background:var(--cv) center/cover;filter:blur(var(--bl)) saturate(1.7);opacity:.6}
-.bgx[data-bg=aurora]::before{inset:-30%;background:radial-gradient(38% 46% at 22% 30%,var(--A),transparent 70%),radial-gradient(42% 50% at 78% 26%,var(--B),transparent 70%),radial-gradient(48% 46% at 52% 82%,var(--C),transparent 70%);filter:blur(var(--bl));opacity:.6;animation:bgSpin 46s linear infinite}
-.bgx[data-bg=mesh]::before{inset:-30%;background:conic-gradient(from 200deg at 50% 58%,var(--A),var(--B),var(--C),var(--A));filter:blur(var(--bl));opacity:.42;animation:bgSpin 90s linear infinite reverse}
-.bgx[data-bg=spot]::before{background:radial-gradient(62% 74% at 50% -4%,color-mix(in srgb,var(--A) 60%,transparent),transparent 72%);transform-origin:50% 0;transform:scale(calc(1 + var(--b,0)*.1))}
-.bgx[data-bg=spot]::after{background:radial-gradient(40% 30% at 50% 104%,color-mix(in srgb,var(--C) 30%,transparent),transparent 70%)}
-.bgx[data-bg=black]::before{background:radial-gradient(90% 90% at 50% 45%,#101018,#030305)}
-.bgx[data-bg=zoom]::before{inset:-6%;background:var(--cv) center/cover;filter:blur(calc(var(--bl)*.16)) brightness(.42) saturate(1.3);animation:bgKen 48s ease-in-out infinite alternate}
-.bgx[data-bg=zoom]::after{background:radial-gradient(80% 80% at 50% 45%,transparent,rgba(0,0,0,.6))}
-.bgx[data-bg=mirror]::before{inset:-4%;background:var(--cv) 0 0/19% auto;filter:blur(calc(var(--bl)*.04)) brightness(.34) saturate(1.2);animation:bgPan 120s linear infinite alternate}
+  {id:"beams", note:"stage lights from above"}, {id:"record", note:"a giant record turning"}, {id:"floor", note:"a dance floor"},

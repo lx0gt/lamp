@@ -1,3 +1,30 @@
+  {id:"aero", note:"glossy sky and glass orbs"}, {id:"orbs", note:"bubbles drifting up"}, {id:"meadow", note:"a green hill under a blue sky"}
+];
+const BG_CSS = `
+.bgx{position:absolute;inset:0;overflow:hidden;pointer-events:none;background:#07070b;--bl:70px;--A:var(--accent,#ff5fb8);--B:var(--accent2,#5ee7ff);--C:var(--accent3,#9b6bff)}
+#bgx{position:fixed;z-index:0;opacity:1;transition:opacity 1.2s var(--ease,ease)}
+#bgx[data-bg=blur]{display:none}
+#wall.off~#bgx{opacity:0}
+html.overlay #bgx{display:none}
+html[data-bg]:not([data-bg=blur]) #wall{opacity:0!important}
+.tile .bgx{position:relative;height:92px;--bl:11px}
+.tile .bgx::before,.tile .bgx::after{animation-play-state:paused!important}
+.bgx::before,.bgx::after{content:"";position:absolute;inset:0;transition:opacity .8s}
+@keyframes bgSpin{to{transform:rotate(360deg) scale(1.15)}}
+@keyframes bgPan{to{background-position:100% 60%}}
+@keyframes bgSlide{to{background-position:240px 0}}
+@keyframes bgRoad{to{background-position:0 16%,0 0}}
+@keyframes bgTwinkle{50%{opacity:.35}}
+@keyframes bgKen{from{transform:scale(1.05) translate(-1.5%,-1%)}to{transform:scale(1.22) translate(1.5%,1%)}}
+.bgx[data-bg=blur]::before{inset:-20%;background:var(--cv) center/cover;filter:blur(var(--bl)) saturate(1.7);opacity:.6}
+.bgx[data-bg=aurora]::before{inset:-30%;background:radial-gradient(38% 46% at 22% 30%,var(--A),transparent 70%),radial-gradient(42% 50% at 78% 26%,var(--B),transparent 70%),radial-gradient(48% 46% at 52% 82%,var(--C),transparent 70%);filter:blur(var(--bl));opacity:.6;animation:bgSpin 46s linear infinite}
+.bgx[data-bg=mesh]::before{inset:-30%;background:conic-gradient(from 200deg at 50% 58%,var(--A),var(--B),var(--C),var(--A));filter:blur(var(--bl));opacity:.42;animation:bgSpin 90s linear infinite reverse}
+.bgx[data-bg=spot]::before{background:radial-gradient(62% 74% at 50% -4%,color-mix(in srgb,var(--A) 60%,transparent),transparent 72%);transform-origin:50% 0;transform:scale(calc(1 + var(--b,0)*.1))}
+.bgx[data-bg=spot]::after{background:radial-gradient(40% 30% at 50% 104%,color-mix(in srgb,var(--C) 30%,transparent),transparent 70%)}
+.bgx[data-bg=black]::before{background:radial-gradient(90% 90% at 50% 45%,#101018,#030305)}
+.bgx[data-bg=zoom]::before{inset:-6%;background:var(--cv) center/cover;filter:blur(calc(var(--bl)*.16)) brightness(.42) saturate(1.3);animation:bgKen 48s ease-in-out infinite alternate}
+.bgx[data-bg=zoom]::after{background:radial-gradient(80% 80% at 50% 45%,transparent,rgba(0,0,0,.6))}
+.bgx[data-bg=mirror]::before{inset:-4%;background:var(--cv) 0 0/19% auto;filter:blur(calc(var(--bl)*.04)) brightness(.34) saturate(1.2);animation:bgPan 120s linear infinite alternate}
 .bgx[data-bg=mirror]::after{background:radial-gradient(75% 75% at 50% 45%,transparent,rgba(0,0,0,.72))}
 .bgx[data-bg=grain]::before{background:linear-gradient(135deg,color-mix(in srgb,var(--A) 46%,#06060a),color-mix(in srgb,var(--C) 30%,#06060a) 55%,#050508)}
 .bgx[data-bg=grain]::after{background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .55 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");opacity:.2;mix-blend-mode:overlay}
@@ -21,6 +48,14 @@
 .bgx[data-bg=scan]::after{background:repeating-linear-gradient(0deg,rgba(0,0,0,.42) 0 2px,transparent 2px 4px);animation:bgTwinkle 7s ease-in-out infinite}
 .bgx[data-bg=noir]::before{inset:-20%;background:var(--cv) center/cover;filter:blur(calc(var(--bl)*.5)) grayscale(1) contrast(1.25) brightness(.62)}
 .bgx[data-bg=noir]::after{background:radial-gradient(70% 70% at 50% 45%,transparent,rgba(0,0,0,.78))}
+@keyframes bgBob{from{transform:translateY(2.5%)}to{transform:translateY(-2.5%)}}
+.bgx[data-bg=aero]::before{background:radial-gradient(60% 45% at 78% 10%,rgba(255,255,255,.8),transparent 60%),linear-gradient(180deg,#0b62c9 0,#2da2f5 34%,#86dcff 58%,#b9f3d2 76%,#49c66a 100%);filter:brightness(.8) saturate(1.2)}
+.bgx[data-bg=aero]::after{inset:-4%;background:radial-gradient(circle 2.86vmin at 34% 28%,rgba(255,255,255,.95),rgba(255,255,255,0) 100%) 12% 68%/27.0vmin 27.0vmin no-repeat,radial-gradient(circle 13vmin at 50% 50%,rgba(150,215,255,.10) 0,rgba(150,215,255,.16) 62%,rgba(255,255,255,.55) 90%,rgba(255,255,255,.18) 96%,transparent 100%) 12% 68%/27.0vmin 27.0vmin no-repeat,radial-gradient(circle 4.18vmin at 34% 28%,rgba(255,255,255,.95),rgba(255,255,255,0) 100%) 84% 62%/39.0vmin 39.0vmin no-repeat,radial-gradient(circle 19vmin at 50% 50%,rgba(150,255,210,.10) 0,rgba(150,255,210,.16) 62%,rgba(255,255,255,.55) 90%,rgba(255,255,255,.18) 96%,transparent 100%) 84% 62%/39.0vmin 39.0vmin no-repeat,radial-gradient(circle 1.65vmin at 34% 28%,rgba(255,255,255,.95),rgba(255,255,255,0) 100%) 60% 16%/16.0vmin 16.0vmin no-repeat,radial-gradient(circle 7.5vmin at 50% 50%,rgba(170,225,255,.10) 0,rgba(170,225,255,.16) 62%,rgba(255,255,255,.55) 90%,rgba(255,255,255,.18) 96%,transparent 100%) 60% 16%/16.0vmin 16.0vmin no-repeat,radial-gradient(circle 1.10vmin at 34% 28%,rgba(255,255,255,.95),rgba(255,255,255,0) 100%) 27% 24%/11.0vmin 11.0vmin no-repeat,radial-gradient(circle 5vmin at 50% 50%,rgba(170,225,255,.10) 0,rgba(170,225,255,.16) 62%,rgba(255,255,255,.55) 90%,rgba(255,255,255,.18) 96%,transparent 100%) 27% 24%/11.0vmin 11.0vmin no-repeat,radial-gradient(circle 1.98vmin at 34% 28%,rgba(255,255,255,.95),rgba(255,255,255,0) 100%) 44% 84%/19.0vmin 19.0vmin no-repeat,radial-gradient(circle 9vmin at 50% 50%,rgba(150,255,210,.10) 0,rgba(150,255,210,.16) 62%,rgba(255,255,255,.55) 90%,rgba(255,255,255,.18) 96%,transparent 100%) 44% 84%/19.0vmin 19.0vmin no-repeat;opacity:.9;animation:bgBob 9s ease-in-out infinite alternate}
+.bgx[data-bg=orbs]::before{background:radial-gradient(90% 70% at 50% 110%,color-mix(in srgb,var(--B) 40%,#0a7a8a),#04202c 70%)}
+.bgx[data-bg=orbs]::after{inset:0;background-image:radial-gradient(circle 0.99vmin at calc(50% - 1.57vmin) calc(50% - 1.80vmin),rgba(255,255,255,.95),rgba(255,255,255,0) 100%),radial-gradient(circle 4.5vmin at 50% 50%,rgba(160,230,255,.10) 0,rgba(160,230,255,.16) 62%,rgba(255,255,255,.55) 90%,rgba(255,255,255,.18) 96%,transparent 100%),radial-gradient(circle 1.54vmin at calc(50% - 2.45vmin) calc(50% - 2.80vmin),rgba(255,255,255,.95),rgba(255,255,255,0) 100%),radial-gradient(circle 7vmin at 50% 50%,rgba(160,255,225,.10) 0,rgba(160,255,225,.16) 62%,rgba(255,255,255,.55) 90%,rgba(255,255,255,.18) 96%,transparent 100%),radial-gradient(circle 0.66vmin at calc(50% - 1.05vmin) calc(50% - 1.20vmin),rgba(255,255,255,.95),rgba(255,255,255,0) 100%),radial-gradient(circle 3vmin at 50% 50%,rgba(160,230,255,.10) 0,rgba(160,230,255,.16) 62%,rgba(255,255,255,.55) 90%,rgba(255,255,255,.18) 96%,transparent 100%);background-size:34vmin 46vmin,34vmin 46vmin,52vmin 60vmin,52vmin 60vmin,23vmin 31vmin,23vmin 31vmin;opacity:.85;animation:bgRise 26s linear infinite}
+@keyframes bgRise{from{background-position:12% 0,12% 0,70% 0,70% 0,40% 0,40% 0}to{background-position:12% -92vmin,12% -92vmin,70% -120vmin,70% -120vmin,40% -62vmin,40% -62vmin}}
+.bgx[data-bg=meadow]::before{background:radial-gradient(34% 30% at 76% 18%,rgba(255,255,255,.9),rgba(255,255,220,.3) 40%,transparent 70%),linear-gradient(180deg,#0a57b8 0,#3aa9f5 42%,#a7e6ff 68%);filter:brightness(.8) saturate(1.2)}
+.bgx[data-bg=meadow]::after{background:radial-gradient(80% 50% at 26% 112%,#37b552 0 99%,transparent 100%),radial-gradient(95% 52% at 80% 122%,#52d268 0 99%,transparent 100%);filter:brightness(.82)}
 @keyframes bgFall{to{-webkit-mask-position:0 320px;mask-position:0 320px}}
 @keyframes bgSway{from{transform:rotate(-5deg)}to{transform:rotate(5deg)}}
 @keyframes bgFloor{to{background-position:0 120px}}
@@ -70,7 +105,7 @@ function setBg(id){ S.bg = id; save(); applyBg(); const b = BG_STYLES.find(x => 
 })();
 
 /* ---------- updates: lamp checks its own GitHub page, offers the new version, and says what changed ---------- */
-const LAMP_UPDATE = 87;
+const LAMP_UPDATE = 88;
 // what someone sees the very first time lamp opens
 const LAMP_WELCOME = [
   "lamp plays your YouTube Music. Open the library, sign in once, and your liked songs, playlists and albums are here.",
@@ -81,6 +116,7 @@ const LAMP_WELCOME = [
   "Press the lamp in the corner for settings. When there is an update, an update button appears at the top."
 ];
 const LAMP_NEW = [
+  "A Frutiger Aero pack: lyric styles aero, gel and dew; backgrounds aero, orbs and meadow; cover styles gloss and pebble; the aqua video look; an aero island and an aero deck skin; and aqua and leaf accent colours.",
   "Retro deck: press W, or retro deck by the lyrics, for a classic little player. It comes in six skins of lamp\u2019s own and can load classic .wsz skin files from your PC.",
   "Back from the island: lamp now keeps checking for a second and a half that its window is where you left it, in case another program moved it.",
   "When a song\u2019s lyrics end before the music does, lamp now says so, and the last line dims, so it never looks stuck.",
@@ -135,105 +171,3 @@ function lampLeave(el, done, lift){
   const end = () => { el._leaving = false; done(); };
   if (!el.animate || matchMedia("(prefers-reduced-motion:reduce)").matches){ end(); return; }
   const a = el.animate([{ opacity: 1, transform: "none", filter: "blur(0)" }, { opacity: 0, transform: "translateY(" + (lift == null ? 12 : lift) + "px) scale(.985)", filter: "blur(3px)" }], { duration: 260, easing: "cubic-bezier(.4,0,.6,1)", fill: "forwards" });
-  let over = false; const fin = () => { if (over) return; over = true; clearTimeout(t); end(); a.cancel(); };
-  // the fade normally ends itself; the timer makes sure a busy PC can never leave something half-closed
-  const t = setTimeout(fin, 420); a.onfinish = fin;
-}
-function lampNews(title, lines, foot){
-  const old = $("newsCard"); if (old) old.remove();
-  const w = document.createElement("div"); w.id = "newsCard";
-  w.style.cssText = "position:fixed;inset:0;z-index:200;display:grid;place-items:center;background:rgba(4,4,8,.55);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);padding:24px;animation:inFade .5s both";
-  const c = document.createElement("div");
-  c.style.cssText = "width:min(480px,100%);max-height:80vh;overflow:auto;border-radius:24px;padding:26px 28px 22px;background:rgba(30,30,38,.9);border:1px solid rgba(255,255,255,.14);box-shadow:0 30px 90px -20px rgba(0,0,0,.85),0 0 60px -20px var(--accent)";
-  const h = document.createElement("h2"); h.textContent = title; h.style.cssText = "margin:0 0 14px;font-size:22px";
-  const ul = document.createElement("ul"); ul.style.cssText = "margin:0 0 18px;padding-left:20px;display:grid;gap:9px;line-height:1.45;font-size:14px";
-  lines.forEach(t => { const li = document.createElement("li"); li.textContent = String(t).slice(0, 300); ul.appendChild(li); });
-  const row = document.createElement("div"); row.style.cssText = "display:flex;justify-content:space-between;align-items:center;gap:12px";
-  const sm = document.createElement("span"); sm.textContent = foot || ""; sm.style.cssText = "font-size:12px;opacity:.55";
-  const ok = document.createElement("button"); ok.className = "pbtn"; ok.textContent = "nice"; ok.style.cssText = "padding:0 22px;height:36px";
-  const bye = () => lampLeave(w, () => w.remove(), 0);
-  ok.onclick = bye; w.addEventListener("click", e => { if (e.target === w) bye(); });
-  // pressing things on this card is not "clicking away" from the panel behind it, so that panel stays open
-  w.addEventListener("pointerdown", e => e.stopPropagation());
-  c.style.animation = "homeIn .5s cubic-bezier(.2,1.2,.3,1) both";
-  c.style.display = "flex"; c.style.flexDirection = "column"; c.style.overflow = "hidden";
-  ul.style.overflow = "auto"; ul.style.minHeight = "0"; ul.style.paddingRight = "8px"; h.style.flex = row.style.flex = "none";
-  row.append(sm, ok); c.append(h, ul, row); w.appendChild(c); document.body.appendChild(w);
-  try { ok.focus({ preventScroll: true }); } catch(e){ ok.focus(); } ul.scrollTop = 0;
-}
-if (NATIVE){
-  const REPO = "lx0gt/lamp", IS_MAC = /Macintosh|Mac OS X/.test(navigator.userAgent);
-  let upd = null, updBusy = false;
-  const ub = document.createElement("button"); ub.className = "tbtn lit"; ub.id = "updBtn"; ub.hidden = true;
-  ub.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg><span class="t">update</span>';
-  ub.style.cssText = "border-color:var(--accent);box-shadow:0 0 18px -4px var(--accent)";
-  const anchor = $("ytmBtn") || $("queueBtn"); anchor.before(ub);
-  const label = t => { ub.querySelector(".t").textContent = t; };
-  let updAt = 0, updSha = null, updHold = 0, updSay = "lamp hasn't looked for an update yet.", updGo = false;
-  const say = t => { updSay = t; const el = $("ytmUpdSay"); if (el) el.textContent = t; };
-  // Two ways to ask GitHub. The app itself reads the project's public news feeds, which have no hourly limit; if that
-  // isn't possible the page asks GitHub's programme interface, which allows only about 60 questions an hour.
-  const feedFind = async () => {
-    const txt = String(await NATIVE.core.invoke("update_feed") || ""), cut = txt.indexOf("<!--lamp-split-->");
-    if (cut < 0) throw new Error("no feed");
-    const commits = txt.slice(0, cut), rels = txt.slice(cut);
-    const m = /Commit\/([0-9a-f]{40})/.exec(commits) || /\/commit\/([0-9a-f]{40})/.exec(commits);
-    const entries = rels.split("<entry>").slice(1);
-    if (!m || !entries.length || !/releases\/tag\/(build|mac)-\d+/.test(rels)) throw new Error("feed not understood");
-    const sha = m[1], want = IS_MAC ? /releases\/tag\/(mac-\d+)/ : /releases\/tag\/(build-\d+)/;
-    for (const en of entries){ const t = want.exec(en); if (t && en.includes(sha)) return { sha, tag: t[1] }; }
-    return { sha, tag: "" };
-  };
-  async function checkUpdate(asked){
-    if (updBusy || updGo) return;
-    updGo = true; updAt = Date.now();
-    try {
-      const j = async u => { const r = await fetch(u, { cache: "no-store" }); if (!r.ok){ const e = new Error(r.status); e.status = r.status; throw e; } return r.json(); };
-      // a light look first, asked for fresh every time, so lamp can look often without bothering GitHub
-      const peek = await j("https://raw.githubusercontent.com/" + REPO + "/main/whatsnew.json?t=" + Date.now());
-      const n = peek ? +peek.update : 0;
-      if (!(n > LAMP_UPDATE)){ upd = null; ub.hidden = true; say("you have the newest lamp (update " + LAMP_UPDATE + ")."); return; }
-      if (upd && upd.update >= n){ say("lamp update " + upd.update + " is ready. press the update button at the top."); return; }
-      let sha = "", tag = "", viaFeed = false;
-      try { const f = await feedFind(); sha = f.sha; tag = f.tag; viaFeed = true; } catch(e){}
-      if (!viaFeed){
-        if (Date.now() < updHold && !asked){ say("update " + n + " exists, but GitHub asked lamp to wait a few minutes before asking again."); return; }
-        const key = n + "|" + JSON.stringify(peek.notes || "");
-        sha = updSha && updSha.key === key ? updSha.sha : "";
-        if (!sha){
-          const commits = await j("https://api.github.com/repos/" + REPO + "/commits?path=whatsnew.json&per_page=1");
-          sha = commits && commits[0] && commits[0].sha; if (!/^[0-9a-f]{40}$/.test(sha || "")){ say("update " + n + " exists, but lamp couldn't read which build it is. it will try again."); return; }
-        }
-        updSha = { key, sha };
-      }
-      const news = await j("https://raw.githubusercontent.com/" + REPO + "/" + sha + "/whatsnew.json");
-      if (!news || +news.update !== n){ updSha = null; say("update " + n + " was just uploaded. lamp will look again in a moment."); return; }
-      // the feed named no finished build for it: ask the other way too before deciding it isn't built yet
-      if (!tag && !(Date.now() < updHold && !asked)){
-        // only offer it once the installer for exactly that version has finished building
-        const rels = await j("https://api.github.com/repos/" + REPO + "/releases?per_page=12");
-        const rel = Array.isArray(rels) && rels.find(r => r && typeof r.body === "string" && r.body.includes(sha) && (IS_MAC ? /^mac-\d+$/ : /^build-\d+$/).test(r.tag_name || ""));
-        tag = rel ? rel.tag_name : "";
-      }
-      if (!tag){ say("update " + n + " is being built. the update button will appear in a few minutes."); return; }
-      const first = ub.hidden || !upd || upd.update !== n;
-      upd = { build: +tag.replace(/^\D+/, ""), update: n, notes: Array.isArray(news.notes) ? news.notes.slice(0, 12).map(String) : [] };
-      if (first) toast("lamp update " + upd.update + " is ready. press update when you like.");
-      ub.hidden = false; label("update"); ub.title = "lamp update " + upd.update + " is ready. Press to install it.";
-      say("lamp update " + upd.update + " is ready. press the update button at the top.");
-    } catch(e){
-      if (e && (e.status === 403 || e.status === 429)){ updHold = Date.now() + 8*60*1000; say("GitHub is asking lamp to slow down. it will look again in a few minutes."); }
-      else say("lamp couldn't reach GitHub to look for an update. check the internet connection.");
-    } finally { updGo = false; }
-  }
-  // a button to look right now, and a line that always says where things stand
-  const ver = $("ytmVer");
-  if (ver){
-    const row = document.createElement("div"); row.className = "btnrow"; row.style.marginTop = "8px";
-    const cb = document.createElement("button"); cb.className = "pbtn"; cb.id = "ytmUpdChk"; cb.textContent = "check for updates"; cb.title = "Look for a newer lamp right now";
-    const line = document.createElement("p"); line.className = "hint"; line.id = "ytmUpdSay"; line.textContent = updSay;
-    cb.onclick = async () => { cb.disabled = true; say("looking\u2026"); updGo = false; await checkUpdate(true); cb.disabled = false; toast(updSay); };
-    // the what's-new card again, for when "nice" was pressed too fast: right beside the update button, and from the version line
-    const nb2 = document.createElement("button"); nb2.className = "pbtn"; nb2.id = "ytmNewsBtn2"; nb2.textContent = "what\u2019s new"; nb2.title = "Show what changed in the latest updates";
-    nb2.onclick = () => lampNews("what\u2019s new in lamp", LAMP_NEW, "lamp update " + LAMP_UPDATE);
-    ver.style.cursor = "pointer"; ver.title = "Show what changed in the latest updates"; ver.addEventListener("click", () => nb2.click());

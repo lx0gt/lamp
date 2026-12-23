@@ -1,3 +1,4 @@
+function statsRange(key){
   const a = new Date(key + "T00:00:00"), b = new Date(a); b.setDate(a.getDate() + 6);
   const m = d => d.toLocaleDateString(undefined, { month: "short" });
   return m(a) + " " + a.getDate() + " \u2013 " + (a.getMonth() === b.getMonth() ? "" : m(b) + " ") + b.getDate();

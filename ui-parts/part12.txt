@@ -211,7 +211,7 @@ if (NATIVE){
     }
     const nx = ((e.clientX - box.left) / box.w - .5) * 2, ny = ((e.clientY - box.top) / box.h - .5) * 2;
     // the song that is playing tilts fully; the covers beside it only lean a little
-    const mx = el && el.classList.contains("on") ? MAX : 4.5;
+    const mx = el && el.classList.contains("on") ? MAX : 1.6;
     tx = -ny * mx; ty = nx * mx; go();
   }, {passive:true});
   fw.addEventListener("pointerleave", drop);

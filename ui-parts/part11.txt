@@ -1,3 +1,14 @@
+.stCard.tall{grid-row:span 2}
+.stTop{margin-top:16px;display:grid;gap:2px}
+.stTop .r{display:grid;grid-template-columns:24px 44px minmax(0,1fr) auto;gap:11px;align-items:center;padding:6px 8px;border-radius:12px;transition:background .25s,transform .4s cubic-bezier(.2,1.5,.4,1);text-align:left;width:100%}
+.stTop .r:hover{background:rgba(255,255,255,.07);transform:translateX(4px)}
+.stTop .r i{font-style:normal;color:var(--muted);text-align:right}
+.stTop .r .th{width:44px;height:44px;border-radius:8px;background:#17171f center/cover}
+.stTop .r b{display:block;font-weight:400;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stTop .r span{display:block;color:var(--muted);font-size:13.500px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stTop .r em{font-style:normal;color:var(--muted);font-size:14px}
+.stWeeks{display:grid;gap:10px;margin-top:16px}
+.stWeek{display:grid;grid-template-columns:64px minmax(0,1fr) auto;gap:14px;align-items:center;padding:11px 14px;border-radius:18px;border:1px solid rgba(255,255,255,.08);background:rgba(255,255,255,.035);text-align:left;width:100%;transition:transform .45s cubic-bezier(.2,1.5,.4,1),background .25s,border-color .3s}
 .stWeek:not(.none):hover{transform:translateX(5px);background:rgba(255,255,255,.08);border-color:color-mix(in srgb,var(--accent) 55%,transparent)}
 .stWeek.none{opacity:.45;cursor:default}
 .stWeek[aria-pressed=true]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent)}
@@ -285,7 +296,3 @@ if (NATIVE){
     if (id !== mvId){ mvId = id; mvSync(); } });
   setInterval(mvSync, 1500); setInterval(mvTune, 350); addEventListener("resize", () => setTimeout(mvPlace, 60));
   // a button by the lyrics button, and tiles in the styles panel
-  const mb = document.createElement("button"); mb.className = "ib tog"; mb.id = "mvBtn"; mb.hidden = true;
-  mb.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5.500" width="13" height="13" rx="3"/><path d="M16 10.500l5-3v9l-5-3z"/></svg>';
-  $("lyrBtn").before(mb);
-  mb.onclick = () => { const m = mvMode(); if (m === "off") setMv(MV_STYLES.some(x => x.id === S.mvLast && x.id !== "off") ? S.mvLast : "backdrop"); else { S.mvLast = m; setMv("off"); } };

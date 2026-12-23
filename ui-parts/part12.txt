@@ -1,3 +1,7 @@
+  const mb = document.createElement("button"); mb.className = "ib tog"; mb.id = "mvBtn"; mb.hidden = true;
+  mb.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5.500" width="13" height="13" rx="3"/><path d="M16 10.500l5-3v9l-5-3z"/></svg>';
+  $("lyrBtn").before(mb);
+  mb.onclick = () => { const m = mvMode(); if (m === "off") setMv(MV_STYLES.some(x => x.id === S.mvLast && x.id !== "off") ? S.mvLast : "backdrop"); else { S.mvLast = m; setMv("off"); } };
   const grp = document.createElement("div"); grp.className = "grp";
   const lab = document.createElement("div"); lab.className = "lab"; lab.textContent = "the music video";
   const box = document.createElement("div"); box.className = "tiles"; box.id = "mvTiles"; grp.append(lab, box);

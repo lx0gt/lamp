@@ -1,3 +1,11 @@
+html.mv-on[data-mv=backdrop][data-mvx=noir] #mvLayer{filter:grayscale(1) contrast(1.2) brightness(.5)}
+html.mv-on[data-mv=backdrop][data-mvx=tint] #mvLayer{filter:grayscale(1) contrast(1.1) brightness(.62)}
+html.mv-on[data-mv=backdrop][data-mvx=tint] #mvLayer::after{opacity:.78;background:linear-gradient(135deg,var(--accent),var(--accent3));mix-blend-mode:multiply}
+html[data-mv=stage][data-mvx=polaroid] #mvLayer{border-radius:4px;border:12px solid #f4f1e8;border-bottom-width:46px;box-sizing:border-box;rotate:-2.2deg;box-shadow:0 34px 70px -24px rgba(0,0,0,.95),0 0 0 1px rgba(0,0,0,.2)}
+html.mv-on[data-mv=stage][data-mvx=polaroid] #mvLayer{filter:saturate(1.15) contrast(1.05) sepia(.12)}
+html[data-mv=cinema][data-mvx=film] #mvLayer{border-radius:6px;box-shadow:0 30px 80px -26px rgba(0,0,0,.95)}
+html.mv-on[data-mv=cinema][data-mvx=film] #mvLayer{filter:sepia(.28) contrast(1.08) saturate(.9)}
+html.mv-on[data-mv=cinema][data-mvx=film] #mvLayer::after{opacity:1;background:repeating-linear-gradient(90deg,#08080a 0 12px,#e9e6dc 12px 28px,#08080a 28px 40px) 0 6px/100% 14px no-repeat,repeating-linear-gradient(90deg,#08080a 0 12px,#e9e6dc 12px 28px,#08080a 28px 40px) 0 calc(100% - 6px)/100% 14px no-repeat,linear-gradient(#08080a,#08080a) 0 0/100% 26px no-repeat,linear-gradient(#08080a,#08080a) 0 100%/100% 26px no-repeat}
 @keyframes mvGlow{50%{box-shadow:0 0 110px 4px var(--accent),0 0 200px 30px color-mix(in srgb,var(--accent3) 50%,transparent),0 0 0 1px rgba(255,255,255,.2)}}
 html[data-mv=stage][data-mvx=glow] #mvLayer{border-radius:28px;box-shadow:0 0 70px -6px var(--accent),0 0 150px 0 color-mix(in srgb,var(--accent3) 40%,transparent),0 0 0 1px rgba(255,255,255,.2);animation:mvGlow 5s ease-in-out infinite}
 .tile .mvpv[data-mv=noir] i{inset:0;border-radius:0;opacity:.5;background:linear-gradient(135deg,#bbb,#333)}
@@ -263,10 +271,3 @@ if (NATIVE){
   st.textContent = "html.native #setBtn{display:none!important}"
     + sbr("", "scrollbar-width:auto;scrollbar-color:auto")
     + sbr("::-webkit-scrollbar", "width:13px;height:13px;background:transparent")
-    + sbr("::-webkit-scrollbar-track", "background:transparent;margin:22px 0")
-    + sbr("::-webkit-scrollbar-thumb", "background-color:rgba(255,255,255,.18);border:4.5px solid transparent;background-clip:padding-box;border-radius:999px;min-height:44px")
-    + sbr(":hover::-webkit-scrollbar-thumb", "background-color:rgba(255,255,255,.34)")
-    + sbr("::-webkit-scrollbar-thumb:active", "background-color:var(--accent)")
-    + sbr("::-webkit-scrollbar-corner", "background:transparent")
-    // no ring drawn round a button after a key press: on the island, the player bar, the covers or the logo
-    + "html.native #isl :focus-visible,html.native #isl :focus,html.native .player :focus-visible,html.native .cv:focus-visible,html.native .brand:focus-visible,html.native #winctl :focus-visible{outline:none!important}"

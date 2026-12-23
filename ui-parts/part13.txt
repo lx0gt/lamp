@@ -1,3 +1,10 @@
+    + sbr("::-webkit-scrollbar-track", "background:transparent;margin:22px 0")
+    + sbr("::-webkit-scrollbar-thumb", "background-color:rgba(255,255,255,.18);border:4.5px solid transparent;background-clip:padding-box;border-radius:999px;min-height:44px")
+    + sbr(":hover::-webkit-scrollbar-thumb", "background-color:rgba(255,255,255,.34)")
+    + sbr("::-webkit-scrollbar-thumb:active", "background-color:var(--accent)")
+    + sbr("::-webkit-scrollbar-corner", "background:transparent")
+    // no ring drawn round a button after a key press: on the island, the player bar, the covers or the logo
+    + "html.native #isl :focus-visible,html.native #isl :focus,html.native .player :focus-visible,html.native .cv:focus-visible,html.native .brand:focus-visible,html.native #winctl :focus-visible{outline:none!important}"
     + "html.native .brand{cursor:pointer;border-radius:14px;outline-offset:6px}html.native .brand svg{transform-origin:50% 12%}"
     + "html.native .brand:hover svg{filter:drop-shadow(0 0 12px var(--accent))}"
     + "html.native .brand.nod svg{animation:lampNod .46s cubic-bezier(.3,1.4,.4,1)}html.native .brand.nod b{animation:lampPop .46s cubic-bezier(.3,1.4,.4,1)}"
@@ -286,5 +293,3 @@ setTimeout(() => { try {
   function end(){ try { localStorage.setItem("midnite.lamp.tour", "1"); } catch(e){} if (box) box.remove(); if (ring) ring.remove(); box = ring = null; removeEventListener("resize", place); }
   function place(){
     if (!box) return; const s = STOPS[i], el = $(s[0]); if (!el || !el.offsetParent){ step(1); return; }
-    const r = el.getBoundingClientRect(), pad = 6;
-    ring.style.cssText = "position:fixed;z-index:181;pointer-events:none;border-radius:999px;border:2px solid var(--accent);box-shadow:0 0 0 9999px rgba(4,4,8,.55),0 0 26px 2px var(--accent);transition:all .45s cubic-bezier(.2,.8,.2,1);left:" + (r.left - pad) + "px;top:" + (r.top - pad) + "px;width:" + (r.width + pad*2) + "px;height:" + (r.height + pad*2) + "px";

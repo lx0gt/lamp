@@ -1,3 +1,4 @@
+#lampDesk .spot:hover em{transform:translateX(4px);box-shadow:0 0 22px -2px var(--accent)}
 #homeChips{gap:11px;padding:10px 22px 14px}
 #homeChips button{border-radius:999px;font-family:var(--f-hand);font-size:19px;height:38px;background:transparent;border:1px dashed rgba(255,255,255,.28)}
 #homeChips button:nth-child(odd){rotate:-1.6deg} #homeChips button:nth-child(even){rotate:1.3deg}
@@ -277,4 +278,3 @@ const STATS_CSS = `
 .stCard .sm{color:var(--muted);font-size:14px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .stCard .art{margin-top:14px;width:100%;aspect-ratio:1;max-height:230px;border-radius:14px;background:#17171f center/cover;display:grid;place-items:center;color:rgba(255,255,255,.3)}
 .stCard .art.round{border-radius:50%;max-width:230px;margin-inline:auto}
-.stCard .art svg{width:34%;height:34%}

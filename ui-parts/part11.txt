@@ -1,3 +1,14 @@
+.stWeek:not(.none):hover{transform:translateX(5px);background:rgba(255,255,255,.08);border-color:color-mix(in srgb,var(--accent) 55%,transparent)}
+.stWeek.none{opacity:.45;cursor:default}
+.stWeek[aria-pressed=true]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent)}
+.stWeek .th{width:64px;height:64px;border-radius:11px;background:#17171f center/cover;display:grid;place-items:center;color:rgba(255,255,255,.3)}
+.stWeek .th svg{width:40%;height:40%}
+.stWeek b{display:block;font-family:var(--f-hand);font-weight:400;font-size:21px}
+.stWeek span{display:block;color:var(--muted);font-size:14.500px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stWeek em{font-style:normal;font-size:17px;color:var(--accent)}
+`;
+const NOTE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4v11.500"/><circle cx="10.500" cy="16" r="3.500"/></svg>';
+function statsWeekKey(d){ const x = new Date(d); x.setHours(0, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x.getFullYear() + "-" + String(x.getMonth() + 1).padStart(2, "0") + "-" + String(x.getDate()).padStart(2, "0"); }
 function statsRange(key){
   const a = new Date(key + "T00:00:00"), b = new Date(a); b.setDate(a.getDate() + 6);
   const m = d => d.toLocaleDateString(undefined, { month: "short" });
@@ -94,8 +105,12 @@ const MV_STYLES = [
   {id:"off", note:"no video, just lamp"}, {id:"backdrop", note:"behind everything, dimmed"}, {id:"stage", note:"where the covers are"},
   {id:"cinema", note:"big, across the middle"}, {id:"corner", note:"a small screen in the corner"},
   {id:"blur", note:"melted into the background"}, {id:"strip", note:"a wide band behind the covers"}, {id:"split", note:"filling the left half"},
-  {id:"tv", note:"an old television"}, {id:"porthole", note:"through a round window"}
+  {id:"tv", note:"an old television"}, {id:"porthole", note:"through a round window"},
+  {id:"noir", note:"behind everything, in black and white"}, {id:"tint", note:"behind everything, in the song's colour"},
+  {id:"polaroid", note:"an instant photo that moves"}, {id:"film", note:"a strip of film across the middle"}, {id:"glow", note:"lit from behind"}
 ];
+/* these looks sit where an older one sits and only dress it differently */
+const MV_BASE = { noir:"backdrop", tint:"backdrop", polaroid:"stage", film:"cinema", glow:"stage" };
 const MV_CSS = `
 #mvLayer{position:fixed;z-index:0;left:0;top:0;width:100vw;height:100vh;overflow:hidden;opacity:0;pointer-events:none;background:#000;border-radius:0;transition:opacity .7s var(--ease,ease),left .6s cubic-bezier(.2,1,.3,1),top .6s cubic-bezier(.2,1,.3,1),width .6s cubic-bezier(.2,1,.3,1),height .6s cubic-bezier(.2,1,.3,1),border-radius .6s,box-shadow .6s,filter .6s}
 #mvLayer{container-type:size}
@@ -145,6 +160,21 @@ html.mv-track #mvLayer{transition:opacity .7s var(--ease,ease),border-radius .6s
 .tile .mvpv[data-mv=stage] i{left:10%;top:26%;width:38%;height:44%}
 .tile .mvpv[data-mv=cinema] i{left:9%;top:16%;width:82%;height:62%}
 .tile .mvpv[data-mv=corner] i{right:8%;bottom:12%;width:30%;height:36%}
+html.mv-on[data-mv=backdrop][data-mvx=noir] #mvLayer{filter:grayscale(1) contrast(1.2) brightness(.5)}
+html.mv-on[data-mv=backdrop][data-mvx=tint] #mvLayer{filter:grayscale(1) contrast(1.1) brightness(.62)}
+html.mv-on[data-mv=backdrop][data-mvx=tint] #mvLayer::after{opacity:.78;background:linear-gradient(135deg,var(--accent),var(--accent3));mix-blend-mode:multiply}
+html[data-mv=stage][data-mvx=polaroid] #mvLayer{border-radius:4px;border:12px solid #f4f1e8;border-bottom-width:46px;box-sizing:border-box;rotate:-2.2deg;box-shadow:0 34px 70px -24px rgba(0,0,0,.95),0 0 0 1px rgba(0,0,0,.2)}
+html.mv-on[data-mv=stage][data-mvx=polaroid] #mvLayer{filter:saturate(1.15) contrast(1.05) sepia(.12)}
+html[data-mv=cinema][data-mvx=film] #mvLayer{border-radius:6px;box-shadow:0 30px 80px -26px rgba(0,0,0,.95)}
+html.mv-on[data-mv=cinema][data-mvx=film] #mvLayer{filter:sepia(.28) contrast(1.08) saturate(.9)}
+html.mv-on[data-mv=cinema][data-mvx=film] #mvLayer::after{opacity:1;background:repeating-linear-gradient(90deg,#08080a 0 12px,#e9e6dc 12px 28px,#08080a 28px 40px) 0 6px/100% 14px no-repeat,repeating-linear-gradient(90deg,#08080a 0 12px,#e9e6dc 12px 28px,#08080a 28px 40px) 0 calc(100% - 6px)/100% 14px no-repeat,linear-gradient(#08080a,#08080a) 0 0/100% 26px no-repeat,linear-gradient(#08080a,#08080a) 0 100%/100% 26px no-repeat}
+@keyframes mvGlow{50%{box-shadow:0 0 110px 4px var(--accent),0 0 200px 30px color-mix(in srgb,var(--accent3) 50%,transparent),0 0 0 1px rgba(255,255,255,.2)}}
+html[data-mv=stage][data-mvx=glow] #mvLayer{border-radius:28px;box-shadow:0 0 70px -6px var(--accent),0 0 150px 0 color-mix(in srgb,var(--accent3) 40%,transparent),0 0 0 1px rgba(255,255,255,.2);animation:mvGlow 5s ease-in-out infinite}
+.tile .mvpv[data-mv=noir] i{inset:0;border-radius:0;opacity:.5;background:linear-gradient(135deg,#bbb,#333)}
+.tile .mvpv[data-mv=tint] i{inset:0;border-radius:0;opacity:.7;background:linear-gradient(135deg,var(--accent),var(--accent3))}
+.tile .mvpv[data-mv=polaroid] i{left:14%;top:14%;width:36%;height:60%;border-radius:2px;border:3px solid #f4f1e8;border-bottom-width:11px;rotate:-4deg}
+.tile .mvpv[data-mv=film] i{left:6%;top:22%;width:88%;height:50%;border-radius:2px;border-block:5px dashed #e9e6dc}
+.tile .mvpv[data-mv=glow] i{left:12%;top:24%;width:38%;height:46%;box-shadow:0 0 22px 2px var(--accent)}
 .tile .mvpv::after{content:'';position:absolute;left:10%;right:10%;bottom:6%;height:5px;border-radius:5px;background:rgba(255,255,255,.2)}
 `;
 var mvSong = "", mvLeft = "", mvDone = "", mvLoose = "", mvSeeks = [], mvLen = 0;
@@ -170,7 +200,7 @@ function mvNoSubs(){ mvPost("unloadModule", ["captions"]); mvPost("unloadModule"
 function mvPost(func, args){ try { if (mvFrame && mvFrame.contentWindow) mvFrame.contentWindow.postMessage(JSON.stringify({ event: "command", func, args: args || [] }), "*"); } catch(e){} }
 function mvClose(){ mvLen = 0; mvRateNow = 1; if (mvFrame){ const f = mvFrame; mvFrame = null; setTimeout(() => f.remove(), 700); } mvShown = ""; mvReady = false; mvTime = -1; document.documentElement.classList.remove("mv-on"); }
 function mvPlace(){
-  const L = $("mvLayer"), m = mvMode(); if (!L) return;
+  const L = $("mvLayer"), m = MV_BASE[mvMode()] || mvMode(); if (!L) return;
   let r = null;
   if (m === "strip"){ const f = document.querySelector(".stage"); if (f){ const b = f.getBoundingClientRect(); r = [0, b.top + b.height*.12, innerWidth, b.height*.7]; } }
   else if (m === "split"){ const f = document.querySelector(".flowWrap"); if (f){ const b = f.getBoundingClientRect(); r = [b.left, b.top, b.width, b.height]; } }
@@ -183,7 +213,7 @@ function mvPlace(){
 }
 function mvSync(){
   const t = cur(), m = mvMode(), btn = $("mvBtn"), root = document.documentElement;
-  root.dataset.mv = m;
+  root.dataset.mv = MV_BASE[m] || m; if (MV_BASE[m]) root.dataset.mvx = m; else delete root.dataset.mvx;
   const want = NATIVE && t && t.kind === "link" && m !== "off" && mvId && !mvBad[mvId] && mvDone !== mvId ? mvId : "";
   if (btn){ btn.hidden = !(t && t.kind === "link"); btn.classList.toggle("on", m !== "off" && !!want); btn.classList.toggle("none", !mvId || !!mvBad[mvId]); btn.title = !mvId ? "This song has no video" : mvBad[mvId] ? "This video can't be shown outside YouTube" : m === "off" ? "Show the music video" : "Hide the music video"; }
   if (want !== mvShown){
@@ -259,19 +289,3 @@ if (NATIVE){
   mb.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5.500" width="13" height="13" rx="3"/><path d="M16 10.500l5-3v9l-5-3z"/></svg>';
   $("lyrBtn").before(mb);
   mb.onclick = () => { const m = mvMode(); if (m === "off") setMv(MV_STYLES.some(x => x.id === S.mvLast && x.id !== "off") ? S.mvLast : "backdrop"); else { S.mvLast = m; setMv("off"); } };
-  const grp = document.createElement("div"); grp.className = "grp";
-  const lab = document.createElement("div"); lab.className = "lab"; lab.textContent = "the music video";
-  const box = document.createElement("div"); box.className = "tiles"; box.id = "mvTiles"; grp.append(lab, box);
-  // some videos are cut differently from the song (a spoken start, an extra scene): this slides the picture earlier or later for that one video
-  const vt = document.createElement("div"); vt.className = "sl"; vt.id = "mvOffRow";
-  vt.innerHTML = '<div class="row"><label for="oMvOff">Video timing, this song</label><span id="vMvOff"></span></div><input type="range" id="oMvOff" min="-15" max="15" step="0.25" value="0">';
-  grp.appendChild(vt);
-  const offShow = () => { const v = mvNudge(), el = vt.querySelector("#oMvOff"); if (document.activeElement !== el) el.value = v; vt.querySelector("#vMvOff").textContent = !mvShown ? "no video playing" : v === 0 ? "in step" : v > 0 ? "video " + v + " s ahead" : "video " + Math.abs(v) + " s behind"; el.disabled = !mvShown; };
-  vt.querySelector("#oMvOff").oninput = e => { if (!mvShown) return; const o = S.mvOff && typeof S.mvOff === "object" ? S.mvOff : {}; const v = +e.target.value; if (v) o[mvShown] = v; else delete o[mvShown]; const ks = Object.keys(o); if (ks.length > 300) delete o[ks[0]]; S.mvOff = o; save(); offShow(); };
-  vt.querySelector("#oMvOff").ondblclick = () => { if (S.mvOff && mvShown) delete S.mvOff[mvShown]; save(); offShow(); };
-  setInterval(offShow, 1000); offShow();
-  const bg = $("bgTiles") && $("bgTiles").closest(".grp"); if (bg) bg.after(grp); else $("stylePanel").appendChild(grp);
-  MV_STYLES.forEach(m => {
-    const t = document.createElement("button"); t.className = "tile"; t.dataset.mv = m.id; t.setAttribute("aria-pressed", m.id === mvMode());
-    const pv = document.createElement("div"); pv.className = "mvpv"; pv.dataset.mv = m.id; pv.appendChild(document.createElement("i"));
-    const cap = document.createElement("div"); cap.className = "cap"; const nb = document.createElement("b"); nb.textContent = m.id; const ns = document.createElement("span"); ns.textContent = m.note; cap.append(nb, ns);

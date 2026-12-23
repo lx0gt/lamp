@@ -5,12 +5,14 @@
 use crate::gpu::{gpu, Readback};
 use crate::skin::{skin, Skin, STREET};
 use crate::cat::{Cat, Spin};
+use crate::drift::Drift;
+use crate::drive::Keys;
 use crate::walker::Walker;
 use bytemuck::{Pod, Zeroable};
 use std::collections::HashMap;
 
 /// id, what it is
-pub const SCENES: [(&str, &str); 16] = [
+pub const SCENES: [(&str, &str); 17] = [
     ("rave", "in the crowd"),
     ("embers", "a ring of fire"),
     ("glass", "liquid glass"),
@@ -27,6 +29,7 @@ pub const SCENES: [(&str, &str); 16] = [
     ("floor", "a dance floor"),
     ("walk", "LX22 in the city"),
     ("cat", "it spins"),
+    ("drift", "arrow keys drive"),
 ];
 fn source(name: &str) -> &'static str {
     match name {
@@ -45,6 +48,7 @@ fn source(name: &str) -> &'static str {
         "floor" => include_str!("viz/floor.wgsl"),
         "walk" => include_str!("viz/walk/walk.wgsl"),
         "cat" => include_str!("viz/cat/cat.wgsl"),
+        "drift" => include_str!("viz/drift/drift.wgsl"),
         _ => include_str!("viz/embers.wgsl"),
     }
 }
@@ -232,7 +236,7 @@ impl Show {
     }
 }
 
-type Made = (wgpu::RenderPipeline, Option<Sheet>, Option<Walker>, Option<Cat>);
+type Made = (wgpu::RenderPipeline, Option<Sheet>, Option<Walker>, Option<Cat>, Option<Drift>);
 
 /// LX22 on his way through the city.
 #[derive(Clone, Debug, Default)]
@@ -289,6 +293,9 @@ pub struct Viz {
     walker: Option<Walker>,
     cat: Option<Cat>,
     spin: Spin,
+    drift: Option<Drift>,
+    keys: Keys,
+    landed: bool,
     pub walk: Walk,
     /// the people at the show; a single dot until someone needs them
     folk: Sheet,
@@ -442,6 +449,9 @@ impl Viz {
             walker: None,
             cat: None,
             spin: Spin::default(),
+            drift: None,
+            keys: Keys::default(),
+            landed: false,
             walk: Walk::default(),
             folk: sheet(g, vec![(1, 1, vec![0; 4]); 2], 1),
             mark: mark(g).ok_or_else(|| anyhow::anyhow!("no logo"))?,
@@ -499,10 +509,11 @@ impl Viz {
         if self.making.as_ref().is_some_and(|m| wait || m.1.is_finished()) {
             let (name, job) = self.making.take().unwrap();
             match job.join() {
-                Ok((pipe, folk, walker, cat)) => {
+                Ok((pipe, folk, walker, cat, drift)) => {
                     self.scenes.insert(name, pipe);
                     self.walker = walker.or(self.walker.take());
                     self.cat = cat.or(self.cat.take());
+                    self.drift = drift.or(self.drift.take());
                     if let Some(f) = folk {
                         self.folk = f;
                     }
@@ -531,6 +542,7 @@ impl Viz {
             let (name, bgl, crowd) = (self.asked.clone(), self.bgl.clone(), self.asked == "rave" && self.folk.0.width() == 1);
             let him = self.asked == "walk" && self.walker.is_none();
             let pet = self.asked == "cat" && self.cat.is_none();
+            let road = self.asked == "drift" && self.drift.is_none();
             let job = std::thread::spawn(move || {
                 let g = gpu().expect("it was there a moment ago");
                 let t = std::time::Instant::now();
@@ -539,7 +551,7 @@ impl Viz {
                 let folk = if crowd { people(g) } else { None };
                 tracing::info!("visual {name} ready in {:.1?}", t.elapsed());
                 let walker = if him { Walker::new(g) } else { None };
-                (pipe, folk, walker, if pet { Cat::new(g) } else { None })
+                (pipe, folk, walker, if pet { Cat::new(g) } else { None }, if road { Drift::new(g) } else { None })
             });
             self.making = Some((self.asked.clone(), job));
         }
@@ -578,7 +590,12 @@ impl Viz {
             self.pulse_to = 1.;
             self.beats_to += 1.;
             self.sho.beat();
+            self.landed = true;
         }
+    }
+    /// The arrow keys, for the visual that can be driven.
+    pub fn keys(&mut self, k: Keys) {
+        self.keys = k;
     }
 
     /// Move on by `dt` seconds. True while something can still be seen moving.
@@ -614,6 +631,11 @@ impl Viz {
         self.sho.step(dt, self.want.level * on, self.want.bass, on, self.flashes);
         self.walk.step(dt, &self.sho, on);
         self.spin.step(dt, &self.sho, self.pulse, on);
+        let landed = std::mem::take(&mut self.landed);
+        if let (Some(d), "drift") = (&mut self.drift, self.scene.as_str()) {
+            d.keys(self.keys);
+            d.step(dt, &self.sho, landed, on);
+        }
         for k in 0..3 {
             for j in 0..3 {
                 self.colours.0[k][j] += (self.colours.1[k][j] - self.colours.0[k][j]) * f(2.);
@@ -630,7 +652,8 @@ impl Viz {
                 self.rows[k * 4..k * 4 + 4].copy_from_slice(&[(a * 63.75) as u8; 4]);
             }
         }
-        playing || on > 0.01 || self.fade < 1. || self.scene != self.asked
+        let driving = self.scene == "drift" && self.drift.as_ref().is_some_and(|d| d.driven() || d.settling());
+        playing || on > 0.01 || self.fade < 1. || self.scene != self.asked || driving
     }
 
     fn views(&mut self, w: u32, h: u32) -> anyhow::Result<()> {
@@ -664,6 +687,8 @@ impl Viz {
         };
         let [road, gait] = if self.scene == "cat" {
             self.spin.numbers()
+        } else if let (Some(d), "drift") = (&self.drift, self.scene.as_str()) {
+            d.numbers(self.sho.drop)
         } else {
             [[0., self.walk.metres, self.walk.rain, self.walk.secs], [now.first_layer, now.between, now.go[0], now.go[1]]]
         };
@@ -695,8 +720,16 @@ impl Viz {
         let v = self.views.as_ref().unwrap();
         let (from, to) = (self.flip, 1 - self.flip);
         let tv = wgpu::BindingResource::TextureView;
+        let film = match (&mut self.drift, self.scene.as_str()) {
+            (Some(d), "drift") => {
+                d.film(g, w as f32 / h as f32);
+                d.view()
+            }
+            _ => None,
+        };
         let [him, fog] = match (&self.walker, &self.cat, self.scene.as_str()) {
             (_, Some(c), "cat") => [c.view(), &self.folk.1],
+            (_, _, "drift") => [film.as_ref().unwrap_or(&self.folk.1), &self.folk.1],
             (Some(w), _, _) => w.views(),
             _ => [&self.folk.1; 2],
         };

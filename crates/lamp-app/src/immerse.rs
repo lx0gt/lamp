@@ -6,6 +6,7 @@ use crate::*;
 use gpui::{AnyElement, Div, FontWeight};
 use lamp_shelf::canvas::Picture;
 use lamp_shelf::immerse::{Immerse, Line, On, FAN, ROWS};
+use lamp_shelf::drive::Keys;
 use lamp_shelf::viz::{self, Sound, Viz};
 use std::sync::{mpsc, Mutex};
 
@@ -42,6 +43,8 @@ struct Now {
     colours: [u32; 3],
     visual: &'static str,
     flashes: bool,
+    /// the arrows, for the visual with the car
+    keys: Keys,
     hover: Option<usize>,
     tilt: (f32, f32),
     easy: bool,
@@ -166,6 +169,7 @@ fn start(rx: mpsc::Receiver<Cmd>, out: Frames, on_frame: impl Fn() + Send + 'sta
                     }
                 }
                 let v = viz.as_mut().unwrap();
+                v.keys(w.keys);
                 if w.playing && heard.elapsed() > Duration::from_millis(1200) {
                     // lamp can't hear this song: move anyway
                     pretend += dt;
@@ -256,6 +260,9 @@ pub(crate) struct Immersive {
     hidden: bool,
     /// which visual is on, since when, and the song it came with
     vis: (usize, Instant, String),
+    pub keys: Keys,
+    /// when somebody last touched them
+    drove: Option<Instant>,
 }
 impl Immersive {
     pub fn new() -> Self {
@@ -282,6 +289,8 @@ impl Immersive {
             bar: lamp_shelf::Spring { x: 1., v: 0. },
             last: Instant::now(),
             hidden: false,
+            keys: Keys::default(),
+            drove: None,
             vis: (0, Instant::now(), String::new()),
         }
     }
@@ -329,6 +338,7 @@ impl Lamp {
             self.want_full |= std::mem::take(&mut self.im.made_full);
             self.im.hide_mouse(false);
             (self.im.drag, self.im.on_bar) = (None, false);
+            self.im.keys = Keys::default();
         }
     }
     /// Straight to the visuals, or out of them.
@@ -345,10 +355,31 @@ impl Lamp {
         }
         cx.notify();
     }
+    /// An arrow key went down or came up. True if it steers the car, so it does nothing else.
+    pub(crate) fn drive(&mut self, key: &str, down: bool) -> bool {
+        let there = self.im.on && self.settings.scene == "visuals" && self.im.told.as_ref().is_some_and(|t| t.visual == "drift");
+        let k = &mut self.im.keys;
+        let which = match key {
+            "up" => &mut k.up,
+            "down" => &mut k.down,
+            "left" => &mut k.left,
+            "right" => &mut k.right,
+            _ => return false,
+        };
+        *which = down && there;
+        if there {
+            self.im.drove = Some(Instant::now());
+        }
+        there
+    }
     /// The visual to show: the one you picked, or a new one now and then and with every song.
     fn visual(&mut self) -> &'static str {
         if let Some(s) = viz::SCENES.iter().find(|s| s.0 == self.settings.visual) {
             return s.0;
+        }
+        // nobody takes the car away from someone who is driving it
+        if self.im.drove.is_some_and(|t| t.elapsed() < Duration::from_secs(15)) {
+            return "drift";
         }
         let song = self.queue.current().map(|t| t.id.clone()).unwrap_or_default();
         let every = self.settings.visual_secs;
@@ -416,6 +447,7 @@ impl Lamp {
             colours: pal,
             visual: self.visual(),
             flashes: self.settings.flashes,
+            keys: self.im.keys,
             hover: self.im.hover,
             tilt: self.im.tilt,
             easy: self.settings.easy,
@@ -924,6 +956,11 @@ impl Lamp {
             .track_focus(&self.focus)
             .capture_any_mouse_down(cx.listener(|this, _, window, cx| this.keyboard_back(window, cx)))
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| this.on_key(e, window, cx)))
+            .on_key_up(cx.listener(|this, e: &gpui::KeyUpEvent, _, cx| {
+                if this.drive(&e.keystroke.key, false) {
+                    cx.notify();
+                }
+            }))
             .on_mouse_move(cx.listener(move |this, e: &MouseMoveEvent, window, cx| {
                 let v = window.viewport_size();
                 // Windows repeats the last position now and then: that isn't someone moving the mouse

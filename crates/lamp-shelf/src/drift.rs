@@ -1,0 +1,528 @@
+//! The "drift" visual: a phone film of an old saloon going sideways on a desert road. The car is real (drive.rs), the
+//! place and the people are filmed, and then it all goes through a bad phone: sensor, lens, hand and video coding.
+use crate::drive::{self, Car, Keys, ROAD};
+use crate::gpu::Gpu;
+use crate::viz::Show;
+use bytemuck::{Pod, Zeroable};
+use glam::{vec2, vec3, Vec2, Vec3};
+use wgpu::util::DeviceExt;
+
+type Tex = (wgpu::Texture, wgpu::TextureView);
+const HDR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+const DEEP: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+/// Lines of the phone's picture, and how many pictures a second.
+const LINES: u32 = 240;
+const RATE: f32 = 30.;
+const EYE: f32 = 1.62;
+const MARKS: (u32, u32) = (2048, 256);
+const PUFFS: usize = 220;
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable, Default)]
+struct D {
+    cam: [f32; 4],
+    pan: [f32; 4],
+    phone: [f32; 4],
+    look: [f32; 4],
+    car: [f32; 4],
+    sit: [f32; 4],
+    roll: [f32; 4],
+    mood: [f32; 4],
+    was: [f32; 4],
+}
+#[derive(Clone, Copy)]
+struct Puff {
+    at: Vec3,
+    v: Vec3,
+    size: f32,
+    thick: f32,
+    sand: f32,
+    seed: f32,
+    age: f32,
+    life: f32,
+}
+struct Sized {
+    phone: (u32, u32),
+    car_ms: Tex,
+    deep: Tex,
+    car: Tex,
+    dust: [Tex; 2],
+    world: Tex,
+    yuv: Tex,
+    moves: Tex,
+    waves: [Tex; 3],
+    film: [Tex; 2],
+}
+struct Pipes {
+    car: wgpu::RenderPipeline,
+    dust: wgpu::RenderPipeline,
+    world: wgpu::RenderPipeline,
+    phone: wgpu::RenderPipeline,
+    find: wgpu::RenderPipeline,
+    across: wgpu::RenderPipeline,
+    down: wgpu::RenderPipeline,
+    up: wgpu::RenderPipeline,
+    back: wgpu::RenderPipeline,
+}
+pub struct Drift {
+    pipes: Pipes,
+    three: wgpu::BindGroupLayout,
+    uni: wgpu::Buffer,
+    puff_buf: wgpu::Buffer,
+    shared: wgpu::BindGroup,
+    none: Tex,
+    marks: (wgpu::Texture, Vec<u8>, bool),
+    body: [(wgpu::Buffer, wgpu::Buffer, u32); 2],
+    sized: Option<Sized>,
+    flip: usize,
+
+    pub car: Car,
+    show: drive::Show,
+    puffs: Vec<Puff>,
+    keys: Keys,
+    /// since somebody touched the keys
+    hands_off: f32,
+    owe: f32,
+    rng: u32,
+    // the hand with the phone
+    cam: Vec3,
+    cam_v: Vec3,
+    zoom: f32,
+    zooming: f32,
+    aspect: f32,
+    focus: f32,
+    due: f32,
+    time: f32,
+    pictures: u32,
+    before: (Vec3, f32, Vec2, [f32; 2]),
+    beat: f32,
+    punch: f32,
+    wild: f32,
+    flash: f32,
+    blink: f32,
+    brake: f32,
+    pub fresh: bool,
+}
+
+fn mips(g: &Gpu, layers: &[&[u8]], f: wgpu::TextureFormat, alpha: Option<&dyn Fn(u32, u32) -> u8>) -> Option<Tex> {
+    let mut all = vec![];
+    for l in layers {
+        all.push(image::load_from_memory_with_format(l, image::ImageFormat::Jpeg).ok()?.into_rgba8());
+    }
+    let (w, h) = all[0].dimensions();
+    let n = w.min(h).ilog2() + 1;
+    let t = g.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("drift"),
+        size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: layers.len() as u32 },
+        mip_level_count: n,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: f,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    for (i, mut p) in all.into_iter().enumerate() {
+        if let Some(a) = alpha {
+            p.enumerate_pixels_mut().for_each(|(x, y, c)| c[3] = a(x * 1900 / w, y));
+        }
+        let (mut px, mut s) = (p.into_raw(), (w, h));
+        for mip in 0..n {
+            g.queue.write_texture(
+                wgpu::TexelCopyTextureInfo { texture: &t, mip_level: mip, origin: wgpu::Origin3d { x: 0, y: 0, z: i as u32 }, aspect: wgpu::TextureAspect::All },
+                &px,
+                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(s.0 * 4), rows_per_image: Some(s.1) },
+                wgpu::Extent3d { width: s.0, height: s.1, depth_or_array_layers: 1 },
+            );
+            px = crate::spine::half(&px, s.0, s.1);
+            s = ((s.0 / 2).max(1), (s.1 / 2).max(1));
+        }
+    }
+    let v = t.create_view(&wgpu::TextureViewDescriptor { dimension: Some(if layers.len() > 1 { wgpu::TextureViewDimension::D2Array } else { wgpu::TextureViewDimension::D2 }), ..Default::default() });
+    Some((t, v))
+}
+
+impl Drift {
+    pub fn new(g: &Gpu) -> Option<Self> {
+        let d = &g.device;
+        // where people stand in the picture of the place (of 1900 across): they get to move a little
+        const FOLK: [(u32, u32); 13] = [(170, 200), (225, 310), (345, 370), (390, 445), (485, 520), (615, 730), (870, 952), (1103, 1172), (1388, 1402), (1412, 1446), (1545, 1567), (1590, 1627), (1676, 1697)];
+        let who = |x: u32, _| FOLK.iter().position(|f| (f.0..f.1).contains(&x)).map_or(0, |i| 90 + (i as u32 * 71 % 13) as u8 * 12);
+        let far = mips(g, &[include_bytes!("viz/drift/pano.jpg")], wgpu::TextureFormat::Rgba8Unorm, Some(&who))?;
+        let ground = mips(g, &[include_bytes!("viz/drift/asphalt.jpg"), include_bytes!("viz/drift/sand.jpg")], wgpu::TextureFormat::Rgba8Unorm, None)?;
+        let coat = mips(g, &[include_bytes!("viz/drift/t0.jpg"), include_bytes!("viz/drift/t1.jpg"), include_bytes!("viz/drift/t2.jpg"), include_bytes!("viz/drift/t3.jpg")], wgpu::TextureFormat::Rgba8Unorm, None)?;
+        let marks = tex(d, MARKS, 1, wgpu::TextureFormat::R8Unorm, wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST);
+        let none = tex(d, (1, 1), 1, HDR, wgpu::TextureUsages::TEXTURE_BINDING);
+
+        let raw: &[u8] = include_bytes!("viz/drift/car.bin");
+        let num = |i: usize| u32::from_le_bytes(raw[i * 4..i * 4 + 4].try_into().unwrap()) as usize;
+        let mut at = 16;
+        let mut part = |v: usize, i: usize| {
+            let mut buf = |n: usize, usage| { at += n; d.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("car"), contents: &raw[at - n..at], usage }) };
+            (buf(v * 12, wgpu::BufferUsages::VERTEX), buf(i * 4, wgpu::BufferUsages::INDEX), i as u32)
+        };
+        let body = [part(num(0), num(1)), part(num(2), num(3))];
+
+        let both = wgpu::ShaderStages::VERTEX_FRAGMENT;
+        let t_e = |b, dim| wgpu::BindGroupLayoutEntry { binding: b, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: dim, multisampled: false }, count: None };
+        let s_e = |b| wgpu::BindGroupLayoutEntry { binding: b, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None };
+        let (d2, da) = (wgpu::TextureViewDimension::D2, wgpu::TextureViewDimension::D2Array);
+        let one = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("drift"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry { binding: 0, visibility: both, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }, count: None },
+                s_e(1), s_e(2), t_e(3, d2), t_e(4, da), t_e(5, d2), t_e(6, da),
+            ],
+        });
+        let three = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("drift in"), entries: &[t_e(0, d2), t_e(1, d2), t_e(2, d2)] });
+        let uni = d.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("drift"), contents: bytemuck::bytes_of(&D::default()), usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST });
+        let puff_buf = d.create_buffer(&wgpu::BufferDescriptor { label: Some("dust"), size: (PUFFS * 32) as u64, usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+        let sampler = |m| d.create_sampler(&wgpu::SamplerDescriptor { address_mode_u: m, address_mode_v: m, mag_filter: wgpu::FilterMode::Linear, min_filter: wgpu::FilterMode::Linear, mipmap_filter: wgpu::FilterMode::Linear, ..Default::default() });
+        let (clamp, rep) = (sampler(wgpu::AddressMode::ClampToEdge), sampler(wgpu::AddressMode::Repeat));
+        let tv = wgpu::BindingResource::TextureView;
+        let shared = d.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("drift"),
+            layout: &one,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: uni.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&clamp) },
+                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&rep) },
+                wgpu::BindGroupEntry { binding: 3, resource: tv(&far.1) },
+                wgpu::BindGroupEntry { binding: 4, resource: tv(&ground.1) },
+                wgpu::BindGroupEntry { binding: 5, resource: tv(&marks.1) },
+                wgpu::BindGroupEntry { binding: 6, resource: tv(&coat.1) },
+            ],
+        });
+        let module = |src: &str| d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("drift"), source: wgpu::ShaderSource::Wgsl([include_str!("full.wgsl"), include_str!("viz/drift/shared.wgsl"), src].concat().into()) });
+        let full = |src: &wgpu::ShaderModule, fs: &str| pipe(d, src, "vs_full", fs, &[&one, &three], &[], None, 1, false);
+        let (c, u, w, p, k) = (module(include_str!("viz/drift/car.wgsl")), module(include_str!("viz/drift/dust.wgsl")), module(include_str!("viz/drift/world.wgsl")), module(include_str!("viz/drift/phone.wgsl")), module(include_str!("viz/drift/codec.wgsl")));
+        let car_v = wgpu::VertexBufferLayout { array_stride: 12, step_mode: wgpu::VertexStepMode::Vertex, attributes: &wgpu::vertex_attr_array![0 => Snorm16x4, 1 => Snorm8x4] };
+        let puff_v = wgpu::VertexBufferLayout { array_stride: 32, step_mode: wgpu::VertexStepMode::Instance, attributes: &wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4] };
+        let pipes = Pipes {
+            car: pipe(d, &c, "vs", "fs", &[&one], &[car_v], Some(DEEP), 4, false),
+            dust: pipe(d, &u, "vs", "fs", &[&one], &[puff_v], None, 1, true),
+            world: full(&w, "fs"),
+            phone: full(&p, "fs"),
+            find: full(&k, "find"),
+            across: full(&k, "across"),
+            down: full(&k, "down"),
+            up: full(&k, "up"),
+            back: full(&k, "back"),
+        };
+        let mut me = Self {
+            pipes, three, uni, puff_buf, shared, none, marks: (marks.0, vec![0; (MARKS.0 * MARKS.1) as usize], true), body, sized: None, flip: 0,
+            car: Car::default(), show: Default::default(), puffs: vec![], keys: Keys::default(), hands_off: 99., owe: 0., rng: 0x2545f491,
+            cam: vec3(-1.0, -0.06, 0.), cam_v: Vec3::ZERO, zoom: 0.34, zooming: 0., aspect: 16. / 9., focus: 0., due: 0., time: 0., pictures: 0, before: (Vec3::ZERO, 0.34, Vec2::ZERO, [0.; 2]),
+            beat: 0., punch: 0., wild: 0., flash: 0., blink: 0., brake: 0., fresh: false,
+        };
+        me.history();
+        Some(me)
+    }
+    fn dice(&mut self) -> f32 {
+        self.rng ^= self.rng << 13;
+        self.rng ^= self.rng >> 17;
+        self.rng ^= self.rng << 5;
+        (self.rng >> 8) as f32 / 16777216.
+    }
+    /// The road has been used like this before: old marks everywhere.
+    fn history(&mut self) {
+        for n in 0..26 {
+            let (mut p, mut a) = (vec2((self.dice() - 0.5) * 84., ROAD.0 + (self.dice() - 0.5) * 6.), (self.dice() - 0.5) * 1.4 + if n % 2 == 0 { std::f32::consts::PI } else { 0. });
+            let (bend, long, dark) = ((self.dice() - 0.5) * 0.34 * if n % 5 == 0 { 2.2 } else { 1. }, 8. + 26. * self.dice(), 0.16 + 0.34 * self.dice());
+            let wide = 0.35 + 1.0 * self.dice();
+            for i in 0..(long / 0.1) as usize {
+                a += bend * 0.1;
+                p += Vec2::from_angle(a) * 0.1;
+                let fade = (i as f32 * 0.03).min(1.) * ((long / 0.1 - i as f32) * 0.02).min(1.);
+                let side = Vec2::from_angle(a).perp() * wide * 0.72;
+                self.mark(p + side, dark * fade, 0.10);
+                self.mark(p - side, dark * fade * 0.8, 0.10);
+            }
+        }
+    }
+    fn mark(&mut self, p: Vec2, dark: f32, r: f32) {
+        let (kx, ky) = (MARKS.0 as f32 / 100., MARKS.1 as f32 / 14.);
+        let (cx, cy) = ((p.x + 50.) * kx, (p.y - 3.) * ky);
+        for y in (cy - r * ky).floor() as i32..=(cy + r * ky).ceil() as i32 {
+            for x in (cx - r * kx).floor() as i32..=(cx + r * kx).ceil() as i32 {
+                if x < 0 || y < 0 || x >= MARKS.0 as i32 || y >= MARKS.1 as i32 {
+                    continue;
+                }
+                let d = vec2((x as f32 + 0.5 - cx) / kx, (y as f32 + 0.5 - cy) / ky).length() / r;
+                let m = &mut self.marks.1[(y * MARKS.0 as i32 + x) as usize];
+                let want = (dark * (1.25 - d).clamp(0., 1.) * 255.) as u8;
+                *m = (*m).max(want);
+                self.marks.2 = true;
+            }
+        }
+    }
+    pub fn keys(&mut self, k: Keys) {
+        self.keys = k;
+        if k.any() {
+            self.hands_off = 0.;
+        }
+    }
+    /// The first pictures are rough: it takes a few to get sharp, also while nothing moves.
+    pub fn settling(&self) -> bool {
+        self.pictures < 24
+    }
+    pub fn driven(&self) -> bool {
+        self.hands_off < 6.
+    }
+    /// `on`: how much the song is playing. `landed`: a beat did just now.
+    pub fn step(&mut self, dt: f32, sho: &Show, landed: bool, on: f32) {
+        let f = |k: f32| 1. - (-dt * k).exp();
+        let s = |a: f32, b: f32, x: f32| { let t = ((x - a) / (b - a)).clamp(0., 1.); t * t * (3. - 2. * t) };
+        self.hands_off += dt;
+        let mine = self.driven();
+        let going = if mine { 1. } else { on };
+        let want = s(0.30, 0.78, sho.energy * on);
+        self.wild += (want - self.wild) * f(if want > self.wild { 5. } else { 1.2 });
+        self.flash = sho.flash;
+        if landed {
+            self.beat = 1.;
+        }
+        self.beat *= (-dt * 6.5).exp();
+        self.punch += (self.beat * (0.25 + 0.75 * self.wild) - self.punch) * f(if self.beat > self.punch { 34. } else { 10. });
+        // the hazard lights go with the beat
+        self.blink += (if sho.phase < 0.5 { 1. } else { 0. } * self.wild.max(mine as u8 as f32 * 0.5) - self.blink) * f(30.);
+        // cut like these films are: quick on the beat, slow until the next. Less of it with somebody at the wheel
+        let ramp = 1. + (1.35 * self.beat - 0.55) * self.wild * if mine { 0.30 } else { 0.75 };
+        let t = dt * going * ramp.clamp(0.35, 2.);
+        self.time += dt * (0.2 + 0.8 * going);
+        if t > 1e-5 {
+            if mine {
+                let k = self.keys;
+                self.car.drive(k, t);
+            } else {
+                let mut show = std::mem::take(&mut self.show);
+                show.drive(&mut self.car, landed, self.wild, t);
+                self.show = show;
+            }
+            self.tyres(t);
+            self.air(t);
+        }
+        self.brake += ((mine && self.keys.down) as u8 as f32 - self.brake) * f(20.);
+        self.hand(dt);
+        self.due -= dt;
+    }
+    /// Marks on the road, smoke and sand from the tyres.
+    fn tyres(&mut self, t: f32) {
+        let c = self.car.clone();
+        for i in 0..4 {
+            let p = c.wheel(i);
+            let rub = if i < 2 { (c.angle().sin() * c.v.length() * 0.35).abs() } else { c.rub };
+            let dark = s01((rub - 1.6) / 6.) * if i < 2 { 0.30 } else { 0.85 };
+            if dark > 0.03 && (p.y - ROAD.0).abs() < ROAD.1 + 0.2 {
+                let n = ((c.v.length() * t / 0.05).ceil() as i32).clamp(1, 12);
+                for k in 0..n {
+                    self.mark(p - c.v * t * k as f32 / n as f32, dark, 0.105);
+                }
+            }
+        }
+        self.owe += c.rub.min(11.) * 4.6 * t;
+        while self.owe > 1. {
+            self.owe -= 1.;
+            let i = 2 + (self.dice() > 0.5) as usize;
+            let p = c.wheel(i) - c.v * t * self.dice();
+            let on_sand = (p.y - ROAD.0).abs() > ROAD.1 - 0.2;
+            let sand = if on_sand { 1. } else { 0.10 + 0.45 * self.dice() };
+            let throw = -c.nose() * (1.2 + 2.2 * self.dice()) + c.v * 0.22 + vec2(self.dice() - 0.5, self.dice() - 0.5) * 1.6;
+            let (a, b, e, seed) = (self.dice(), self.dice(), self.dice(), self.dice());
+            if self.puffs.len() >= PUFFS {
+                let old = (0..self.puffs.len()).max_by(|&a, &b| (self.puffs[a].age / self.puffs[a].life).total_cmp(&(self.puffs[b].age / self.puffs[b].life))).unwrap();
+                self.puffs.swap_remove(old);
+            }
+            let hard = s01(c.rub / 10.);
+            self.puffs.push(Puff { at: vec3(p.x, p.y, 0.12 + 0.1 * a), v: vec3(throw.x, throw.y, 0.35 + 0.7 * b), size: 0.22 + 0.22 * e, thick: (0.14 + 0.28 * hard) * if on_sand { 1.2 } else { 1. }, sand, seed, age: 0., life: 2.4 + 3.2 * a });
+        }
+    }
+    fn air(&mut self, t: f32) {
+        for p in &mut self.puffs {
+            p.age += t;
+            p.v *= (-t * 1.5).exp();
+            p.v += vec3(-0.35, 0.10, 0.10) * t;
+            p.at += p.v * t;
+            p.at.z = p.at.z.max(0.1);
+            p.size += t * (1.05 * (-p.age * 0.9).exp() + 0.16);
+        }
+        self.puffs.retain(|p| p.age < p.life);
+    }
+    /// Somebody films it: late, a bit too far, never still, and always on the zoom button.
+    fn hand(&mut self, dt: f32) {
+        let c = &self.car;
+        let see = c.at + c.v * 0.10;
+        let far = see.length().max(3.);
+        let to = vec3(see.x.atan2(see.y), (0.78 - EYE).atan2(far), 0.0);
+        let n = (dt * 120.).ceil().max(1.);
+        for _ in 0..n as i32 {
+            let h = dt / n;
+            let pull = (to - self.cam) * vec3(38., 26., 14.) - self.cam_v * vec3(7.4, 7.0, 5.0);
+            self.cam_v += pull * h;
+            self.cam += self.cam_v * h;
+        }
+        // how big the car should be, and the thumb on the button
+        let want = (4.6 / far / 0.40 / 2. / self.aspect).clamp(0.115, 0.40);
+        let off = (want / self.zoom).ln();
+        if off.abs() > 0.30 {
+            self.zooming = off.signum();
+        } else if off * self.zooming < 0.04 {
+            self.zooming = 0.;
+        }
+        self.zoom *= (self.zooming * dt * 0.95).exp();
+        let lost = self.zooming.abs() * 0.30 + s01((self.cam_v.length() / self.zoom - 3.0) / 5.) * 0.6;
+        let f = 1. - (-dt * if lost > self.focus { 5. } else { 1.8 }).exp();
+        self.focus += (lost - self.focus) * f;
+    }
+    fn held(&self) -> Vec3 {
+        // hands shake: slowly from side to side, and a quick tremble that shows more when zoomed in
+        let t = self.time;
+        let n = |a: f32, b: f32| (t * a + b).sin() * 0.6 + (t * a * 1.73 + b * 2.1).sin() * 0.3 + (t * a * 2.91 + b * 0.7).sin() * 0.16;
+        let hit = self.punch * self.wild * 0.012;
+        self.cam + vec3(n(1.7, 0.) * 0.012 + n(9.3, 4.) * 0.0022 + n(31., 1.) * hit, n(1.3, 2.) * 0.012 + n(8.1, 1.) * 0.0024 + n(27., 3.) * hit, n(0.9, 5.) * 0.035 + self.cam_v.x * 0.035)
+    }
+    /// For the shader that puts it on the screen: road and gait.
+    pub fn numbers(&self, drop: f32) -> [[f32; 4]; 2] {
+        let k = self.punch * self.wild;
+        let t = self.time;
+        [
+            [1. + 0.16 * k + 0.10 * drop * self.wild, (t * 61.).sin() * 0.012 * k, (t * 53.).cos() * 0.010 * k, (t * 2.3).sin() * 0.030 * k],
+            [0.30 * self.flash * self.wild, 0.006 * k, (0.35 + 0.65 * k) * self.wild, 0.],
+        ]
+    }
+    fn size(&mut self, g: &Gpu, aspect: f32) {
+        let pw = ((LINES as f32 * aspect / 16.).round() as u32 * 16).clamp(160, 720);
+        self.aspect = pw as f32 / LINES as f32;
+        if self.sized.as_ref().is_some_and(|s| s.phone.0 == pw) {
+            return;
+        }
+        let (p, w) = ((pw, LINES), (pw * 2, LINES * 2));
+        let r = wgpu::TextureUsages::RENDER_ATTACHMENT;
+        let t = r | wgpu::TextureUsages::TEXTURE_BINDING;
+        let d = &g.device;
+        let x = |s| tex(d, s, 1, HDR, t);
+        self.sized = Some(Sized { phone: p, car_ms: tex(d, w, 4, HDR, r), deep: tex(d, w, 4, DEEP, r), car: x(w), dust: [x(p), x(p)], world: x(w), yuv: x(p), moves: x((pw / 16, LINES / 16)), waves: [x(p), x(p), x(p)], film: [x(p), x(p)] });
+        self.pictures = 0;
+    }
+    /// Films the next picture if it's time for one.
+    pub fn film(&mut self, g: &Gpu, aspect: f32) {
+        self.size(g, aspect);
+        if self.due > 0.004 && self.pictures > 0 {
+            return;
+        }
+        self.due = (self.due + 1. / RATE).max(-1. / RATE);
+        let cam = self.held();
+        let (pw, ph) = self.sized.as_ref().unwrap().phone;
+        let first = self.pictures == 0;
+        let was = if first { (cam, self.zoom, self.car.at, self.car.rolled) } else { self.before };
+        let dt = 1. / RATE;
+        let c = &self.car;
+        // where the car's middle was in the last picture and is in this one
+        let spot = |cam: Vec3, zoom: f32, at: Vec2| { let k = ph as f32 / (2. * zoom); vec2((at.x.atan2(at.y) - cam.x) * k, -((0.6 - EYE).atan2(at.length()) - cam.y) * k) };
+        let went = spot(was.0, was.1, was.2) - spot(cam, self.zoom, c.at);
+        let hurry = (cam - was.0).length() / self.zoom * 14.;
+        let fresh = self.pictures % 96 == 0;
+        let u = D {
+            cam: [cam.x, cam.y, cam.z, self.zoom],
+            pan: [was.0.x, was.0.y, was.0.z, self.aspect],
+            phone: [pw as f32, ph as f32, self.time, self.pictures as f32],
+            look: [self.focus + 0.12 * (self.time * 0.7).sin().max(0.), 0.98 + 0.05 * (self.time * 0.43).sin(), 0.135 + 0.080 * hurry.min(1.) + if fresh { 0.03 } else { 0. }, fresh as u8 as f32],
+            car: [c.at.x, c.at.y, c.yaw, c.sit[0]],
+            sit: [c.sit[1], c.sit[2], c.steer, self.brake],
+            roll: [c.rolled[0] % std::f32::consts::TAU, c.rolled[1] % std::f32::consts::TAU, ((c.rolled[0] - was.3[0]) / dt).abs(), ((c.rolled[1] - was.3[1]) / dt).abs()],
+            mood: [self.blink, self.wild, self.beat, EYE],
+            was: [went.x, went.y, 0., 0.],
+        };
+        g.queue.write_buffer(&self.uni, 0, bytemuck::bytes_of(&u));
+        if std::mem::take(&mut self.marks.2) {
+            g.queue.write_texture(self.marks.0.as_image_copy(), &self.marks.1, wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(MARKS.0), rows_per_image: Some(MARKS.1) }, wgpu::Extent3d { width: MARKS.0, height: MARKS.1, depth_or_array_layers: 1 });
+        }
+        // far puffs first; those nearer than the car go in front of it
+        let ahead = vec2(cam.x.sin(), cam.x.cos());
+        let deep = |p: &Puff| p.at.truncate().dot(ahead);
+        self.puffs.sort_by(|a, b| deep(b).total_cmp(&deep(a)));
+        let split = self.puffs.iter().position(|p| deep(p) < self.car.at.dot(ahead)).unwrap_or(self.puffs.len()) as u32;
+        let list: Vec<[f32; 8]> = self.puffs.iter().map(|p| { let l = p.age / p.life; [p.at.x, p.at.y, p.at.z, p.size, p.thick * (p.age * 9.).min(1.) * (1. - l) * (1. - l * 0.5) / (0.55 + 0.55 * p.size), p.sand, p.seed, p.age] }).collect();
+        if !list.is_empty() {
+            g.queue.write_buffer(&self.puff_buf, 0, bytemuck::cast_slice(&list));
+        }
+        let to = 1 - self.flip;
+        let z = self.sized.as_ref().unwrap();
+        let mut enc = g.device.create_command_encoder(&Default::default());
+        {
+            let mut rp = pass(&mut enc, &z.car_ms.1, Some(&z.car.1), Some(&z.deep.1));
+            rp.set_pipeline(&self.pipes.car);
+            rp.set_bind_group(0, &self.shared, &[]);
+            for (i, b) in self.body.iter().enumerate() {
+                rp.set_vertex_buffer(0, b.0.slice(..));
+                rp.set_index_buffer(b.1.slice(..), wgpu::IndexFormat::Uint32);
+                rp.draw_indexed(0..b.2, 0, if i == 0 { 0..1 } else { 1..5 });
+            }
+        }
+        for (i, r) in [0..split, split..list.len() as u32].into_iter().enumerate() {
+            let mut rp = pass(&mut enc, &z.dust[i].1, None, None);
+            rp.set_pipeline(&self.pipes.dust);
+            rp.set_bind_group(0, &self.shared, &[]);
+            rp.set_vertex_buffer(0, self.puff_buf.slice(..));
+            rp.draw(0..4, r);
+        }
+        let n = &self.none.1;
+        let old = &z.film[self.flip].1;
+        for (p, a, b, c, out) in [
+            (&self.pipes.world, &z.car.1, &z.dust[0].1, &z.dust[1].1, &z.world.1),
+            (&self.pipes.phone, &z.world.1, n, n, &z.yuv.1),
+            (&self.pipes.find, &z.yuv.1, old, n, &z.moves.1),
+            (&self.pipes.across, &z.yuv.1, old, &z.moves.1, &z.waves[0].1),
+            (&self.pipes.down, &z.waves[0].1, old, &z.moves.1, &z.waves[1].1),
+            (&self.pipes.up, &z.waves[1].1, old, &z.moves.1, &z.waves[2].1),
+            (&self.pipes.back, &z.waves[2].1, old, &z.moves.1, &z.film[to].1),
+        ] {
+            let bg = g.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("drift in"), layout: &self.three, entries: &[(0, a), (1, b), (2, c)].map(|(i, v)| wgpu::BindGroupEntry { binding: i, resource: wgpu::BindingResource::TextureView(v) }) });
+            let mut rp = pass(&mut enc, out, None, None);
+            rp.set_pipeline(p);
+            rp.set_bind_group(0, &self.shared, &[]);
+            rp.set_bind_group(1, &bg, &[]);
+            rp.draw(0..3, 0..1);
+        }
+        g.queue.submit(Some(enc.finish()));
+        self.flip = to;
+        self.pictures += 1;
+        self.before = (cam, self.zoom, self.car.at, self.car.rolled);
+    }
+    /// The last picture, as the others get theirs: one layer of many.
+    pub fn view(&self) -> Option<wgpu::TextureView> {
+        self.sized.as_ref().map(|s| s.film[self.flip].0.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() }))
+    }
+}
+fn s01(x: f32) -> f32 {
+    let t = x.clamp(0., 1.);
+    t * t * (3. - 2. * t)
+}
+fn tex(d: &wgpu::Device, (w, h): (u32, u32), samples: u32, format: wgpu::TextureFormat, usage: wgpu::TextureUsages) -> Tex {
+    let t = d.create_texture(&wgpu::TextureDescriptor { label: Some("drift"), size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 }, mip_level_count: 1, sample_count: samples, dimension: wgpu::TextureDimension::D2, format, usage, view_formats: &[] });
+    let v = t.create_view(&Default::default());
+    (t, v)
+}
+fn pass<'a>(enc: &'a mut wgpu::CommandEncoder, to: &wgpu::TextureView, flat: Option<&wgpu::TextureView>, deep: Option<&wgpu::TextureView>) -> wgpu::RenderPass<'a> {
+    enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: Some("drift"),
+        color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: to, resolve_target: flat, ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: if flat.is_some() { wgpu::StoreOp::Discard } else { wgpu::StoreOp::Store } } })],
+        depth_stencil_attachment: deep.map(|v| wgpu::RenderPassDepthStencilAttachment { view: v, depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.), store: wgpu::StoreOp::Discard }), stencil_ops: None }),
+        timestamp_writes: None,
+        occlusion_query_set: None,
+    })
+}
+#[allow(clippy::too_many_arguments)]
+fn pipe(d: &wgpu::Device, m: &wgpu::ShaderModule, vs: &str, fs: &str, groups: &[&wgpu::BindGroupLayout], buffers: &[wgpu::VertexBufferLayout], deep: Option<wgpu::TextureFormat>, samples: u32, blend: bool) -> wgpu::RenderPipeline {
+    let pl = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("drift"), bind_group_layouts: groups, push_constant_ranges: &[] });
+    d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some(fs),
+        layout: Some(&pl),
+        vertex: wgpu::VertexState { module: m, entry_point: Some(vs), compilation_options: Default::default(), buffers },
+        fragment: Some(wgpu::FragmentState { module: m, entry_point: Some(fs), compilation_options: Default::default(), targets: &[Some(wgpu::ColorTargetState { format: HDR, blend: blend.then_some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING), write_mask: wgpu::ColorWrites::ALL })] }),
+        primitive: wgpu::PrimitiveState { topology: if blend { wgpu::PrimitiveTopology::TriangleStrip } else { wgpu::PrimitiveTopology::TriangleList }, ..Default::default() },
+        depth_stencil: deep.map(|format| wgpu::DepthStencilState { format, depth_write_enabled: true, depth_compare: wgpu::CompareFunction::Less, stencil: Default::default(), bias: Default::default() }),
+        multisample: wgpu::MultisampleState { count: samples, mask: !0, alpha_to_coverage_enabled: false },
+        multiview: None,
+        cache: None,
+    })
+}

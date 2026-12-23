@@ -14,6 +14,8 @@ mod scene;
 mod spine;
 mod walker;
 mod cat;
+pub mod drive;
+mod drift;
 mod skin;
 
 use anyhow::anyhow;

@@ -30,6 +30,22 @@ fn main() -> anyhow::Result<()> {
         s.bass = 0.6 + kick * loud * 1.6;
         s.spec = std::array::from_fn(|k| (s.spec[k] * loud * 1.5 + kick * loud * (1. - k as f32 / 8.).max(0.)).min(1.));
         v.hear(s, at.fract() < bpm / 60. / fps);
+        if std::env::var("DRIVE").is_ok() {
+            use lamp_shelf::drive::Keys;
+            let k = |up, down, left, right| Keys { up, down, left, right };
+            v.keys(match t {
+                t if t < 1.0 => k(true, false, false, false),
+                t if t < 2.6 => k(true, false, true, false),
+                t if t < 4.0 => k(true, false, false, true),
+                t if t < 5.0 => k(true, false, false, false),
+                t if t < 9.0 => k(true, false, false, true), // held: all the way round
+                t if t < 10.0 => k(true, false, false, false),
+                t if t < 12.2 => k(false, true, false, false), // stop, and backwards
+                t if t < 13.4 => k(true, false, true, false),
+                t if t < 15.2 => k(true, false, false, true),
+                _ => k(true, false, true, false),
+            });
+        }
         v.step(1. / fps, true);
         if !all && !(i % 60 >= 50 && i % 60 <= 54) {
             continue;

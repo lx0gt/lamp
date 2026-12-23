@@ -1139,7 +1139,10 @@ impl Shell {
         cx.observe_window_activation(window, |this, window, cx| {
             this.active = window.is_window_active();
             let front = this.active;
-            this.lamp.update(cx, |l, _| l.front = front);
+            this.lamp.update(cx, |l, _| {
+                l.front = front;
+                l.im.keys = Default::default(); // a key let go in another window never comes up here
+            });
             cx.notify();
         })
         .detach();

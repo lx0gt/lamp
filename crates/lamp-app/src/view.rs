@@ -1358,6 +1358,7 @@ impl Lamp {
                 self.focus.focus(window, cx);
             }
             _ if typing || self.connect.is_some() => return, // the text box or the sheet has it
+            (false, k) if self.drive(k, true) => {}
             (false, "space") => self.toggle(cx),
             (false, "right") if self.page == Page::Records => self.walk(1.),
             (false, "left") if self.page == Page::Records => self.walk(-1.),

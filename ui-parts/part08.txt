@@ -1,3 +1,105 @@
+  let over = false; const fin = () => { if (over) return; over = true; clearTimeout(t); end(); a.cancel(); };
+  // the fade normally ends itself; the timer makes sure a busy PC can never leave something half-closed
+  const t = setTimeout(fin, 420); a.onfinish = fin;
+}
+function lampNews(title, lines, foot){
+  const old = $("newsCard"); if (old) old.remove();
+  const w = document.createElement("div"); w.id = "newsCard";
+  w.style.cssText = "position:fixed;inset:0;z-index:200;display:grid;place-items:center;background:rgba(4,4,8,.55);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);padding:24px;animation:inFade .5s both";
+  const c = document.createElement("div");
+  c.style.cssText = "width:min(480px,100%);max-height:80vh;overflow:auto;border-radius:24px;padding:26px 28px 22px;background:rgba(30,30,38,.9);border:1px solid rgba(255,255,255,.14);box-shadow:0 30px 90px -20px rgba(0,0,0,.85),0 0 60px -20px var(--accent)";
+  const h = document.createElement("h2"); h.textContent = title; h.style.cssText = "margin:0 0 14px;font-size:22px";
+  const ul = document.createElement("ul"); ul.style.cssText = "margin:0 0 18px;padding-left:20px;display:grid;gap:9px;line-height:1.45;font-size:14px";
+  lines.forEach(t => { const li = document.createElement("li"); li.textContent = String(t).slice(0, 300); ul.appendChild(li); });
+  const row = document.createElement("div"); row.style.cssText = "display:flex;justify-content:space-between;align-items:center;gap:12px";
+  const sm = document.createElement("span"); sm.textContent = foot || ""; sm.style.cssText = "font-size:12px;opacity:.55";
+  const ok = document.createElement("button"); ok.className = "pbtn"; ok.textContent = "nice"; ok.style.cssText = "padding:0 22px;height:36px";
+  const bye = () => lampLeave(w, () => w.remove(), 0);
+  ok.onclick = bye; w.addEventListener("click", e => { if (e.target === w) bye(); });
+  // pressing things on this card is not "clicking away" from the panel behind it, so that panel stays open
+  w.addEventListener("pointerdown", e => e.stopPropagation());
+  c.style.animation = "homeIn .5s cubic-bezier(.2,1.2,.3,1) both";
+  c.style.display = "flex"; c.style.flexDirection = "column"; c.style.overflow = "hidden";
+  ul.style.overflow = "auto"; ul.style.minHeight = "0"; ul.style.paddingRight = "8px"; h.style.flex = row.style.flex = "none";
+  row.append(sm, ok); c.append(h, ul, row); w.appendChild(c); document.body.appendChild(w);
+  try { ok.focus({ preventScroll: true }); } catch(e){ ok.focus(); } ul.scrollTop = 0;
+}
+if (NATIVE){
+  const REPO = "lx0gt/lamp", IS_MAC = /Macintosh|Mac OS X/.test(navigator.userAgent);
+  let upd = null, updBusy = false;
+  const ub = document.createElement("button"); ub.className = "tbtn lit"; ub.id = "updBtn"; ub.hidden = true;
+  ub.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg><span class="t">update</span>';
+  ub.style.cssText = "border-color:var(--accent);box-shadow:0 0 18px -4px var(--accent)";
+  const anchor = $("ytmBtn") || $("queueBtn"); anchor.before(ub);
+  const label = t => { ub.querySelector(".t").textContent = t; };
+  let updAt = 0, updSha = null, updHold = 0, updSay = "lamp hasn't looked for an update yet.", updGo = false;
+  const say = t => { updSay = t; const el = $("ytmUpdSay"); if (el) el.textContent = t; };
+  // Two ways to ask GitHub. The app itself reads the project's public news feeds, which have no hourly limit; if that
+  // isn't possible the page asks GitHub's programme interface, which allows only about 60 questions an hour.
+  const feedFind = async () => {
+    const txt = String(await NATIVE.core.invoke("update_feed") || ""), cut = txt.indexOf("<!--lamp-split-->");
+    if (cut < 0) throw new Error("no feed");
+    const commits = txt.slice(0, cut), rels = txt.slice(cut);
+    const m = /Commit\/([0-9a-f]{40})/.exec(commits) || /\/commit\/([0-9a-f]{40})/.exec(commits);
+    const entries = rels.split("<entry>").slice(1);
+    if (!m || !entries.length || !/releases\/tag\/(build|mac)-\d+/.test(rels)) throw new Error("feed not understood");
+    const sha = m[1], want = IS_MAC ? /releases\/tag\/(mac-\d+)/ : /releases\/tag\/(build-\d+)/;
+    for (const en of entries){ const t = want.exec(en); if (t && en.includes(sha)) return { sha, tag: t[1] }; }
+    return { sha, tag: "" };
+  };
+  async function checkUpdate(asked){
+    if (updBusy || updGo) return;
+    updGo = true; updAt = Date.now();
+    try {
+      const j = async u => { const r = await fetch(u, { cache: "no-store" }); if (!r.ok){ const e = new Error(r.status); e.status = r.status; throw e; } return r.json(); };
+      // a light look first, asked for fresh every time, so lamp can look often without bothering GitHub
+      const peek = await j("https://raw.githubusercontent.com/" + REPO + "/main/whatsnew.json?t=" + Date.now());
+      const n = peek ? +peek.update : 0;
+      if (!(n > LAMP_UPDATE)){ upd = null; ub.hidden = true; say("you have the newest lamp (update " + LAMP_UPDATE + ")."); return; }
+      if (upd && upd.update >= n){ say("lamp update " + upd.update + " is ready. press the update button at the top."); return; }
+      let sha = "", tag = "", viaFeed = false;
+      try { const f = await feedFind(); sha = f.sha; tag = f.tag; viaFeed = true; } catch(e){}
+      if (!viaFeed){
+        if (Date.now() < updHold && !asked){ say("update " + n + " exists, but GitHub asked lamp to wait a few minutes before asking again."); return; }
+        const key = n + "|" + JSON.stringify(peek.notes || "");
+        sha = updSha && updSha.key === key ? updSha.sha : "";
+        if (!sha){
+          const commits = await j("https://api.github.com/repos/" + REPO + "/commits?path=whatsnew.json&per_page=1");
+          sha = commits && commits[0] && commits[0].sha; if (!/^[0-9a-f]{40}$/.test(sha || "")){ say("update " + n + " exists, but lamp couldn't read which build it is. it will try again."); return; }
+        }
+        updSha = { key, sha };
+      }
+      const news = await j("https://raw.githubusercontent.com/" + REPO + "/" + sha + "/whatsnew.json");
+      if (!news || +news.update !== n){ updSha = null; say("update " + n + " was just uploaded. lamp will look again in a moment."); return; }
+      // the feed named no finished build for it: ask the other way too before deciding it isn't built yet
+      if (!tag && !(Date.now() < updHold && !asked)){
+        // only offer it once the installer for exactly that version has finished building
+        const rels = await j("https://api.github.com/repos/" + REPO + "/releases?per_page=12");
+        const rel = Array.isArray(rels) && rels.find(r => r && typeof r.body === "string" && r.body.includes(sha) && (IS_MAC ? /^mac-\d+$/ : /^build-\d+$/).test(r.tag_name || ""));
+        tag = rel ? rel.tag_name : "";
+      }
+      if (!tag){ say("update " + n + " is being built. the update button will appear in a few minutes."); return; }
+      const first = ub.hidden || !upd || upd.update !== n;
+      upd = { build: +tag.replace(/^\D+/, ""), update: n, notes: Array.isArray(news.notes) ? news.notes.slice(0, 12).map(String) : [] };
+      if (first) toast("lamp update " + upd.update + " is ready. press update when you like.");
+      ub.hidden = false; label("update"); ub.title = "lamp update " + upd.update + " is ready. Press to install it.";
+      say("lamp update " + upd.update + " is ready. press the update button at the top.");
+    } catch(e){
+      if (e && (e.status === 403 || e.status === 429)){ updHold = Date.now() + 8*60*1000; say("GitHub is asking lamp to slow down. it will look again in a few minutes."); }
+      else say("lamp couldn't reach GitHub to look for an update. check the internet connection.");
+    } finally { updGo = false; }
+  }
+  // a button to look right now, and a line that always says where things stand
+  const ver = $("ytmVer");
+  if (ver){
+    const row = document.createElement("div"); row.className = "btnrow"; row.style.marginTop = "8px";
+    const cb = document.createElement("button"); cb.className = "pbtn"; cb.id = "ytmUpdChk"; cb.textContent = "check for updates"; cb.title = "Look for a newer lamp right now";
+    const line = document.createElement("p"); line.className = "hint"; line.id = "ytmUpdSay"; line.textContent = updSay;
+    cb.onclick = async () => { cb.disabled = true; say("looking\u2026"); updGo = false; await checkUpdate(true); cb.disabled = false; toast(updSay); };
+    // the what's-new card again, for when "nice" was pressed too fast: right beside the update button, and from the version line
+    const nb2 = document.createElement("button"); nb2.className = "pbtn"; nb2.id = "ytmNewsBtn2"; nb2.textContent = "what\u2019s new"; nb2.title = "Show what changed in the latest updates";
+    nb2.onclick = () => lampNews("what\u2019s new in lamp", LAMP_NEW, "lamp update " + LAMP_UPDATE);
+    ver.style.cursor = "pointer"; ver.title = "Show what changed in the latest updates"; ver.addEventListener("click", () => nb2.click());
     row.appendChild(cb); row.appendChild(nb2); ver.before(row); ver.before(line);
     const nb1 = $("ytmNewsBtn"); if (nb1) nb1.hidden = true;
   }
@@ -30,7 +132,7 @@
    Same app, same music; the window shrinks to a rounded bar with the cover, the controls and the line being sung.
    It has its own looks, sizes and options, kept in S.isl. */
 var islOn = false, islT = null, islKey = "", islBusy = false, islMoved = false, islLyK = null, islTucked = false;
-const ISL_STYLES = [["glow","glow"],["mono","mono"],["cover","cover"],["glass","glass"],["neon","neon"],["paper","paper"],["aurora","aurora"],["candle","candle"],["ice","ice"],["gold","gold"],["vapor","vapor"]];
+const ISL_STYLES = [["glow","glow"],["mono","mono"],["cover","cover"],["glass","glass"],["neon","neon"],["paper","paper"],["aurora","aurora"],["candle","candle"],["ice","ice"],["gold","gold"],["vapor","vapor"],["aero","aero"]];
 const ISL_SIZES = { s:.74, m:1, l:1.22 };
 const LAMP_SVG = '<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 9Q32 7 42 9L53 33Q32 37 11 33Z"/><path d="M32 36V52"/><path d="M20 56Q32 50 44 56Q32 59 20 56Z"/><path d="M21 27L26 17L30 25L35 16L38 25Q42 23 45 19" stroke-width="3.400"/></svg>';
 function islCfg(){ const c = S.isl && typeof S.isl === "object" ? S.isl : {}; return { style: ISL_STYLES.some(s => s[0] === c.style) ? c.style : "glow", size: ISL_SIZES[c.size] ? c.size : "m", words: c.words !== false, top: c.top !== false, extra: c.extra !== false, hide: c.hide === "bottom" ? "bottom" : "top" }; }
@@ -167,113 +269,3 @@ html.island #isl{display:block}
 #isl.s-mono{--bg:#000} #isl.s-mono #islBox::before,#isl.s-mono #islBox::after{display:none} #isl.s-mono #islBox{box-shadow:0 0 0 1px rgba(255,255,255,.14)} #isl.s-mono #islSeek b{background:var(--ink)} #isl.s-mono #islLogo{color:var(--ink);filter:none} #isl.s-mono #islR p.on{text-shadow:none}
 #isl.s-cover #islBox::before{inset:-12%;background:var(--cv) center/cover;filter:blur(26px) saturate(1.6) brightness(.5);opacity:1;animation:none}
 #isl.s-cover{--bg:#0a0a0e}
-#isl.s-glass{--bg:rgba(34,34,44,.62);--line:rgba(255,255,255,.2)} #isl.s-glass #islBox{backdrop-filter:blur(24px) saturate(1.6);-webkit-backdrop-filter:blur(24px) saturate(1.6)} #isl.s-glass #islBox::before{opacity:calc(.3 + var(--b)*.2)}
-#isl.s-neon{--bg:rgba(3,3,6,.97)} #isl.s-neon #islBox::after{padding:2.5px;opacity:1;filter:saturate(1.4)} #isl.s-neon #islBox{box-shadow:0 0 calc(8px + var(--b)*8px) 0 var(--accent,#ff5fb8),inset 0 0 26px -8px var(--accent2,#5ee7ff)} #isl.s-neon #islBox::before{opacity:.1}
-#isl.s-glass{--bgs:#23232d} #isl.s-mono{--bgs:#000}
-#isl.s-aurora{--bg:#06060b;--bgs:#06060b} #isl.s-aurora #islBox::before{inset:-60%;filter:blur(22px) saturate(1.9);opacity:calc(.62 + var(--b)*.3);animation-duration:9s} #isl.s-aurora #islBox{box-shadow:0 0 0 1px rgba(255,255,255,.16),0 0 calc(14px + var(--b)*18px) -4px var(--accent,#ff5fb8)}
-#isl.s-ice{--ink:#e8f7ff;--bg:#06101a;--bgs:#06101a;--line:rgba(150,215,255,.26)} #isl.s-ice #islBox::before{background:radial-gradient(60% 90% at 50% -20%,#8fd3ff,transparent 70%);inset:0;filter:blur(18px);opacity:calc(.38 + var(--b)*.35);animation:none} #isl.s-ice #islBox{box-shadow:0 0 calc(12px + var(--b)*16px) -3px #8fd3ff,inset 0 0 0 1px rgba(190,230,255,.3),inset 0 10px 22px -14px rgba(255,255,255,.5)} #isl.s-ice #islSeek b{background:#8fd3ff} #isl.s-ice #islLogo{color:#bfe6ff}
-#isl.s-gold{--ink:#fff2c8;--bg:#120e04;--bgs:#120e04;--line:rgba(246,214,110,.3)} #isl.s-gold #islBox::before{background:radial-gradient(70% 100% at 50% -30%,#f6e27a,transparent 70%);inset:0;filter:blur(16px);opacity:calc(.3 + var(--b)*.35);animation:none} #isl.s-gold #islBox{box-shadow:0 0 calc(10px + var(--b)*14px) -3px #d4a63a,inset 0 0 0 1.5px rgba(246,214,110,.55)} #isl.s-gold #islSeek b{background:linear-gradient(90deg,#8a6a1f,#f6e27a)} #isl.s-gold #islLogo{color:#f6e27a}
-#isl.s-vapor{--ink:#fff;--bg:#140a24;--bgs:#140a24;--line:rgba(255,122,198,.3)} #isl.s-vapor #islBox::before{background:linear-gradient(180deg,#7a5cff,#ff7ac6 55%,#ffe66d);inset:0;filter:blur(20px);opacity:calc(.42 + var(--b)*.35);animation:none} #isl.s-vapor #islBox{box-shadow:0 0 calc(12px + var(--b)*16px) -3px #ff7ac6,inset 0 0 0 1px rgba(40,220,255,.4)} #isl.s-vapor #islSeek b{background:linear-gradient(90deg,#28dcff,#ff7ac6)} #isl.s-vapor #islLogo{color:#ff9bd6}
-#isl.s-candle{--ink:#ffe9c9;--bg:#150d07;--bgs:#150d07;--line:rgba(255,190,120,.24)} #isl.s-candle #islBox::before{background:radial-gradient(46% 70% at 50% 118%,#ffb054,transparent 70%);inset:0;filter:blur(16px);opacity:calc(.5 + var(--b)*.45);animation:none} #isl.s-candle #islBox{box-shadow:0 0 calc(12px + var(--b)*16px) -3px #ff9d42,inset 0 0 0 1px rgba(255,190,120,.22)} #isl.s-candle #islSeek b{background:#ffb054} #isl.s-candle #islLogo{color:#ffcf8f}
-#isl.s-paper{--ink:#17161c;--bg:#f3efe4;--bgs:#f3efe4;--line:rgba(0,0,0,.12)} #isl.s-paper #islBox::before{opacity:calc(.16 + var(--b)*.1)} #isl.s-paper #islPlay{color:#f3efe4!important} #isl.s-paper #islR p.on{text-shadow:none} #isl.s-paper #islArt{box-shadow:0 8px 20px -10px rgba(0,0,0,.5)}
-`;
-function islLine(){
-  const L = lines(); if (!L.length) return null;
-  const lp = position() - (cur().offset || 0); let k = -1;
-  for (let i = 0; i < L.length; i++){ if (L[i].t <= lp + .1) k = i; else break; }
-  return { L, k };
-}
-/* the island's words wear the lyric style picked in the big window: same typeface, weight, slant, capitals and spacing */
-var islFontKey = "";
-function islFont(){
-  if (islFontKey === S.style) return; islFontKey = S.style;
-  const host = $("lyrics"), el = $("isl"); if (!host || !el) return;
-  const probe = document.createElement("div"); probe.className = "ln"; probe.style.display = "none"; probe.textContent = "x";
-  (host.querySelector(".lyr") || host).appendChild(probe);
-  const c = getComputedStyle(probe), fs = parseFloat(c.fontSize) || 30, ls = parseFloat(c.letterSpacing);
-  const base = (parseFloat(getComputedStyle(host).getPropertyValue("--lsz")) || S.lsz || 30);
-  el.style.setProperty("--il-font", c.fontFamily || "inherit");
-  el.style.setProperty("--il-style", c.fontStyle || "normal");
-  el.style.setProperty("--il-case", c.textTransform || "none");
-  el.style.setProperty("--il-weight", c.fontWeight || "700");
-  el.style.setProperty("--il-space", isFinite(ls) && fs ? (ls/fs).toFixed(3) + "em" : "0");
-  // styles that set their letters smaller or larger than usual keep that proportion, within reason
-  el.style.setProperty("--il-scale", Math.max(.8, Math.min(1.15, fs/base)).toFixed(3));
-  probe.remove(); islLyK = null;
-}
-function islTick(){
-  const t = cur(); if (!t) return;
-  islFont();
-  const key = t.title + "|" + t.artist + "|" + t.cover.length;
-  if (key !== islKey){ islKey = key; $("islTabT").textContent = t.title; $("islT").textContent = t.title; $("islA").textContent = t.artist; $("islArt").style.backgroundImage = `url("${t.cover}")`; }
-  const pos = position(), dur = t.duration || 0;
-  $("islCur").textContent = fmt(pos); $("islDur").textContent = dur ? "-" + fmt(Math.max(0, dur - pos)) : "";
-  $("islFill").style.width = (dur ? Math.min(100, pos/dur*100) : 0) + "%";
-  const pi = playing ? '<path d="M7 5h4v14H7zM13 5h4v14h-4z"/>' : '<path d="M8 5v14l11-7z"/>'; if ($("islPlayI")._p !== playing){ $("islPlayI")._p = playing; $("islPlayI").innerHTML = pi; }
-  const lk = $("islLike"); lk.hidden = !(t.kind === "link" && ytmLiked != null); lk.classList.toggle("on", !!ytmLiked); lk.querySelector("path").setAttribute("fill", ytmLiked ? "currentColor" : "none");
-  $("islRep").classList.toggle("on", $("repBtn").classList.contains("on")); $("islShuf").classList.toggle("on", $("shufBtn").classList.contains("on"));
-  if (document.activeElement !== $("islVol")) $("islVol").value = vol.value;
-  const r = islLine(), ps = $("islR").querySelectorAll("p");
-  const set = (el, s, on) => { if (el.textContent !== s) el.textContent = s; el.classList.toggle("on", !!on); };
-  const lk2 = islKey + "#" + (r ? r.k : "x") + (r ? "" : t._noWords ? "n" : "f");
-  if (lk2 === islLyK) return;
-  const first = islLyK == null; islLyK = lk2;
-  if (!r){ set(ps[0], "", false); set(ps[1], t.kind === "link" && !t._noWords ? "finding the words\u2026" : "\u266a", true); set(ps[2], "", false); }
-  else { const g = i => (r.L[i] && r.L[i].text) || ""; set(ps[0], r.k > 0 ? g(r.k - 1) : "", false); set(ps[1], r.k >= 0 ? (g(r.k) || "\u266a") : "\u266a", true); set(ps[2], g(r.k + 1), false); }
-  // each new line glides up into place, the one being sung arriving last and brightest
-  if (!first && ps[0].animate){
-    const ez = "cubic-bezier(.2,.9,.25,1)";
-    ps[0].animate([{ transform:"translateY(24px)", opacity:1 }, { transform:"none", opacity:.38 }], { duration:620, easing:ez });
-    ps[1].animate([{ transform:"translateY(26px) scale(.94)", opacity:.3, filter:"blur(2px)" }, { transform:"none", opacity:1, filter:"blur(0)" }], { duration:680, easing:ez });
-    ps[2].animate([{ transform:"translateY(22px)", opacity:0 }, { transform:"none", opacity:.38 }], { duration:760, easing:ez });
-  }
-}
-function islBeat(){ if (!islOn) return; requestAnimationFrame(islBeat); const el = $("isl"); el.style.setProperty("--b", (Math.round(pulse*30)/30).toFixed(3)); el.style.setProperty("--ia", ((Date.now()/60) % 360).toFixed(0) + "deg"); }
-function islApply(){
-  const c = islCfg(), el = $("isl"), d = islDims();
-  el.className = "s-" + c.style + (c.words ? "" : " nowords") + (c.extra ? "" : " noextra") + " hide-" + c.hide + (islTucked ? " tucked" : ""); el.style.setProperty("--z", d.z);
-  el.querySelectorAll("#islSet [data-hide]").forEach(b => b.setAttribute("aria-pressed", b.dataset.hide === c.hide));
-  const up = '<path d="M6 14l6-6 6 6"/>', down = '<path d="M6 10l6 6 6-6"/>', O2 = d => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg>';
-  $("islTuck").innerHTML = O2(c.hide === "top" ? up : down); $("islTuck").title = "Hide the island at the " + c.hide + " of the screen";
-  $("islTabArrow").innerHTML = O2(c.hide === "top" ? down : up);
-  el.querySelectorAll("#islSet [data-style]").forEach(b => b.setAttribute("aria-pressed", b.dataset.style === c.style));
-  el.querySelectorAll("#islSet [data-size]").forEach(b => b.setAttribute("aria-pressed", b.dataset.size === c.size));
-  [["islWords", c.words], ["islTopT", c.top], ["islExtra", c.extra]].forEach(([id, v]) => $(id).setAttribute("aria-pressed", !!v));
-  $("islHome").hidden = !islMoved;
-}
-function islSet(k, v){ S.isl = Object.assign({}, islCfg(), { [k]: v }); save(); islApply(); }
-const islWait = ms => new Promise(r => setTimeout(r, ms));
-async function setIsland(on){
-  if (!NATIVE || on === islOn || islBusy) return; islBusy = true;
-  const root = document.documentElement, c = islCfg(), d = islDims();
-  // The big window folds down toward the spot at the top of the screen where the island lives, and opens back out
-  // from it. The window itself changes size only while nothing is showing, so there is never a stutter to see.
-  const spot = () => { const sx = (screen.availLeft || 0) + (screen.width || innerWidth)/2 - (window.screenX || 0), sy = 40 - Math.min(0, -(window.screenY || 0)); root.style.setProperty("--mox", Math.round(sx) + "px"); root.style.setProperty("--moy", Math.round(Math.max(0, sy)) + "px"); root.style.setProperty("--msc", ".28"); };
-  const mid = () => { root.style.setProperty("--mox", "50%"); root.style.setProperty("--moy", "50%"); root.style.setProperty("--msc", ".86"); };
-  if (on) spot(); else mid();
-  // fade everything out, change the window while nothing is showing, then let the new shape spring in
-  root.classList.add("morph"); await islWait(330);
-  islOn = on; root.classList.toggle("island", on); $("islSet").hidden = true; islLyK = null;
-  islTucked = false;
-  if (on){ islMoved = false; islFontKey = ""; islApply(); islKey = ""; islTick(); } else $("isl").classList.remove("tucked");
-  try { const said = await NATIVE.core.invoke("island", { on, top: c.top, w: d.w, h: d.h }); if (typeof said === "string" && said) window.__islSaid = (on ? "in: " : "out: ") + said.slice(0, 160); } catch(e){ toast("couldn't change the window: " + String(e && e.message || e).slice(0,100)); }
-  await islWait(140);
-  // start the new shape from the right place: the island springs from its own middle, the big window opens out of the island's spot
-  root.classList.add("morph-set"); if (on) mid(); else spot(); void document.body.offsetWidth; root.classList.remove("morph-set");
-  clearInterval(islT);
-  if (on){ islT = setInterval(islTick, 250); islBeat(); const bx = $("islBox"); bx.style.animation = "none"; void bx.offsetWidth; bx.style.animation = ""; }
-  else { sizeEdge(); layoutFlow(); renderLyrics(); lyKey = null; updateTime(true); }
-  root.classList.remove("morph"); islBusy = false;
-}
-/* hide the island at the edge of the screen, leaving a small tab; the tab's arrow brings the island (not the big window) back */
-async function islTuckSet(on){
-  if (!islOn || islBusy || on === islTucked) return; islBusy = true;
-  const root = document.documentElement, c = islCfg(), d = islDims();
-  root.classList.add("morph"); await islWait(200);
-  islTucked = on; $("islSet").hidden = true; islApply();
-  try {
-    if (on) await NATIVE.core.invoke("island_tuck", { w: 190, h: 30, bottom: c.hide === "bottom" });
-    else await NATIVE.core.invoke("island_untuck", { w: d.w, h: d.h, top: c.top });
-  } catch(e){ toast("couldn't move the island: " + String(e && e.message || e).slice(0,100)); }
-  await islWait(90);
-  if (!on){ const bx = $("islBox"); bx.style.animation = "none"; void bx.offsetWidth; bx.style.animation = ""; islLyK = null; }

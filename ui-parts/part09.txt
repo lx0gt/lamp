@@ -1,3 +1,114 @@
+#isl.s-glass{--bg:rgba(34,34,44,.62);--line:rgba(255,255,255,.2)} #isl.s-glass #islBox{backdrop-filter:blur(24px) saturate(1.6);-webkit-backdrop-filter:blur(24px) saturate(1.6)} #isl.s-glass #islBox::before{opacity:calc(.3 + var(--b)*.2)}
+#isl.s-neon{--bg:rgba(3,3,6,.97)} #isl.s-neon #islBox::after{padding:2.5px;opacity:1;filter:saturate(1.4)} #isl.s-neon #islBox{box-shadow:0 0 calc(8px + var(--b)*8px) 0 var(--accent,#ff5fb8),inset 0 0 26px -8px var(--accent2,#5ee7ff)} #isl.s-neon #islBox::before{opacity:.1}
+#isl.s-glass{--bgs:#23232d} #isl.s-mono{--bgs:#000}
+#isl.s-aurora{--bg:#06060b;--bgs:#06060b} #isl.s-aurora #islBox::before{inset:-60%;filter:blur(22px) saturate(1.9);opacity:calc(.62 + var(--b)*.3);animation-duration:9s} #isl.s-aurora #islBox{box-shadow:0 0 0 1px rgba(255,255,255,.16),0 0 calc(14px + var(--b)*18px) -4px var(--accent,#ff5fb8)}
+#isl.s-aero{--ink:#fff;--bg:#0f6ed0;--bgs:#0f6ed0;--line:rgba(255,255,255,.65)} #isl.s-aero #islBox::before{background:linear-gradient(180deg,rgba(255,255,255,.75),rgba(255,255,255,.05));inset:2px 2px 50% 2px;filter:none;opacity:calc(.5 + var(--b)*.2);animation:none;border-radius:inherit} #isl.s-aero #islBox{box-shadow:0 0 calc(12px + var(--b)*18px) -2px #4fc3ff,inset 0 0 0 1.5px rgba(255,255,255,.7),inset 0 -14px 22px -10px rgba(90,230,160,.7)} #isl.s-aero #islSeek b{background:linear-gradient(90deg,#8dffb0,#fff)} #isl.s-aero #islLogo{color:#fff}
+#isl.s-ice{--ink:#e8f7ff;--bg:#06101a;--bgs:#06101a;--line:rgba(150,215,255,.26)} #isl.s-ice #islBox::before{background:radial-gradient(60% 90% at 50% -20%,#8fd3ff,transparent 70%);inset:0;filter:blur(18px);opacity:calc(.38 + var(--b)*.35);animation:none} #isl.s-ice #islBox{box-shadow:0 0 calc(12px + var(--b)*16px) -3px #8fd3ff,inset 0 0 0 1px rgba(190,230,255,.3),inset 0 10px 22px -14px rgba(255,255,255,.5)} #isl.s-ice #islSeek b{background:#8fd3ff} #isl.s-ice #islLogo{color:#bfe6ff}
+#isl.s-gold{--ink:#fff2c8;--bg:#120e04;--bgs:#120e04;--line:rgba(246,214,110,.3)} #isl.s-gold #islBox::before{background:radial-gradient(70% 100% at 50% -30%,#f6e27a,transparent 70%);inset:0;filter:blur(16px);opacity:calc(.3 + var(--b)*.35);animation:none} #isl.s-gold #islBox{box-shadow:0 0 calc(10px + var(--b)*14px) -3px #d4a63a,inset 0 0 0 1.5px rgba(246,214,110,.55)} #isl.s-gold #islSeek b{background:linear-gradient(90deg,#8a6a1f,#f6e27a)} #isl.s-gold #islLogo{color:#f6e27a}
+#isl.s-vapor{--ink:#fff;--bg:#140a24;--bgs:#140a24;--line:rgba(255,122,198,.3)} #isl.s-vapor #islBox::before{background:linear-gradient(180deg,#7a5cff,#ff7ac6 55%,#ffe66d);inset:0;filter:blur(20px);opacity:calc(.42 + var(--b)*.35);animation:none} #isl.s-vapor #islBox{box-shadow:0 0 calc(12px + var(--b)*16px) -3px #ff7ac6,inset 0 0 0 1px rgba(40,220,255,.4)} #isl.s-vapor #islSeek b{background:linear-gradient(90deg,#28dcff,#ff7ac6)} #isl.s-vapor #islLogo{color:#ff9bd6}
+#isl.s-candle{--ink:#ffe9c9;--bg:#150d07;--bgs:#150d07;--line:rgba(255,190,120,.24)} #isl.s-candle #islBox::before{background:radial-gradient(46% 70% at 50% 118%,#ffb054,transparent 70%);inset:0;filter:blur(16px);opacity:calc(.5 + var(--b)*.45);animation:none} #isl.s-candle #islBox{box-shadow:0 0 calc(12px + var(--b)*16px) -3px #ff9d42,inset 0 0 0 1px rgba(255,190,120,.22)} #isl.s-candle #islSeek b{background:#ffb054} #isl.s-candle #islLogo{color:#ffcf8f}
+#isl.s-paper{--ink:#17161c;--bg:#f3efe4;--bgs:#f3efe4;--line:rgba(0,0,0,.12)} #isl.s-paper #islBox::before{opacity:calc(.16 + var(--b)*.1)} #isl.s-paper #islPlay{color:#f3efe4!important} #isl.s-paper #islR p.on{text-shadow:none} #isl.s-paper #islArt{box-shadow:0 8px 20px -10px rgba(0,0,0,.5)}
+`;
+function islLine(){
+  const L = lines(); if (!L.length) return null;
+  const lp = position() - (cur().offset || 0); let k = -1;
+  for (let i = 0; i < L.length; i++){ if (L[i].t <= lp + .1) k = i; else break; }
+  return { L, k };
+}
+/* the island's words wear the lyric style picked in the big window: same typeface, weight, slant, capitals and spacing */
+var islFontKey = "";
+function islFont(){
+  if (islFontKey === S.style) return; islFontKey = S.style;
+  const host = $("lyrics"), el = $("isl"); if (!host || !el) return;
+  const probe = document.createElement("div"); probe.className = "ln"; probe.style.display = "none"; probe.textContent = "x";
+  (host.querySelector(".lyr") || host).appendChild(probe);
+  const c = getComputedStyle(probe), fs = parseFloat(c.fontSize) || 30, ls = parseFloat(c.letterSpacing);
+  const base = (parseFloat(getComputedStyle(host).getPropertyValue("--lsz")) || S.lsz || 30);
+  el.style.setProperty("--il-font", c.fontFamily || "inherit");
+  el.style.setProperty("--il-style", c.fontStyle || "normal");
+  el.style.setProperty("--il-case", c.textTransform || "none");
+  el.style.setProperty("--il-weight", c.fontWeight || "700");
+  el.style.setProperty("--il-space", isFinite(ls) && fs ? (ls/fs).toFixed(3) + "em" : "0");
+  // styles that set their letters smaller or larger than usual keep that proportion, within reason
+  el.style.setProperty("--il-scale", Math.max(.8, Math.min(1.15, fs/base)).toFixed(3));
+  probe.remove(); islLyK = null;
+}
+function islTick(){
+  const t = cur(); if (!t) return;
+  islFont();
+  const key = t.title + "|" + t.artist + "|" + t.cover.length;
+  if (key !== islKey){ islKey = key; $("islTabT").textContent = t.title; $("islT").textContent = t.title; $("islA").textContent = t.artist; $("islArt").style.backgroundImage = `url("${t.cover}")`; }
+  const pos = position(), dur = t.duration || 0;
+  $("islCur").textContent = fmt(pos); $("islDur").textContent = dur ? "-" + fmt(Math.max(0, dur - pos)) : "";
+  $("islFill").style.width = (dur ? Math.min(100, pos/dur*100) : 0) + "%";
+  const pi = playing ? '<path d="M7 5h4v14H7zM13 5h4v14h-4z"/>' : '<path d="M8 5v14l11-7z"/>'; if ($("islPlayI")._p !== playing){ $("islPlayI")._p = playing; $("islPlayI").innerHTML = pi; }
+  const lk = $("islLike"); lk.hidden = !(t.kind === "link" && ytmLiked != null); lk.classList.toggle("on", !!ytmLiked); lk.querySelector("path").setAttribute("fill", ytmLiked ? "currentColor" : "none");
+  $("islRep").classList.toggle("on", $("repBtn").classList.contains("on")); $("islShuf").classList.toggle("on", $("shufBtn").classList.contains("on"));
+  if (document.activeElement !== $("islVol")) $("islVol").value = vol.value;
+  const r = islLine(), ps = $("islR").querySelectorAll("p");
+  const set = (el, s, on) => { if (el.textContent !== s) el.textContent = s; el.classList.toggle("on", !!on); };
+  const lk2 = islKey + "#" + (r ? r.k : "x") + (r ? "" : t._noWords ? "n" : "f");
+  if (lk2 === islLyK) return;
+  const first = islLyK == null; islLyK = lk2;
+  if (!r){ set(ps[0], "", false); set(ps[1], t.kind === "link" && !t._noWords ? "finding the words\u2026" : "\u266a", true); set(ps[2], "", false); }
+  else { const g = i => (r.L[i] && r.L[i].text) || ""; set(ps[0], r.k > 0 ? g(r.k - 1) : "", false); set(ps[1], r.k >= 0 ? (g(r.k) || "\u266a") : "\u266a", true); set(ps[2], g(r.k + 1), false); }
+  // each new line glides up into place, the one being sung arriving last and brightest
+  if (!first && ps[0].animate){
+    const ez = "cubic-bezier(.2,.9,.25,1)";
+    ps[0].animate([{ transform:"translateY(24px)", opacity:1 }, { transform:"none", opacity:.38 }], { duration:620, easing:ez });
+    ps[1].animate([{ transform:"translateY(26px) scale(.94)", opacity:.3, filter:"blur(2px)" }, { transform:"none", opacity:1, filter:"blur(0)" }], { duration:680, easing:ez });
+    ps[2].animate([{ transform:"translateY(22px)", opacity:0 }, { transform:"none", opacity:.38 }], { duration:760, easing:ez });
+  }
+}
+function islBeat(){ if (!islOn) return; requestAnimationFrame(islBeat); const el = $("isl"); el.style.setProperty("--b", (Math.round(pulse*30)/30).toFixed(3)); el.style.setProperty("--ia", ((Date.now()/60) % 360).toFixed(0) + "deg"); }
+function islApply(){
+  const c = islCfg(), el = $("isl"), d = islDims();
+  el.className = "s-" + c.style + (c.words ? "" : " nowords") + (c.extra ? "" : " noextra") + " hide-" + c.hide + (islTucked ? " tucked" : ""); el.style.setProperty("--z", d.z);
+  el.querySelectorAll("#islSet [data-hide]").forEach(b => b.setAttribute("aria-pressed", b.dataset.hide === c.hide));
+  const up = '<path d="M6 14l6-6 6 6"/>', down = '<path d="M6 10l6 6 6-6"/>', O2 = d => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg>';
+  $("islTuck").innerHTML = O2(c.hide === "top" ? up : down); $("islTuck").title = "Hide the island at the " + c.hide + " of the screen";
+  $("islTabArrow").innerHTML = O2(c.hide === "top" ? down : up);
+  el.querySelectorAll("#islSet [data-style]").forEach(b => b.setAttribute("aria-pressed", b.dataset.style === c.style));
+  el.querySelectorAll("#islSet [data-size]").forEach(b => b.setAttribute("aria-pressed", b.dataset.size === c.size));
+  [["islWords", c.words], ["islTopT", c.top], ["islExtra", c.extra]].forEach(([id, v]) => $(id).setAttribute("aria-pressed", !!v));
+  $("islHome").hidden = !islMoved;
+}
+function islSet(k, v){ S.isl = Object.assign({}, islCfg(), { [k]: v }); save(); islApply(); }
+const islWait = ms => new Promise(r => setTimeout(r, ms));
+async function setIsland(on){
+  if (!NATIVE || on === islOn || islBusy) return; islBusy = true;
+  const root = document.documentElement, c = islCfg(), d = islDims();
+  // The big window folds down toward the spot at the top of the screen where the island lives, and opens back out
+  // from it. The window itself changes size only while nothing is showing, so there is never a stutter to see.
+  const spot = () => { const sx = (screen.availLeft || 0) + (screen.width || innerWidth)/2 - (window.screenX || 0), sy = 40 - Math.min(0, -(window.screenY || 0)); root.style.setProperty("--mox", Math.round(sx) + "px"); root.style.setProperty("--moy", Math.round(Math.max(0, sy)) + "px"); root.style.setProperty("--msc", ".28"); };
+  const mid = () => { root.style.setProperty("--mox", "50%"); root.style.setProperty("--moy", "50%"); root.style.setProperty("--msc", ".86"); };
+  if (on) spot(); else mid();
+  // fade everything out, change the window while nothing is showing, then let the new shape spring in
+  root.classList.add("morph"); await islWait(330);
+  islOn = on; root.classList.toggle("island", on); $("islSet").hidden = true; islLyK = null;
+  islTucked = false;
+  if (on){ islMoved = false; islFontKey = ""; islApply(); islKey = ""; islTick(); } else $("isl").classList.remove("tucked");
+  try { const said = await NATIVE.core.invoke("island", { on, top: c.top, w: d.w, h: d.h }); if (typeof said === "string" && said) window.__islSaid = (on ? "in: " : "out: ") + said.slice(0, 160); } catch(e){ toast("couldn't change the window: " + String(e && e.message || e).slice(0,100)); }
+  await islWait(140);
+  // start the new shape from the right place: the island springs from its own middle, the big window opens out of the island's spot
+  root.classList.add("morph-set"); if (on) mid(); else spot(); void document.body.offsetWidth; root.classList.remove("morph-set");
+  clearInterval(islT);
+  if (on){ islT = setInterval(islTick, 250); islBeat(); const bx = $("islBox"); bx.style.animation = "none"; void bx.offsetWidth; bx.style.animation = ""; }
+  else { sizeEdge(); layoutFlow(); renderLyrics(); lyKey = null; updateTime(true); }
+  root.classList.remove("morph"); islBusy = false;
+}
+/* hide the island at the edge of the screen, leaving a small tab; the tab's arrow brings the island (not the big window) back */
+async function islTuckSet(on){
+  if (!islOn || islBusy || on === islTucked) return; islBusy = true;
+  const root = document.documentElement, c = islCfg(), d = islDims();
+  root.classList.add("morph"); await islWait(200);
+  islTucked = on; $("islSet").hidden = true; islApply();
+  try {
+    if (on) await NATIVE.core.invoke("island_tuck", { w: 190, h: 30, bottom: c.hide === "bottom" });
+    else await NATIVE.core.invoke("island_untuck", { w: d.w, h: d.h, top: c.top });
+  } catch(e){ toast("couldn't move the island: " + String(e && e.message || e).slice(0,100)); }
+  await islWait(90);
+  if (!on){ const bx = $("islBox"); bx.style.animation = "none"; void bx.offsetWidth; bx.style.animation = ""; islLyK = null; }
   root.classList.remove("morph"); islBusy = false;
 }
 async function islResize(){
@@ -138,133 +249,3 @@ if (NATIVE){
   document.head.appendChild(st);
   const O = d => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg>';
   const wc = document.createElement("div"); wc.id = "winctl";
-  wc.innerHTML = '<button id="winMin" title="Minimise">' + O('<path d="M5 12h14"/>') + '</button><button id="winMax" title="Make the window fill the screen, or shrink it back">' + O('<rect x="5" y="5" width="14" height="14" rx="3"/>') + '</button><button id="winX" title="Close lamp">' + O('<path d="M6 6l12 12M18 6L6 18"/>') + '</button>';
-  document.body.appendChild(wc);
-  const ctl = a => NATIVE.core.invoke("win_ctl", { action: a }).catch(() => {});
-  $("winMin").onclick = () => ctl("min"); $("winMax").onclick = () => ctl("max"); $("winX").onclick = () => ctl("close");
-  // the strip along the top is the handle: drag it to move the window, double-click it to fill the screen
-  const inBar = e => !islOn && e.clientY < 60 && !e.target.closest("button,input,a,select,textarea,.seg,.panel,#winctl,#newsCard,#isl,#brand,[role=button]");
-  document.addEventListener("mousedown", e => { if (e.button === 0 && e.detail < 2 && inBar(e)) NATIVE.core.invoke("win_drag").catch(() => {}); });
-  document.addEventListener("dblclick", e => { if (inBar(e)) ctl("max"); });
-}
-
-/* ---------- lamp fits its window: any size, wide or tall, and an open panel moves the music aside instead of covering it ---------- */
-if (NATIVE){
-  const st = document.createElement("style");
-  st.textContent = [
-    "html.native .stage{transition:padding .55s cubic-bezier(.2,1,.3,1)}",
-    // a bigger window gets bigger covers, bigger words and a wider stage, instead of the same small picture in the middle
-    "html.native .stage,html.native .top{max-width:calc(1440px*var(--fit,1))}html.native .app[data-view=words] .stage{max-width:calc(980px*var(--fit,1))}",
-    "html.native .cv{width:min(34vh,calc(290px*var(--fit,1)))}html.native .flow{height:min(44vh,calc(360px*var(--fit,1)))}",
-    "html.native .meta{margin-top:calc(min(34vh,290px*var(--fit,1))*.3)}html.native .meta h1{font-size:calc(clamp(22px,2.5vw,32px)*var(--fit,1))}",
-    "html.native .ln{font-size:calc(var(--lsz)*var(--fit,1)*1px)}html.native .lyr{gap:calc(16px*var(--fit,1))}",
-    "html.native .player{max-width:calc(1120px*var(--fit2,1))}",
-    "html.native .top{padding-right:118px}",
-    // very wide screens (21:9, 32:9) spread the covers and the words further apart instead of leaving the sides empty
-    "@media (min-aspect-ratio:21/10){html.native .stage,html.native .top{max-width:min(92vw,calc(1800px*var(--fit,1)))}}",
-    // a small window keeps the same layout as a big one, only smaller, and never scrolls
-    "@media (max-width:900px){html.native body{overflow:hidden}html.native .app{height:100%;min-height:0}html.native .lyrics{height:auto}}",
-    "@media (max-width:900px) and (min-aspect-ratio:11/10){html.native .app[data-view=beside] .stage{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr)}html.native .player{grid-template-columns:minmax(0,1fr) auto minmax(0,1fr)}html.native .right{justify-content:flex-end}}",
-    // beside the covers, the words sit a little lower and further right, level with the middle of the covers
-    "@media (min-aspect-ratio:11/10){html.native .app[data-view=beside] .stage{column-gap:calc(24px + 3.5vw)}html.native .app[data-view=beside] .lyr{top:52%}}",
-    // the top bar sheds its words before it runs out of room, and wraps rather than cutting anything off
-    "html.native .top{flex-wrap:wrap;row-gap:8px}",
-    "@media (max-width:1680px){html.native .brand small,html.native #status span{display:none}html.native #status{padding:0 9px}}",
-    "@media (max-width:1460px){html.native #addBtn .t,html.native #folderBtn .t,html.native #styleBtn .t,html.native #setBtn .t{display:none}}",
-    "@media (max-width:1180px){html.native .top .tbtn .t{display:none!important}html.native .seg button .t{display:none!important}html.native .tbtn{padding:0 11px}}",
-    // wide window: an open panel on the left pushes the covers and words to the right of it
-    "@media (min-aspect-ratio:11/10){html.lp-open .stage{padding-left:min(424px,40vw)}}",
-    "@media (min-aspect-ratio:11/10) and (max-width:1320px){html.lp-open .app[data-view=beside] .stage{grid-template-columns:minmax(0,1fr)}html.lp-open .app[data-view=beside] .lyrics{display:none}}",
-    // tall window: covers on top, words underneath; an open panel takes the top part and the music moves below it
-    "@media (max-aspect-ratio:11/10){html.native .app[data-view=beside] .stage{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1.15fr) minmax(0,1fr);gap:8px}"
-      + "html.native .app[data-view=beside] .flowWrap{-webkit-mask-image:none;mask-image:none}"
-      + "html.native .app[data-view=beside] .lyrics{text-align:center}"
-      + "html.lp-open .panel.left{max-height:42vh}html.lp-open .stage{padding-top:calc(42vh + 6px)}"
-      + "html.lp-open .app[data-view=beside] .stage{grid-template-rows:minmax(0,1fr)}html.lp-open .app[data-view=beside] .lyrics{display:none}}",
-    // short window: the covers shrink with it
-    "@media (max-height:720px){html.native .flow{--cw:min(30vh,240px)}}"
-  ].join("");
-  document.head.appendChild(st);
-  let fitT = 0;
-  const fitSet = () => { // every window shape gets its own measure: wide ones are judged against a wide page, tall and square ones against a tall page
-    const tall = innerWidth/innerHeight <= 1.1, k = islOn ? 1 : Math.max(1, Math.min(tall ? innerWidth/760 : innerWidth/1440, tall ? innerHeight/1000 : innerHeight/820, 1.7)), r = document.documentElement; r.dataset.fit = k.toFixed(3); r.style.setProperty("--fit", k.toFixed(3)); r.style.setProperty("--fit2", (1 + (k - 1)*.5).toFixed(3)); };
-  fitSet(); addEventListener("resize", fitSet);
-  const refit = () => { clearTimeout(fitT); fitT = setTimeout(() => { if (islOn) return; layoutFlow(); lyKey = null; updateTime(true); }, 600); };
-  const sync = () => { const open = ["ytmPanel", "queuePanel", "drawer"].some(id => $(id) && !$(id).hidden && (id !== "drawer" || $(id).classList.contains("left"))); if (document.documentElement.classList.contains("lp-open") !== open){ document.documentElement.classList.toggle("lp-open", open); refit(); track(); } };
-  // while the covers and words slide aside for a panel, everything tied to them moves with them, frame by frame:
-  // the music video stays on the covers, and the words keep their place, instead of catching up afterwards in a second step
-  let trackN = 0;
-  const track = () => {
-    const my = ++trackN, t0 = performance.now(), root = document.documentElement; root.classList.add("mv-track");
-    let n = 0;
-    const step = () => {
-      if (my !== trackN) return;
-      try { mvPlace(); if (!islOn && (n++ % 3) === 0){ lyKey = null; updateTime(true); } } catch(e){}
-      if (performance.now() - t0 < 720) requestAnimationFrame(step); else { root.classList.remove("mv-track"); try { mvPlace(); } catch(e){} }
-    };
-    requestAnimationFrame(step);
-  };
-  ["ytmPanel", "queuePanel", "drawer"].forEach(id => { const el = $(id); if (el) new MutationObserver(sync).observe(el, { attributes: true, attributeFilter: ["hidden", "class"] }); });
-  addEventListener("resize", refit);
-  sync();
-}
-
-/* ---------- home: YouTube Music's front page inside lamp. Mood buttons along the top (Podcasts, Energize, Workout,
-   Relax...) and, under them, rows of covers to play, each row with its own heading. ---------- */
-const HOME_CSS = `
-#homeView{position:fixed;z-index:56;left:max(16px,env(safe-area-inset-left,0px));right:max(16px,env(safe-area-inset-right,0px));top:62px;bottom:118px;border-radius:26px;border:1px solid rgba(255,255,255,.13);background:rgba(20,20,28,.84);backdrop-filter:blur(50px) saturate(1.7);-webkit-backdrop-filter:blur(50px) saturate(1.7);box-shadow:0 40px 100px -30px rgba(0,0,0,.9);display:flex;flex-direction:column;overflow:hidden;animation:homeIn .5s cubic-bezier(.2,1.1,.3,1) both}
-#homeView[hidden]{display:none}
-@keyframes homeIn{from{opacity:0;transform:translateY(18px) scale(.985)}}
-html.island #homeView{display:none!important}
-#homeHead{display:flex;align-items:center;gap:14px;padding:18px 22px 6px}
-#homeHead h2{margin:0;font-family:var(--f-hand);font-weight:400;font-size:28px;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#homeBack{width:34px;height:34px;flex:none;border-radius:50%;display:grid;place-items:center;border:1px solid var(--line);color:var(--muted);transition:background .25s,color .25s,transform .35s cubic-bezier(.2,1.5,.4,1)}
-#homeBack[hidden]{display:none} #homeBack:hover{background:rgba(255,255,255,.12);color:var(--fg);transform:translateX(-3px)}
-#homeChips[hidden]{display:none}
-html.native .lk{cursor:pointer;transition:color .25s,text-shadow .3s} html.native .app.playing .lk:hover,html.native .lk:hover{color:var(--accent);text-shadow:0 0 18px color-mix(in srgb,var(--accent) 60%,transparent)}
-#pageHero{position:relative;margin:0 0 6px;padding:150px 26px 22px;overflow:hidden;animation:homeIn .6s cubic-bezier(.2,1.1,.3,1) both}
-#pageHero::before{content:'';position:absolute;inset:0;background:var(--hero,linear-gradient(120deg,var(--accent),var(--accent3))) center 22%/cover;filter:saturate(1.15);-webkit-mask-image:linear-gradient(#000 30%,transparent);mask-image:linear-gradient(#000 30%,transparent);opacity:.9}
-#pageHero::after{content:'';position:absolute;inset:0;background:linear-gradient(90deg,rgba(14,14,20,.82),rgba(14,14,20,.25) 60%,transparent),radial-gradient(60% 80% at 12% 100%,color-mix(in srgb,var(--accent) 34%,transparent),transparent 70%)}
-#pageHero>*{position:relative;z-index:1}
-#pageHero h1{margin:0;font-family:var(--f-hand);font-weight:400;font-size:clamp(40px,5.200vw,72px);line-height:1;text-shadow:0 4px 30px rgba(0,0,0,.6)}
-#pageHero small{display:block;margin-top:8px;color:var(--muted);font-size:16px}
-#pageHero p{max-width:760px;margin:14px 0 0;font-size:15.500px;line-height:1.45;color:rgba(255,255,255,.82);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;cursor:pointer}
-#pageHero p.all{-webkit-line-clamp:unset;display:block}
-#pageHero .acts{display:flex;gap:10px;margin-top:18px}
-#pageHero .acts .pbtn{height:42px;padding:0 20px;display:inline-flex;align-items:center;gap:9px;font-size:17px;background:var(--fg);color:#0b0b10;border-color:transparent}
-#pageHero .acts .pbtn+.pbtn{background:rgba(255,255,255,.1);color:var(--fg);border:1px solid rgba(255,255,255,.2)}
-.hlist{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:2px 18px;padding:2px 22px 10px}
-.hlist .hcard{width:auto;display:grid;grid-template-columns:52px minmax(0,1fr);grid-template-rows:auto auto;column-gap:13px;align-items:center;padding:7px 9px;border-radius:13px;transition:background .25s,transform .4s cubic-bezier(.2,1.5,.4,1)}
-.hlist .hcard:hover{transform:translateX(4px);background:rgba(255,255,255,.07)}
-.hlist .hcard .im{width:52px;height:52px;border-radius:9px;grid-row:1/3;box-shadow:none}
-.hlist .hcard .im::after{width:26px;height:26px;right:13px;bottom:13px;background-size:15px}
-.hlist .hcard b{margin:0;align-self:end;-webkit-line-clamp:1;font-size:16px}.hlist .hcard span{margin:0;align-self:start;-webkit-line-clamp:1}
-#homeHead .sp{flex:1}
-#homeClose{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;border:1px solid var(--line);color:var(--muted);transition:background .25s,color .25s,transform .35s cubic-bezier(.2,1.5,.4,1)}
-#homeClose:hover{background:rgba(255,255,255,.12);color:var(--fg);transform:rotate(90deg)}
-#homeChips{display:flex;gap:9px;overflow-x:auto;padding:8px 22px 12px;scrollbar-width:none;flex:none}
-#homeChips::-webkit-scrollbar{display:none}
-#homeChips button{flex:none;height:36px;padding:0 17px;border-radius:11px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.08);white-space:nowrap;font-size:16px;transition:background .25s,transform .35s cubic-bezier(.2,1.5,.4,1),color .25s,border-color .25s}
-#homeChips button:hover{background:rgba(255,255,255,.16);transform:translateY(-2px)}
-#homeChips button[aria-pressed=true]{background:var(--fg);color:#0b0b10;border-color:transparent}
-#homeBody{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:4px 0 22px;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.22) transparent}
-#homeBody .msg{padding:40px 22px;color:var(--muted);font-size:17px;text-align:center}
-.hsec{padding:14px 0 4px;animation:homeIn .55s cubic-bezier(.2,1.1,.3,1) both}
-.hsec .hh{display:flex;align-items:flex-end;gap:10px;padding:0 22px 10px}
-.hsec .hh small{display:block;color:var(--muted);font-size:13px;letter-spacing:.02em}
-.hsec .hh b{display:block;font-family:var(--f-hand);font-weight:400;font-size:24px;line-height:1.1}
-.hsec .hh .sp{flex:1}
-.hsec .hh button{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;border:1px solid var(--line);color:var(--muted);transition:background .25s,color .25s,transform .3s}
-.hsec .hh button:hover{background:rgba(255,255,255,.12);color:var(--fg)} .hsec .hh button:active{transform:scale(.88)}
-.hrow{display:flex;align-items:flex-start;gap:16px;overflow-x:auto;padding:6px 22px 12px;scroll-behavior:smooth;scrollbar-width:none;scroll-snap-type:x proximity}
-.hrow::-webkit-scrollbar{display:none}
-.hcard{flex:none;width:164px;text-align:left;scroll-snap-align:start;transition:transform .45s cubic-bezier(.2,1.5,.35,1)}
-.hcard:hover{transform:translateY(-8px)}
-.hcard:active{transform:translateY(-2px) scale(.98)}
-.hcard .im{position:relative;width:164px;height:164px;border-radius:14px;background:#15151c center/cover;box-shadow:0 14px 30px -14px rgba(0,0,0,.85);overflow:hidden;transition:box-shadow .4s}
-.hcard:hover .im{box-shadow:0 26px 44px -16px rgba(0,0,0,.95),0 0 0 1px rgba(255,255,255,.2),0 0 30px -8px var(--accent)}
-.hcard .im::after{content:'';position:absolute;right:10px;bottom:10px;width:40px;height:40px;border-radius:50%;background:var(--fg) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M9 6v12l10-6z' fill='%230b0b10'/%3E%3C/svg%3E") center/22px no-repeat;opacity:0;translate:0 8px;transition:opacity .3s,translate .4s cubic-bezier(.2,1.5,.4,1)}
-.hcard:hover .im::after{opacity:1;translate:0 0}
-.hcard.list .im::after{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230b0b10' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M9 6l6 6-6 6'/%3E%3C/svg%3E")}
-.hcard b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin-top:10px;font-weight:400;font-size:16px;line-height:1.2}
-.hcard span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin-top:3px;color:var(--muted);font-size:13.500px;line-height:1.25}

@@ -3,6 +3,7 @@ struct V {
     now: vec4<f32>,      // bass, mid, high (1 is normal for this song), level 0..1
     beat: vec4<f32>,     // pulse 0..1, beats so far (glides), seconds since the last picture, playing 0..1
     run: vec4<f32>,      // clocks that run faster with: everything, bass, mid, high
+    rave: vec4<f32>, show: vec4<f32>,   // for scenes that follow the song's highs and lows (see rave.wgsl)
     c0: vec4<f32>, c1: vec4<f32>, c2: vec4<f32>,
     spec: array<vec4<f32>, 8>,
     wave: array<vec4<f32>, 32>,

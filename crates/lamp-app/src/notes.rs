@@ -13,7 +13,8 @@ pub const NOTES: &[Update] = &[Update {
         (
             "just in",
             &[
-                "Visuals: 13 of them, moving with the real sound. Press V.",
+                "Visuals: 14 of them, moving with the real sound. Press V.",
+                "Rave visual: slow lights when a song is quiet. When it goes hard, the crowd jumps and light bursts through it.",
                 "Equalizer: drag the curve or pick from 20 sounds, and save your own. Press E.",
                 "All settings on one page, with a search box.",
                 "New library on the left: covers, albums, artists, pins, sorting, and a grid.",

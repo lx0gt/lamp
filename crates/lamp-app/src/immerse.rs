@@ -41,6 +41,7 @@ struct Now {
     light: bool,
     colours: [u32; 3],
     visual: &'static str,
+    flashes: bool,
     hover: Option<usize>,
     tilt: (f32, f32),
     easy: bool,
@@ -93,6 +94,7 @@ fn start(rx: mpsc::Receiver<Cmd>, out: Frames, on_frame: impl Fn() + Send + 'sta
                         if let Some(v) = &mut viz {
                             v.set_colours(w.colours);
                             v.show(w.visual);
+                            v.flashes = w.flashes;
                         }
                         m.beat(w.beats);
                         match &now {
@@ -154,6 +156,7 @@ fn start(rx: mpsc::Receiver<Cmd>, out: Frames, on_frame: impl Fn() + Send + 'sta
                         Ok(mut v) => {
                             v.set_colours(w.colours);
                             v.show(w.visual);
+                            v.flashes = w.flashes;
                             if let Some(p) = &pic {
                                 v.set_cover(p.as_raw(), p.width(), p.height());
                             }
@@ -406,6 +409,7 @@ impl Lamp {
             light: self.settings.edge_light,
             colours: pal,
             visual: self.visual(),
+            flashes: self.settings.flashes,
             hover: self.im.hover,
             tilt: self.im.tilt,
             easy: self.settings.easy,

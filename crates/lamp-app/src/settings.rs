@@ -56,6 +56,8 @@ pub struct Settings {
     /// which visual, or "shuffle"; how long each one stays then, in seconds
     pub visual: String,
     pub visual_secs: u32,
+    /// the rave visual goes dark and bursts on the beat
+    pub flashes: bool,
     /// the equalizer: on, its bands in dB, and your own presets
     pub eq_on: bool,
     pub eq: [f32; 10],
@@ -119,6 +121,7 @@ impl Default for Settings {
             film: String::new(),
             visual: "shuffle".into(),
             visual_secs: 25,
+            flashes: true,
             eq_on: false,
             eq: [0.; 10],
             eq_own: Vec::new(),

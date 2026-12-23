@@ -484,6 +484,7 @@ impl Lamp {
         let visuals = vec![
             self.wide("Visual", "visuals visualizer milkdrop shuffle", visual),
             self.opt("When shuffling, change every", "And with every new song.", pick("v-secs", &[("15", "15 s"), ("25", "25 s"), ("60", "1 min"), ("0", "song")], &secs, |s, k| s.visual_secs = k.parse().unwrap_or(25))),
+            self.flip("v-flash", "Flashing lights", "For the rave, when a song goes hard. Turn it off if flashing bothers you.", |s| s.flashes, |l, v, _| l.settings.flashes = v, cx),
         ];
 
         let (room, glow, show, covers, words, film) = (self.pick_room(cx), self.pick_glow(cx), self.pick_stage(cx), self.pick_covers(cx), self.pick_words(142., cx), self.pick_film(cx));
@@ -627,6 +628,7 @@ fn visual_picture(k: &str) -> Option<Arc<gpui::Image>> {
         "mirror" => include_bytes!("../assets/visuals/mirror.jpg"),
         "peaks" => include_bytes!("../assets/visuals/peaks.jpg"),
         "rain" => include_bytes!("../assets/visuals/rain.jpg"),
+        "rave" => include_bytes!("../assets/visuals/rave.jpg"),
         "record" => include_bytes!("../assets/visuals/record.jpg"),
         "silk" => include_bytes!("../assets/visuals/silk.jpg"),
         "strings" => include_bytes!("../assets/visuals/strings.jpg"),

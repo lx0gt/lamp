@@ -7,7 +7,8 @@ use bytemuck::{Pod, Zeroable};
 use std::collections::HashMap;
 
 /// id, what it is
-pub const SCENES: [(&str, &str); 13] = [
+pub const SCENES: [(&str, &str); 14] = [
+    ("rave", "in the crowd"),
     ("embers", "a ring of fire"),
     ("glass", "liquid glass"),
     ("peaks", "the song as mountains"),
@@ -24,6 +25,7 @@ pub const SCENES: [(&str, &str); 13] = [
 ];
 fn source(name: &str) -> &'static str {
     match name {
+        "rave" => include_str!("viz/rave.wgsl"),
         "glass" => include_str!("viz/glass.wgsl"),
         "peaks" => include_str!("viz/peaks.wgsl"),
         "silk" => include_str!("viz/silk.wgsl"),
@@ -51,6 +53,8 @@ struct U {
     now: [f32; 4],
     beat: [f32; 4],
     run: [f32; 4],
+    rave: [f32; 4],
+    show: [f32; 4],
     c: [[f32; 4]; 3],
     spec: [f32; 32],
     wave: [f32; 128],
@@ -90,7 +94,111 @@ impl Sound {
     }
 }
 
+/// Follows a song like someone running the lights would: how hard it goes, where the beat is, when it drops.
+#[derive(Clone, Debug)]
+pub struct Show {
+    /// 0 calm .. 1 as hard as this song gets
+    pub energy: f32,
+    /// where in the beat, 0..1
+    pub phase: f32,
+    pub bpm: f32,
+    pub flash: f32,
+    pub dark: f32,
+    pub drop: f32,
+    /// whole beats since it started
+    pub count: f32,
+    lights: f32,
+    crowd: f32,
+    quick: f32,
+    lo: f32,
+    hi: f32,
+    slow: f32,
+    gaps: Vec<f32>,
+    since: f32,
+    last_flash: f32,
+}
+impl Default for Show {
+    fn default() -> Self {
+        Self { energy: 0., phase: 0., bpm: 110., flash: 0., dark: 0., drop: 0., count: 0., lights: 0., crowd: 0., quick: 0., lo: 0.25, hi: 0.55, slow: 0., gaps: vec![], since: 9., last_flash: 9. }
+    }
+}
+impl Show {
+    pub fn beat(&mut self) {
+        let gap = std::mem::replace(&mut self.since, 0.);
+        if (0.24..1.6).contains(&gap) {
+            // half and double time are the same song
+            let mut g = gap;
+            while g > 60. / 88. {
+                g /= 2.;
+            }
+            while g < 60. / 176. {
+                g *= 2.;
+            }
+            self.gaps.push(g);
+            if self.gaps.len() > 12 {
+                self.gaps.remove(0);
+            }
+            let mut s = self.gaps.clone();
+            s.sort_by(f32::total_cmp);
+            self.bpm += (60. / s[s.len() / 2] - self.bpm) * 0.35;
+        }
+        // lean toward the beat that was heard, instead of jumping there
+        if self.phase < 0.5 { self.phase *= 0.45 } else { self.phase += (1. - self.phase) * 0.55 }
+    }
+    /// `level`: how loud, 0..1. `flashes`: false keeps the lights on instead of blacking out and bursting.
+    pub fn step(&mut self, dt: f32, level: f32, bass: f32, on: f32, flashes: bool) {
+        let f = |k: f32| 1. - (-dt * k).exp();
+        self.since += dt;
+        self.last_flash += dt;
+        self.quick += (level - self.quick) * f(3.);
+        // the song's own quiet and loud, forgotten slowly
+        if on > 0.5 {
+            self.lo += (self.quick - self.lo) * f(if self.quick < self.lo { 1.2 } else { 0.022 });
+            self.hi += (self.quick - self.hi) * f(if self.quick > self.hi { 1.6 } else { 0.022 });
+        }
+        let s = |a: f32, b: f32, x: f32| { let t = ((x - a) / (b - a)).clamp(0., 1.); t * t * (3. - 2. * t) };
+        let range = self.hi - self.lo;
+        let here = s(0.12, 0.88, (self.quick - self.lo) / range.max(0.06));
+        let all = s(0.28, 0.62, self.quick);
+        // a song that never changes is judged by how loud it is, one that does by itself
+        let own = s(0.05, 0.20, range) * 0.65;
+        let mut want = (all * (1. - own) + here * own) * on;
+        if self.since > 2.5 {
+            want = want.min(0.42); // no beat, nothing to jump to
+        }
+        want = (want + 0.10 * (bass - 1.).clamp(-1., 1.) * want).clamp(0., 1.);
+        self.energy += (want - self.energy) * f(if want > self.energy { 3.2 } else { 1.3 });
+        self.slow += (self.energy - self.slow) * f(0.35);
+        self.drop *= (-dt * 0.75).exp();
+        if self.energy > 0.66 && self.energy - self.slow > 0.30 && self.drop < 0.05 {
+            self.drop = 1.;
+        }
+        let e = self.energy;
+        let p = self.phase + dt * self.bpm / 60. * on;
+        let hit = p >= 1.;
+        self.phase = p.fract();
+        if hit {
+            self.count += 1.;
+        }
+        let hard = if flashes { s(0.58, 0.80, e) } else { 0. };
+        // never more than three bursts a second, however fast the song: more can hurt people sensitive to it
+        if hit && hard > 0.05 && self.last_flash >= 0.334 {
+            self.last_flash = 0.;
+        }
+        let burst = if self.last_flash < 0.03 { self.last_flash / 0.03 } else { (-(self.last_flash - 0.03) * 7.5).exp() };
+        self.flash = burst * hard;
+        // dark between the bursts, but only for half of the bars, so the lights get their turn
+        let bar = ((self.count / 8.) as i32) % 2 == 0;
+        self.dark += (hard * (bar as i32 as f32) * 0.95 - self.dark) * f(12.);
+        self.lights += dt * (0.10 + 0.90 * on) * (0.35 + 2.5 * e * e * self.bpm / 120.);
+        self.crowd += dt * (0.15 + 0.85 * on) * (0.8 + 1.5 * e);
+    }
+}
+
 pub struct Viz {
+    /// the rave may black out and flash
+    pub flashes: bool,
+    pub sho: Show,
     bgl: wgpu::BindGroupLayout,
     fbgl: wgpu::BindGroupLayout,
     scenes: HashMap<String, wgpu::RenderPipeline>,
@@ -184,6 +292,8 @@ impl Viz {
             scene: String::new(),
             fade: 1.,
             time: 0.,
+            flashes: true,
+            sho: Show::default(),
             run: [0.; 4],
             pulse: 0.,
             pulse_to: 0.,
@@ -241,6 +351,7 @@ impl Viz {
         if beat {
             self.pulse_to = 1.;
             self.beats_to += 1.;
+            self.sho.beat();
         }
     }
 
@@ -274,6 +385,7 @@ impl Viz {
         self.run[1] += dt * slow * s.bass;
         self.run[2] += dt * slow * s.mid;
         self.run[3] += dt * slow * s.high;
+        self.sho.step(dt, self.want.level * on, self.want.bass, on, self.flashes);
         for k in 0..3 {
             for j in 0..3 {
                 self.colours.0[k][j] += (self.colours.1[k][j] - self.colours.0[k][j]) * f(2.);
@@ -322,6 +434,8 @@ impl Viz {
             now: [s.bass, s.mid, s.high, s.level],
             beat: [self.pulse.clamp(0., 1.), self.beats, dt.clamp(0.001, 0.05), self.on],
             run: self.run,
+            rave: [self.sho.energy, self.sho.phase, self.sho.lights, self.sho.flash],
+            show: [self.sho.dark, self.sho.count, self.sho.drop, self.sho.crowd],
             c,
             spec: s.spec,
             wave: s.wave,
@@ -376,5 +490,48 @@ impl Viz {
         g.queue.submit(Some(enc.finish()));
         self.flip = to;
         v.rb.read(g)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// Plays `secs` of a steady beat at one loudness; how many flashes there were.
+    fn play(s: &mut Show, secs: f32, bpm: f32, level: f32) -> usize {
+        let (dt, mut n, mut was, mut due) = (1. / 60., 0, s.last_flash, 0f32);
+        for _ in 0..(secs * 60.) as usize {
+            due -= dt;
+            if due <= 0. {
+                s.beat();
+                due += 60. / bpm;
+            }
+            s.step(dt, level, 1., 1., true);
+            n += (s.last_flash < was) as usize;
+            was = s.last_flash;
+        }
+        n
+    }
+    #[test]
+    fn the_lights_follow_the_song() {
+        let mut s = Show::default();
+        assert_eq!(play(&mut s, 15., 126., 0.30), 0);
+        assert!(s.energy < 0.35 && s.dark < 0.05, "{s:?}");
+        let calm = s.lights;
+        play(&mut s, 3., 126., 0.68);
+        assert!(s.drop > 0.05 && s.energy > 0.8, "{s:?}");
+        play(&mut s, 12., 126., 0.68);
+        assert!((s.bpm - 126.).abs() < 4., "{}", s.bpm);
+        assert!(s.lights - calm > calm * 2.);
+        play(&mut s, 8., 126., 0.28);
+        assert!(s.energy < 0.35, "{s:?}");
+    }
+    #[test]
+    fn never_flashes_more_than_three_times_a_second() {
+        for bpm in [90., 128., 150., 174., 200., 240.] {
+            let mut s = Show::default();
+            play(&mut s, 6., bpm, 0.7);
+            let n = play(&mut s, 10., bpm, 0.7);
+            assert!((10..=30).contains(&n), "{n} in ten seconds at {bpm}");
+        }
     }
 }

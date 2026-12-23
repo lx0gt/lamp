@@ -635,6 +635,7 @@ fn visual_picture(k: &str) -> Option<Arc<gpui::Image>> {
         "acid" => include_bytes!("../assets/visuals/acid.jpg"),
         "tunnel" => include_bytes!("../assets/visuals/tunnel.jpg"),
         "walk" => include_bytes!("../assets/visuals/walk.jpg"),
+        "cat" => include_bytes!("../assets/visuals/cat.jpg"),
         _ => return None,
     };
     static KEPT: std::sync::OnceLock<std::sync::Mutex<HashMap<usize, Arc<gpui::Image>>>> = std::sync::OnceLock::new();

@@ -13,6 +13,7 @@ pub mod pocket;
 mod scene;
 mod spine;
 mod walker;
+mod cat;
 mod skin;
 
 use anyhow::anyhow;

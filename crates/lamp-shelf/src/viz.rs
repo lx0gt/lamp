@@ -4,12 +4,13 @@
 
 use crate::gpu::{gpu, Readback};
 use crate::skin::{skin, Skin, STREET};
+use crate::cat::{Cat, Spin};
 use crate::walker::Walker;
 use bytemuck::{Pod, Zeroable};
 use std::collections::HashMap;
 
 /// id, what it is
-pub const SCENES: [(&str, &str); 15] = [
+pub const SCENES: [(&str, &str); 16] = [
     ("rave", "in the crowd"),
     ("embers", "a ring of fire"),
     ("glass", "liquid glass"),
@@ -25,6 +26,7 @@ pub const SCENES: [(&str, &str); 15] = [
     ("beams", "stage lights"),
     ("floor", "a dance floor"),
     ("walk", "LX22 in the city"),
+    ("cat", "it spins"),
 ];
 fn source(name: &str) -> &'static str {
     match name {
@@ -42,6 +44,7 @@ fn source(name: &str) -> &'static str {
         "beams" => include_str!("viz/beams.wgsl"),
         "floor" => include_str!("viz/floor.wgsl"),
         "walk" => include_str!("viz/walk/walk.wgsl"),
+        "cat" => include_str!("viz/cat/cat.wgsl"),
         _ => include_str!("viz/embers.wgsl"),
     }
 }
@@ -62,7 +65,7 @@ struct U {
     rave: [f32; 4],
     show: [f32; 4],
     cam: [f32; 4],
-    /// the walk: nothing yet, metres, rain, seconds walked
+    /// the walk: nothing yet, metres, rain, seconds walked (for the cat, see cat.rs)
     road: [f32; 4],
     /// him: which layer is the earlier picture, how far to the next, how far his head goes till then
     gait: [f32; 4],
@@ -229,7 +232,7 @@ impl Show {
     }
 }
 
-type Made = (wgpu::RenderPipeline, Option<Sheet>, Option<Walker>);
+type Made = (wgpu::RenderPipeline, Option<Sheet>, Option<Walker>, Option<Cat>);
 
 /// LX22 on his way through the city.
 #[derive(Clone, Debug, Default)]
@@ -284,6 +287,8 @@ pub struct Viz {
     funi: wgpu::Buffer,
     cover: (wgpu::Texture, wgpu::TextureView),
     walker: Option<Walker>,
+    cat: Option<Cat>,
+    spin: Spin,
     pub walk: Walk,
     /// the people at the show; a single dot until someone needs them
     folk: Sheet,
@@ -435,6 +440,8 @@ impl Viz {
             funi: buf(16),
             cover: texture(d, COVER, COVER, 6, wgpu::TextureFormat::Rgba8Unorm, use_),
             walker: None,
+            cat: None,
+            spin: Spin::default(),
             walk: Walk::default(),
             folk: sheet(g, vec![(1, 1, vec![0; 4]); 2], 1),
             mark: mark(g).ok_or_else(|| anyhow::anyhow!("no logo"))?,
@@ -492,9 +499,10 @@ impl Viz {
         if self.making.as_ref().is_some_and(|m| wait || m.1.is_finished()) {
             let (name, job) = self.making.take().unwrap();
             match job.join() {
-                Ok((pipe, folk, walker)) => {
+                Ok((pipe, folk, walker, cat)) => {
                     self.scenes.insert(name, pipe);
                     self.walker = walker.or(self.walker.take());
+                    self.cat = cat.or(self.cat.take());
                     if let Some(f) = folk {
                         self.folk = f;
                     }
@@ -522,6 +530,7 @@ impl Viz {
         } else if self.making.is_none() {
             let (name, bgl, crowd) = (self.asked.clone(), self.bgl.clone(), self.asked == "rave" && self.folk.0.width() == 1);
             let him = self.asked == "walk" && self.walker.is_none();
+            let pet = self.asked == "cat" && self.cat.is_none();
             let job = std::thread::spawn(move || {
                 let g = gpu().expect("it was there a moment ago");
                 let t = std::time::Instant::now();
@@ -530,7 +539,7 @@ impl Viz {
                 let folk = if crowd { people(g) } else { None };
                 tracing::info!("visual {name} ready in {:.1?}", t.elapsed());
                 let walker = if him { Walker::new(g) } else { None };
-                (pipe, folk, walker)
+                (pipe, folk, walker, if pet { Cat::new(g) } else { None })
             });
             self.making = Some((self.asked.clone(), job));
         }
@@ -604,6 +613,7 @@ impl Viz {
         self.run[3] += dt * slow * s.high;
         self.sho.step(dt, self.want.level * on, self.want.bass, on, self.flashes);
         self.walk.step(dt, &self.sho, on);
+        self.spin.step(dt, &self.sho, self.pulse, on);
         for k in 0..3 {
             for j in 0..3 {
                 self.colours.0[k][j] += (self.colours.1[k][j] - self.colours.0[k][j]) * f(2.);
@@ -652,6 +662,11 @@ impl Viz {
             Some(w) if self.scene == "walk" => w.at(g, self.walk.nods),
             _ => Default::default(),
         };
+        let [road, gait] = if self.scene == "cat" {
+            self.spin.numbers()
+        } else {
+            [[0., self.walk.metres, self.walk.rain, self.walk.secs], [now.first_layer, now.between, now.go[0], now.go[1]]]
+        };
         let c = if self.scene == "walk" { self.skin.0 } else { self.colours.0 }.map(|c| [c[0], c[1], c[2], 1.]);
         let s = &self.s;
         let u = U {
@@ -662,8 +677,8 @@ impl Viz {
             rave: [self.sho.energy, self.sho.phase, self.sho.lights, self.sho.flash],
             show: [self.sho.dark, self.sho.count, self.sho.drop, self.sho.crowd],
             cam: [self.sho.iris, self.sho.since_drop, self.sho.warm, if self.scene == "walk" { self.walk.nods.fract() } else { (self.sho.bpm > 165.) as u8 as f32 }],
-            road: [0., self.walk.metres, self.walk.rain, self.walk.secs],
-            gait: [now.first_layer, now.between, now.go[0], now.go[1]],
+            road,
+            gait,
             hops: HOPS,
             c,
             spec: s.spec,
@@ -680,7 +695,11 @@ impl Viz {
         let v = self.views.as_ref().unwrap();
         let (from, to) = (self.flip, 1 - self.flip);
         let tv = wgpu::BindingResource::TextureView;
-        let [him, fog] = self.walker.as_ref().map_or([&self.folk.1; 2], |w| w.views());
+        let [him, fog] = match (&self.walker, &self.cat, self.scene.as_str()) {
+            (_, Some(c), "cat") => [c.view(), &self.folk.1],
+            (Some(w), _, _) => w.views(),
+            _ => [&self.folk.1; 2],
+        };
         let bg = g.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("visuals"),
             layout: &self.bgl,

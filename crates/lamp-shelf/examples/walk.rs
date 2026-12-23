@@ -7,7 +7,7 @@ fn main() -> anyhow::Result<()> {
     std::fs::create_dir_all(&out)?;
     let mut v = Viz::new()?;
     v.set_colours([0x7a5cff, 0xff3d8b, 0x2fb8ff]);
-    v.show("walk");
+    v.show(&std::env::var("SCENE").unwrap_or("walk".into()));
     v.finish();
     let mut side = |d| a.next().and_then(|a| a.parse().ok()).unwrap_or(d);
     let (w, h, fps, bpm, mut n) = (side(1280), side(720), 30., 104., 0);

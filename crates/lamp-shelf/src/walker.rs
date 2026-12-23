@@ -101,7 +101,7 @@ impl Walker {
         [&self.tex.1, &self.fog.1]
     }
 }
-fn write(g: &crate::gpu::Gpu, to: &wgpu::Texture, layer: usize, (w, h): (u32, u32), bytes: u32, px: &[u8]) {
+pub fn write(g: &crate::gpu::Gpu, to: &wgpu::Texture, layer: usize, (w, h): (u32, u32), bytes: u32, px: &[u8]) {
     g.queue.write_texture(
         wgpu::TexelCopyTextureInfo { texture: to, mip_level: 0, origin: wgpu::Origin3d { x: 0, y: 0, z: layer as u32 }, aspect: wgpu::TextureAspect::All },
         px,

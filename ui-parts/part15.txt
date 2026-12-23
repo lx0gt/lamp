@@ -1,8 +1,26 @@
+      out = lp > end + 6 && (!dur || dur - position() > 10);
+    }
+    if (ly.classList.contains("ly-out") !== out) ly.classList.toggle("ly-out", out);
+    if (note.parentNode !== ly) ly.appendChild(note);
+  } catch(e){} }, 1000);
+})();
+
+/* ---------- the deck: a classic little player, in built-in skins or any classic .wsz skin file ---------- */
+(function(){
+  const tools = document.querySelector(".lyTools"); if (!tools) return;
+  const btn = document.createElement("button"); btn.className = "chipb"; btn.id = "deckBtn"; btn.textContent = "retro deck"; btn.title = "A classic little player with skins (W)";
+  tools.insertBefore(btn, tools.firstChild);
+  const W = 275, H = 116;
+  // lamp's own skins: the classic layout, drawn by lamp in these colours
+  const OWN = {
+    charcoal: { name: "charcoal", body: ["#3a3d4a", "#23252e"], hi: "#6d7186", lo: "#101116", lcd: "#06080a", ink: "#39ff7a", dim: "#12602f", btn: ["#c9ccd8", "#8d91a3"], sym: "#1b1c22", bar: ["#39ff7a", "#f4e04d", "#ff5a3c"] },
     midnite:  { name: "midnite",  body: ["#3b2a66", "#1c1235"], hi: "#8a6be0", lo: "#0c0719", lcd: "#0a0616", ink: "#ff7ad9", dim: "#6a2a66", btn: ["#d9ccff", "#9a85d8"], sym: "#1c1235", bar: ["#7a5cff", "#ff7ad9", "#ffe66d"] },
     amber:    { name: "amber",    body: ["#5a4424", "#2c2010"], hi: "#b08a4a", lo: "#120c05", lcd: "#120b02", ink: "#ffb52e", dim: "#6b4810", btn: ["#f1dfb8", "#b89a5e"], sym: "#2c2010", bar: ["#ffb52e", "#ff7a2e", "#ff3c2e"] },
     ice:      { name: "ice",      body: ["#cfe3f2", "#93b4cc"], hi: "#ffffff", lo: "#4f6c82", lcd: "#0b1c2a", ink: "#8fe3ff", dim: "#2a5c78", btn: ["#ffffff", "#bcd3e4"], sym: "#274257", bar: ["#8fe3ff", "#b9a8ff", "#ffffff"] },
     bubble:   { name: "bubblegum", body: ["#ff9ecf", "#e0569c"], hi: "#ffd9ec", lo: "#7c1f4f", lcd: "#2a0a1c", ink: "#fff36b", dim: "#7a5a1e", btn: ["#fff", "#ffc4e0"], sym: "#7c1f4f", bar: ["#fff36b", "#7af5ff", "#ffffff"] },
     aero:     { name: "aero",     body: ["#8fd6ff", "#2b8be0"], hi: "#ffffff", lo: "#0a4a8a", lcd: "#04243f", ink: "#8dffb0", dim: "#1f6b50", btn: ["#ffffff", "#a9dcff"], sym: "#0a4a8a", bar: ["#8dffb0", "#7fe0ff", "#ffffff"] },
+    cyber:    { name: "cyber",    body: ["#12131c", "#05060c"], hi: "#19f0ff", lo: "#ff2bd6", lcd: "#020308", ink: "#19f0ff", dim: "#0a4a52", btn: ["#1c2030", "#0b0d16"], sym: "#19f0ff", bar: ["#19f0ff", "#b06bff", "#ff2bd6"] },
+    sakura:   { name: "sakura",   body: ["#ffd1e3", "#f08db8"], hi: "#fff4f9", lo: "#8a2f5c", lcd: "#2a0f22", ink: "#ffb7d6", dim: "#6a2a4c", btn: ["#fff", "#ffd3e5"], sym: "#8a2f5c", bar: ["#ffb7d6", "#ffe1ee", "#ffffff"] },
     steel:    { name: "steel",    body: ["#9aa0a8", "#565b63"], hi: "#e6e9ee", lo: "#22252a", lcd: "#101314", ink: "#e6f0ff", dim: "#4b5660", btn: ["#eef1f5", "#aab0b9"], sym: "#22252a", bar: ["#e6f0ff", "#7fd0ff", "#ff6b6b"] }
   };
   let wrap = null, can = null, x = null, raf = 0, last = 0, press = "", drag = "", mq = 0, skin = { own: OWN.charcoal, img: {}, vis: null, label: "charcoal" };

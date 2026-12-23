@@ -1,4 +1,41 @@
-  {id:"aero", note:"glossy sky and glass orbs"}, {id:"orbs", note:"bubbles drifting up"}, {id:"meadow", note:"a green hill under a blue sky"}
+.st-hilite .ln.on{background:linear-gradient(100deg,transparent .4em,color-mix(in srgb,var(--accent) 72%,#ffe45c) .4em,color-mix(in srgb,var(--accent) 55%,#fff3a0) calc(100% - .5em),transparent calc(100% - .5em)) 0 55%/100% 78% no-repeat}
+`;
+(function addMore(){
+  const st = document.createElement("style"); st.textContent = X_CSS; document.head.appendChild(st);
+  const lk = document.createElement("link"); lk.rel = "stylesheet"; lk.href = "https://fonts.googleapis.com/css2?" + X_STYLES.map(s => "family=" + s.font).join("&") + "&display=swap"; document.head.appendChild(lk);
+  X_STYLES.forEach(s => { if (!STYLES.some(x => x.id === s.id)) STYLES.push({ id: s.id, name: s.name, note: s.note }); });
+  // the new cover styles join the old ones: same list, same tiles, same hover and click
+  Object.keys(X_COVERS).forEach(id => { if (!COVER_STYLES.some(c => c.id === id)) COVER_STYLES.push({ id, note: X_COVERS[id].note }); });
+  const cx0 = coverXform, ch0 = coverHidden;
+  coverXform = function(m, d, i, w){ const x = X_COVERS[m]; return x ? x.x(d, i, w, Math.abs(d)) + " translate(-50%,-50%)" : cx0(m, d, i, w); };
+  coverHidden = function(m, d){ const x = X_COVERS[m]; return x ? x.hide(Math.abs(d), d) : ch0(m, d); };
+  try { buildCoverTiles(); } catch(e){}
+  // picking a lyric style used to un-tick the cover, background and video choices on screen: keep each group's own tick
+  const ss0 = setStyle;
+  setStyle = function(id){
+    ss0(id);
+    document.querySelectorAll("#tiles .tile").forEach(b => b.setAttribute("aria-pressed", b.dataset.style === id));
+    const cm = coverMode(); document.querySelectorAll("#coverTiles .tile").forEach(b => b.setAttribute("aria-pressed", b.dataset.cover === cm));
+    try { applyBg(); } catch(e){}
+    const mm = typeof mvMode === "function" ? mvMode() : ""; document.querySelectorAll("#mvTiles .tile").forEach(b => b.setAttribute("aria-pressed", b.dataset.mv === mm));
+  };
+})();
+
+/* ---------- backgrounds: twenty-five rooms for the music, picked like the cover styles ----------
+   Each one is plain CSS painted from the cover (--cv) and its three colours, so it changes with every song.
+   A few of them breathe with the beat through --b. */
+const BG_STYLES = [
+  {id:"blur", note:"the cover, melted"}, {id:"aurora", note:"three colours drifting"}, {id:"mesh", note:"a slow colour wheel"},
+  {id:"spot", note:"one light from above"}, {id:"black", note:"lights off"}, {id:"zoom", note:"the cover, up close"},
+  {id:"mirror", note:"a wall of covers"}, {id:"grain", note:"film grain"}, {id:"stripes", note:"sliding bands"},
+  {id:"grid", note:"night drive"}, {id:"stars", note:"a clear sky"}, {id:"waves", note:"ripples on the beat"},
+  {id:"rings", note:"rings on the beat"}, {id:"dusk", note:"evening fade"}, {id:"halo", note:"a glow behind the cover"},
+  {id:"glass", note:"bright frosted glass"}, {id:"dots", note:"printed in dots"}, {id:"scan", note:"old screen lines"}, {id:"noir", note:"black and white"},
+  {id:"bokeh", note:"city lights, out of focus"}, {id:"sunset", note:"a striped sun going down"}, {id:"rain", note:"rain on the window"},
+  {id:"beams", note:"stage lights from above"}, {id:"record", note:"a giant record turning"}, {id:"floor", note:"a dance floor"},
+  {id:"aero", note:"glossy sky and glass orbs"}, {id:"orbs", note:"bubbles drifting up"}, {id:"meadow", note:"a green hill under a blue sky"},
+  {id:"matrix", note:"green code falling"}, {id:"sakura", note:"petals on the wind"}, {id:"lava", note:"a lava lamp, slowly"},
+  {id:"nebula", note:"clouds of colour among stars"}, {id:"city", note:"a skyline at night"}, {id:"snow", note:"snow coming down"}
 ];
 const BG_CSS = `
 .bgx{position:absolute;inset:0;overflow:hidden;pointer-events:none;background:#07070b;--bl:70px;--A:var(--accent,#ff5fb8);--B:var(--accent2,#5ee7ff);--C:var(--accent3,#9b6bff)}
@@ -56,6 +93,23 @@ html[data-bg]:not([data-bg=blur]) #wall{opacity:0!important}
 @keyframes bgRise{from{background-position:12% 0,12% 0,70% 0,70% 0,40% 0,40% 0}to{background-position:12% -92vmin,12% -92vmin,70% -120vmin,70% -120vmin,40% -62vmin,40% -62vmin}}
 .bgx[data-bg=meadow]::before{background:radial-gradient(34% 30% at 76% 18%,rgba(255,255,255,.9),rgba(255,255,220,.3) 40%,transparent 70%),linear-gradient(180deg,#0a57b8 0,#3aa9f5 42%,#a7e6ff 68%);filter:brightness(.8) saturate(1.2)}
 .bgx[data-bg=meadow]::after{background:radial-gradient(80% 50% at 26% 112%,#37b552 0 99%,transparent 100%),radial-gradient(95% 52% at 80% 122%,#52d268 0 99%,transparent 100%);filter:brightness(.82)}
+@keyframes bgTwinkle{from{opacity:.45}to{opacity:1}}
+@keyframes bgPetal{to{background-position:-40vmin 80vmin,-112vmin 112vmin,-27vmin 54vmin}}
+@keyframes bgSnow{to{background-position:6vmin 60vmin,-9vmin 90vmin,4vmin 41vmin}}
+@keyframes bgLava{0%{transform:translate(0,3%) scale(1)}50%{transform:translate(2%,-4%) scale(1.08)}100%{transform:translate(-2%,3%) scale(1)}}
+.bgx[data-bg=matrix]::before{background:radial-gradient(80% 60% at 50% 40%,#04230f,#010604 75%)}
+.bgx[data-bg=matrix]::after{background:repeating-linear-gradient(180deg,rgba(90,255,140,.95) 0 3px,transparent 3px 11px);-webkit-mask-image:repeating-linear-gradient(90deg,#000 0 7px,transparent 7px 24px),linear-gradient(180deg,transparent 0,#000 42%,#fff 60%,transparent 62%);mask-image:repeating-linear-gradient(90deg,#000 0 7px,transparent 7px 24px),linear-gradient(180deg,transparent 0,#000 42%,#fff 60%,transparent 62%);-webkit-mask-size:auto,100% 320px;mask-size:auto,100% 320px;-webkit-mask-composite:source-in;mask-composite:intersect;opacity:.55;filter:drop-shadow(0 0 6px rgba(60,255,120,.8));animation:bgFall 2.6s linear infinite}
+.bgx[data-bg=sakura]::before{background:radial-gradient(70% 50% at 70% 20%,rgba(255,190,220,.35),transparent 70%),linear-gradient(180deg,#160818 0,#431633 55%,#a8456e 100%)}
+.bgx[data-bg=sakura]::after{background-image:radial-gradient(ellipse 1.5vmin .8vmin at 30% 30%,rgba(255,190,215,.95),transparent 100%),radial-gradient(ellipse 2vmin 1.1vmin at 60% 70%,rgba(255,160,200,.85),transparent 100%),radial-gradient(ellipse 1.1vmin .6vmin at 75% 20%,rgba(255,225,238,.9),transparent 100%);background-size:40vmin 40vmin,56vmin 56vmin,27vmin 27vmin;opacity:.85;animation:bgPetal 22s linear infinite}
+.bgx[data-bg=lava]::before{inset:-12%;background:radial-gradient(34% 30% at 28% 70%,var(--A),transparent 70%),radial-gradient(30% 34% at 70% 30%,var(--B),transparent 70%),radial-gradient(26% 26% at 56% 78%,var(--C),transparent 70%);filter:blur(calc(var(--bl)*.45)) saturate(1.4);opacity:.75;animation:bgLava 19s ease-in-out infinite}
+.bgx[data-bg=lava]::after{inset:-12%;background:radial-gradient(24% 28% at 40% 26%,var(--C),transparent 70%),radial-gradient(28% 24% at 76% 66%,var(--A),transparent 70%),radial-gradient(60% 60% at 50% 50%,transparent,rgba(4,3,8,.7));filter:blur(calc(var(--bl)*.4)) saturate(1.4);opacity:.6;animation:bgLava 27s ease-in-out infinite reverse}
+.bgx[data-bg=nebula]::before{inset:-10%;background:radial-gradient(40% 34% at 26% 34%,color-mix(in srgb,var(--A) 70%,transparent),transparent 70%),radial-gradient(46% 38% at 74% 62%,color-mix(in srgb,var(--C) 70%,transparent),transparent 70%),radial-gradient(30% 26% at 58% 24%,color-mix(in srgb,var(--B) 55%,transparent),transparent 70%),#04030a;filter:blur(calc(var(--bl)*.3));animation:bgKen 44s ease-in-out infinite alternate}
+.bgx[data-bg=nebula]::after{background-image:radial-gradient(circle .16vmin at 20% 30%,#fff,transparent 100%),radial-gradient(circle .16vmin at 70% 80%,#fff,transparent 100%),radial-gradient(circle .24vmin at 55% 15%,rgba(255,255,255,.9),transparent 100%),radial-gradient(circle .12vmin at 35% 65%,rgba(200,220,255,.9),transparent 100%),radial-gradient(circle .12vmin at 85% 40%,rgba(200,220,255,.9),transparent 100%);background-size:23vmin 23vmin,23vmin 23vmin,47vmin 47vmin,17vmin 17vmin,17vmin 17vmin;animation:bgTwinkle 3.4s ease-in-out infinite alternate}
+.bgx[data-bg=city]{background:linear-gradient(180deg,#05040c 0,color-mix(in srgb,var(--C) 34%,#05040c) 52%,color-mix(in srgb,var(--A) 46%,#0a0612) 80%,#05040c 100%)}
+.bgx[data-bg=city]::before{background:repeating-linear-gradient(90deg,transparent 0 5px,#07070d 5px 11px),repeating-linear-gradient(180deg,color-mix(in srgb,var(--B) 45%,#ffd98a) 0 4px,#07070d 4px 12px);-webkit-mask:linear-gradient(#000,#000) 0.0% 100%/6.3% 23% no-repeat,linear-gradient(#000,#000) 6.0% 100%/7.3% 17% no-repeat,linear-gradient(#000,#000) 13.0% 100%/4.3% 20% no-repeat,linear-gradient(#000,#000) 17.0% 100%/6.3% 17% no-repeat,linear-gradient(#000,#000) 23.0% 100%/8.3% 27% no-repeat,linear-gradient(#000,#000) 31.0% 100%/4.3% 19% no-repeat,linear-gradient(#000,#000) 35.0% 100%/7.3% 40% no-repeat,linear-gradient(#000,#000) 42.0% 100%/4.3% 29% no-repeat,linear-gradient(#000,#000) 46.0% 100%/4.3% 41% no-repeat,linear-gradient(#000,#000) 50.0% 100%/4.3% 21% no-repeat,linear-gradient(#000,#000) 54.0% 100%/5.3% 17% no-repeat,linear-gradient(#000,#000) 59.0% 100%/8.3% 39% no-repeat,linear-gradient(#000,#000) 67.0% 100%/4.3% 28% no-repeat,linear-gradient(#000,#000) 71.0% 100%/4.3% 22% no-repeat,linear-gradient(#000,#000) 75.0% 100%/6.3% 40% no-repeat,linear-gradient(#000,#000) 81.0% 100%/5.3% 21% no-repeat,linear-gradient(#000,#000) 86.0% 100%/8.3% 33% no-repeat,linear-gradient(#000,#000) 94.0% 100%/8.3% 25% no-repeat;mask:linear-gradient(#000,#000) 0.0% 100%/6.3% 23% no-repeat,linear-gradient(#000,#000) 6.0% 100%/7.3% 17% no-repeat,linear-gradient(#000,#000) 13.0% 100%/4.3% 20% no-repeat,linear-gradient(#000,#000) 17.0% 100%/6.3% 17% no-repeat,linear-gradient(#000,#000) 23.0% 100%/8.3% 27% no-repeat,linear-gradient(#000,#000) 31.0% 100%/4.3% 19% no-repeat,linear-gradient(#000,#000) 35.0% 100%/7.3% 40% no-repeat,linear-gradient(#000,#000) 42.0% 100%/4.3% 29% no-repeat,linear-gradient(#000,#000) 46.0% 100%/4.3% 41% no-repeat,linear-gradient(#000,#000) 50.0% 100%/4.3% 21% no-repeat,linear-gradient(#000,#000) 54.0% 100%/5.3% 17% no-repeat,linear-gradient(#000,#000) 59.0% 100%/8.3% 39% no-repeat,linear-gradient(#000,#000) 67.0% 100%/4.3% 28% no-repeat,linear-gradient(#000,#000) 71.0% 100%/4.3% 22% no-repeat,linear-gradient(#000,#000) 75.0% 100%/6.3% 40% no-repeat,linear-gradient(#000,#000) 81.0% 100%/5.3% 21% no-repeat,linear-gradient(#000,#000) 86.0% 100%/8.3% 33% no-repeat,linear-gradient(#000,#000) 94.0% 100%/8.3% 25% no-repeat;opacity:.9}
+.bgx[data-bg=city]::after{background:radial-gradient(circle 5vmin at 80% 18%,rgba(255,250,225,.95) 0 92%,transparent 100%),radial-gradient(60% 30% at 50% 100%,color-mix(in srgb,var(--A) 40%,transparent),transparent 70%)}
+.bgx[data-bg=snow]::before{background:linear-gradient(180deg,#060a18 0,#12203a 60%,#2b3d5c 100%)}
+.bgx[data-bg=snow]::after{background-image:radial-gradient(circle .5vmin at 30% 30%,rgba(255,255,255,.95),transparent 100%),radial-gradient(circle .8vmin at 60% 60%,rgba(255,255,255,.8),transparent 100%),radial-gradient(circle .32vmin at 70% 20%,rgba(255,255,255,.9),transparent 100%);background-size:30vmin 30vmin,45vmin 45vmin,20.5vmin 20.5vmin;opacity:.85;animation:bgSnow 11s linear infinite}
 @keyframes bgFall{to{-webkit-mask-position:0 320px;mask-position:0 320px}}
 @keyframes bgSway{from{transform:rotate(-5deg)}to{transform:rotate(5deg)}}
 @keyframes bgFloor{to{background-position:0 120px}}
@@ -105,69 +159,7 @@ function setBg(id){ S.bg = id; save(); applyBg(); const b = BG_STYLES.find(x => 
 })();
 
 /* ---------- updates: lamp checks its own GitHub page, offers the new version, and says what changed ---------- */
-const LAMP_UPDATE = 88;
+const LAMP_UPDATE = 89;
 // what someone sees the very first time lamp opens
 const LAMP_WELCOME = [
   "lamp plays your YouTube Music. Open the library, sign in once, and your liked songs, playlists and albums are here.",
-  "Make it yours: the Aa button has cover styles, lyric styles, backgrounds and music video looks.",
-  "home has moods and picks for you, and search puts the real song first.",
-  "island turns lamp into a small bar that stays on top while you do other things.",
-  "Leave the mouse still and lamp goes quiet, so only the covers and the words stay.",
-  "Press the lamp in the corner for settings. When there is an update, an update button appears at the top."
-];
-const LAMP_NEW = [
-  "A Frutiger Aero pack: lyric styles aero, gel and dew; backgrounds aero, orbs and meadow; cover styles gloss and pebble; the aqua video look; an aero island and an aero deck skin; and aqua and leaf accent colours.",
-  "Retro deck: press W, or retro deck by the lyrics, for a classic little player. It comes in six skins of lamp\u2019s own and can load classic .wsz skin files from your PC.",
-  "Back from the island: lamp now keeps checking for a second and a half that its window is where you left it, in case another program moved it.",
-  "When a song\u2019s lyrics end before the music does, lamp now says so, and the last line dims, so it never looks stuck.",
-  "Video zoom: some music videos have black bars built into the picture. A new slider under the video looks zooms in until they are gone, and lamp remembers it for that song.",
-  "Accent colour: in the looks panel, let lamp follow each song\u2019s colours or pick one of eight to keep.",
-  "Carry on where you stopped: when lamp opens with nothing playing, it offers your last song at the second you left it.",
-  "Share card: the card by the lyrics can now be the song with its cover as well as a lyric line.",
-  "Visualizer: press Z, or visualizer by the lyrics, and the whole window dances to the music. Click to switch between bars, rings and waves.",
-  "Listening stats now end with the big picture: your top artists and songs across every week lamp has counted.",
-  "Share card: the share card button by the lyrics turns a line into a picture you can copy or save.",
-  "The sleep timer now works with YouTube Music: a slow fade out, or a stop when the song ends.",
-  "A short tour for new users, also under tour at the bottom of the library.",
-  "Saved looks: in the looks panel, name the look you have and save it, then bring it back with one press. You can also tie a look to an artist so lamp switches to it whenever they play.",
-  "Press ? to see every keyboard shortcut.",
-  "The covers beside the playing one now barely lean under your mouse; the playing cover keeps its full tilt.",
-  "The looks panel is easier to get around: buttons at its top jump to words, covers, background, video and size, and surprise me picks a random look for you.",
-  "Coming back from the island, the window returns to exactly where it was, at the size it was.",
-  "Pressed nice too fast? what\u2019s new sits right beside check for updates at the bottom of the library (the version line opens it too), and the card now opens at the top with its title and the nice button always in view.",
-  "The playing cover tilts fully under your mouse, and the covers beside it only lean a little.",
-  "The vinyl keeps spinning while it tilts under your mouse. A switch for the tilt is in lamp settings, and pressing V now says which view you switched to.",
-  "Search finds the real song: type the singer and the song, and the original now comes first. Live takes, slowed or sped-up edits, covers and karaoke drop down unless you typed that word. The big top result is no longer skipped.",
-  "Search on home: a search box sits at the top of home, and the results open right there. Press / to jump to it.",
-  "A big batch of new looks: six cover styles (fan, orbit, spiral, billboard, wall, scatter), six lyric styles (chalk, stencil, vapor, ink, frost, story), six backgrounds (bokeh, sunset, rain, beams, record, floor), five video looks (noir, tint, polaroid, film, glow) and three island looks (ice, gold, vapor).",
-  "Covers tilt under your mouse: the corner you point at dips away, and the cover settles back when you leave.",
-  "Skip as fast as you like: lamp now follows YouTube Music's own next song, and when a queue runs out it carries on with more songs of the same feel.",
-  "Updates are easier to trust: the library has a check for updates button, and a line under it always says where things stand (you have the newest, one is being built, or one is ready). lamp also finds updates a new way that GitHub does not limit.",
-  "All of it now: every liked song, whole playlists and all your albums load, not only the first part, and home keeps going with the rest of its rows. A song you start on its own gets an endless mix with the same feel.",
-  "The music video keeps much closer step with the song: lamp checks three times a second and closes small slips by running the video a touch faster or slower. For a video cut differently from the song, a new Video timing slider under the video looks slides the picture earlier or later for that song.",
-  "Fixed: when a song ended by itself, the words could stop on the last line and lamp could go on showing the old song. lamp now hears the moment the next song starts.",
-  "Scroll bars sit inside their panels now: a slim rounded handle, set in from the edge and clear of the rounded corners.",
-  "Opening the library or the queue is one smooth move: the covers, the words and the music video slide aside together instead of the video and words catching up afterwards. The porthole video is the size of the covers again, so it no longer runs under the library.",
-  "Tidied for sharing: long song names no longer fade off at the edge, the library shows the right version number, and this card is short again.",
-  "The update button shows up sooner: lamp now looks for a new update every 40 seconds instead of every 3 minutes, and a couple of seconds after it opens.",
-  "Going between the island and the full window is one smooth move now: the window glides and reshapes itself, with the lamp glowing on it, instead of vanishing and reappearing.",
-  "No more ring drawn round a button after you press a key, on the island or the player bar.",
-  "Fixed: when a song ended by itself, the video could restart over and over. A video that reaches its end now steps aside until the next song, and lamp checks in with YouTube Music if a song seems stuck at its end.",
-  "YouTube\u2019s own title and pause button no longer appear on the music video. The video ignores the mouse, and when the song is paused the picture goes soft so nothing YouTube writes on it can be read.",
-  "The porthole video look zooms in a little, so black bands that are part of a video no longer show at the top and bottom of the circle.",
-  "Fixed: skipping several songs quickly could throw away the queue and start over on a different song.",
-  "A background video that is narrower than the window now fills it. If lamp cannot find out the video\u2019s shape, its sides fade out softly instead of ending in a hard line.",
-  "On home, put the mouse on a row of covers and roll the wheel to move along the row. At the end of the row, the wheel scrolls the page again.",
-  "The library and the queue now start level with the top buttons, in the corner the logo leaves when it steps aside, so there is no empty gap above them.",
-  "Fixed: one press on the lamp now opens lamp settings. Before, the press was taken as dragging the window, and a double press shrank the window.",
-  "The \u201cfrom YouTube Music\u201d line under the song is gone. The highlighter lyric style is readable now: dark words on the highlight (it clashed with the older marker style, so the new one is called highlighter, and the new handwriting one is called cursive).",
-  "Search puts the real song first. Type a song and the studio version by the artist comes at the top, before live uploads, covers and slowed versions.",
-  "A lights timing slider in lamp settings, to nudge the lights earlier or later against the bass. Two new island looks, aurora and candle. And a new song\u2019s name now rises into place.",
-  "Missed this card? \u201cwhat\u2019s new\u201d at the bottom of the library panel opens it again."
-];
-/* nothing in lamp just vanishes: things that close fade and settle first */
-function lampLeave(el, done, lift){
-  if (!el || el._leaving) return; el._leaving = true;
-  const end = () => { el._leaving = false; done(); };
-  if (!el.animate || matchMedia("(prefers-reduced-motion:reduce)").matches){ end(); return; }
-  const a = el.animate([{ opacity: 1, transform: "none", filter: "blur(0)" }, { opacity: 0, transform: "translateY(" + (lift == null ? 12 : lift) + "px) scale(.985)", filter: "blur(3px)" }], { duration: 260, easing: "cubic-bezier(.4,0,.6,1)", fill: "forwards" });

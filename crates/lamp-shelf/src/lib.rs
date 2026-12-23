@@ -12,6 +12,8 @@ pub mod viz;
 pub mod pocket;
 mod scene;
 mod spine;
+mod walker;
+mod skin;
 
 use anyhow::anyhow;
 use bytemuck::{Pod, Zeroable};

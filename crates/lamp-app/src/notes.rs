@@ -13,8 +13,9 @@ pub const NOTES: &[Update] = &[Update {
         (
             "just in",
             &[
-                "Visuals: 14 of them, moving with the real sound. Press V.",
+                "Visuals: 15 of them, moving with the real sound. Press V.",
                 "Rave visual, rebuilt: you're in the crowd at a real-looking show. Slow lights when a song is quiet; when it goes hard, everyone jumps and light bursts through them. Visuals made from the song play on the wall, with midnite's logo in chrome.",
+                "Walk visual: LX22 out in the city at night, earphones in, nodding to the beat. The whole street takes the colours of the cover. When it gets loud the rain comes down and his outline starts to trail.",
                 "Acid visual: the loops from the rave's wall, full screen. It takes sunset's place.",
                 "Equalizer: drag the curve or pick from 20 sounds, and save your own. Press E.",
                 "All settings on one page, with a search box.",

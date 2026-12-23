@@ -3,11 +3,13 @@
 //! and only squeezed to the screen's at the end.
 
 use crate::gpu::{gpu, Readback};
+use crate::skin::{skin, Skin, STREET};
+use crate::walker::Walker;
 use bytemuck::{Pod, Zeroable};
 use std::collections::HashMap;
 
 /// id, what it is
-pub const SCENES: [(&str, &str); 14] = [
+pub const SCENES: [(&str, &str); 15] = [
     ("rave", "in the crowd"),
     ("embers", "a ring of fire"),
     ("glass", "liquid glass"),
@@ -22,6 +24,7 @@ pub const SCENES: [(&str, &str); 14] = [
     ("rain", "on the window"),
     ("beams", "stage lights"),
     ("floor", "a dance floor"),
+    ("walk", "LX22 in the city"),
 ];
 fn source(name: &str) -> &'static str {
     match name {
@@ -38,6 +41,7 @@ fn source(name: &str) -> &'static str {
         "rain" => include_str!("viz/rain.wgsl"),
         "beams" => include_str!("viz/beams.wgsl"),
         "floor" => include_str!("viz/floor.wgsl"),
+        "walk" => include_str!("viz/walk/walk.wgsl"),
         _ => include_str!("viz/embers.wgsl"),
     }
 }
@@ -58,6 +62,10 @@ struct U {
     rave: [f32; 4],
     show: [f32; 4],
     cam: [f32; 4],
+    /// the walk: nothing yet, metres, rain, seconds walked
+    road: [f32; 4],
+    /// him: which layer is the earlier picture, how far to the next, how far his head goes till then
+    gait: [f32; 4],
     /// how far everyone in the crowd moves from one of their pictures to the next
     hops: [[f32; 4]; 56],
     c: [[f32; 4]; 3],
@@ -139,21 +147,29 @@ impl Show {
     pub fn beat(&mut self) {
         let gap = std::mem::replace(&mut self.since, 0.);
         if (0.24..1.6).contains(&gap) {
-            // half and double time are the same song
-            let mut g = gap;
+            self.gaps.push(gap);
+            if self.gaps.len() > 12 {
+                self.gaps.remove(0);
+            }
+            // a beat that was missed or a half one heard is still the same song: all of them as the usual gap, then
+            // evened out, so a beat heard a little early and the next one late make up for each other
+            let mut s = self.gaps.clone();
+            s.sort_by(f32::total_cmp);
+            let usual = s[s.len() / 2];
+            let mut g = s.iter().map(|g| (g * (usual / g).log2().round().exp2()).clamp(usual * 0.7, usual * 1.3)).sum::<f32>() / s.len() as f32;
             while g > 60. / 88. {
                 g /= 2.;
             }
             while g < 60. / 176. {
                 g *= 2.;
             }
-            self.gaps.push(g);
-            if self.gaps.len() > 12 {
-                self.gaps.remove(0);
+            // right between counting it single and double, it stays with what it was
+            for other in [g / 2., g * 2.] {
+                if (0.32..0.73).contains(&other) && (other * self.bpm / 60.).ln().abs() < 0.22 {
+                    g = other;
+                }
             }
-            let mut s = self.gaps.clone();
-            s.sort_by(f32::total_cmp);
-            self.bpm += (60. / s[s.len() / 2] - self.bpm) * 0.35;
+            self.bpm += (60. / g - self.bpm) * 0.35;
         }
         // lean toward the beat that was heard, instead of jumping there
         if self.phase < 0.5 { self.phase *= 0.45 } else { self.phase += (1. - self.phase) * 0.55 }
@@ -213,6 +229,43 @@ impl Show {
     }
 }
 
+type Made = (wgpu::RenderPipeline, Option<Sheet>, Option<Walker>);
+
+/// LX22 on his way through the city.
+#[derive(Clone, Debug, Default)]
+pub struct Walk {
+    pub rain: f32,
+    pub metres: f32,
+    pub secs: f32,
+    /// one nod for every two beats, kept until the speed has clearly changed
+    half: bool,
+    /// how many nods in he is; a whole number is his head at its lowest, on a beat
+    nods: f32,
+    /// with one nod for two beats: which of the two is really heard, and whether he's on the other one
+    odd: f32,
+    late: bool,
+}
+impl Walk {
+    fn step(&mut self, dt: f32, sho: &Show, on: f32) {
+        self.half = sho.bpm > if self.half { 126. } else { 134. };
+        // his neck follows the beat, it doesn't snap to it: when the count is put right he hurries or takes his time
+        let k = if self.half { 0.5 } else { 1. };
+        let at = sho.count + sho.phase;
+        if sho.since <= dt * 1.01 {
+            // slow songs are counted double, and only every other count has something to nod to
+            self.odd = self.odd * 0.85 + if at.round() as i64 % 2 != 0 { 1. } else { -1. };
+            self.late = self.odd > if self.late { -2. } else { 2. };
+        }
+        let off = (at - (self.half && self.late) as u8 as f32) * k - self.nods;
+        let off = off - off.round();
+        self.nods += dt * on * (sho.bpm / 60. * k * (1. + (off * 1.8).clamp(-0.6, 0.7)));
+        let want = ((sho.energy - 0.22) / 0.5).clamp(0., 1.);
+        self.rain += (want - self.rain) * (1. - (-dt * 0.5).exp());
+        self.metres += dt * on * 1.25 * (sho.bpm / if self.half { 160. } else { 80. }).clamp(0.8, 1.5);
+        self.secs += dt * on;
+    }
+}
+
 pub struct Viz {
     /// the rave may black out and flash
     pub flashes: bool,
@@ -222,7 +275,7 @@ pub struct Viz {
     scenes: HashMap<String, wgpu::RenderPipeline>,
     /// the scene asked for, the one being got ready, and those this graphics card can't do
     asked: String,
-    making: Option<(String, std::thread::JoinHandle<(wgpu::RenderPipeline, Option<Sheet>)>)>,
+    making: Option<(String, std::thread::JoinHandle<Made>)>,
     broken: Vec<String>,
     end: wgpu::RenderPipeline,
     down: wgpu::RenderPipeline,
@@ -230,6 +283,8 @@ pub struct Viz {
     uni: wgpu::Buffer,
     funi: wgpu::Buffer,
     cover: (wgpu::Texture, wgpu::TextureView),
+    walker: Option<Walker>,
+    pub walk: Walk,
     /// the people at the show; a single dot until someone needs them
     folk: Sheet,
     mark: Sheet,
@@ -251,6 +306,8 @@ pub struct Viz {
     s: Sound,
     want: Sound,
     colours: ([[f32; 3]; 3], [[f32; 3]; 3]),
+    /// the cover's own colours, for the walk: now, and what they're turning into
+    skin: (Skin, Skin),
     on: f32,
 }
 
@@ -360,7 +417,7 @@ impl Viz {
         let tex_e = |b| wgpu::BindGroupLayoutEntry { binding: b, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, count: None };
         let smp_e = |b| wgpu::BindGroupLayoutEntry { binding: b, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None };
         let arr_e = |b| wgpu::BindGroupLayoutEntry { binding: b, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2Array, multisampled: false }, count: None };
-        let bgl = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("visuals"), entries: &[uni_e(0), tex_e(1), tex_e(2), tex_e(3), smp_e(4), smp_e(5), arr_e(6), tex_e(7)] });
+        let bgl = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("visuals"), entries: &[uni_e(0), tex_e(1), tex_e(2), tex_e(3), smp_e(4), smp_e(5), arr_e(6), tex_e(7), arr_e(8), arr_e(9)] });
         let fbgl = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("visuals end"), entries: &[uni_e(0), tex_e(1), tex_e(2), smp_e(3), tex_e(4)] });
         let end = pipeline(d, "visuals end", concat!(include_str!("full.wgsl"), include_str!("viz/final.wgsl")), &fbgl, wgpu::TextureFormat::Bgra8Unorm);
         let down = pipeline(d, "glow down", concat!(include_str!("full.wgsl"), include_str!("viz/down.wgsl")), &fbgl, HDR);
@@ -377,6 +434,8 @@ impl Viz {
             uni: buf(std::mem::size_of::<U>()),
             funi: buf(16),
             cover: texture(d, COVER, COVER, 6, wgpu::TextureFormat::Rgba8Unorm, use_),
+            walker: None,
+            walk: Walk::default(),
             folk: sheet(g, vec![(1, 1, vec![0; 4]); 2], 1),
             mark: mark(g).ok_or_else(|| anyhow::anyhow!("no logo"))?,
             past: texture(d, 32, ROWS, 1, wgpu::TextureFormat::Rgba8Unorm, use_),
@@ -404,6 +463,7 @@ impl Viz {
             s: Sound { spec: [0.; 32], wave: [0.; 128], bass: 0., mid: 0., high: 0., level: 0. },
             want: Sound { spec: [0.; 32], wave: [0.; 128], bass: 0., mid: 0., high: 0., level: 0. },
             colours: (c, c),
+            skin: (STREET, STREET),
             on: 0.,
         })
     }
@@ -432,8 +492,9 @@ impl Viz {
         if self.making.as_ref().is_some_and(|m| wait || m.1.is_finished()) {
             let (name, job) = self.making.take().unwrap();
             match job.join() {
-                Ok((pipe, folk)) => {
+                Ok((pipe, folk, walker)) => {
                     self.scenes.insert(name, pipe);
+                    self.walker = walker.or(self.walker.take());
                     if let Some(f) = folk {
                         self.folk = f;
                     }
@@ -460,6 +521,7 @@ impl Viz {
             self.scene = self.asked.clone();
         } else if self.making.is_none() {
             let (name, bgl, crowd) = (self.asked.clone(), self.bgl.clone(), self.asked == "rave" && self.folk.0.width() == 1);
+            let him = self.asked == "walk" && self.walker.is_none();
             let job = std::thread::spawn(move || {
                 let g = gpu().expect("it was there a moment ago");
                 let t = std::time::Instant::now();
@@ -467,7 +529,8 @@ impl Viz {
                 let pipe = pipeline(&g.device, &name, &src, &bgl, HDR);
                 let folk = if crowd { people(g) } else { None };
                 tracing::info!("visual {name} ready in {:.1?}", t.elapsed());
-                (pipe, folk)
+                let walker = if him { Walker::new(g) } else { None };
+                (pipe, folk, walker)
             });
             self.making = Some((self.asked.clone(), job));
         }
@@ -479,6 +542,7 @@ impl Viz {
     pub fn set_cover(&mut self, rgba: &[u8], w: u32, h: u32) {
         let Ok(g) = gpu() else { return };
         let mut level = crate::spine::resize_rgba(rgba, w, h, COVER, COVER);
+        self.skin.1 = skin(&level, COVER, COVER);
         let mut s = COVER;
         for mip in 0..6 {
             g.queue.write_texture(
@@ -539,9 +603,11 @@ impl Viz {
         self.run[2] += dt * slow * s.mid;
         self.run[3] += dt * slow * s.high;
         self.sho.step(dt, self.want.level * on, self.want.bass, on, self.flashes);
+        self.walk.step(dt, &self.sho, on);
         for k in 0..3 {
             for j in 0..3 {
                 self.colours.0[k][j] += (self.colours.1[k][j] - self.colours.0[k][j]) * f(2.);
+                self.skin.0[k][j] += (self.skin.1[k][j] - self.skin.0[k][j]) * f(1.2);
             }
         }
         // a new row of the past, twenty times a second
@@ -582,7 +648,11 @@ impl Viz {
         if self.scene.is_empty() {
             self.finish();
         }
-        let c = self.colours.0.map(|c| [c[0], c[1], c[2], 1.]);
+        let now = match &mut self.walker {
+            Some(w) if self.scene == "walk" => w.at(g, self.walk.nods),
+            _ => Default::default(),
+        };
+        let c = if self.scene == "walk" { self.skin.0 } else { self.colours.0 }.map(|c| [c[0], c[1], c[2], 1.]);
         let s = &self.s;
         let u = U {
             res: [w as f32, h as f32, w as f32 / h as f32, self.time],
@@ -591,7 +661,9 @@ impl Viz {
             run: self.run,
             rave: [self.sho.energy, self.sho.phase, self.sho.lights, self.sho.flash],
             show: [self.sho.dark, self.sho.count, self.sho.drop, self.sho.crowd],
-            cam: [self.sho.iris, self.sho.since_drop, self.sho.warm, (self.sho.bpm > 165.) as u8 as f32],
+            cam: [self.sho.iris, self.sho.since_drop, self.sho.warm, if self.scene == "walk" { self.walk.nods.fract() } else { (self.sho.bpm > 165.) as u8 as f32 }],
+            road: [0., self.walk.metres, self.walk.rain, self.walk.secs],
+            gait: [now.first_layer, now.between, now.go[0], now.go[1]],
             hops: HOPS,
             c,
             spec: s.spec,
@@ -608,6 +680,7 @@ impl Viz {
         let v = self.views.as_ref().unwrap();
         let (from, to) = (self.flip, 1 - self.flip);
         let tv = wgpu::BindingResource::TextureView;
+        let [him, fog] = self.walker.as_ref().map_or([&self.folk.1; 2], |w| w.views());
         let bg = g.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("visuals"),
             layout: &self.bgl,
@@ -620,8 +693,11 @@ impl Viz {
                 wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::Sampler(&self.mirror) },
                 wgpu::BindGroupEntry { binding: 6, resource: tv(&self.folk.1) },
                 wgpu::BindGroupEntry { binding: 7, resource: tv(&self.mark.1) },
+                wgpu::BindGroupEntry { binding: 8, resource: tv(him) },
+                wgpu::BindGroupEntry { binding: 9, resource: tv(fog) },
             ],
         });
+        let mut enc = g.device.create_command_encoder(&Default::default());
         let finish = |a: &wgpu::TextureView, glow: &wgpu::TextureView| g.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("visuals end"),
             layout: &self.fbgl,
@@ -633,7 +709,6 @@ impl Viz {
                 wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(glow) },
             ],
         });
-        let mut enc = g.device.create_command_encoder(&Default::default());
         let last = v.glow.len() - 1;
         let mut passes = vec![(&self.scenes[&self.scene], bg, &v.hdr[to].1)];
         for k in 0..=last {
@@ -696,6 +771,37 @@ mod tests {
         assert!(s.lights - calm > calm * 2.);
         play(&mut s, 8., 126., 0.28);
         assert!(s.energy < 0.35, "{s:?}");
+    }
+    #[test]
+    fn he_nods_on_the_beat_without_jerking() {
+        for bpm in [70., 80., 92., 104., 120., 150., 172.] {
+            let (mut s, mut w) = (Show::default(), Walk::default());
+            let (dt, mut due, mut n, mut far, mut hits) = (1. / 60., 0f32, 0, 0f32, 0);
+            for i in 0..60 * 40 {
+                due -= dt;
+                let heard = due <= 0.;
+                if heard {
+                    s.beat();
+                    n += 1;
+                    // heard up to 40 ms early or late, like a real song
+                    due += 60. / bpm + [0.04, -0.04, 0.02, -0.03, 0.01][n % 5] - [0.04, -0.04, 0.02, -0.03, 0.01][(n + 4) % 5];
+                }
+                s.step(dt, 0.5, 1., 1., true);
+                let was = w.nods;
+                w.step(dt, &s, 1.);
+                let rate = if bpm > 134. { bpm / 2. } else { bpm };
+                let went = (w.nods - was) / dt / (rate / 60.);
+                if i > 60 * 12 {
+                    assert!((0.2..2.).contains(&went), "{went} times his speed at {bpm}");
+                    if heard && (bpm < 134. || (w.nods - w.nods.round()).abs() < 0.25) {
+                        far += (w.nods - w.nods.round()).abs();
+                        hits += 1;
+                    }
+                }
+            }
+            println!("{bpm}: {:.3} off, counted at {:.0}", far / hits as f32, s.bpm);
+            assert!(hits > 15 && far / (hits as f32) < 0.12, "{} off at {bpm}, {hits}", far / hits as f32);
+        }
     }
     #[test]
     fn never_flashes_more_than_three_times_a_second() {

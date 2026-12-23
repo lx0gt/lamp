@@ -70,7 +70,7 @@ function setBg(id){ S.bg = id; save(); applyBg(); const b = BG_STYLES.find(x => 
 })();
 
 /* ---------- updates: lamp checks its own GitHub page, offers the new version, and says what changed ---------- */
-const LAMP_UPDATE = 86;
+const LAMP_UPDATE = 87;
 // what someone sees the very first time lamp opens
 const LAMP_WELCOME = [
   "lamp plays your YouTube Music. Open the library, sign in once, and your liked songs, playlists and albums are here.",
@@ -81,6 +81,7 @@ const LAMP_WELCOME = [
   "Press the lamp in the corner for settings. When there is an update, an update button appears at the top."
 ];
 const LAMP_NEW = [
+  "Retro deck: press W, or retro deck by the lyrics, for a classic little player. It comes in six skins of lamp\u2019s own and can load classic .wsz skin files from your PC.",
   "Back from the island: lamp now keeps checking for a second and a half that its window is where you left it, in case another program moved it.",
   "When a song\u2019s lyrics end before the music does, lamp now says so, and the last line dims, so it never looks stuck.",
   "Video zoom: some music videos have black bars built into the picture. A new slider under the video looks zooms in until they are gone, and lamp remembers it for that song.",
@@ -210,3 +211,29 @@ if (NATIVE){
       // the feed named no finished build for it: ask the other way too before deciding it isn't built yet
       if (!tag && !(Date.now() < updHold && !asked)){
         // only offer it once the installer for exactly that version has finished building
+        const rels = await j("https://api.github.com/repos/" + REPO + "/releases?per_page=12");
+        const rel = Array.isArray(rels) && rels.find(r => r && typeof r.body === "string" && r.body.includes(sha) && (IS_MAC ? /^mac-\d+$/ : /^build-\d+$/).test(r.tag_name || ""));
+        tag = rel ? rel.tag_name : "";
+      }
+      if (!tag){ say("update " + n + " is being built. the update button will appear in a few minutes."); return; }
+      const first = ub.hidden || !upd || upd.update !== n;
+      upd = { build: +tag.replace(/^\D+/, ""), update: n, notes: Array.isArray(news.notes) ? news.notes.slice(0, 12).map(String) : [] };
+      if (first) toast("lamp update " + upd.update + " is ready. press update when you like.");
+      ub.hidden = false; label("update"); ub.title = "lamp update " + upd.update + " is ready. Press to install it.";
+      say("lamp update " + upd.update + " is ready. press the update button at the top.");
+    } catch(e){
+      if (e && (e.status === 403 || e.status === 429)){ updHold = Date.now() + 8*60*1000; say("GitHub is asking lamp to slow down. it will look again in a few minutes."); }
+      else say("lamp couldn't reach GitHub to look for an update. check the internet connection.");
+    } finally { updGo = false; }
+  }
+  // a button to look right now, and a line that always says where things stand
+  const ver = $("ytmVer");
+  if (ver){
+    const row = document.createElement("div"); row.className = "btnrow"; row.style.marginTop = "8px";
+    const cb = document.createElement("button"); cb.className = "pbtn"; cb.id = "ytmUpdChk"; cb.textContent = "check for updates"; cb.title = "Look for a newer lamp right now";
+    const line = document.createElement("p"); line.className = "hint"; line.id = "ytmUpdSay"; line.textContent = updSay;
+    cb.onclick = async () => { cb.disabled = true; say("looking\u2026"); updGo = false; await checkUpdate(true); cb.disabled = false; toast(updSay); };
+    // the what's-new card again, for when "nice" was pressed too fast: right beside the update button, and from the version line
+    const nb2 = document.createElement("button"); nb2.className = "pbtn"; nb2.id = "ytmNewsBtn2"; nb2.textContent = "what\u2019s new"; nb2.title = "Show what changed in the latest updates";
+    nb2.onclick = () => lampNews("what\u2019s new in lamp", LAMP_NEW, "lamp update " + LAMP_UPDATE);
+    ver.style.cursor = "pointer"; ver.title = "Show what changed in the latest updates"; ver.addEventListener("click", () => nb2.click());

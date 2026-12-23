@@ -1,29 +1,3 @@
-        const rels = await j("https://api.github.com/repos/" + REPO + "/releases?per_page=12");
-        const rel = Array.isArray(rels) && rels.find(r => r && typeof r.body === "string" && r.body.includes(sha) && (IS_MAC ? /^mac-\d+$/ : /^build-\d+$/).test(r.tag_name || ""));
-        tag = rel ? rel.tag_name : "";
-      }
-      if (!tag){ say("update " + n + " is being built. the update button will appear in a few minutes."); return; }
-      const first = ub.hidden || !upd || upd.update !== n;
-      upd = { build: +tag.replace(/^\D+/, ""), update: n, notes: Array.isArray(news.notes) ? news.notes.slice(0, 12).map(String) : [] };
-      if (first) toast("lamp update " + upd.update + " is ready. press update when you like.");
-      ub.hidden = false; label("update"); ub.title = "lamp update " + upd.update + " is ready. Press to install it.";
-      say("lamp update " + upd.update + " is ready. press the update button at the top.");
-    } catch(e){
-      if (e && (e.status === 403 || e.status === 429)){ updHold = Date.now() + 8*60*1000; say("GitHub is asking lamp to slow down. it will look again in a few minutes."); }
-      else say("lamp couldn't reach GitHub to look for an update. check the internet connection.");
-    } finally { updGo = false; }
-  }
-  // a button to look right now, and a line that always says where things stand
-  const ver = $("ytmVer");
-  if (ver){
-    const row = document.createElement("div"); row.className = "btnrow"; row.style.marginTop = "8px";
-    const cb = document.createElement("button"); cb.className = "pbtn"; cb.id = "ytmUpdChk"; cb.textContent = "check for updates"; cb.title = "Look for a newer lamp right now";
-    const line = document.createElement("p"); line.className = "hint"; line.id = "ytmUpdSay"; line.textContent = updSay;
-    cb.onclick = async () => { cb.disabled = true; say("looking\u2026"); updGo = false; await checkUpdate(true); cb.disabled = false; toast(updSay); };
-    // the what's-new card again, for when "nice" was pressed too fast: right beside the update button, and from the version line
-    const nb2 = document.createElement("button"); nb2.className = "pbtn"; nb2.id = "ytmNewsBtn2"; nb2.textContent = "what\u2019s new"; nb2.title = "Show what changed in the latest updates";
-    nb2.onclick = () => lampNews("what\u2019s new in lamp", LAMP_NEW, "lamp update " + LAMP_UPDATE);
-    ver.style.cursor = "pointer"; ver.title = "Show what changed in the latest updates"; ver.addEventListener("click", () => nb2.click());
     row.appendChild(cb); row.appendChild(nb2); ver.before(row); ver.before(line);
     const nb1 = $("ytmNewsBtn"); if (nb1) nb1.hidden = true;
   }
@@ -250,3 +224,56 @@ function islTick(){
   if (!first && ps[0].animate){
     const ez = "cubic-bezier(.2,.9,.25,1)";
     ps[0].animate([{ transform:"translateY(24px)", opacity:1 }, { transform:"none", opacity:.38 }], { duration:620, easing:ez });
+    ps[1].animate([{ transform:"translateY(26px) scale(.94)", opacity:.3, filter:"blur(2px)" }, { transform:"none", opacity:1, filter:"blur(0)" }], { duration:680, easing:ez });
+    ps[2].animate([{ transform:"translateY(22px)", opacity:0 }, { transform:"none", opacity:.38 }], { duration:760, easing:ez });
+  }
+}
+function islBeat(){ if (!islOn) return; requestAnimationFrame(islBeat); const el = $("isl"); el.style.setProperty("--b", (Math.round(pulse*30)/30).toFixed(3)); el.style.setProperty("--ia", ((Date.now()/60) % 360).toFixed(0) + "deg"); }
+function islApply(){
+  const c = islCfg(), el = $("isl"), d = islDims();
+  el.className = "s-" + c.style + (c.words ? "" : " nowords") + (c.extra ? "" : " noextra") + " hide-" + c.hide + (islTucked ? " tucked" : ""); el.style.setProperty("--z", d.z);
+  el.querySelectorAll("#islSet [data-hide]").forEach(b => b.setAttribute("aria-pressed", b.dataset.hide === c.hide));
+  const up = '<path d="M6 14l6-6 6 6"/>', down = '<path d="M6 10l6 6 6-6"/>', O2 = d => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg>';
+  $("islTuck").innerHTML = O2(c.hide === "top" ? up : down); $("islTuck").title = "Hide the island at the " + c.hide + " of the screen";
+  $("islTabArrow").innerHTML = O2(c.hide === "top" ? down : up);
+  el.querySelectorAll("#islSet [data-style]").forEach(b => b.setAttribute("aria-pressed", b.dataset.style === c.style));
+  el.querySelectorAll("#islSet [data-size]").forEach(b => b.setAttribute("aria-pressed", b.dataset.size === c.size));
+  [["islWords", c.words], ["islTopT", c.top], ["islExtra", c.extra]].forEach(([id, v]) => $(id).setAttribute("aria-pressed", !!v));
+  $("islHome").hidden = !islMoved;
+}
+function islSet(k, v){ S.isl = Object.assign({}, islCfg(), { [k]: v }); save(); islApply(); }
+const islWait = ms => new Promise(r => setTimeout(r, ms));
+async function setIsland(on){
+  if (!NATIVE || on === islOn || islBusy) return; islBusy = true;
+  const root = document.documentElement, c = islCfg(), d = islDims();
+  // The big window folds down toward the spot at the top of the screen where the island lives, and opens back out
+  // from it. The window itself changes size only while nothing is showing, so there is never a stutter to see.
+  const spot = () => { const sx = (screen.availLeft || 0) + (screen.width || innerWidth)/2 - (window.screenX || 0), sy = 40 - Math.min(0, -(window.screenY || 0)); root.style.setProperty("--mox", Math.round(sx) + "px"); root.style.setProperty("--moy", Math.round(Math.max(0, sy)) + "px"); root.style.setProperty("--msc", ".28"); };
+  const mid = () => { root.style.setProperty("--mox", "50%"); root.style.setProperty("--moy", "50%"); root.style.setProperty("--msc", ".86"); };
+  if (on) spot(); else mid();
+  // fade everything out, change the window while nothing is showing, then let the new shape spring in
+  root.classList.add("morph"); await islWait(330);
+  islOn = on; root.classList.toggle("island", on); $("islSet").hidden = true; islLyK = null;
+  islTucked = false;
+  if (on){ islMoved = false; islFontKey = ""; islApply(); islKey = ""; islTick(); } else $("isl").classList.remove("tucked");
+  try { const said = await NATIVE.core.invoke("island", { on, top: c.top, w: d.w, h: d.h }); if (typeof said === "string" && said) window.__islSaid = (on ? "in: " : "out: ") + said.slice(0, 160); } catch(e){ toast("couldn't change the window: " + String(e && e.message || e).slice(0,100)); }
+  await islWait(140);
+  // start the new shape from the right place: the island springs from its own middle, the big window opens out of the island's spot
+  root.classList.add("morph-set"); if (on) mid(); else spot(); void document.body.offsetWidth; root.classList.remove("morph-set");
+  clearInterval(islT);
+  if (on){ islT = setInterval(islTick, 250); islBeat(); const bx = $("islBox"); bx.style.animation = "none"; void bx.offsetWidth; bx.style.animation = ""; }
+  else { sizeEdge(); layoutFlow(); renderLyrics(); lyKey = null; updateTime(true); }
+  root.classList.remove("morph"); islBusy = false;
+}
+/* hide the island at the edge of the screen, leaving a small tab; the tab's arrow brings the island (not the big window) back */
+async function islTuckSet(on){
+  if (!islOn || islBusy || on === islTucked) return; islBusy = true;
+  const root = document.documentElement, c = islCfg(), d = islDims();
+  root.classList.add("morph"); await islWait(200);
+  islTucked = on; $("islSet").hidden = true; islApply();
+  try {
+    if (on) await NATIVE.core.invoke("island_tuck", { w: 190, h: 30, bottom: c.hide === "bottom" });
+    else await NATIVE.core.invoke("island_untuck", { w: d.w, h: d.h, top: c.top });
+  } catch(e){ toast("couldn't move the island: " + String(e && e.message || e).slice(0,100)); }
+  await islWait(90);
+  if (!on){ const bx = $("islBox"); bx.style.animation = "none"; void bx.offsetWidth; bx.style.animation = ""; islLyK = null; }

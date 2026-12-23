@@ -1,4 +1,3 @@
-    + '<div class="r"><span class="k">window</span><button class="c" id="islTopT" title="Keep the bar above every other window">stay on top</button><button class="c" id="islHome2" title="Put the bar back in its place at the top of the screen">back to its place</button><span class="k" style="margin-left:10px;width:auto">volume</span><input type="range" id="islVol" min="0" max="100" aria-label="Volume"><button class="c" id="islDone" aria-pressed="true">done</button></div></div></div>';
   const tab = document.createElement("button"); tab.id = "islTab"; tab.title = "Bring the island back";
   tab.innerHTML = '<span class="lg" style="display:grid;opacity:1">' + LAMP_SVG + '</span><span id="islTabT"></span><i id="islTabArrow" style="display:grid"></i>';
   el.appendChild(tab);
@@ -265,3 +264,6 @@ const HOME2_CSS = `
 #homeChips{gap:11px;padding:10px 22px 14px}
 #homeChips button{border-radius:999px;font-family:var(--f-hand);font-size:19px;height:38px;background:transparent;border:1px dashed rgba(255,255,255,.28)}
 #homeChips button:nth-child(odd){rotate:-1.6deg} #homeChips button:nth-child(even){rotate:1.3deg}
+#homeChips button:hover{rotate:0deg;border-style:solid;background:rgba(255,255,255,.08)}
+#homeChips button[aria-pressed=true]{rotate:0deg;border:1px solid var(--accent);background:color-mix(in srgb,var(--accent) 26%,transparent);color:var(--fg);box-shadow:0 0 22px -4px var(--accent)}
+.hsec .hh b::before{content:'';display:inline-block;width:9px;height:9px;margin-right:11px;border-radius:50%;vertical-align:middle;background:var(--accent);box-shadow:0 0 14px 3px var(--accent)}

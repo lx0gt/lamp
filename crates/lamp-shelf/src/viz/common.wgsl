@@ -3,7 +3,8 @@ struct V {
     now: vec4<f32>,      // bass, mid, high (1 is normal for this song), level 0..1
     beat: vec4<f32>,     // pulse 0..1, beats so far (glides), seconds since the last picture, playing 0..1
     run: vec4<f32>,      // clocks that run faster with: everything, bass, mid, high
-    rave: vec4<f32>, show: vec4<f32>,   // for scenes that follow the song's highs and lows (see rave.wgsl)
+    rave: vec4<f32>, show: vec4<f32>, cam: vec4<f32>,   // for scenes that follow the song's highs and lows (see rave.wgsl)
+    hops: array<vec4<f32>, 56>,
     c0: vec4<f32>, c1: vec4<f32>, c2: vec4<f32>,
     spec: array<vec4<f32>, 8>,
     wave: array<vec4<f32>, 32>,
@@ -15,6 +16,8 @@ struct V {
 @group(0) @binding(4) var smp: sampler;             // clamps
 @group(0) @binding(5) var rep: sampler;             // mirrors
 
+/// Kept beside the picture for the next one to read; most scenes don't need it.
+var<private> alpha: f32 = 1.0;
 const PI: f32 = 3.14159265;
 const TAU: f32 = 6.2831853;
 
@@ -57,5 +60,6 @@ fn glow(d: f32, r: f32) -> f32 { return r * r / (d * d + r * r); }
 fn fs(i: FullOut) -> @location(0) vec4<f32> {
     // p: middle is 0, up is up, the height is -0.5..0.5
     let p = vec2<f32>((i.uv.x - 0.5) * u.res.z, 0.5 - i.uv.y);
-    return vec4<f32>(clamp(draw(i.uv, p), vec3<f32>(0.0), vec3<f32>(24.0)), 1.0);
+    let c = draw(i.uv, p);
+    return vec4<f32>(clamp(c, vec3<f32>(0.0), vec3<f32>(24.0)), alpha);
 }

@@ -1,11 +1,15 @@
-//! `rave out_dir`: the rave through a quiet part, a build and a drop, as numbered pictures.
+//! `rave out_dir [cover] [all]`: the rave through a quiet part, a build and a drop, as numbered pictures.
 use lamp_shelf::viz::{Sound, Viz};
 fn main() -> anyhow::Result<()> {
     let out = std::env::args().nth(1).unwrap_or("/tmp/rave".into());
-    let all = std::env::args().nth(2).is_some();
+    let all = std::env::args().nth(3).is_some();
     std::fs::create_dir_all(&out)?;
     let mut v = Viz::new()?;
     v.set_colours([0x7a5cff, 0xff3d8b, 0x2fb8ff]);
+    if let Some(p) = std::env::args().nth(2).filter(|p| p.contains('.')) {
+        let p = image::open(p)?.to_rgba8();
+        v.set_cover(p.as_raw(), p.width(), p.height());
+    }
     v.show("rave");
     let (w, h) = (854, 480);
     let (fps, bpm) = (30., 128.);

@@ -25,7 +25,7 @@ pub const SCENES: [(&str, &str); 14] = [
 ];
 fn source(name: &str) -> &'static str {
     match name {
-        "rave" => include_str!("viz/rave.wgsl"),
+        "rave" => RAVE,
         "glass" => include_str!("viz/glass.wgsl"),
         "peaks" => include_str!("viz/peaks.wgsl"),
         "silk" => include_str!("viz/silk.wgsl"),
@@ -42,6 +42,8 @@ fn source(name: &str) -> &'static str {
     }
 }
 
+include!("viz/crowd/hops.rs");
+const RAVE: &str = include_str!("viz/rave.wgsl");
 pub const COVER: u32 = 512;
 const ROWS: u32 = 128;
 const HDR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
@@ -55,6 +57,9 @@ struct U {
     run: [f32; 4],
     rave: [f32; 4],
     show: [f32; 4],
+    cam: [f32; 4],
+    /// how far everyone in the crowd moves from one of their pictures to the next
+    hops: [[f32; 4]; 56],
     c: [[f32; 4]; 3],
     spec: [f32; 32],
     wave: [f32; 128],
@@ -64,6 +69,8 @@ struct Views {
     size: (u32, u32),
     /// two that take turns, and the last of the scene before
     hdr: [(wgpu::Texture, wgpu::TextureView); 3],
+    /// the spill round bright things: ever smaller pictures, then back up through the second set
+    glow: Vec<[(wgpu::Texture, wgpu::TextureView); 2]>,
     out: (wgpu::Texture, wgpu::TextureView),
     rb: Readback,
 }
@@ -107,6 +114,12 @@ pub struct Show {
     pub drop: f32,
     /// whole beats since it started
     pub count: f32,
+    /// how open the camera is: it closes on a flash and takes a moment to recover
+    pub iris: f32,
+    /// seconds since the last drop
+    pub since_drop: f32,
+    /// lamps with a filament go out slowly
+    warm: f32,
     lights: f32,
     crowd: f32,
     quick: f32,
@@ -119,7 +132,7 @@ pub struct Show {
 }
 impl Default for Show {
     fn default() -> Self {
-        Self { energy: 0., phase: 0., bpm: 110., flash: 0., dark: 0., drop: 0., count: 0., lights: 0., crowd: 0., quick: 0., lo: 0.25, hi: 0.55, slow: 0., gaps: vec![], since: 9., last_flash: 9. }
+        Self { energy: 0., phase: 0., bpm: 110., flash: 0., dark: 0., drop: 0., count: 0., iris: 1., since_drop: 99., warm: 0., lights: 0., crowd: 0., quick: 0., lo: 0.25, hi: 0.55, slow: 0., gaps: vec![], since: 9., last_flash: 9. }
     }
 }
 impl Show {
@@ -169,9 +182,11 @@ impl Show {
         want = (want + 0.10 * (bass - 1.).clamp(-1., 1.) * want).clamp(0., 1.);
         self.energy += (want - self.energy) * f(if want > self.energy { 3.2 } else { 1.3 });
         self.slow += (self.energy - self.slow) * f(0.35);
+        self.since_drop = (self.since_drop + dt * (0.2 + 0.8 * on)).min(99.);
         self.drop *= (-dt * 0.75).exp();
         if self.energy > 0.66 && self.energy - self.slow > 0.30 && self.drop < 0.05 {
             self.drop = 1.;
+            self.since_drop = 0.;
         }
         let e = self.energy;
         let p = self.phase + dt * self.bpm / 60. * on;
@@ -187,6 +202,9 @@ impl Show {
         }
         let burst = if self.last_flash < 0.03 { self.last_flash / 0.03 } else { (-(self.last_flash - 0.03) * 7.5).exp() };
         self.flash = burst * hard;
+        self.warm = (self.warm * (-dt * 5.).exp()).max(self.flash * self.flash);
+        let want = 1.30 / (0.80 + 0.42 * self.energy + 1.7 * self.flash * self.flash + 0.5 * self.warm);
+        self.iris += (want - self.iris) * f(if want < self.iris { 9. } else { 2.6 });
         // dark between the bursts, but only for half of the bars, so the lights get their turn
         let bar = ((self.count / 8.) as i32) % 2 == 0;
         self.dark += (hard * (bar as i32 as f32) * 0.95 - self.dark) * f(12.);
@@ -203,9 +221,14 @@ pub struct Viz {
     fbgl: wgpu::BindGroupLayout,
     scenes: HashMap<String, wgpu::RenderPipeline>,
     end: wgpu::RenderPipeline,
+    down: wgpu::RenderPipeline,
+    up: wgpu::RenderPipeline,
     uni: wgpu::Buffer,
     funi: wgpu::Buffer,
     cover: (wgpu::Texture, wgpu::TextureView),
+    /// the people at the show; a single dot until someone needs them
+    folk: Sheet,
+    wall: Sheet,
     past: (wgpu::Texture, wgpu::TextureView),
     rows: Vec<u8>,
     row_due: f32,
@@ -241,6 +264,67 @@ fn texture(d: &wgpu::Device, w: u32, h: u32, mips: u32, f: wgpu::TextureFormat, 
     let v = t.create_view(&Default::default());
     (t, v)
 }
+fn read(b: &[u8]) -> Option<image::DynamicImage> {
+    image::load_from_memory(b).ok()
+}
+/// The crowd's pictures (made by tools/crowd): one layer of people jumping, one of people swaying. Each row is
+/// someone, each column a moment. Colour is how light from the stage, the left and the right falls on them.
+fn people(g: &crate::gpu::Gpu) -> Option<Sheet> {
+    let mut out = vec![];
+    for (c, a) in [(&include_bytes!("viz/crowd/jump.jpg")[..], &include_bytes!("viz/crowd/jump-a.jpg")[..]), (&include_bytes!("viz/crowd/calm.jpg")[..], &include_bytes!("viz/crowd/calm-a.jpg")[..])] {
+        let (c, a) = (read(c)?.to_rgb8(), read(a)?.to_luma8());
+        let px = c.pixels().zip(a.pixels()).flat_map(|(c, a)| { let a = if a[0] < 6 { 0 } else { a[0] }; [c[0].min(a), c[1].min(a), c[2].min(a), a] }).collect();
+        out.push((c.width(), c.height(), px));
+    }
+    Some(sheet(g, out, 6))
+}
+/// What plays on the big screen (made by tools/crowd too): strange empty places with how near everything is as alpha,
+/// then midnite's logo as the distance to its edge.
+fn wall(g: &crate::gpu::Gpu) -> Option<Sheet> {
+    macro_rules! place { ($n:literal) => { (&include_bytes!(concat!("viz/wall/", $n, ".jpg"))[..], &include_bytes!(concat!("viz/wall/", $n, "-near.jpg"))[..]) } }
+    let mut out = vec![];
+    for (c, near) in [place!("pool"), place!("field"), place!("hall"), place!("stairs"), place!("house")] {
+        let (c, near) = (read(c)?.to_rgb8(), read(near)?.to_luma8());
+        let (w, h) = c.dimensions();
+        let px = c.enumerate_pixels().flat_map(|(x, y, c)| [c[0], c[1], c[2], near.get_pixel((x / 2).min(near.width() - 1), (y / 2).min(near.height() - 1))[0]]).collect();
+        out.push((w, h, px));
+    }
+    let logo = read(include_bytes!("viz/wall/logo.png"))?.to_luma8();
+    out.push((logo.width(), logo.height(), logo.pixels().flat_map(|p| [p[0]; 4]).collect()));
+    Some(sheet(g, out, 4))
+}
+type Sheet = (wgpu::Texture, wgpu::TextureView);
+/// Pictures of one size stacked into one texture, with smaller copies for far away.
+fn sheet(g: &crate::gpu::Gpu, layers: Vec<(u32, u32, Vec<u8>)>, mips: u32) -> Sheet {
+    let (w, h) = (layers[0].0, layers[0].1);
+    let t = g.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("sheet"),
+        size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: layers.len() as u32 },
+        mip_level_count: mips,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    for (z, (_, _, mut px)) in layers.into_iter().enumerate() {
+        let (mut w, mut h) = (w, h);
+        for mip in 0..mips {
+            g.queue.write_texture(
+                wgpu::TexelCopyTextureInfo { texture: &t, mip_level: mip, origin: wgpu::Origin3d { x: 0, y: 0, z: z as u32 }, aspect: wgpu::TextureAspect::All },
+                &px,
+                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * 4), rows_per_image: Some(h) },
+                wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+            );
+            if mip + 1 < mips {
+                px = crate::spine::half(&px, w, h);
+                (w, h) = (w / 2, h / 2);
+            }
+        }
+    }
+    let v = t.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() });
+    (t, v)
+}
 fn pipeline(d: &wgpu::Device, label: &str, wgsl: &str, bgl: &wgpu::BindGroupLayout, f: wgpu::TextureFormat) -> wgpu::RenderPipeline {
     let sm = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some(label), source: wgpu::ShaderSource::Wgsl(wgsl.into()) });
     let pl = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some(label), bind_group_layouts: &[bgl], push_constant_ranges: &[] });
@@ -267,19 +351,26 @@ impl Viz {
         let uni_e = |b| wgpu::BindGroupLayoutEntry { binding: b, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }, count: None };
         let tex_e = |b| wgpu::BindGroupLayoutEntry { binding: b, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, count: None };
         let smp_e = |b| wgpu::BindGroupLayoutEntry { binding: b, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None };
-        let bgl = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("visuals"), entries: &[uni_e(0), tex_e(1), tex_e(2), tex_e(3), smp_e(4), smp_e(5)] });
-        let fbgl = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("visuals end"), entries: &[uni_e(0), tex_e(1), tex_e(2), smp_e(3)] });
+        let arr_e = |b| wgpu::BindGroupLayoutEntry { binding: b, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2Array, multisampled: false }, count: None };
+        let bgl = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("visuals"), entries: &[uni_e(0), tex_e(1), tex_e(2), tex_e(3), smp_e(4), smp_e(5), arr_e(6), arr_e(7)] });
+        let fbgl = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("visuals end"), entries: &[uni_e(0), tex_e(1), tex_e(2), smp_e(3), tex_e(4)] });
         let end = pipeline(d, "visuals end", concat!(include_str!("full.wgsl"), include_str!("viz/final.wgsl")), &fbgl, wgpu::TextureFormat::Bgra8Unorm);
+        let down = pipeline(d, "glow down", concat!(include_str!("full.wgsl"), include_str!("viz/down.wgsl")), &fbgl, HDR);
+        let up = pipeline(d, "glow up", concat!(include_str!("full.wgsl"), include_str!("viz/up.wgsl")), &fbgl, HDR);
         let buf = |n: usize| d.create_buffer(&wgpu::BufferDescriptor { label: Some("visuals"), size: n as u64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         let sampler = |m| d.create_sampler(&wgpu::SamplerDescriptor { address_mode_u: m, address_mode_v: m, mag_filter: wgpu::FilterMode::Linear, min_filter: wgpu::FilterMode::Linear, mipmap_filter: wgpu::FilterMode::Linear, ..Default::default() });
         let use_ = wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST;
         let c = [lin(0xffb86b), lin(0xff7a5c), lin(0x9b6bff)];
         Ok(Self {
             end,
+            down,
+            up,
             scenes: HashMap::new(),
             uni: buf(std::mem::size_of::<U>()),
             funi: buf(16),
             cover: texture(d, COVER, COVER, 6, wgpu::TextureFormat::Rgba8Unorm, use_),
+            folk: sheet(g, vec![(1, 1, vec![0; 4]); 2], 1),
+            wall: sheet(g, vec![(1, 1, vec![0; 4]); 2], 1),
             past: texture(d, 32, ROWS, 1, wgpu::TextureFormat::Rgba8Unorm, use_),
             rows: vec![0; (32 * ROWS * 4) as usize],
             row_due: 0.,
@@ -411,7 +502,9 @@ impl Viz {
         let g = gpu()?;
         let u = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::COPY_DST;
         let t = || texture(&g.device, w, h, 1, HDR, u);
-        self.views = Some(Views { size: (w, h), hdr: [t(), t(), t()], out: texture(&g.device, w, h, 1, wgpu::TextureFormat::Bgra8Unorm, u), rb: Readback::new(g, w, h) });
+        let small = |k: u32| texture(&g.device, (w >> k).max(1), (h >> k).max(1), 1, HDR, u);
+        let glow = (1..=6).map(|k| [small(k), small(k)]).collect();
+        self.views = Some(Views { size: (w, h), hdr: [t(), t(), t()], glow, out: texture(&g.device, w, h, 1, wgpu::TextureFormat::Bgra8Unorm, u), rb: Readback::new(g, w, h) });
         self.fade = 1.;
         Ok(())
     }
@@ -424,6 +517,11 @@ impl Viz {
             self.scene = SCENES[0].0.into();
         }
         if !self.scenes.contains_key(&self.scene) {
+            if self.scene == "rave" {
+                if let (Some(p), Some(w)) = (people(g), wall(g)) {
+                    (self.folk, self.wall) = (p, w);
+                }
+            }
             let src = [include_str!("full.wgsl"), include_str!("viz/common.wgsl"), source(&self.scene)].concat();
             self.scenes.insert(self.scene.clone(), pipeline(&g.device, &self.scene, &src, &self.bgl, HDR));
         }
@@ -436,6 +534,8 @@ impl Viz {
             run: self.run,
             rave: [self.sho.energy, self.sho.phase, self.sho.lights, self.sho.flash],
             show: [self.sho.dark, self.sho.count, self.sho.drop, self.sho.crowd],
+            cam: [self.sho.iris, self.sho.since_drop, self.sho.warm, 0.],
+            hops: HOPS,
             c,
             spec: s.spec,
             wave: s.wave,
@@ -461,20 +561,34 @@ impl Viz {
                 wgpu::BindGroupEntry { binding: 3, resource: tv(&self.past.1) },
                 wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::Sampler(&self.clamp) },
                 wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::Sampler(&self.mirror) },
+                wgpu::BindGroupEntry { binding: 6, resource: tv(&self.folk.1) },
+                wgpu::BindGroupEntry { binding: 7, resource: tv(&self.wall.1) },
             ],
         });
-        let fbg = g.device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let finish = |a: &wgpu::TextureView, glow: &wgpu::TextureView| g.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("visuals end"),
             layout: &self.fbgl,
             entries: &[
                 wgpu::BindGroupEntry { binding: 0, resource: self.funi.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 1, resource: tv(&v.hdr[to].1) },
-                wgpu::BindGroupEntry { binding: 2, resource: tv(&v.hdr[2].1) },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(a) },
+                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&v.hdr[2].1) },
                 wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(&self.clamp) },
+                wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(glow) },
             ],
         });
         let mut enc = g.device.create_command_encoder(&Default::default());
-        for (pipe, bind, view) in [(&self.scenes[&self.scene], &bg, &v.hdr[to].1), (&self.end, &fbg, &v.out.1)] {
+        let last = v.glow.len() - 1;
+        let mut passes = vec![(&self.scenes[&self.scene], bg, &v.hdr[to].1)];
+        for k in 0..=last {
+            let from = if k == 0 { &v.hdr[to].1 } else { &v.glow[k - 1][0].1 };
+            passes.push((&self.down, finish(from, &self.cover.1), &v.glow[k][0].1));
+        }
+        for k in (0..last).rev() {
+            let wider = &v.glow[k + 1][(k + 1 != last) as usize].1;
+            passes.push((&self.up, finish(&v.glow[k][0].1, wider), &v.glow[k][1].1));
+        }
+        passes.push((&self.end, finish(&v.hdr[to].1, &v.glow[0][1].1), &v.out.1));
+        for (pipe, bind, view) in &passes {
             let mut rp = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("visuals"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment { view, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store } })],
@@ -486,6 +600,7 @@ impl Viz {
             rp.set_bind_group(0, bind, &[]);
             rp.draw(0..3, 0..1);
         }
+        drop(passes);
         v.rb.copy(&mut enc, &v.out.0);
         g.queue.submit(Some(enc.finish()));
         self.flip = to;

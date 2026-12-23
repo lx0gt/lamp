@@ -14,7 +14,7 @@ pub const NOTES: &[Update] = &[Update {
             "just in",
             &[
                 "Visuals: 14 of them, moving with the real sound. Press V.",
-                "Rave visual: slow lights when a song is quiet. When it goes hard, the crowd jumps and light bursts through it.",
+                "Rave visual, rebuilt: you're in the crowd at a real-looking show. Slow lights when a song is quiet; when it goes hard, everyone jumps and light bursts through them. Strange places and midnite's logo play on the big screen.",
                 "Equalizer: drag the curve or pick from 20 sounds, and save your own. Press E.",
                 "All settings on one page, with a search box.",
                 "New library on the left: covers, albums, artists, pins, sorting, and a grid.",

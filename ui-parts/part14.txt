@@ -1,30 +1,3 @@
-    $("lcShut").onclick = shut;
-    const modeUi = () => { $("lcMode").textContent = songMode ? "lyric line" : "song card"; $("lcMode").hidden = !lines().length; $("lcPrev").hidden = $("lcNext").hidden = songMode; };
-    $("lcMode").onclick = () => { songMode = !songMode; modeUi(); draw(); }; modeUi();
-    $("lcPrev").onclick = () => { at = Math.max(0, at - 1); draw(); };
-    $("lcNext").onclick = () => { at = Math.min(lines().length - 1, at + 1); draw(); };
-    $("lcCopy").onclick = () => blob(async b => { try { if (!b) throw 0; await navigator.clipboard.write([new ClipboardItem({ "image/png": b })]); toast("picture copied. paste it anywhere."); } catch(e){ toast("couldn\u2019t copy here. try save picture."); } });
-    $("lcSave").onclick = () => blob(b => { if (!b){ toast("couldn\u2019t make the picture."); return; } const u = URL.createObjectURL(b), a = document.createElement("a"); a.href = u; a.download = "lamp lyric card.png"; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); toast("saved to your downloads."); });
-  };
-  addEventListener("keydown", e => { if (e.key === "Escape" && $("lcWrap")){ shut(); e.stopImmediatePropagation(); } }, true);
-})();
-
-/* ---------- a short tour for someone opening lamp for the first time ---------- */
-(function(){
-  if (!NATIVE) return;
-  const STOPS = [
-    ["ytmBtn", "your music", "Your YouTube Music lives here: liked songs, playlists, albums, and a search."],
-    ["homeBtn", "home", "Picks for you, with a search box at the top. Press R for a fresh set."],
-    ["styleBtn", "looks", "Change how the lyrics, covers, background and video look. Try surprise me."],
-    ["islBtn", "island", "Shrinks lamp to a small bar that floats over your other windows."],
-    ["brand", "settings", "Click the lamp for settings. Press ? any time for every keyboard shortcut."]
-  ];
-  let i = 0, box = null, ring = null;
-  function end(){ try { localStorage.setItem("midnite.lamp.tour", "1"); } catch(e){} if (box) box.remove(); if (ring) ring.remove(); box = ring = null; removeEventListener("resize", place); }
-  function place(){
-    if (!box) return; const s = STOPS[i], el = $(s[0]); if (!el || !el.offsetParent){ step(1); return; }
-    const r = el.getBoundingClientRect(), pad = 6;
-    ring.style.cssText = "position:fixed;z-index:181;pointer-events:none;border-radius:999px;border:2px solid var(--accent);box-shadow:0 0 0 9999px rgba(4,4,8,.55),0 0 26px 2px var(--accent);transition:all .45s cubic-bezier(.2,.8,.2,1);left:" + (r.left - pad) + "px;top:" + (r.top - pad) + "px;width:" + (r.width + pad*2) + "px;height:" + (r.height + pad*2) + "px";
     box.querySelector("b").textContent = s[1]; box.querySelector("p").textContent = s[2]; box.querySelector("small").textContent = (i + 1) + " of " + STOPS.length; box.querySelector("#tourNext").textContent = i === STOPS.length - 1 ? "done" : "next";
     const bw = Math.min(320, innerWidth - 24); box.style.width = bw + "px";
     box.style.left = Math.max(12, Math.min(innerWidth - bw - 12, r.left + r.width/2 - bw/2)) + "px"; box.style.top = (r.bottom + 18) + "px";
@@ -181,6 +154,43 @@ setTimeout(() => { try {
       let tries = 0; const seekT = setInterval(() => { if (++tries > 40){ clearInterval(seekT); return; } try { if (live() && ytmVid === last.id && playing && position() < Math.max(3, last.pos - 3)){ clearInterval(seekT); if (last.pos > 8) seekTo(last.pos); } } catch(e){} }, 500);
     };
   }, 6500);
+})();
+
+/* ---------- video zoom, per song: for videos that carry their own black bars ---------- */
+setTimeout(() => { try {
+  const off = $("oMvOff"), host = off && off.closest(".sl"); if (!host || $("oMvZoom")) return;
+  const z = document.createElement("div"); z.className = "sl";
+  z.innerHTML = '<div class="row"><label for="oMvZoom">Video zoom, this song</label><span id="vMvZoom"></span></div><input type="range" id="oMvZoom" min="100" max="180" step="2" value="100"><p class="hint" style="margin:6px 0 0">Some videos have black bars built into the picture. Zoom in until they are gone; lamp remembers it for that song. Double-click to reset.</p>';
+  host.after(z);
+  const get = () => { const o = S.mvZoom && typeof S.mvZoom === "object" ? S.mvZoom : {}; const v = +o[mvShown]; return mvShown && v >= 100 && v <= 180 ? v : 100; };
+  let was = -1, wasId = null;
+  function apply(){
+    const v = get(), el = $("oMvZoom"); if (v === was && mvShown === wasId) return; was = v; wasId = mvShown;
+    document.documentElement.style.setProperty("--mvz", (v / 100).toFixed(2));
+    if (document.activeElement !== el) el.value = v; el.style.setProperty("--p", (v - 100) / 80 * 100 + "%");
+    $("vMvZoom").textContent = !mvShown ? "no video playing" : v === 100 ? "as it is" : v + "%";
+  }
+  $("oMvZoom").oninput = e => { if (!mvShown) return; const o = S.mvZoom && typeof S.mvZoom === "object" ? S.mvZoom : {}, v = +e.target.value; if (v > 100) o[mvShown] = v; else delete o[mvShown]; const ks = Object.keys(o); if (ks.length > 300) delete o[ks[0]]; S.mvZoom = o; save(); was = -1; apply(); };
+  $("oMvZoom").ondblclick = () => { if (S.mvZoom && mvShown) delete S.mvZoom[mvShown]; save(); was = -1; apply(); };
+  apply(); setInterval(apply, 600);
+} catch(e){ console.error(e); } }, 0);
+
+/* ---------- the words have run out but the music has not: say so, so the last line never looks stuck ---------- */
+(function(){
+  const ly = $("lyrics"); if (!ly) return;
+  const st = document.createElement("style");
+  st.textContent = "#lyrics.ly-out .ln.on{opacity:.3!important;filter:blur(1.2px)}#lyOut{position:absolute;left:0;right:0;bottom:16%;text-align:center;color:var(--muted);font-size:14px;letter-spacing:.02em;opacity:0;transition:opacity .9s ease;pointer-events:none}#lyrics.ly-out #lyOut{opacity:.9}";
+  document.head.appendChild(st);
+  const note = document.createElement("div"); note.id = "lyOut"; note.textContent = "\u266a  that\u2019s all the words. the music carries on."; ly.appendChild(note);
+  setInterval(() => { try {
+    const L = typeof lines === "function" ? lines() : [], t = cur(); let out = false;
+    if (L.length > 1 && t && playing){
+      const last = L[L.length - 1], lp = position() - (t.offset || 0), end = isFinite(last.end) && last.end > last.t ? last.end : last.t + 4, dur = +t.duration || 0;
+      out = lp > end + 6 && (!dur || dur - position() > 10);
+    }
+    if (ly.classList.contains("ly-out") !== out) ly.classList.toggle("ly-out", out);
+    if (note.parentNode !== ly) ly.appendChild(note);
+  } catch(e){} }, 1000);
 })();
 
 /* ---------- skipping: lean ---------- */

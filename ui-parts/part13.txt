@@ -1,30 +1,3 @@
-    + "@keyframes metaSwap{from{opacity:0;transform:translateY(14px);filter:blur(5px)}}@media (prefers-reduced-motion:reduce){html.native .meta.swap>*{animation:none}}";
-  document.head.appendChild(mst);
-  let metaKey = ""; const rt0 = renderTrack;
-  renderTrack = function(){
-    const t = cur(), k = t ? t.title + "|" + t.artist : "", r = rt0.apply(this, arguments);
-    if (k !== metaKey){ const first = !metaKey; metaKey = k; const m = document.querySelector(".meta"); if (m && !first){ m.classList.remove("swap"); void m.offsetWidth; m.classList.add("swap"); } }
-    return r;
-  };
-  arm();
-}
-
-/* ---------- the lamp itself is the settings button: press it, it gives a little nod, and the settings open ---------- */
-if (NATIVE){
-  const st = document.createElement("style");
-  // scroll bars that sit inside their panel: a slim rounded handle, set in from the edge and clear of the rounded corners
-  const SB = "html.native .panel,html.native #homeBody,html.native #newsCard>div,html.native #ctxPop";
-  const sbr = (suffix, rule) => SB.split(",").map(x => x + suffix).join(",") + "{" + rule + "}";
-  st.textContent = "html.native #setBtn{display:none!important}"
-    + sbr("", "scrollbar-width:auto;scrollbar-color:auto")
-    + sbr("::-webkit-scrollbar", "width:13px;height:13px;background:transparent")
-    + sbr("::-webkit-scrollbar-track", "background:transparent;margin:22px 0")
-    + sbr("::-webkit-scrollbar-thumb", "background-color:rgba(255,255,255,.18);border:4.5px solid transparent;background-clip:padding-box;border-radius:999px;min-height:44px")
-    + sbr(":hover::-webkit-scrollbar-thumb", "background-color:rgba(255,255,255,.34)")
-    + sbr("::-webkit-scrollbar-thumb:active", "background-color:var(--accent)")
-    + sbr("::-webkit-scrollbar-corner", "background:transparent")
-    // no ring drawn round a button after a key press: on the island, the player bar, the covers or the logo
-    + "html.native #isl :focus-visible,html.native #isl :focus,html.native .player :focus-visible,html.native .cv:focus-visible,html.native .brand:focus-visible,html.native #winctl :focus-visible{outline:none!important}"
     + "html.native .brand{cursor:pointer;border-radius:14px;outline-offset:6px}html.native .brand svg{transform-origin:50% 12%}"
     + "html.native .brand:hover svg{filter:drop-shadow(0 0 12px var(--accent))}"
     + "html.native .brand.nod svg{animation:lampNod .46s cubic-bezier(.3,1.4,.4,1)}html.native .brand.nod b{animation:lampPop .46s cubic-bezier(.3,1.4,.4,1)}"
@@ -288,3 +261,30 @@ setTimeout(() => { try {
     w.innerHTML = '<div id="lcBox" role="dialog" aria-label="Lyric card"><canvas id="lcCan" width="1080" height="1080"></canvas><div class="row"><button class="pbtn" id="lcPrev" title="The line before">\u2039 line</button><button class="pbtn" id="lcNext" title="The line after">line \u203a</button><button class="pbtn" id="lcMode" title="Switch between a lyric line and the song with its cover"></button><button class="pbtn" id="lcCopy">copy picture</button><button class="pbtn" id="lcSave">save picture</button><button class="pbtn" id="lcShut">close</button></div></div>';
     document.body.appendChild(w); loadArt(); draw();
     w.addEventListener("click", e => { if (e.target === w) shut(); });
+    $("lcShut").onclick = shut;
+    const modeUi = () => { $("lcMode").textContent = songMode ? "lyric line" : "song card"; $("lcMode").hidden = !lines().length; $("lcPrev").hidden = $("lcNext").hidden = songMode; };
+    $("lcMode").onclick = () => { songMode = !songMode; modeUi(); draw(); }; modeUi();
+    $("lcPrev").onclick = () => { at = Math.max(0, at - 1); draw(); };
+    $("lcNext").onclick = () => { at = Math.min(lines().length - 1, at + 1); draw(); };
+    $("lcCopy").onclick = () => blob(async b => { try { if (!b) throw 0; await navigator.clipboard.write([new ClipboardItem({ "image/png": b })]); toast("picture copied. paste it anywhere."); } catch(e){ toast("couldn\u2019t copy here. try save picture."); } });
+    $("lcSave").onclick = () => blob(b => { if (!b){ toast("couldn\u2019t make the picture."); return; } const u = URL.createObjectURL(b), a = document.createElement("a"); a.href = u; a.download = "lamp lyric card.png"; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); toast("saved to your downloads."); });
+  };
+  addEventListener("keydown", e => { if (e.key === "Escape" && $("lcWrap")){ shut(); e.stopImmediatePropagation(); } }, true);
+})();
+
+/* ---------- a short tour for someone opening lamp for the first time ---------- */
+(function(){
+  if (!NATIVE) return;
+  const STOPS = [
+    ["ytmBtn", "your music", "Your YouTube Music lives here: liked songs, playlists, albums, and a search."],
+    ["homeBtn", "home", "Picks for you, with a search box at the top. Press R for a fresh set."],
+    ["styleBtn", "looks", "Change how the lyrics, covers, background and video look. Try surprise me."],
+    ["islBtn", "island", "Shrinks lamp to a small bar that floats over your other windows."],
+    ["brand", "settings", "Click the lamp for settings. Press ? any time for every keyboard shortcut."]
+  ];
+  let i = 0, box = null, ring = null;
+  function end(){ try { localStorage.setItem("midnite.lamp.tour", "1"); } catch(e){} if (box) box.remove(); if (ring) ring.remove(); box = ring = null; removeEventListener("resize", place); }
+  function place(){
+    if (!box) return; const s = STOPS[i], el = $(s[0]); if (!el || !el.offsetParent){ step(1); return; }
+    const r = el.getBoundingClientRect(), pad = 6;
+    ring.style.cssText = "position:fixed;z-index:181;pointer-events:none;border-radius:999px;border:2px solid var(--accent);box-shadow:0 0 0 9999px rgba(4,4,8,.55),0 0 26px 2px var(--accent);transition:all .45s cubic-bezier(.2,.8,.2,1);left:" + (r.left - pad) + "px;top:" + (r.top - pad) + "px;width:" + (r.width + pad*2) + "px;height:" + (r.height + pad*2) + "px";

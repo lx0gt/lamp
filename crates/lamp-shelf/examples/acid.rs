@@ -12,6 +12,7 @@ fn main() -> anyhow::Result<()> {
         v.set_cover(p.as_raw(), p.width(), p.height());
     }
     v.show("acid");
+    v.finish();
     let ((w, h), fps, bpm, mut n) = ((960, 540), 30., 128., 0);
     for i in 0..(37. * fps) as usize {
         let t = i as f32 / fps;

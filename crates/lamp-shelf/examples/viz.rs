@@ -13,7 +13,10 @@ fn main() -> anyhow::Result<()> {
     let mut t = 0f32;
     for (name, _) in SCENES {
         if only.as_deref().is_some_and(|o| !o.split(',').any(|o| o == name)) { continue; }
+        let t0 = std::time::Instant::now();
         v.show(name);
+        v.finish();
+        let made = t0.elapsed();
         let mut px = vec![];
         let t0 = std::time::Instant::now();
         for _ in 0..70 {
@@ -25,7 +28,7 @@ fn main() -> anyhow::Result<()> {
         }
         px.chunks_mut(4).for_each(|p| p.swap(0, 2));
         image::save_buffer(format!("{out}/{name}.png"), &px, w, h, image::ColorType::Rgba8)?;
-        println!("{name}: {:.0} ms a picture here", t0.elapsed().as_secs_f32() * 1000. / 70.);
+        println!("{name}: ready in {made:.1?}, {:.0} ms a picture here", t0.elapsed().as_secs_f32() * 1000. / 70.);
     }
     Ok(())
 }

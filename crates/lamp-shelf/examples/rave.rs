@@ -11,6 +11,7 @@ fn main() -> anyhow::Result<()> {
         v.set_cover(p.as_raw(), p.width(), p.height());
     }
     v.show("rave");
+    v.finish();
     let (w, h) = (854, 480);
     let (fps, bpm) = (30., 128.);
     let mut n = 0;

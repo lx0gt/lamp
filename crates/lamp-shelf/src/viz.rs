@@ -220,6 +220,10 @@ pub struct Viz {
     bgl: wgpu::BindGroupLayout,
     fbgl: wgpu::BindGroupLayout,
     scenes: HashMap<String, wgpu::RenderPipeline>,
+    /// the scene asked for, the one being got ready, and those this graphics card can't do
+    asked: String,
+    making: Option<(String, std::thread::JoinHandle<(wgpu::RenderPipeline, Option<Sheet>)>)>,
+    broken: Vec<String>,
     end: wgpu::RenderPipeline,
     down: wgpu::RenderPipeline,
     up: wgpu::RenderPipeline,
@@ -385,6 +389,9 @@ impl Viz {
             views: None,
             flip: 0,
             scene: String::new(),
+            asked: String::new(),
+            making: None,
+            broken: vec![],
             fade: 1.,
             time: 0.,
             flashes: true,
@@ -401,18 +408,69 @@ impl Viz {
         })
     }
 
-    /// Change scene; the old one fades into it. Unknown names are ignored.
+    /// Change scene; the old one stays until the new one is ready and then fades into it. Unknown names are ignored.
     pub fn show(&mut self, name: &str) {
-        if name == self.scene || !SCENES.iter().any(|s| s.0 == name) {
+        if name == self.asked || !SCENES.iter().any(|s| s.0 == name) {
             return;
         }
-        if let (Ok(g), Some(v)) = (gpu(), &self.views) {
-            let mut enc = g.device.create_command_encoder(&Default::default());
-            enc.copy_texture_to_texture(v.hdr[self.flip].0.as_image_copy(), v.hdr[2].0.as_image_copy(), wgpu::Extent3d { width: v.size.0, height: v.size.1, depth_or_array_layers: 1 });
-            g.queue.submit(Some(enc.finish()));
-            self.fade = 0.;
+        self.asked = name.into();
+        self.catch_up(false);
+    }
+    /// Is there something to draw? Getting a scene ready for the graphics card can take seconds, so that happens on
+    /// the side.
+    pub fn ready(&mut self) -> bool {
+        self.catch_up(false);
+        !self.scene.is_empty()
+    }
+    /// Wait for the scene that was asked for.
+    pub fn finish(&mut self) {
+        while self.scene != self.asked {
+            self.catch_up(true);
         }
-        self.scene = name.into();
+    }
+    fn catch_up(&mut self, wait: bool) {
+        if self.making.as_ref().is_some_and(|m| wait || m.1.is_finished()) {
+            let (name, job) = self.making.take().unwrap();
+            match job.join() {
+                Ok((pipe, folk)) => {
+                    self.scenes.insert(name, pipe);
+                    if let Some(f) = folk {
+                        self.folk = f;
+                    }
+                }
+                Err(_) => {
+                    tracing::error!("visual {name} doesn't work on this graphics card");
+                    self.broken.push(name);
+                }
+            }
+        }
+        if self.broken.contains(&self.asked) {
+            self.asked = if !self.scene.is_empty() { self.scene.clone() } else { SCENES.iter().map(|s| s.0).find(|s| !self.broken.iter().any(|b| b == s)).unwrap_or("").into() };
+        }
+        if self.scene == self.asked {
+            return;
+        }
+        if self.scenes.contains_key(&self.asked) {
+            if let (Ok(g), Some(v), false) = (gpu(), &self.views, self.scene.is_empty()) {
+                let mut enc = g.device.create_command_encoder(&Default::default());
+                enc.copy_texture_to_texture(v.hdr[self.flip].0.as_image_copy(), v.hdr[2].0.as_image_copy(), wgpu::Extent3d { width: v.size.0, height: v.size.1, depth_or_array_layers: 1 });
+                g.queue.submit(Some(enc.finish()));
+                self.fade = 0.;
+            }
+            self.scene = self.asked.clone();
+        } else if self.making.is_none() {
+            let (name, bgl, crowd) = (self.asked.clone(), self.bgl.clone(), self.asked == "rave" && self.folk.0.width() == 1);
+            let job = std::thread::spawn(move || {
+                let g = gpu().expect("it was there a moment ago");
+                let t = std::time::Instant::now();
+                let src = [include_str!("full.wgsl"), include_str!("viz/common.wgsl"), source(&name)].concat();
+                let pipe = pipeline(&g.device, &name, &src, &bgl, HDR);
+                let folk = if crowd { people(g) } else { None };
+                tracing::info!("visual {name} ready in {:.1?}", t.elapsed());
+                (pipe, folk)
+            });
+            self.making = Some((self.asked.clone(), job));
+        }
     }
     pub fn scene(&self) -> &str {
         &self.scene
@@ -496,7 +554,7 @@ impl Viz {
                 self.rows[k * 4..k * 4 + 4].copy_from_slice(&[(a * 63.75) as u8; 4]);
             }
         }
-        playing || on > 0.01 || self.fade < 1.
+        playing || on > 0.01 || self.fade < 1. || self.scene != self.asked
     }
 
     fn views(&mut self, w: u32, h: u32) -> anyhow::Result<()> {
@@ -517,17 +575,12 @@ impl Viz {
     pub fn draw(&mut self, w: u32, h: u32, dt: f32) -> anyhow::Result<Vec<u8>> {
         let g = gpu()?;
         self.views(w, h)?;
-        if self.scene.is_empty() {
-            self.scene = SCENES[0].0.into();
+        if self.asked.is_empty() {
+            self.asked = SCENES[0].0.into();
         }
-        if !self.scenes.contains_key(&self.scene) {
-            if self.scene == "rave" && self.folk.0.width() == 1 {
-                if let Some(p) = people(g) {
-                    self.folk = p;
-                }
-            }
-            let src = [include_str!("full.wgsl"), include_str!("viz/common.wgsl"), source(&self.scene)].concat();
-            self.scenes.insert(self.scene.clone(), pipeline(&g.device, &self.scene, &src, &self.bgl, HDR));
+        self.catch_up(false);
+        if self.scene.is_empty() {
+            self.finish();
         }
         let c = self.colours.0.map(|c| [c[0], c[1], c[2], 1.]);
         let s = &self.s;

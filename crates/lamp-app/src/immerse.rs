@@ -172,6 +172,12 @@ fn start(rx: mpsc::Receiver<Cmd>, out: Frames, on_frame: impl Fn() + Send + 'sta
                     let b = (pretend * 1.9).fract() < (dt * 1.9);
                     v.hear(Sound::pretend(pretend), b);
                 }
+                if !v.ready() {
+                    std::thread::sleep(Duration::from_millis(16));
+                    again[VISUAL] = true;
+                    moving = true;
+                    continue;
+                }
                 moving = v.step(dt, w.playing);
                 if moving || due[VISUAL] || due[WALL] {
                     let k = (w.sf.max(1.)).min(if w.easy { 800. } else { 1440. } / w.win.0);

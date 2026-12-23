@@ -1,3 +1,14 @@
+      c.append(im, tb, ts); c.title = tb.textContent;
+      c.onclick = () => {
+        if (id){ toast("starting " + tb.textContent.slice(0, 60) + "\u2026"); ytmCtx = null; ytmCtxDraw(); ytmSend("playId", null, id + "|" + pl).catch(() => {}); setHome(false); }
+        else { setHome(false); openPanel("ytmPanel"); if ($("ytmPanel").hidden) openPanel("ytmPanel"); ytmKind = /^MPRE/.test(br) ? "album" : /^VL|^PL|^RD|^OLAK/.test(br) ? "playlist" : ""; ytmAsk("browse", br, tb.textContent.slice(0, 60)); }
+      };
+      row.appendChild(c);
+    });
+    if (!row.children.length) return;
+    // lamp lays each row out its own way: one big pick with the rest beside it, photos tossed on a desk, records in a crate
+    if (s.kind !== "list"){ let L = ["spot", "scatter", "crate"][lay++ % 3]; const n = row.children.length; if (L === "spot" && n < 4) L = "scatter"; if (L === "crate" && n < 6) L = "scatter"; row.classList.add(L); }
+    sec.append(hh, row); body.appendChild(sec);
   });
   if (!body.querySelector("#pageHero")) body.scrollTop = 0;
 }
@@ -291,10 +302,3 @@ function mvSync(){
   if (mvReady){
     root.classList.add("mv-on");
     if (playing) mvPost("playVideo"); else mvPost("pauseVideo");
-    root.classList.toggle("mv-paused", !playing);
-  }
-}
-// Keeping the picture in step with the song, a few times a second. Small slips are closed by running the video a touch
-// faster or slower for a moment (no jump to see); only a big slip makes it jump, and never in circles.
-var mvRateNow = 1, mvRateAt = 0;
-function mvRate(r){ if (r === mvRateNow) return; if (mvTime >= 0){ mvTime += (Date.now() - mvTimeAt)/1000*mvRateNow; mvTimeAt = Date.now(); } mvRateNow = r; mvPost("setPlaybackRate", [r]); }

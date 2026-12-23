@@ -1,3 +1,10 @@
+    root.classList.toggle("mv-paused", !playing);
+  }
+}
+// Keeping the picture in step with the song, a few times a second. Small slips are closed by running the video a touch
+// faster or slower for a moment (no jump to see); only a big slip makes it jump, and never in circles.
+var mvRateNow = 1, mvRateAt = 0;
+function mvRate(r){ if (r === mvRateNow) return; if (mvTime >= 0){ mvTime += (Date.now() - mvTimeAt)/1000*mvRateNow; mvTimeAt = Date.now(); } mvRateNow = r; mvPost("setPlaybackRate", [r]); }
 function mvNudge(){ const m = S.mvOff && typeof S.mvOff === "object" ? +S.mvOff[mvShown] : 0; return isFinite(m) ? Math.max(-15, Math.min(15, m)) : 0; }
 function mvTune(){
   if (!mvFrame || !mvReady || mvTime < 0) return;

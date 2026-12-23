@@ -1,0 +1,72 @@
+//! The last stop before the speakers: the equalizer, and an ear for the lights and visuals.
+
+use lamp_core::sound::{Ear, Eq, Heard};
+use librespot_playback::audio_backend::{Sink, SinkResult};
+use librespot_playback::convert::Converter;
+use librespot_playback::decoder::AudioPacket;
+use librespot_playback::mixer::VolumeGetter;
+use std::collections::VecDeque;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+const RATE: f64 = 44_100.;
+
+#[derive(Default)]
+pub struct Sound {
+    pub eq: Mutex<Option<[f32; 10]>>,
+    /// heard on its way out, and when it reaches the speakers
+    coming: Mutex<VecDeque<(Instant, Heard)>>,
+}
+impl Sound {
+    pub fn now(&self) -> Option<Heard> {
+        let mut q = self.coming.lock().unwrap();
+        let (t, mut last, mut beat) = (Instant::now(), None, false);
+        while q.front().is_some_and(|f| f.0 <= t) {
+            last = q.pop_front().map(|f| f.1);
+            beat |= last.as_ref().is_some_and(|h| h.beat);
+        }
+        last.map(|h| Heard { beat, ..h })
+    }
+}
+
+pub struct Tap {
+    inner: Box<dyn Sink>,
+    sound: Arc<Sound>,
+    volume: Box<dyn VolumeGetter + Send>,
+    eq: Eq,
+    ear: Ear,
+    /// when the sound handed over so far will have been played
+    end: Instant,
+}
+impl Tap {
+    pub fn new(inner: Box<dyn Sink>, sound: Arc<Sound>, volume: Box<dyn VolumeGetter + Send>) -> Self {
+        Self { inner, sound, volume, eq: Eq::new(RATE as f32), ear: Ear::new(RATE as f32), end: Instant::now() }
+    }
+}
+impl Sink for Tap {
+    fn start(&mut self) -> SinkResult<()> {
+        self.end = Instant::now();
+        self.sound.coming.lock().unwrap().clear();
+        self.inner.start()
+    }
+    fn stop(&mut self) -> SinkResult<()> {
+        self.inner.stop()
+    }
+    fn write(&mut self, packet: AudioPacket, converter: &mut Converter) -> SinkResult<()> {
+        let AudioPacket::Samples(mut s) = packet else { return self.inner.write(packet, converter) };
+        let from = self.end.max(Instant::now());
+        self.end = from + Duration::from_secs_f64(s.len() as f64 / 2. / RATE);
+        {
+            // it was already turned down to lamp's volume: the ear hears it as it was
+            let gain = (1. / self.volume.attenuation_factor().max(0.004)) as f32;
+            let mut q = self.sound.coming.lock().unwrap();
+            self.ear.listen(&s, gain, |i, h| q.push_back((from + Duration::from_secs_f64(i as f64 / RATE), h)));
+            while q.len() > 240 {
+                q.pop_front(); // nobody is looking
+            }
+        }
+        self.eq.set(*self.sound.eq.lock().unwrap());
+        self.eq.run(&mut s);
+        self.inner.write(AudioPacket::Samples(s), converter)
+    }
+}

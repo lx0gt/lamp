@@ -67,7 +67,7 @@ pub(crate) fn fuse(q: &str, lists: &[(Service, Vec<Track>)], liked: &[Track], or
             at.insert(matching::version(t), out.len());
             let title = t.title.to_lowercase();
             let whole = if title == q { 0.12 } else if title.starts_with(&q) { 0.05 } else { 0. };
-            out.push((w + whole, vec![t.clone()]));
+            out.push((w + whole + matching::fits(&q, t), vec![t.clone()]));
         }
     };
     for (_, l) in lists {
@@ -365,6 +365,11 @@ impl Lamp {
             Place::Mood(_) => Service::YouTubeMusic,
             _ => from.filter(|s| can.contains(s)).unwrap_or(can[0]),
         };
+        match &place {
+            Place::Artist(a) => self.touch(format!("artist {a}").to_lowercase()),
+            Place::Album { name, artist } => self.touch(format!("album {name} {artist}").to_lowercase()),
+            Place::Mood(_) => {}
+        }
         self.leave();
         self.page = Page::Place;
         self.menu = None;

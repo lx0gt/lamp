@@ -3,6 +3,8 @@
 //! Each music service (YouTube Music, Spotify, Apple Music) implements [`Source`]. The UI only ever talks to
 //! `Source`, `Track` and `Queue`, so it never needs to know which service a song came from.
 
+pub mod sound;
+
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 

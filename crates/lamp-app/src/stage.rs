@@ -116,7 +116,7 @@ impl StagePage {
 }
 
 /// How the words show up: name, font, size, what it's like.
-pub(crate) const WORDS: [(&str, &str, f32, &str); 8] = [
+pub(crate) const WORDS: [(&str, &str, f32, &str); 14] = [
     ("rise", theme::SANS, 32., "line by line"),
     ("karaoke", "Rubik", 32., "fills word by word"),
     ("marker", theme::HAND, 37., "the midnite one"),
@@ -125,6 +125,13 @@ pub(crate) const WORDS: [(&str, &str, f32, &str); 8] = [
     ("poster", "Bebas Neue", 47., "big and flat"),
     ("cinema", "Playfair Display", 34., "one line at a time"),
     ("neon", theme::HAND, 40., "a tube lights up"),
+    // from lx0's lamp
+    ("chalk", "Cabin Sketch", 35., "drawn on a blackboard"),
+    ("stencil", "Saira Stencil One", 33., "sprayed on"),
+    ("vapor", "Monoton", 29., "a retro sunset sign"),
+    ("ink", "Rock Salt", 24., "a brush, still wet"),
+    ("frost", "Unbounded", 26., "cold wide letters"),
+    ("story", "Playfair Display", 35., "a line from a novel"),
 ];
 
 /// Pixels across a cover on the Now page.
@@ -272,9 +279,10 @@ impl Lamp {
             .on_click(cx.listener(|this, e: &gpui::ClickEvent, _, cx| {
                 let b = this.st.bounds.get();
                 let x = f32::from(e.position().x - b.origin.x) / f32::from(b.size.width).max(1.);
-                let u = (x - 0.5) * f32::from(b.size.width) / f32::from(b.size.height).max(1.) * 1.72;
-                let d = if u.abs() < 0.52 { 0 } else { u.signum() as i32 * (1 + ((u.abs() - 0.52) / 0.34) as i32) };
-                let i = this.queue.current_index().unwrap_or(0) as i32 + d;
+                let y = f32::from(e.position().y - b.origin.y) / f32::from(b.size.height).max(1.);
+            let style = STYLES.iter().find(|s| s.1 == this.settings.cover_style).map(|s| s.0).unwrap_or_default();
+            let d = Flow::hit(style, x, y, f32::from(b.size.width) / f32::from(b.size.height).max(1.));
+            let i = this.queue.current_index().unwrap_or(0) as i32 + d;
                 if d == 0 {
                     this.toggle(cx);
                 } else if i >= 0 && (i as usize) < this.queue.len() {
@@ -452,6 +460,21 @@ impl Lamp {
                         .children([-2.5f32, 2.5].into_iter().flat_map(|o| [(o, 0.), (0., o)]).map(|(x, y)| div().absolute().left(px(x)).top(px(y)).size_full().text_color(rgba(theme::a(accent, 0.34))).child(text.clone())))
                         .child(div().relative().text_color(rgb(theme::mix(accent, 0xffffff, 0.72))).child(text.clone())),
                 ),
+                "chalk" if on => base.child(div().relative().child(div().absolute().left(px(1.5)).top(px(1.5)).size_full().text_color(rgba(0xffffff24)).child(text.clone())).child(div().relative().text_color(rgb(0xf6f3ea)).border_b_2().border_color(rgba(theme::a(theme::mix(accent, 0xffffff, 0.2), 0.8))).child(text.clone()))),
+                "stencil" => base.child(div().relative().when(on, |d| d.child(div().absolute().left(px(2.)).top(px(3.)).size_full().text_color(rgba(0x000000aa)).child(text.to_uppercase()))).child(div().relative().when(on, |d| d.text_color(rgb(accent))).child(text.to_uppercase()))),
+                "vapor" if on => base.child(
+                    div().relative()
+                        .child(div().absolute().left(px(2.5)).top(px(3.)).size_full().text_color(rgba(0x28dcffb0)).child(text.clone()))
+                        .child(div().absolute().left(px(-1.)).top(px(-1.5)).size_full().text_color(rgb(0xffe66d)).child(text.clone()))
+                        .child(div().relative().text_color(rgb(0xff7ac6)).child(text.clone())),
+                ),
+                "ink" if on => base.child(div().relative().child(div().absolute().left(px(1.5)).top(px(2.5)).size_full().text_color(rgba(theme::a(accent, 0.85))).child(text.clone())).child(div().relative().child(text.clone()))),
+                "frost" if on => base.child(
+                    div().relative()
+                        .children([(-1.5f32, 0.), (1.5, 0.), (0., 2.)].map(|(x, y)| div().absolute().left(px(x)).top(px(y)).size_full().text_color(rgba(0x8fd3ff55)).child(text.clone())))
+                        .child(div().relative().text_color(rgb(0xeaf7ff)).child(text.clone())),
+                ),
+                "story" => base.italic().when(on, |d| d.border_l_4().border_color(rgb(accent)).pl(px(fsize * 0.5))).child(text),
                 _ => base.child(text),
             }
             .opacity(fade * melt)
@@ -472,8 +495,9 @@ impl Lamp {
                     .gap(px(fsize * if style == "poster" { 0.12 } else { 0.42 }))
                     .font_family(font)
                     .text_size(px(fsize))
-                    .line_height(relative(if style == "poster" { 0.98 } else { 1.18 }))
+                    .line_height(relative(match style { "poster" => 0.98, "ink" => 1.6, "vapor" => 1.3, _ => 1.18 }))
                     .when(style == "rise", |d| d.font_weight(FontWeight::BOLD))
+                    .when(matches!(style, "chalk" | "frost"), |d| d.font_weight(FontWeight::BOLD))
                     .when(style == "karaoke", |d| d.font_weight(FontWeight::EXTRA_BOLD))
                     .child(div().h(relative(0.40)).min_h(px(200.)).flex_none())
                     .children(list)

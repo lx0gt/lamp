@@ -7,7 +7,7 @@
 //! Lists come from the same service Spotify's own apps ask. If that ever fails, the public Web API is tried next.
 
 mod browser;
-pub mod soloist;
+mod out;
 
 use anyhow::{anyhow, Context};
 use async_trait::async_trait;
@@ -28,7 +28,6 @@ use protobuf::{EnumOrUnknown, Message};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
 use tokio::sync::{Mutex, Notify};
@@ -70,12 +69,8 @@ pub struct Spotify {
     stop: Notify,
     volume: StdMutex<f64>,
     on_event: Arc<dyn Fn(Event) + Send + Sync>,
-    /// Spotify's own player, for accounts it refuses song keys to
-    own: soloist::Soloist,
-    /// which of the two has the current song
-    on_own: AtomicBool,
-    /// it let lamp down a moment ago: leave it be for a while
-    down: StdMutex<Option<std::time::Instant>>,
+    /// the equalizer lamp wants, and what has been heard so far
+    sound: Arc<out::Sound>,
 }
 
 /// A playlist in the library.
@@ -166,7 +161,9 @@ impl Spotify {
         let _ = std::fs::create_dir_all(dir);
         // the older lamp kept a second sign-in here
         let _ = std::fs::remove_file(dir.join("web_token.json"));
-        Self { dir: dir.to_path_buf(), live: Mutex::new(None), stop: Notify::new(), volume: StdMutex::new(1.), own: soloist::Soloist::new(dir, on_event.clone()), on_own: AtomicBool::new(false), down: StdMutex::new(None), on_event }
+        // and this one a player of Spotify's that lamp no longer uses
+        let _ = std::fs::remove_dir_all(dir.join("player"));
+        Self { dir: dir.to_path_buf(), live: Mutex::new(None), stop: Notify::new(), volume: StdMutex::new(1.), sound: Default::default(), on_event }
     }
 
     /// Where lamp keeps Spotify's sign-in.
@@ -209,12 +206,6 @@ impl Spotify {
     /// Come back with the remembered sign-in.
     pub async fn resume(&self) -> anyhow::Result<Account> {
         self.session().await?;
-        if self.refuses() && self.own_ready() {
-            // it takes a few seconds to come up: do that before the first song needs it
-            if let Err(e) = self.own.start().await {
-                tracing::warn!("Spotify's player: {e:#}");
-            }
-        }
         self.account().await
     }
 
@@ -223,17 +214,6 @@ impl Spotify {
     /// Spotify lately doesn't give this account song keys. Tried again after a week, in case it changed its mind.
     pub fn refuses(&self) -> bool {
         std::fs::metadata(self.dir.join("refused")).and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().unwrap_or_default() < Duration::from_secs(7 * 86400))
-    }
-    fn own_ready(&self) -> bool {
-        self.own.has_key() && self.dir.join("player").join("paired").exists() && !self.down.lock().unwrap().is_some_and(|t| t.elapsed() < Duration::from_secs(600))
-    }
-    /// ...and there's nothing else set up that could play it.
-    pub fn cant_play(&self) -> bool {
-        self.refuses() && !self.own_ready()
-    }
-    /// One more step would let it play.
-    pub fn needs_step(&self) -> bool {
-        soloist::Soloist::fits() && self.refuses() && !self.dir.join("player").join("paired").exists()
     }
     /// A song didn't play. Ask for its key by itself, to know if it's this song or the whole account.
     pub async fn look_into(&self, track_id: &str) -> bool {
@@ -262,33 +242,7 @@ impl Spotify {
             }
         }
     }
-    /// The listener's key for Spotify's own player.
-    pub async fn set_key(&self, key: &str) -> anyhow::Result<()> {
-        self.own.set_key(key).await?;
-        self.own.start().await
-    }
-    /// Wait for them to pick lamp in Spotify's list of devices.
-    pub async fn wait_paired(&self) -> anyhow::Result<()> {
-        self.own.start().await?;
-        if !self.own.wait_in(Duration::from_secs(600)).await {
-            let bad = self.own.key_refused();
-            self.own.stop().await;
-            if bad {
-                self.own.forget().await;
-                anyhow::bail!("Spotify didn't accept that key. make a new one and try again");
-            }
-            anyhow::bail!("lamp wasn't picked in Spotify");
-        }
-        tokio::time::sleep(Duration::from_secs(2)).await; // it writes its settings
-        if !self.own.settle().await? {
-            anyhow::bail!("Spotify's player didn't come back");
-        }
-        let _ = std::fs::write(self.dir.join("player").join("paired"), b"");
-        Ok(())
-    }
-
     pub async fn sign_out(&self) {
-        self.own.forget().await;
         let _ = std::fs::remove_file(self.dir.join("refused"));
         if let Some(l) = self.live.lock().await.take() {
             l.player.stop();
@@ -326,7 +280,10 @@ impl Spotify {
         let mixer = Arc::new(SoftMixer::open(MixerConfig::default()).map_err(|e| anyhow!("{e}"))?);
         mixer.set_volume((*self.volume.lock().unwrap() * u16::MAX as f64) as u16);
         let backend = audio_backend::find(None).ok_or_else(|| anyhow!("no audio output"))?;
-        let player = Player::new(PlayerConfig { bitrate: Bitrate::Bitrate320, ..Default::default() }, session.clone(), mixer.get_soft_volume(), move || backend(None, AudioFormat::default()));
+        let player = Player::new(PlayerConfig { bitrate: Bitrate::Bitrate320, ..Default::default() }, session.clone(), mixer.get_soft_volume(), {
+            let (sound, volume) = (self.sound.clone(), mixer.get_soft_volume());
+            move || Box::new(out::Tap::new(backend(None, AudioFormat::default()), sound, volume))
+        });
 
         let mut events = player.get_player_event_channel();
         let on_event = self.on_event.clone();
@@ -534,22 +491,7 @@ impl Spotify {
 
     pub async fn load(&self, track_id: &str) -> anyhow::Result<()> {
         if self.refuses() {
-            if !self.own_ready() {
-                anyhow::bail!("refused");
-            }
-            if let Some(l) = self.live.lock().await.as_ref() {
-                l.player.pause();
-            }
-            self.on_own.store(true, Ordering::Relaxed);
-            let v = *self.volume.lock().unwrap();
-            let r = self.own.load(track_id, v).await;
-            if r.is_err() {
-                *self.down.lock().unwrap() = Some(std::time::Instant::now());
-            }
-            return r;
-        }
-        if self.on_own.swap(false, Ordering::Relaxed) {
-            self.own.pause().await;
+            anyhow::bail!("refused");
         }
         self.session().await?;
         let live = self.live.lock().await;
@@ -558,48 +500,38 @@ impl Spotify {
         l.player.load(SpotifyUri::Track { id }, true, 0);
         Ok(())
     }
-    fn own(&self) -> bool {
-        self.on_own.load(Ordering::Relaxed)
-    }
     /// Fetch the song after this one early, so it starts without a wait.
     pub async fn preload(&self, track_id: &str) {
-        if self.own() {
-            return self.own.ahead(track_id);
-        }
         if let (Some(l), Ok(id)) = (self.live.lock().await.as_ref(), SpotifyId::from_base62(track_id)) {
             l.player.preload(SpotifyUri::Track { id });
         }
     }
     pub async fn play(&self) {
-        if self.own() {
-            return self.own.play().await;
-        }
         if let Some(l) = self.live.lock().await.as_ref() {
             l.player.play();
         }
     }
     pub async fn pause(&self) {
-        if self.own() {
-            return self.own.pause().await;
-        }
         if let Some(l) = self.live.lock().await.as_ref() {
             l.player.pause();
         }
     }
     pub async fn seek(&self, secs: f64) {
         let ms = (secs.max(0.) * 1000.) as u32;
-        if self.own() {
-            return self.own.seek(ms).await;
-        }
         if let Some(l) = self.live.lock().await.as_ref() {
             l.player.seek(ms);
         }
     }
+    /// Gains in dB for each band; None leaves the sound alone.
+    pub fn set_eq(&self, gains: Option<[f32; 10]>) {
+        *self.sound.eq.lock().unwrap() = gains;
+    }
+    /// What is coming out of the speakers right now. A beat since the last look isn't lost.
+    pub fn heard(&self) -> Option<lamp_core::sound::Heard> {
+        self.sound.now()
+    }
     pub async fn set_volume(&self, v: f64) {
         *self.volume.lock().unwrap() = v.clamp(0., 1.);
-        if self.own() {
-            self.own.volume(v).await;
-        }
         if let Some(l) = self.live.lock().await.as_ref() {
             l.mixer.set_volume((v.clamp(0., 1.) * u16::MAX as f64) as u16);
         }

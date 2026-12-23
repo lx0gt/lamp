@@ -12,7 +12,7 @@ use wry::{WebView, WebViewBuilder};
 pub mod apple;
 pub use apple::{AmAlbum, AmArtist, AmPlaylist, AmTrack, AppleEvent, ApplePlayer};
 
-const YTM_BRIDGE: &str = include_str!("ytm_bridge.js");
+const YTM_BRIDGE: &str = concat!("(() => {\n", include_str!("sound.js"), include_str!("ytm_bridge.js"), "\n})();");
 /// Google refuses sign-in from browsers it doesn't recognise, so the page introduces itself as Chrome.
 const CHROME_UA: &str =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
@@ -55,11 +55,15 @@ pub enum Event {
     At(String),
     /// The song finished by itself.
     Ended { id: Option<String> },
-    /// How loud the music is right now (0..1), whether a beat just hit, and 24 bands from bass to treble (0..255).
+    /// How loud the music is right now (0..1), whether a beat just hit, and, while someone is
+    /// watching, 32 bands from bass to treble and the shape of the sound (both 0..255).
     Levels {
         e: f32,
         b: bool,
+        #[serde(default)]
         s: Vec<u8>,
+        #[serde(default)]
+        w: Vec<u8>,
     },
 }
 
@@ -263,6 +267,22 @@ impl YtmWebPlayer {
         self.cmd("video", Some(if on { 1.0 } else { 0.0 }))
     }
 
+    /// The equalizer: gains in dB, and how far to turn everything down first so nothing clips.
+    pub fn eq(&self, gains: Option<[f32; 10]>, pre: f32) -> anyhow::Result<()> {
+        self.webview.evaluate_script(&eq_script(gains, pre))?;
+        Ok(())
+    }
+    /// Send the bands and the wave too: the visuals are on.
+    pub fn look(&self, on: bool) -> anyhow::Result<()> {
+        self.cmd("look", Some(on as u8 as f64))
+    }
+    /// "noir", "tint:<hue in degrees>", "film", "vhs", or "" for the picture as it is.
+    pub fn film(&self, look: &str) -> anyhow::Result<()> {
+        let payload = serde_json::json!({ "cmd": "film", "look": look });
+        self.webview.evaluate_script(&format!("window.__lamp && window.__lamp({payload});"))?;
+        Ok(())
+    }
+
     /// Flip YouTube Music's Song/Video switch (for songs that have a music video).
     pub fn switch_to_video(&self, video: bool) -> anyhow::Result<()> {
         self.cmd("av", Some(if video { 1.0 } else { 0.0 }))
@@ -273,6 +293,11 @@ impl YtmWebPlayer {
         self.webview.evaluate_script(&format!("window.__lamp && window.__lamp({payload});"))?;
         Ok(())
     }
+}
+
+fn eq_script(gains: Option<[f32; 10]>, pre: f32) -> String {
+    let payload = serde_json::json!({ "cmd": "eq", "on": gains.is_some(), "gains": gains.unwrap_or_default(), "pre": pre });
+    format!("window.__lamp && window.__lamp({payload});")
 }
 
 /// Keeps the page's browser profile alive for as long as the player lives. Hold it next to the player.

@@ -6,6 +6,19 @@
   const send = (o) => { try { window.ipc.postMessage(JSON.stringify(o)); } catch (e) {} };
   let music = null;
 
+  // Apple's songs are locked; most PCs still let the page hear them, some don't. So lamp only listens when the equalizer
+  // or the visuals want it, and a PC where that made silence is remembered.
+  const DEAF = "lamp.deaf";
+  let deaf = false; try { deaf = Date.now() - (+localStorage.getItem(DEAF) || 0) < 30 * 86400000; } catch (e) {}
+  const sound = lampSound(send, () => { try { localStorage.setItem(DEAF, String(Date.now())); } catch (e) {} send({ ev: "deaf", restarting: true }); setTimeout(() => location.reload(), 150); }, 3500);
+  setInterval(() => {
+    const v = [...document.querySelectorAll("audio,video")].find((m) => !m.paused && m.readyState >= 3);
+    // a preview comes straight from another address, and a page never hears those
+    if (deaf || !v || /^https?:/.test(v.currentSrc || "")) return;
+    if (sound.wanted()) sound.tap(v);
+    sound.watch(v);
+  }, 400);
+
   // lamp draws everything itself, so the page doesn't have to. Only Apple's sign-in is ever seen.
   const css = document.createElement("style");
   css.textContent = `html,body{background:#17141d!important;overflow:hidden!important}body *{visibility:hidden!important;animation:none!important}iframe[src*="/includes/commerce/"]{visibility:visible!important}`;
@@ -163,6 +176,8 @@
   }
   window.__lamp = async (c) => {
     const answer = (o) => { if (c.req) send({ ev: "result", req: c.req, ...o }); };
+    if (c.cmd === "eq") { if (deaf && c.on) send({ ev: "deaf" }); return void sound.eq(c); }
+    if (c.cmd === "look") return void sound.look(!!c.value);
     if (c.cmd === "volume") volume = Math.max(0, Math.min(1, +c.value || 0));
     if (!music && c.cmd === "signIn") return kept.set("1"); // as soon as it has started
     if (!music) return answer({ ok: false, error: "Apple Music is still starting" });

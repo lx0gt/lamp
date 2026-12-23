@@ -8,6 +8,7 @@ pub mod canvas;
 pub mod flow;
 pub mod gpu;
 pub mod immerse;
+pub mod viz;
 pub mod pocket;
 mod scene;
 mod spine;

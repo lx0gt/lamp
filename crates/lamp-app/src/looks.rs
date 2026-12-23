@@ -115,6 +115,19 @@ impl Lamp {
                     let c = self.sample(44., 1., cx);
                     div().flex().rounded(px(2.)).border_1().border_color(rgba(0xffffff60)).child(div().w(px(6.)).h(px(44.)).bg(rgb(0x0b0909)).border_r_1().border_color(rgba(0xffffff30))).child(c)
                 }
+                "fan" | "orbit" | "spiral" | "billboard" | "wall" | "scatter" => {
+                    let big = self.sample(if k == "billboard" { 34. } else { 32. }, 4., cx);
+                    let card = |x: f32, y: f32, s: f32| div().absolute().left(px(x)).top(px(y)).size(px(s)).rounded(px(3.)).bg(rgb(0x5a4a3d)).border_1().border_color(rgba(0xffffff38));
+                    let d = div().relative().w(px(84.)).h(px(56.));
+                    match k {
+                        "fan" => d.child(card(6., 18., 26.)).child(card(16., 13., 28.)).child(card(52., 18., 26.)).child(card(41., 13., 28.)).child(big.absolute().left(px(26.)).top(px(9.))),
+                        "orbit" => d.child(card(2., 20., 15.)).child(card(12., 16., 23.)).child(card(67., 20., 15.)).child(card(49., 16., 23.)).child(big.absolute().left(px(26.)).top(px(12.))),
+                        "spiral" => d.child(card(8., 24., 20.)).child(card(20., 4., 14.)).child(card(58., 14., 20.)).child(card(50., 38., 13.)).child(big.absolute().left(px(26.)).top(px(12.))),
+                        "billboard" => d.children((0..5).map(|i| card(11. + i as f32 * 13., 43., 10.))).child(big.absolute().left(px(25.)).top(px(4.))),
+                        "wall" => d.child(card(1., 6., 40.)).child(card(48., 18., 22.)).child(card(66., 22., 15.)).child(big.absolute().left(px(22.)).top(px(11.))),
+                        _ => d.child(card(4., 4., 22.)).child(card(8., 30., 20.)).child(card(58., 2., 21.)).child(card(56., 28., 23.)).child(big.absolute().left(px(26.)).top(px(11.))),
+                    }
+                }
                 _ => {
                     let c = self.sample(54., 6., cx);
                     row(0.).child(c)
@@ -135,6 +148,12 @@ impl Lamp {
                 "karaoke" => line.font_weight(FontWeight::EXTRA_BOLD).flex().gap(px(4.)).child(word("sing it").text_color(rgb(accent))).child(word("back").text_color(rgb(theme::DIM))),
                 "marker" => line.flex().flex_col().items_center().child(word("sing it back")).child(gpui::svg().path("i/squiggle.svg").w(px(size * 4.)).h(px(7.)).text_color(rgb(accent))),
                 "typewriter" => line.flex().items_end().child(word("sing it b")).child(div().ml(px(2.)).w(px(size * 0.42)).h(px(size * 0.9)).bg(rgb(accent))),
+                "chalk" => line.font_weight(FontWeight::BOLD).border_b_2().border_color(rgba(a(accent, 0.8))).text_color(rgb(0xf6f3ea)).child("sing it back"),
+                "stencil" => line.text_color(rgb(accent)).child("SING IT BACK"),
+                "vapor" => line.child(div().relative().child(div().absolute().whitespace_nowrap().left(px(1.5)).top(px(2.)).text_color(rgba(0x28dcffb0)).child("sing it")).child(div().relative().text_color(rgb(0xff7ac6)).child("sing it"))),
+                "ink" => line.line_height(relative(1.6)).child(div().relative().child(div().absolute().whitespace_nowrap().left(px(1.)).top(px(1.5)).text_color(rgb(accent)).child("sing it back")).child(div().relative().child("sing it back"))),
+                "frost" => line.font_weight(FontWeight::BOLD).text_color(rgb(0xd9f1ff)).text_size(px(size * 0.86)).child("sing it back"),
+                "story" => line.italic().border_l_2().border_color(rgb(accent)).pl(px(6.)).child("sing it back"),
                 "echo" => line.child(div().relative().children([(3., pal[2]), (1.5, pal[1])].map(|(o, c)| div().absolute().whitespace_nowrap().left(px(o)).top(px(o)).text_color(rgb(c)).child("SING IT BACK"))).child(div().relative().child("SING IT BACK"))),
                 "poster" => line.border_b_2().border_color(rgb(accent)).child("SING IT BACK"),
                 "cinema" => div().relative().size_full().child(div().absolute().top_0().w_full().h(px(9.)).bg(rgb(0))).child(div().absolute().bottom_0().w_full().h(px(9.)).bg(rgb(0))).child(line.italic().size_full().flex().items_center().justify_center().child("sing it back")),
@@ -142,6 +161,28 @@ impl Lamp {
                 _ => div().flex().flex_col().items_center().gap(px(3.)).font_weight(FontWeight::BOLD).text_size(px(size * 0.72)).child(div().text_color(rgba(a(theme::FG, 0.45))).child("yeah")).child(div().text_size(px(size * 0.86)).child("sing it back")),
             };
             choice(name, on == name, accent, w, 66., pic, name).on_click(cx.listener(move |this, _, _, cx| this.set_look_of(|s| s.lyric_style = name.into(), cx)))
+        }))
+    }
+
+    /// How a music video looks.
+    pub(crate) fn pick_film(&mut self, cx: &mut Context<Self>) -> Div {
+        let (accent, on) = (self.accent, self.settings.film.clone());
+        div().flex().flex_wrap().gap(px(10.)).children([("", "as it is"), ("noir", "noir"), ("tint", "tint"), ("film", "film"), ("vhs", "tape"), ("polaroid", "polaroid"), ("glow", "glow")].map(|(k, l)| {
+            let scene = |sky: u32, sun: u32, land: u32| div().relative().w(px(64.)).h(px(38.)).rounded(px(4.)).overflow_hidden().bg(rgb(sky)).child(div().absolute().left(px(36.)).top(px(8.)).size(px(14.)).rounded_full().bg(rgb(sun))).child(div().absolute().bottom_0().w_full().h(px(13.)).bg(rgb(land)));
+            let plain = || scene(0x3c5a78, 0xffc46b, 0x23402f);
+            let pic: Div = match k {
+                "noir" => scene(0x565656, 0xdddddd, 0x222222),
+                "tint" => scene(theme::mix(0x101010, accent, 0.45), theme::mix(accent, 0xffffff, 0.5), theme::mix(0x080808, accent, 0.2)),
+                "film" => scene(0x4e5560, 0xe8bd7c, 0x3a382c).child(div().absolute().top_0().w_full().h(px(5.)).bg(rgb(0))).child(div().absolute().bottom_0().w_full().h(px(5.)).bg(rgb(0))),
+                "vhs" => plain().children((0..10).map(|i| div().absolute().w_full().top(px(i as f32 * 4.)).h(px(1.)).bg(rgba(0x00000050)))),
+                "polaroid" => div().bg(rgb(0xf3ede0)).p(px(4.)).pb(px(11.)).rounded(px(2.)).child(plain().w(px(52.)).h(px(33.)).rounded(px(0.))),
+                "glow" => plain().shadow(vec![shadow(a(accent, 0.9), 0., 16., 2.)]),
+                _ => plain(),
+            };
+            choice(("film", k.len() * 7 + l.len()), on == k, accent, 92., 62., pic, l).on_click(cx.listener(move |this, _, _, cx| {
+                this.set_look_of(|s| s.film = k.into(), cx);
+                this.tell_film();
+            }))
         }))
     }
 

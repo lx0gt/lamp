@@ -33,12 +33,12 @@ pub(crate) fn finish(name: &str, accent: u32) -> (u32, u32) {
     let c = COLORS.iter().find(|c| c.0 == name).unwrap_or(&COLORS[0]);
     (if c.1 == 0 { accent } else { c.1 }, c.3)
 }
-pub(crate) fn finishes() -> [&'static str; 8] {
+pub(crate) fn finishes() -> [&'static str; 11] {
     COLORS.map(|c| c.0)
 }
 
 /// Finishes: name, metal, roughness, wheel. "match" follows the cover.
-const COLORS: [(&str, u32, f32, u32); 8] = [
+const COLORS: [(&str, u32, f32, u32); 11] = [
     ("graphite", 0x55575c, 0.30, 0x1b1b20),
     ("silver", 0xc9cbce, 0.26, 0xf1ece2),
     ("rose", 0xd98a9b, 0.30, 0xf1ece2),
@@ -46,6 +46,9 @@ const COLORS: [(&str, u32, f32, u32); 8] = [
     ("lime", 0x9cc04a, 0.32, 0xf1ece2),
     ("amber", 0xe09a3c, 0.30, 0xf1ece2),
     ("violet", 0x8162b5, 0.30, 0x211a2c),
+    ("ice", 0xa6d2ec, 0.16, 0xf4fbff),
+    ("gold", 0xd2a23c, 0.20, 0x2a1f0c),
+    ("vapor", 0xf27fc4, 0.24, 0x54d6f0),
     ("match", 0, 0.28, 0xf1ece2),
 ];
 

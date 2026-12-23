@@ -81,7 +81,10 @@ impl Lamp {
                 if let Ok(mix) = res {
                     let have: std::collections::HashSet<String> = this.queue.tracks().iter().map(matching::key).collect();
                     let mut seen = have;
-                    let fresh: Vec<Track> = mix.into_iter().filter(|t| seen.insert(matching::key(t))).collect();
+                    let mut fresh: Vec<Track> = mix.into_iter().filter(|t| seen.insert(matching::key(t))).collect();
+                    // songs you haven't had tonight come first
+                    let had: std::collections::HashSet<String> = this.past.iter().rev().take(300).map(matching::key).collect();
+                    fresh.sort_by_key(|t| had.contains(&matching::key(t)));
                     this.queue.extend(fresh);
                     cx.notify();
                 }
@@ -118,7 +121,6 @@ impl Lamp {
         };
         self.alt = None;
         self.ad = None;
-        self.sp_id = None;
         self.ahead = None;
         self.tries = 0;
         self.started = Instant::now();
@@ -132,7 +134,7 @@ impl Lamp {
         self.player_error = None;
         let elsewhere = match t.service {
             Service::YouTubeMusic => false,
-            Service::Spotify if self.spotify_plays() && !self.spotify.as_ref().is_some_and(|s| s.cant_play()) => {
+            Service::Spotify if self.spotify_plays() && !self.spotify.as_ref().is_some_and(|s| s.refuses()) => {
                 self.hush_others(Service::Spotify);
                 self.spotify_load(t.id.clone());
                 false
@@ -203,7 +205,7 @@ impl Lamp {
         });
     }
 
-    /// Spotify stumbled: the same song once more, then another copy of it on Spotify, and only then YouTube Music.
+    /// Spotify stumbled: once more if it was only a hiccup, otherwise the song just comes from YouTube Music.
     pub(crate) fn spotify_trouble(&mut self, why: &'static str, cx: &mut Context<Self>) {
         let Some(t) = self.queue.current().cloned() else { return };
         self.tries += 1;
@@ -212,50 +214,24 @@ impl Lamp {
         self.started = Instant::now();
         let n = self.tries;
         tracing::warn!("{why}: {} (try {n})", t.title);
-        let still = move |this: &Self, t: &Track| this.tries == n && this.alt.is_none() && this.queue.current().is_some_and(|c| c.id == t.id && c.service == t.service);
-        match n {
-            1 => {
-                let Some(sp) = self.spotify.clone() else { return };
-                let id = t.id.clone();
-                let look = rt().spawn(async move { sp.look_into(&id).await });
-                cx.spawn(async move |this, cx| {
-                    let refused = look.await.unwrap_or(false);
-                    if !refused {
-                        cx.background_executor().timer(Duration::from_millis(700)).await;
-                    }
-                    let _ = this.update(cx, |this, cx| {
-                        if !still(this, &t) {
-                        } else if this.spotify.as_ref().is_some_and(|s| s.cant_play()) {
-                            this.play_elsewhere(&t, why, cx);
-                        } else {
-                            this.started = Instant::now();
-                            this.spotify_load(t.id.clone());
-                        }
-                    });
-                })
-                .detach()
-            }
-            2 => {
-                let ask = self.ask_search(Service::Spotify, &format!("{} {}", t.title, t.artists.first().cloned().unwrap_or_default()));
-                cx.spawn(async move |this, cx| {
-                    let found: Vec<Track> = ask.await.unwrap_or_default().into_iter().filter(|x| x.id != t.id).collect();
-                    let _ = this.update(cx, |this, cx| {
-                        if !still(this, &t) {
-                            return;
-                        }
-                        match matching::best(&t, &found).filter(|m| matching::version(m) == matching::version(&t)) {
-                            Some(m) => {
-                                this.sp_id = Some(m.id.clone());
-                                this.spotify_load(m.id.clone());
-                            }
-                            None => this.play_elsewhere(&t, why, cx),
-                        }
-                    });
-                })
-                .detach()
-            }
-            _ => self.play_elsewhere(&t, why, cx),
-        }
+        let Some(sp) = self.spotify.clone().filter(|sp| n == 1 && !sp.refuses()) else {
+            return self.play_elsewhere(&t, why, cx);
+        };
+        let id = t.id.clone();
+        let look = rt().spawn(async move { sp.look_into(&id).await });
+        cx.spawn(async move |this, cx| {
+            let refused = look.await.unwrap_or(false);
+            let _ = this.update(cx, |this, cx| {
+                if this.tries != n || this.alt.is_some() || !this.queue.current().is_some_and(|c| c.id == t.id && c.service == t.service) {
+                } else if refused {
+                    this.play_elsewhere(&t, why, cx);
+                } else {
+                    this.started = Instant::now();
+                    this.spotify_load(t.id.clone());
+                }
+            });
+        })
+        .detach();
         cx.notify();
     }
 
@@ -263,7 +239,7 @@ impl Lamp {
     pub(crate) fn look_ahead(&mut self, cx: &mut Context<Self>) {
         let Some(v) = self.voice().filter(|_| self.parked.is_none()) else { return };
         if self.loading {
-            let late = self.started.elapsed() > Duration::from_secs(12);
+            let late = self.started.elapsed() > Duration::from_secs(if v == Service::Spotify { 6 } else { 12 });
             match v {
                 Service::AppleMusic if late && !self.am_next => {
                     let id = self.queue.current().map(|t| t.id.clone());

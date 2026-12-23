@@ -272,6 +272,7 @@ impl Lamp {
     }
 
     pub(crate) fn open_list(&mut self, l: List, cx: &mut Context<Self>) {
+        self.touch(format!("list {}", l.p.id));
         self.leave();
         self.page = Page::Playlist;
         self.menu = None;

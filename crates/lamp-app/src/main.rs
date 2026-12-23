@@ -14,11 +14,13 @@ mod desk;
 mod discord;
 mod find;
 mod ghost;
+mod hear;
 mod hue;
 mod icons;
 mod immerse;
 mod input;
 mod island;
+mod library;
 mod looks;
 mod lyrics;
 mod matching;
@@ -131,8 +133,10 @@ pub(crate) enum ArtSlot {
 
 /// Every text box in lamp.
 pub(crate) struct Fields {
+    pub library: Entity<input::TextInput>,
+    pub option: Entity<input::TextInput>,
+    pub eq_name: Entity<input::TextInput>,
     pub search: Entity<input::TextInput>,
-    pub sp_key: Entity<input::TextInput>,
     /// find a record in the store
     pub shop: Entity<input::TextInput>,
     /// find in the open playlist
@@ -161,7 +165,6 @@ pub(crate) struct Lamp {
     sp_account: Option<lamp_spotify::Account>,
     sp_connecting: bool,
     sp_try: usize,
-    sp_step: connect::SpStep,
     sp_error: Option<String>,
     /// Spotify reports the clock only when it changes state; lamp counts from here.
     sp_anchor: Option<(Instant, f64)>,
@@ -225,7 +228,12 @@ pub(crate) struct Lamp {
     stats: Option<store::Stats>,
     stats_year: bool,
     plays_dirty: bool,
-    tab: &'static str,
+    /// a part of the settings page to scroll to
+    jump: Option<&'static str>,
+    set_scroll: ScrollHandle,
+    /// the library's search box is open
+    lib_find: bool,
+    pub(crate) snd: hear::Hearing,
     side: Option<view::Side>,
     menu: Option<view::Menu>,
     toasts: Vec<(SharedString, Instant)>,
@@ -249,8 +257,6 @@ pub(crate) struct Lamp {
     /// tries at getting this song started
     tries: u8,
     started: Instant,
-    /// another copy of the song on Spotify, when the first wouldn't play
-    sp_id: Option<String>,
     found: HashMap<String, String>,
     fetching_mix: bool,
     pos: f64,
@@ -360,7 +366,6 @@ impl Lamp {
         let mut field = |hint: &str, text: &str| cx.new(|cx| input::TextInput::new(hint, text, cx));
         let f = Fields {
             search: field("search songs, artists, albums", ""),
-            sp_key: field("paste the key", ""),
             shop: field("find a record", ""),
             within: field("find in this playlist", ""),
             filter: field("find in liked songs", ""),
@@ -369,8 +374,10 @@ impl Lamp {
             relay: field(together::RELAY, &settings.relay),
             code: field("paste a room code", ""),
             list_name: field("name it", ""),
+            library: field("find in your library", ""),
+            option: field("find a setting", ""),
+            eq_name: field("name your own", ""),
         };
-        f.sp_key.update(cx, |i, _| i.secret = true);
         Self::wire_fields(&f, cx);
 
         let source = match settings.source.as_str() {
@@ -398,7 +405,6 @@ impl Lamp {
             sp_account: None,
             sp_connecting: false,
             sp_try: 0,
-            sp_step: Default::default(),
             sp_error: None,
             sp_anchor: None,
             apple: None,
@@ -448,7 +454,10 @@ impl Lamp {
             stats: None,
             stats_year: true,
             plays_dirty: true,
-            tab: "accounts",
+            jump: None,
+            set_scroll: ScrollHandle::new(),
+            lib_find: false,
+            snd: Default::default(),
             side: None,
             menu: None,
             toasts: Vec::new(),
@@ -463,7 +472,6 @@ impl Lamp {
             ahead: None,
             tries: 0,
             started: now,
-            sp_id: None,
             found: HashMap::new(),
             fetching_mix: false,
             pos: 0.,
@@ -512,9 +520,6 @@ impl Lamp {
             want_full: false,
             strips: Default::default(),
         };
-        if std::env::var_os("LAMP_SHOW_STEP").is_some() {
-            me.connect = Some(connect::Connect::SpotifyStep); // for looking at it without such an account
-        }
         me.load_home(cx);
         me.load_library(cx);
         me.wake_spotify(false, cx);
@@ -727,19 +732,9 @@ impl Lamp {
     fn on_msg(&mut self, msg: Msg, cx: &mut Context<Self>) {
         let voice = self.voice();
         match msg {
-            Msg::Web(lamp_webplay::Event::Levels { e, b, .. }) => {
-                // no redraw here: the light picks this up on its own beat
-                if voice == Some(Service::YouTubeMusic) {
-                    self.level = Some(e);
-                    self.level_at = Instant::now();
-                    if b {
-                        self.beats = self.beats.wrapping_add(1);
-                        if self.settings.hue_on {
-                            let _ = self.hue.send(hue::Cmd::Beat(e));
-                        }
-                    }
-                }
-            }
+            // no redraw here: the light picks this up on its own beat
+            Msg::Web(lamp_webplay::Event::Levels { e, b, s, w }) if voice == Some(Service::YouTubeMusic) => self.on_levels(e, b, &s, &w),
+            Msg::Web(lamp_webplay::Event::Levels { .. }) => {}
             Msg::Web(lamp_webplay::Event::At(at)) => self.page_at(at, cx),
             Msg::Web(lamp_webplay::Event::Time { signed_in, photo, .. }) if voice != Some(Service::YouTubeMusic) => self.page_account(signed_in, photo, cx),
             Msg::Web(lamp_webplay::Event::Ended { .. }) if voice != Some(Service::YouTubeMusic) => {}
@@ -804,7 +799,15 @@ impl Lamp {
                     cx.notify();
                 }
             }
-            Msg::Web(lamp_webplay::Event::Page { id }) => tracing::info!("the audio page is ready ({id:?})"),
+            Msg::Web(lamp_webplay::Event::Page { id }) => {
+                tracing::info!("the audio page is ready ({id:?})");
+                self.tell_sound(); // every page starts out knowing nothing
+            }
+            Msg::Am(lamp_webplay::AppleEvent::Levels { e, b, s, w }) => {
+                if voice == Some(Service::AppleMusic) {
+                    self.on_levels(e, b, &s, &w);
+                }
+            }
             Msg::Am(ev) => {
                 match ev {
                     lamp_webplay::AppleEvent::Ready { authorized } => {
@@ -813,6 +816,7 @@ impl Lamp {
                         if let Some(a) = &self.apple {
                             let _ = a.set_volume(self.volume);
                         }
+                        self.tell_sound();
                         self.apple_account(authorized, cx);
                         if std::mem::take(&mut self.am_next) {
                             self.start_current(cx);
@@ -840,6 +844,18 @@ impl Lamp {
                             "Apple Music didn't start it"
                         };
                         self.not_on_apple(id, why, cx);
+                    }
+                    lamp_webplay::AppleEvent::Levels { .. } => {}
+                    lamp_webplay::AppleEvent::Deaf { restarting } => {
+                        tracing::warn!("this PC doesn't let lamp hear Apple's songs");
+                        self.snd.apple_deaf = true;
+                        if restarting {
+                            self.am_ready = false;
+                            if voice == Some(Service::AppleMusic) && self.playing {
+                                // the same song, from where it was, once the page is back
+                                (self.am_next, self.loading, self.room_seek) = (true, true, Some(self.pos));
+                            }
+                        }
                     }
                     lamp_webplay::AppleEvent::Note(n) => tracing::info!("Apple Music {n}"),
                     lamp_webplay::AppleEvent::Time { id, preview: true, active, .. } => {
@@ -884,7 +900,7 @@ impl Lamp {
                 if voice != Some(Service::Spotify) {
                     return;
                 }
-                let cur = self.sp_id.clone().or(self.queue.current().map(|t| t.id.clone())).unwrap_or_default();
+                let cur = self.queue.current().map(|t| t.id.clone()).unwrap_or_default();
                 match ev {
                     lamp_spotify::Event::Playing { id, pos_ms } if id == cur => {
                         self.loading = false;
@@ -913,7 +929,7 @@ impl Lamp {
                 cx.notify();
             }
             Msg::SpTrouble(id, e) => {
-                let cur = self.sp_id.clone().or(self.queue.current().map(|t| t.id.clone()));
+                let cur = self.queue.current().map(|t| t.id.clone());
                 if voice == Some(Service::Spotify) && cur.as_ref() == Some(&id) {
                     tracing::warn!("Spotify: {e}");
                     self.spotify_trouble("Spotify didn't answer", cx);
@@ -978,6 +994,7 @@ impl Lamp {
     /// Things that need the window, once per redraw.
     fn before_draw(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.accent = self.palette[0];
+        self.listen();
         if self.apple_pending {
             self.make_apple(window, cx);
         }
@@ -1146,6 +1163,7 @@ impl Shell {
             let mut rest = false;
             loop {
                 let Ok(inp) = this.update(cx, |s: &mut Shell, cx| {
+                    s.lamp.update(cx, |l, _| l.listen());
                     let l = s.lamp.read(cx);
                     let now = l.now_art();
                     let st = &l.settings;

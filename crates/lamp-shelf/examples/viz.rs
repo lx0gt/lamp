@@ -1,0 +1,31 @@
+//! `viz out_dir [cover]`: a picture of every visual, after a few seconds of made-up music.
+use lamp_shelf::viz::{Sound, Viz, SCENES};
+fn main() -> anyhow::Result<()> {
+    let mut a = std::env::args().skip(1);
+    let out = a.next().unwrap_or("/tmp/viz".into());
+    std::fs::create_dir_all(&out)?;
+    let pic = a.next().and_then(|p| Some(image::load_from_memory(&std::fs::read(p).ok()?).ok()?.to_rgba8())).unwrap_or_else(|| image::RgbaImage::from_fn(300, 300, |x, y| image::Rgba([(x * 255 / 300) as u8, 90, (y * 220 / 300) as u8, 255])));
+    let only = a.next();
+    let mut v = Viz::new()?;
+    v.set_cover(pic.as_raw(), pic.width(), pic.height());
+    v.set_colours([0xff7a3c, 0xffc861, 0xc2417a]);
+    let (w, h) = (640, 360);
+    let mut t = 0f32;
+    for (name, _) in SCENES {
+        if only.as_deref().is_some_and(|o| !o.split(',').any(|o| o == name)) { continue; }
+        v.show(name);
+        let mut px = vec![];
+        let t0 = std::time::Instant::now();
+        for _ in 0..70 {
+            let b = (t * 1.9).fract();
+            t += 1. / 30.;
+            v.hear(Sound::pretend(t), (t * 1.9).fract() < b);
+            v.step(1. / 30., true);
+            px = v.draw(w, h, 1. / 30.)?;
+        }
+        px.chunks_mut(4).for_each(|p| p.swap(0, 2));
+        image::save_buffer(format!("{out}/{name}.png"), &px, w, h, image::ColorType::Rgba8)?;
+        println!("{name}: {:.0} ms a picture here", t0.elapsed().as_secs_f32() * 1000. / 70.);
+    }
+    Ok(())
+}

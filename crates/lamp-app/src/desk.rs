@@ -86,7 +86,7 @@ impl Lamp {
                     .flex_col()
                     .gap(px(12.))
                     .child(div().flex().items_center().justify_between().child(div().flex().items_baseline().gap(px(12.)).child(hand(36.).child(n.name)).child(muted(13.).child(format!("version {}", n.version)))).child(div().flex().gap(px(8.)).child(button("notes", "read all of it").on_click(cx.listener(|this, _, _, cx| {
-                        this.tab = "new";
+                        this.jump = Some("what's new");
                         this.go(Page::Settings, cx);
                     }))).child(button("seen", "got it").on_click(cx.listener(|this, _, _, cx| {
                         this.settings.seen_version = update::CURRENT.to_string();
@@ -363,152 +363,213 @@ impl Lamp {
         .detach();
     }
 
+    /// Every setting on one page. Type to find one; the names at the top jump to their part.
     pub(crate) fn settings_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let accent = self.accent;
-        let me = cx.entity();
-        let tabs = segments(
-            "tabs",
-            &[("accounts", "accounts"), ("play", "playback"), ("look", "look"), ("lights", "lights"), ("discord", "discord"), ("keys", "shortcuts"), ("new", "what's new")],
-            self.tab,
-            move |k, _, cx| {
-                me.update(cx, |this, cx| {
-                    this.tab = k;
+        let accent = theme::mix(self.accent, 0xffffff, 0.12);
+        let q = self.f.option.read(cx).text().trim().to_lowercase();
+        let parts: Vec<(&'static str, Vec<Opt>)> = self
+            .all_options(window, cx)
+            .into_iter()
+            .map(|(t, rows)| (t, if q.is_empty() || t.contains(&q) { rows } else { rows.into_iter().filter(|r| q.split_whitespace().all(|w| r.0.contains(w))).collect::<Vec<_>>() }))
+            .filter(|p| !p.1.is_empty())
+            .collect();
+        let names: Vec<&'static str> = parts.iter().map(|p| p.0).collect();
+        if let Some(i) = self.jump.take().and_then(|j| names.iter().position(|n| *n == j)) {
+            self.set_scroll.scroll_to_item(i);
+            // the page has to be laid out once before it knows where things are
+            if self.set_scroll.bounds_for_item(i).is_none() {
+                self.jump = Some(names[i]);
+                window.request_animation_frame();
+            }
+        }
+        let find = self.boxed(&self.f.option.clone(), window, cx).w(px(320.));
+        let here = self.set_scroll.top_item();
+        let jump = div().flex().flex_wrap().gap(px(2.)).children(names.iter().enumerate().map(|(i, n)| {
+            let (n, on) = (*n, i == here);
+            div()
+                .id(("jump", i))
+                .px(px(10.))
+                .py(px(5.))
+                .rounded(px(10.))
+                .cursor_pointer()
+                .text_size(px(13.5))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(rgb(if on { theme::FG } else { theme::MUTED }))
+                .hover(|s| s.bg(rgba(theme::HOVER)).text_color(rgb(theme::FG)))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.jump = Some(n);
                     cx.notify();
-                })
-            },
-        );
-        let body = match self.tab {
-            "play" => self.set_play(window, cx),
-            "look" => self.set_look(cx),
-            "lights" => self.set_lights(window, cx),
-            "discord" => self.set_discord(cx),
-            "keys" => self.set_keys(),
-            "new" => self.set_new(accent),
-            _ => self.set_accounts(window, cx),
-        };
+                }))
+                .child(n)
+        }));
+        let nothing = parts.is_empty();
         div()
             .size_full()
             .flex()
             .flex_col()
-            .gap(px(16.))
-            .child(div().flex_none().flex().items_end().justify_between().flex_wrap().gap(px(10.)).pt(px(6.)).child(hand(48.).child("settings")).child(tabs))
-            .child(div().id("set-body").flex_1().min_h_0().overflow_y_scroll().child(div().max_w(px(860.)).pb(px(30.)).flex().flex_col().gap(px(14.)).children(body)))
+            .gap(px(8.))
+            .child(div().flex_none().flex().items_center().justify_between().gap(px(20.)).pt(px(2.)).child(hand(46.).child("settings")).child(find))
+            .child(div().flex_none().child(jump))
+            .when(nothing, |d| d.child(div().pt(px(40.)).child(muted(15.).child("No setting by that name."))))
+            .child(
+                div().id("set-body").flex_1().min_h_0().overflow_y_scroll().track_scroll(&self.set_scroll).flex().flex_col().gap(px(26.)).pt(px(6.)).pb(px(40.)).children(parts.into_iter().map(|(t, rows)| {
+                    let n = rows.len();
+                    div().flex_none().w_full().max_w(px(900.)).flex().flex_col().gap(px(9.)).child(hand(27.).pl(px(4.)).text_color(rgb(accent)).child(t)).child(
+                        glass().px(px(20.)).py(px(6.)).flex().flex_col().children(rows.into_iter().enumerate().map(|(i, r)| div().py(px(13.)).when(i + 1 < n, |d| d.border_b_1().border_color(rgba(theme::LINE))).child(r.1))),
+                    )
+                })),
+            )
             .into_any_element()
     }
 
-    fn card(&self, title: &'static str, note: &'static str, state: Option<(&'static str, bool)>) -> gpui::Div {
-        let accent = self.accent;
-        glass().flex_none().p(px(20.)).flex().flex_col().gap(px(11.)).child(
-            div().flex().items_baseline().justify_between().gap(px(12.)).child(hand(25.).child(title)).when_some(state, |d, (s, ok)| d.child(div().flex().flex_none().items_center().gap(px(6.)).text_size(px(12.5)).text_color(rgb(if ok { accent } else { theme::DIM })).when(ok, |d| d.child(icon("check", 14.).text_color(rgb(accent)))).child(s))),
-        ).when(!note.is_empty(), |d| d.child(muted(13.).child(note)))
+    /// A setting's row: what it is on the left, its control on the right.
+    fn opt(&self, label: &'static str, note: impl Into<SharedString>, control: impl IntoElement) -> Opt {
+        let note: SharedString = note.into();
+        Opt(
+            format!("{} {}", label, note).to_lowercase(),
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(px(24.))
+                .child(div().min_w_0().flex_1().child(div().text_size(px(15.)).font_weight(FontWeight::MEDIUM).child(label)).when(!note.is_empty(), |d| d.child(muted(13.).pt(px(1.)).child(note))))
+                .child(div().flex_none().child(control))
+                .into_any_element(),
+        )
     }
-
-    fn toggle_row(&self, id: &'static str, label: &'static str, note: &'static str, get: fn(&settings::Settings) -> bool, set: fn(&mut Lamp, bool, &mut Context<Lamp>), cx: &mut Context<Self>) -> AnyElement {
+    /// A setting that needs room: its name, and everything you can pick under it.
+    fn wide(&self, label: &'static str, words: &str, body: impl IntoElement) -> Opt {
+        Opt(format!("{label} {words}").to_lowercase(), div().flex().flex_col().gap(px(11.)).child(div().text_size(px(15.)).font_weight(FontWeight::MEDIUM).child(label)).child(body).into_any_element())
+    }
+    fn flip(&self, id: &'static str, label: &'static str, note: &'static str, get: fn(&settings::Settings) -> bool, set: fn(&mut Lamp, bool, &mut Context<Lamp>), cx: &mut Context<Self>) -> Opt {
         let on = get(&self.settings);
-        div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap(px(20.))
-            .py(px(5.))
-            .child(div().min_w_0().child(div().text_size(px(14.)).font_weight(FontWeight::MEDIUM).child(label)).when(!note.is_empty(), |d| d.child(muted(13.).child(note))))
-            .child(switch(id, on, self.accent).on_click(cx.listener(move |this, _, _, cx| {
+        self.opt(
+            label,
+            note,
+            switch(id, on, self.accent).on_click(cx.listener(move |this, _, _, cx| {
                 set(this, !on, cx);
                 this.settings.save();
                 cx.notify();
-            })))
-            .into_any_element()
+            })),
+        )
     }
 
-    fn set_accounts(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let name = self.boxed(&self.f.name.clone(), window, cx).w(px(320.));
-        let rows = self.service_rows(true, cx);
-        vec![
-            glass().flex_none().p(px(14.)).child(div().px(px(8.)).pt(px(4.)).pb(px(8.)).child(hand(25.).child("your music"))).child(rows).into_any_element(),
-            self.card("your name", "", None).child(name).into_any_element(),
-        ]
-    }
+    fn all_options(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<(&'static str, Vec<Opt>)> {
+        let me = cx.entity();
+        // a few words to choose from, in one row
+        let pick = |id: &'static str, choices: &[(&'static str, &'static str)], now: &str, set: fn(&mut settings::Settings, &'static str)| {
+            let me = me.clone();
+            segments(id, choices, now, move |k, _, cx| {
+                me.update(cx, |this, cx| {
+                    set(&mut this.settings, k);
+                    this.settings.save();
+                    cx.notify();
+                })
+            })
+        };
+        let (name, relay, ip) = (self.boxed(&self.f.name.clone(), window, cx).w(px(260.)), self.boxed(&self.f.relay.clone(), window, cx).w(px(260.)), self.boxed(&self.f.hue_ip.clone(), window, cx).w(px(170.)));
+        let services = self.service_rows(true, cx);
+        let account = vec![Opt("your music services account connect disconnect sign in out youtube spotify apple".into(), services.into_any_element()), self.opt("Your name", "", name)];
 
-    fn set_play(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let relay = self.boxed(&self.f.relay.clone(), window, cx).w(px(320.));
-        let rows = [
-            self.toggle_row("t-end", "Endless mix", "Adds similar songs when the queue runs out.", |s| s.endless, |l, v, _| l.settings.endless = v, cx),
-            self.toggle_row("t-hist", "Remember what I play", "For your stats. Stays on this PC.", |s| s.history, |l, v, _| l.settings.history = v, cx),
-            #[cfg(windows)]
-            self.toggle_row("t-tray", "Keep playing in the tray", "", |s| s.tray, |l, v, _| l.settings.tray = v, cx),
+        #[allow(unused_mut)]
+        let mut playback = vec![self.flip("t-end", "Endless mix", "Adds similar songs when the queue runs out.", |s| s.endless, |l, v, _| l.settings.endless = v, cx), self.flip("t-hist", "Remember what I play", "For your stats. Stays on this PC.", |s| s.history, |l, v, _| l.settings.history = v, cx)];
+        #[cfg(windows)]
+        playback.push(self.flip("t-tray", "Keep playing in the tray", "Closing the window hides lamp instead.", |s| s.tray, |l, v, _| l.settings.tray = v, cx));
+
+        let eq = self.equalizer(860., window, cx);
+        let eq = vec![Opt("equalizer eq bass treble presets sound".into(), eq)];
+
+        let visual = self.pick_visual(cx);
+        let secs = self.settings.visual_secs.to_string();
+        let visuals = vec![
+            self.wide("Visual", "visuals visualizer milkdrop shuffle", visual),
+            self.opt("When shuffling, change every", "And with every new song.", pick("v-secs", &[("15", "15 s"), ("25", "25 s"), ("60", "1 min"), ("0", "song")], &secs, |s, k| s.visual_secs = k.parse().unwrap_or(25))),
         ];
-        let rows: Vec<AnyElement> = rows.into_iter().collect();
-        vec![
-            self.card("playing", "", None).children(rows).into_any_element(),
-            self.card("listening together", "Relay server (encrypted). Empty uses ntfy.sh.", None).child(relay).into_any_element(),
-        ]
-    }
 
-    fn set_look(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let easy = self.toggle_row("t-easy", "Performance mode", "Lower frame rate and 3D quality.", |s| s.easy, |l, v, _| l.settings.easy = v, cx);
-        let pocket = [
-            self.toggle_row("t-side", "Sideways, screen only", "", |s| s.pocket_side, |l, v, _| l.settings.pocket_side = v, cx),
-            self.toggle_row("t-cable", "Earphone cable", "", |s| s.pocket_cable, |l, v, _| l.settings.pocket_cable = v, cx),
-            self.toggle_row("t-click", "Wheel clicks", "", |s| s.pocket_click, |l, v, _| l.settings.pocket_click = v, cx),
-            self.toggle_row("t-full", "Hide during full-screen games", "", |s| s.pocket_hide_full, |l, v, _| l.settings.pocket_hide_full = v, cx),
+        let (room, glow, show, covers, words, film) = (self.pick_room(cx), self.pick_glow(cx), self.pick_stage(cx), self.pick_covers(cx), self.pick_words(142., cx), self.pick_film(cx));
+        let look = vec![
+            self.wide("Background", "room colour", room),
+            self.wide("Brightness", "background glow", glow),
+            self.wide("Now playing shows", "lyrics cover video both", show),
+            self.wide("Covers", "cover style flow vinyl cd case fan orbit", covers),
+            self.wide("Lyrics", "words font style", words),
+            self.wide("Music videos", "film noir polaroid look", film),
+            self.flip("t-easy", "Performance mode", "Lower frame rate and 3D quality.", |s| s.easy, |l, v, _| l.settings.easy = v, cx),
         ];
-        let part = |t: &'static str| div().pt(px(4.)).text_size(px(13.5)).font_weight(FontWeight::SEMIBOLD).child(t);
-        let (room, glow, show, covers, words, camera, body, finish) =
-            (self.pick_room(cx), self.pick_glow(cx), self.pick_stage(cx), self.pick_covers(cx), self.pick_words(142., cx), self.pick_camera(132., cx), self.pick_body(cx), self.pick_finish(cx));
-        vec![
-            self.card("background", "", None).child(room).child(part("Brightness")).child(glow).child(easy).into_any_element(),
-            self.card("now playing", "", None).child(part("Show")).child(show).child(part("Covers")).child(covers).child(part("Lyrics")).child(words).into_any_element(),
-            self.card("record store", "", None).child(part("Camera")).child(camera).into_any_element(),
-            self.card("pocket player", "", None)
-                .child(part("Shape"))
-                .child(body)
-                .child(part("Finish"))
-                .child(finish)
-                .children(pocket)
-                .child(div().flex().child(button("t-pocket", if self.island.is_some() { "put it away" } else { "take it out" }).on_click(cx.listener(|this, _, _, cx| this.toggle_island(cx)))))
-                .into_any_element(),
-        ]
-    }
+        let immersive = vec![
+            self.opt("Opens with", "Press F, or 1 to 5 once it's open.", pick("im-scene", &[("flow", "covers"), ("dial", "dial"), ("words", "lyrics"), ("cinema", "video"), ("visuals", "visuals")], &self.settings.scene, |s, k| s.scene = k.into())),
+            self.flip("t-edge", "Light round the edge", "In the cover's colours, with the beat.", |s| s.edge_light, |l, v, _| l.settings.edge_light = v, cx),
+            self.flip("t-24", "24-hour clock", "", |s| s.clock24, |l, v, _| l.settings.clock24 = v, cx),
+        ];
+        let camera = self.pick_camera(132., cx);
+        let store = vec![self.wide("Camera", "record store vhs digicam", camera)];
 
-    fn set_lights(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let ip = self.boxed(&self.f.hue_ip.clone(), window, cx).w(px(240.));
+        let (body, finish) = (self.pick_body(cx), self.pick_finish(cx));
+        let out = self.island.is_some();
+        let pocket = vec![
+            self.opt("Pocket player", "A small player at the edge of your screen.", button("t-pocket", if out { "put it away" } else { "take it out" }).on_click(cx.listener(|this, _, _, cx| this.toggle_island(cx)))),
+            self.wide("Shape", "pocket player body", body),
+            self.wide("Finish", "pocket player colour", finish),
+            self.flip("t-side", "Sideways, screen only", "", |s| s.pocket_side, |l, v, _| l.settings.pocket_side = v, cx),
+            self.flip("t-cable", "Earphone cable", "", |s| s.pocket_cable, |l, v, _| l.settings.pocket_cable = v, cx),
+            self.flip("t-click", "Wheel clicks", "", |s| s.pocket_click, |l, v, _| l.settings.pocket_click = v, cx),
+            self.flip("t-full", "Hide during full-screen games", "", |s| s.pocket_hide_full, |l, v, _| l.settings.pocket_hide_full = v, cx),
+        ];
+
         let linked = !self.settings.hue_key.is_empty();
-        let on = self.settings.hue_on;
-        vec![self
-            .card("Philips Hue", "Press the button on the bridge, then connect within 30 seconds. Leave the address empty to search for it.", Some(if linked && on { ("following the music", true) } else if linked { ("paired, off", false) } else { ("not connected", false) }))
-            .child(
-                div().flex().flex_wrap().items_center().gap(px(8.)).child(ip).child(button("hue-pair", if linked { "pair again" } else { "connect" }).on_click(cx.listener(|this, _, _, cx| this.pair_hue(cx)))).when(linked, |d| {
-                    d.child(button("hue-on", if on { "turn off" } else { "turn on" }).on_click(cx.listener(move |this, _, _, cx| {
-                        this.settings.hue_on = !on;
-                        this.settings.save();
-                        let _ = this.hue.send(if on { hue::Cmd::Off } else { hue::Cmd::Link(this.settings.hue_ip.clone(), this.settings.hue_key.clone()) });
-                        cx.notify();
-                    })))
-                }),
-            )
-            .child(muted(12.5).child("Only works with lights on the bridge that are switched on."))
-            .into_any_element()]
+        let hue = div().flex().items_center().gap(px(8.)).child(ip).child(button("hue-pair", if linked { "pair again" } else { "connect" }).on_click(cx.listener(|this, _, _, cx| this.pair_hue(cx))));
+        let mut links = vec![
+            self.flip("t-dc", "Discord status", "Shows what you're playing on your profile.", |s| s.discord_on, |l, v, _| {
+                l.settings.discord_on = v;
+                let _ = l.discord.send(discord::Cmd::App(if v { discord::APP.into() } else { String::new() }));
+                l.tell_discord();
+            }, cx),
+            self.opt("Philips Hue bridge", "Press its button, then connect within 30 seconds. Empty address: lamp looks for it.", hue),
+        ];
+        if linked {
+            links.push(self.flip("t-hue", "Hue lights follow the music", "", |s| s.hue_on, |l, v, _| {
+                l.settings.hue_on = v;
+                let _ = l.hue.send(if v { hue::Cmd::Link(l.settings.hue_ip.clone(), l.settings.hue_key.clone()) } else { hue::Cmd::Off });
+            }, cx));
+        }
+        links.push(self.opt("Listen together server", "Encrypted. Empty uses ntfy.sh.", relay));
+
+        vec![("account", account), ("playback", playback), ("equalizer", eq), ("visuals", visuals), ("look", look), ("immersive", immersive), ("record store", store), ("pocket player", pocket), ("connections", links), ("shortcuts", vec![self.key_list()]), ("what's new", vec![self.news()])]
     }
 
-    fn set_discord(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let on = self.settings.discord_on;
-        vec![self
-            .card("Discord status", "Shows what you're playing on your profile.", Some(if on { ("on", true) } else { ("off", false) }))
-            .child(div().flex().child(button("dc", if on { "turn off" } else { "turn on" }).on_click(cx.listener(|this, _, _, cx| {
-                this.settings.discord_on = !this.settings.discord_on;
-                this.settings.save();
-                let id = if this.settings.discord_on { discord::APP.into() } else { String::new() };
-                let _ = this.discord.send(discord::Cmd::App(id));
-                this.tell_discord();
-                cx.notify();
-            }))))
-            .into_any_element()]
+    /// The visuals, each with its name and what it is.
+    fn pick_visual(&mut self, cx: &mut Context<Self>) -> gpui::Div {
+        let accent = theme::mix(self.accent, 0xffffff, 0.12);
+        let on = self.settings.visual.clone();
+        let known = lamp_shelf::viz::SCENES.iter().any(|s| s.0 == on);
+        div().flex().flex_col().gap(px(13.)).child(div().grid().grid_cols(5).gap(px(8.)).children(std::iter::once(("shuffle", "a bit of everything")).chain(lamp_shelf::viz::SCENES).enumerate().map(|(i, (k, what))| {
+            let lit = if known { on == k } else { k == "shuffle" };
+            div()
+                .id(("v-pick", i))
+                .overflow_hidden()
+                .rounded(px(13.))
+                .border_2()
+                .border_color(if lit { rgb(accent) } else { rgba(theme::LINE) })
+                .when(lit, |d| d.bg(rgba(theme::a(accent, 0.16))))
+                .hover(|s| s.bg(rgba(theme::HOVER)))
+                .cursor_pointer()
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.settings.visual = k.into();
+                    this.settings.save();
+                    cx.notify();
+                }))
+                .child(match visual_picture(k) {
+                    Some(p) => img(p).w_full().h(px(86.)).object_fit(gpui::ObjectFit::Cover).into_any_element(),
+                    None => div().w_full().h(px(86.)).flex().items_center().justify_center().bg(rgba(0x00000050)).child(icon("shuffle", 26.).text_color(rgb(accent))).into_any_element(),
+                })
+                .child(div().px(px(10.)).py(px(7.)).child(div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).child(k)).child(muted(12.).truncate().child(what)))
+        }))).child(div().flex().child(button("v-show", "show it").child(icon("bars", 15.)).tooltip(tip("V")).on_click(cx.listener(|this, _, window, cx| this.show_visuals(window, cx)))))
     }
 
-    fn set_keys(&self) -> Vec<AnyElement> {
+    fn key_list(&self) -> Opt {
         let c = if cfg!(target_os = "macos") { "\u{2318}" } else { "Ctrl" };
-        let k: [(String, &str); 15] = [
-            (format!("{c} K"), "search or do anything"),
+        let k: [(String, &str); 17] = [
+            (format!("{c} K"), "search"),
             ("Space".into(), "play or pause"),
             ("\u{2190}  \u{2192}".into(), "back or forward 5 seconds"),
             (format!("{c} \u{2190}  \u{2192}"), "previous or next song"),
@@ -521,25 +582,58 @@ impl Lamp {
             ("H".into(), "home"),
             ("P".into(), "pocket player"),
             ("F".into(), "immersive mode"),
+            ("V".into(), "visuals"),
+            ("E".into(), "equalizer"),
             ("Esc".into(), "close what's open"),
             ("right-click".into(), "more for any song"),
         ];
-        vec![self
-            .card("shortcuts", "", None)
-            .child(div().grid().grid_cols(2).gap(px(10.)).children(k.into_iter().map(|(k, w)| {
+        let words = k.iter().map(|k| format!("{} {}", k.0, k.1)).collect::<Vec<_>>().join(" ").to_lowercase();
+        Opt(
+            format!("shortcuts keyboard {words}"),
+            div().py(px(4.)).grid().grid_cols(2).gap(px(10.)).children(k.into_iter().map(|(k, w)| {
                 div().flex().items_center().gap(px(12.)).child(div().min_w(px(96.)).flex().child(div().px(px(10.)).py(px(4.)).rounded(px(9.)).bg(rgba(0xffffff14)).border_1().border_color(rgba(theme::STROKE)).text_size(px(12.5)).font_weight(FontWeight::SEMIBOLD).child(k))).child(muted(13.5).child(w))
-            })))
-            .into_any_element()]
+            })).into_any_element(),
+        )
     }
 
-    fn set_new(&self, accent: u32) -> Vec<AnyElement> {
-        notes::NOTES
-            .iter()
-            .flat_map(|n| {
-                std::iter::once(div().flex().items_baseline().gap(px(14.)).pt(px(4.)).child(hand(46.).child(n.name)).child(muted(14.).child(if n.version == update::CURRENT && update::build() > 0 { format!("version {}, build {}", n.version, update::build()) } else { format!("version {}", n.version) })).into_any_element()).chain(n.parts.iter().map(move |(t, lines)| {
-                    glass().flex_none().p(px(20.)).flex().flex_col().gap(px(9.)).child(section(*t, accent)).children(lines.iter().map(|l| div().text_size(px(14.)).line_height(relative(1.45)).text_color(rgb(0xdcd8e2)).child(*l))).into_any_element()
+    fn news(&self) -> Opt {
+        let accent = self.accent;
+        Opt(
+            "what's new patch notes version".into(),
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(12.))
+                .children(notes::NOTES.iter().flat_map(|n| {
+                    std::iter::once(div().flex().items_baseline().gap(px(14.)).child(hand(40.).child(n.name)).child(muted(14.).child(if n.version == update::CURRENT && update::build() > 0 { format!("version {}, build {}", n.version, update::build()) } else { format!("version {}", n.version) })))
+                        .chain(n.parts.iter().map(move |(t, lines)| div().flex().flex_col().gap(px(7.)).child(section(*t, accent)).children(lines.iter().map(|l| div().text_size(px(14.)).line_height(relative(1.45)).text_color(rgb(0xdcd8e2)).child(*l)))))
                 }))
-            })
-            .collect()
+                .into_any_element(),
+        )
     }
+}
+
+/// One setting: the words it can be found by, and how it looks.
+struct Opt(String, AnyElement);
+
+/// What a visual looks like, taken from the real thing.
+fn visual_picture(k: &str) -> Option<Arc<gpui::Image>> {
+    let b: &'static [u8] = match k {
+        "beams" => include_bytes!("../assets/visuals/beams.jpg"),
+        "bokeh" => include_bytes!("../assets/visuals/bokeh.jpg"),
+        "embers" => include_bytes!("../assets/visuals/embers.jpg"),
+        "floor" => include_bytes!("../assets/visuals/floor.jpg"),
+        "glass" => include_bytes!("../assets/visuals/glass.jpg"),
+        "mirror" => include_bytes!("../assets/visuals/mirror.jpg"),
+        "peaks" => include_bytes!("../assets/visuals/peaks.jpg"),
+        "rain" => include_bytes!("../assets/visuals/rain.jpg"),
+        "record" => include_bytes!("../assets/visuals/record.jpg"),
+        "silk" => include_bytes!("../assets/visuals/silk.jpg"),
+        "strings" => include_bytes!("../assets/visuals/strings.jpg"),
+        "sunset" => include_bytes!("../assets/visuals/sunset.jpg"),
+        "tunnel" => include_bytes!("../assets/visuals/tunnel.jpg"),
+        _ => return None,
+    };
+    static KEPT: std::sync::OnceLock<std::sync::Mutex<HashMap<usize, Arc<gpui::Image>>>> = std::sync::OnceLock::new();
+    Some(KEPT.get_or_init(Default::default).lock().unwrap().entry(b.as_ptr() as usize).or_insert_with(|| Arc::new(gpui::Image::from_bytes(gpui::ImageFormat::Jpeg, b.to_vec()))).clone())
 }

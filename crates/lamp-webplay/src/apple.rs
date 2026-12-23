@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use wry::raw_window_handle::HasWindowHandle;
 use wry::{WebView, WebViewBuilder};
 
-const BRIDGE: &str = include_str!("apple_bridge.js");
+const BRIDGE: &str = concat!("(() => {\n", include_str!("sound.js"), include_str!("apple_bridge.js"), "\n})();");
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct AmTrack {
@@ -66,6 +66,10 @@ pub enum AppleEvent {
     Trouble { id: Option<String>, error: String },
     /// the sign-in didn't happen
     Refused(String),
+    /// how loud, a beat, and (while the visuals are on) bands and wave, as from YouTube Music
+    Levels { e: f32, b: bool, s: Vec<u8>, w: Vec<u8> },
+    /// this PC doesn't let the page hear Apple's songs: no equalizer. `restarting`: the page starts over to get the sound back
+    Deaf { restarting: bool },
 }
 
 #[derive(Deserialize)]
@@ -78,6 +82,8 @@ enum Raw {
     Ended { id: Option<String>, #[serde(default)] next: Option<String> },
     Trouble { id: Option<String>, error: String },
     Refused { error: String },
+    Levels { e: f32, b: bool, #[serde(default)] s: Vec<u8>, #[serde(default)] w: Vec<u8> },
+    Deaf { #[serde(default)] restarting: bool },
     Result { req: u64, ok: bool, data: Option<serde_json::Value>, error: Option<String> },
 }
 
@@ -133,6 +139,8 @@ impl ApplePlayer {
                     Raw::Note { text } => on_event(AppleEvent::Note(text)),
                     Raw::Trouble { id, error } => on_event(AppleEvent::Trouble { id, error }),
                     Raw::Refused { error } => on_event(AppleEvent::Refused(error)),
+                    Raw::Levels { e, b, s, w } => on_event(AppleEvent::Levels { e, b, s, w }),
+                    Raw::Deaf { restarting } => on_event(AppleEvent::Deaf { restarting }),
                     Raw::Ended { id, next } => on_event(AppleEvent::Ended { id, next }),
                 }
             });
@@ -239,6 +247,13 @@ impl ApplePlayer {
     }
     pub fn seek(&self, secs: f64) -> anyhow::Result<()> {
         self.cmd("seek", None, secs.into(), 0)
+    }
+    pub fn eq(&self, gains: Option<[f32; 10]>, pre: f32) -> anyhow::Result<()> {
+        self.webview.evaluate_script(&crate::eq_script(gains, pre))?;
+        Ok(())
+    }
+    pub fn look(&self, on: bool) -> anyhow::Result<()> {
+        self.cmd("look", None, serde_json::json!(on), 0)
     }
     pub fn set_volume(&self, v: f64) -> anyhow::Result<()> {
         self.cmd("volume", None, v.clamp(0., 1.).into(), 0)

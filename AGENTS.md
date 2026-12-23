@@ -34,4 +34,4 @@ the workflows, and new dependencies.
   live shape. Otherwise it flickers while turning.
 - Idle must stay idle: nothing may redraw when nothing moves.
 
-Playing Spotify: librespot first; if Spotify refuses this account song keys, its own player (`soloist.rs`, needs the listener's key once); then YouTube Music. All of it is silent: never name these parts or explain a switch in the UI. The small badge with the service that's really playing stays.
+Playing Spotify: librespot; if it can't, YouTube Music. All of it is silent: never name these parts or explain a switch in the UI. The small badge with the service that's really playing stays.

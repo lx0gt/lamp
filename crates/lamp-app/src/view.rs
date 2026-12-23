@@ -22,6 +22,7 @@ pub(crate) enum Side {
     Sleep,
     Together,
     Styles,
+    Sound,
 }
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Knob {
@@ -292,6 +293,7 @@ impl Lamp {
                 .when(self.room.is_some(), |d| d.border_color(rgb(accent)))
                 .on_click(cx.listener(|this, _, _, cx| this.flip_side(Side::Together, cx))),
             )
+            .child(round("visuals", "bars", 36., None, "Visuals").on_click(cx.listener(|this, _, window, cx| this.show_visuals(window, cx))))
             .child(round("pocket", "pocket", 36., self.island.is_some().then_some(accent), "Pocket player").on_click(cx.listener(|this, _, _, cx| this.toggle_island(cx))))
             .child(round("set", "settings", 36., (self.page == Page::Settings).then_some(accent), "Settings").on_click(cx.listener(|this, _, _, cx| this.go(Page::Settings, cx))))
             .child(div().flex().flex_none().child(win("min", "min", WindowControlArea::Min, theme::HOVER)).child(win("max", "max", WindowControlArea::Max, theme::HOVER)).child(win("close", "x", WindowControlArea::Close, 0xe8112399)))
@@ -300,114 +302,6 @@ impl Lamp {
     pub(crate) fn flip_side(&mut self, s: Side, cx: &mut Context<Self>) {
         self.side = if self.side == Some(s) { None } else { Some(s) };
         cx.notify();
-    }
-
-    fn rail(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let small = self.settings.rail_small;
-        let accent = self.accent;
-        let here = self.page;
-        let nav = |id: &'static str, name: &'static str, p: Page, label: &'static str, cx: &mut Context<Self>| {
-            let on = here == p;
-            div()
-                .id(id)
-                .relative()
-                .h(px(42.))
-                .flex()
-                .flex_none()
-                .items_center()
-                .gap(px(13.))
-                .px(px(12.))
-                .when(small, |d| d.justify_center().px(px(0.)).tooltip(tip(label)))
-                .rounded(px(13.))
-                .cursor_pointer()
-                .text_size(px(14.))
-                .font_weight(if on { FontWeight::SEMIBOLD } else { FontWeight::MEDIUM })
-                .text_color(rgb(if on { theme::FG } else { theme::MUTED }))
-                .when(on, |d| d.bg(rgba(0xffffff26)).shadow(vec![inner(0xffffff1c, 1., 0.)]).child(div().absolute().left_0().top(px(11.)).w(px(3.)).h(px(18.)).rounded(px(2.)).bg(rgb(accent))))
-                .hover(|s| s.bg(rgba(theme::HOVER)).text_color(rgb(theme::FG)))
-                .on_click(cx.listener(move |this, _, _, cx| this.go(p, cx)))
-                .child(icon(name, 19.).text_color(rgb(if on { accent } else { theme::MUTED })))
-                .when(!small, |d| d.child(label))
-        };
-        let mut lists = self.own_as_lists();
-        lists.extend(self.lists.iter().cloned());
-        let open = self.open.as_ref().filter(|_| here == Page::Playlist).map(|o| o.list.clone());
-        let n = lists.len();
-        glass()
-            .w(px(if small { 68. } else { 236. }))
-            .h_full()
-            .flex_none()
-            .p(px(10.))
-            .flex()
-            .flex_col()
-            .gap(px(2.))
-            .child(nav("home", "home", Page::Home, "Home", cx))
-            .child(nav("now", "beside", Page::Now, "Now playing", cx))
-            .child(nav("records", "records", Page::Records, "Record store", cx))
-            .child(nav("stats", "chart", Page::Stats, "Your listening", cx))
-            .child(div().h(px(1.)).mx(px(8.)).my(px(8.)).flex_none().bg(rgba(theme::LINE)))
-            .child(nav("library", "heart", Page::Library, "Liked songs", cx))
-            .when(!small, |d| {
-                d.child(
-                    div().flex().items_center().justify_between().pl(px(12.)).pr(px(4.)).pt(px(8.)).pb(px(2.)).child(hand(19.).child("your playlists")).child(round("new-list", "plus", 28., None, "New playlist").on_click(cx.listener(
-                        |this, _, _, cx| {
-                            let n = this.own.len() + 1;
-                            this.own.push(store::OwnList { id: format!("lamp-{:x}", together::now_ms()), name: format!("mixtape {n}"), tracks: vec![] });
-                            this.save_own();
-                            if let Some(l) = this.own_as_lists().pop() {
-                                this.open_list(l, cx);
-                            }
-                        },
-                    ))),
-                )
-            })
-            .child(
-                gpui::uniform_list(
-                    "rail-lists",
-                    n,
-                    cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
-                        range
-                            .map(|i| {
-                                let l = lists[i].clone();
-                                let on = open.as_ref() == Some(&l);
-                                let cover = this.art(l.p.artwork.as_ref(), 38., 8., cx);
-                                let sub = match (l.from, l.p.track_count) {
-                                    (From::Own, Some(n)) => format!("in lamp · {n}"),
-                                    (From::On(s), Some(n)) => format!("{} · {n}", s.name()),
-                                    (From::On(s), None) => s.name().into(),
-                                    (From::Own, None) => "in lamp".into(),
-                                };
-                                let name = l.p.name.clone();
-                                div()
-                                    .id(("rl", i))
-                                    .w_full()
-                                    .h(px(50.))
-                                    .px(px(if small { 5. } else { 8. }))
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(11.))
-                                    .rounded(px(12.))
-                                    .cursor_pointer()
-                                    .when(on, |d| d.bg(rgba(0xffffff1f)))
-                                    .hover(|s| s.bg(rgba(theme::HOVER)))
-                                    .when(small, |d| d.tooltip(tip(name.clone())))
-                                    .on_click(cx.listener(move |this, _, _, cx| this.open_list(l.clone(), cx)))
-                                    .child(cover)
-                                    .when(!small, |d| d.child(div().flex_1().min_w_0().child(div().truncate().text_size(px(13.5)).child(name)).child(muted(12.5).truncate().child(sub))))
-                            })
-                            .collect::<Vec<_>>()
-                    }),
-                )
-                .flex_1()
-                .min_h_0(),
-            )
-            .child(div().h(px(1.)).mx(px(8.)).my(px(6.)).flex_none().bg(rgba(theme::LINE)))
-            .child(div().flex().flex_none().items_center().when(small, |d| d.flex_col().gap(px(4.))).child(self.account_chip(small, cx)).child(round("rail-size", "side", 30., None, if small { "Wider" } else { "Narrower" }).on_click(cx.listener(|this, _, _, cx| {
-                this.settings.rail_small = !this.settings.rail_small;
-                this.settings.save();
-                cx.notify();
-            }))))
-            .into_any_element()
     }
 
     /// The floating player.
@@ -619,6 +513,7 @@ impl Lamp {
                                 }
                             })))
                             .child(round("queue", "queue", 34., Some(if self.side == Some(Side::Queue) { accent } else { theme::FG }), "Up next").on_click(cx.listener(|this, _, _, cx| this.flip_side(Side::Queue, cx))))
+                            .child(round("eq", "eq", 34., Some(if self.settings.eq_on || self.side == Some(Side::Sound) { accent } else { theme::FG }), "Equalizer").on_click(cx.listener(|this, _, _, cx| this.flip_side(Side::Sound, cx))))
                             .child(
                                 div().relative().child(round("sleep", "moon", 34., Some(if sleep.is_some() { accent } else { theme::FG }), "Sleep timer").on_click(cx.listener(|this, _, _, cx| this.flip_side(Side::Sleep, cx)))).when_some(sleep, |d, s| {
                                     d.child(div().absolute().bottom(px(-3.)).w_full().text_center().text_size(px(9.5)).text_color(rgb(accent)).child(s))
@@ -639,6 +534,7 @@ impl Lamp {
             Side::Sleep => "sleep timer",
             Side::Together => "listen together",
             Side::Styles => "how it looks",
+            Side::Sound => "equalizer",
         };
         let head = div().flex().flex_none().items_center().justify_between().child(hand(27.).child(title)).child(round("side-x", "x", 30., None, "Close").on_click(cx.listener(|this, _, _, cx| {
             this.side = None;
@@ -699,6 +595,10 @@ impl Lamp {
                         .child(button("join", "join").on_click(cx.listener(|this, _, _, cx| this.join_typed(cx))))
                 }
             },
+            Side::Sound => {
+                let eq = self.equalizer(292., window, cx);
+                panel.child(div().id("eq-side").flex_1().min_h_0().overflow_y_scroll().child(eq))
+            }
             Side::Styles => {
                 let (show, covers, words) = (self.pick_stage(cx), self.pick_covers(cx), self.pick_words(142., cx));
                 panel.child(
@@ -869,7 +769,15 @@ impl Lamp {
                 cx.notify();
             }
         });
-        on(&f.sp_key, cx, |this, e, cx| if let E::Submit = e { this.save_spotify_key(cx) });
+        for i in [&f.library, &f.option] {
+            on(i, cx, |this, e, cx| {
+                if let E::Cancel = e {
+                    this.blur = true;
+                }
+                cx.notify();
+            });
+        }
+        on(&f.eq_name, cx, |this, e, cx| if let E::Submit = e { this.keep_eq(cx) });
         on(&f.code, cx, |this, e, cx| if let E::Submit = e { this.join_typed(cx) });
         on(&f.hue_ip, cx, |this, e, cx| if let E::Submit = e { this.pair_hue(cx) });
         on(&f.name, cx, |this, e, cx| {
@@ -1461,15 +1369,17 @@ impl Lamp {
             (false, "q") => self.flip_side(Side::Queue, cx),
             (false, "r") => self.go(Page::Records, cx),
             (false, "h") => self.go(Page::Home, cx),
+            (false, "e") => self.flip_side(Side::Sound, cx),
+            (false, "v") => self.show_visuals(window, cx),
             (false, "i") | (false, "p") => self.toggle_island(cx),
             (false, "m") => self.toggle_mute(cx),
             (false, "s") => self.toggle_shuffle(cx),
             (false, "f") => self.immerse(window, cx),
-            (false, k @ ("1" | "2" | "3" | "4")) if self.im.on => self.set_scene(immerse::SCENES[k.parse::<usize>().unwrap() - 1].0),
+            (false, k @ ("1" | "2" | "3" | "4" | "5")) if self.im.on => self.set_scene(immerse::SCENES[k.parse::<usize>().unwrap() - 1].0),
             (false, "up") if self.im.on => self.set_volume(self.volume + 0.05),
             (false, "down") if self.im.on => self.set_volume(self.volume - 0.05),
             (false, "?") => {
-                self.tab = "keys";
+                self.jump = Some("shortcuts");
                 self.go(Page::Settings, cx);
             }
             _ => return,
@@ -1526,7 +1436,7 @@ impl Render for Lamp {
             Page::Settings => self.settings_page(window, cx),
         };
         let accent = self.accent;
-        let rail = self.rail(cx);
+        let rail = self.rail(window, cx);
         let dock = self.dock(cx);
         let side = self.side.map(|s| self.drawer(s, window, cx));
         let menu = self.menu.is_some().then(|| self.menu_view(window, cx));
@@ -1541,7 +1451,13 @@ impl Render for Lamp {
             // a click that lands on lamp means the keyboard is lamp's
             .capture_any_mouse_down(cx.listener(|this, _, window, cx| this.keyboard_back(window, cx)))
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| this.on_key(e, window, cx)))
-            .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, cx| match this.dragging {
+            .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, cx| {
+                if e.pressed_button != Some(MouseButton::Left) {
+                    this.drop_eq();
+                } else if this.drag_eq(e.position, cx) {
+                    return;
+                }
+                match this.dragging {
                 Some(_) if e.pressed_button != Some(MouseButton::Left) => this.dragging = None,
                 Some(Knob::Seek) => {
                     this.seek_hover = Some(along(this.seek_bounds.get(), e.position));
@@ -1552,8 +1468,9 @@ impl Render for Lamp {
                     cx.notify();
                 }
                 None => {}
-            }))
+            }}))
             .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                this.drop_eq();
                 if let (Some(Knob::Seek), Some(f)) = (this.dragging.take(), this.seek_hover) {
                     if this.dur > 0. {
                         this.seek(f * this.dur);

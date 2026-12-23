@@ -773,3 +773,15 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
    See the License for the specific language governing permissions and
    limitations under the License.
 
+
+
+== cabin sketch, saira stencil one, monoton, unbounded ==
+Copyright 2011 The Cabin Project Authors (impallari@gmail.com), with Reserved Font Name "Cabin".
+Copyright 2019 The Saira Stencil Project Authors (https://github.com/Omnibus-Type/Saira)
+Copyright (c) 2011 by vernon adams (Monoton), with Reserved Font Name "Monoton".
+Copyright 2022 The Unbounded Project Authors (https://github.com/w3f/unbounded)
+All under the SIL Open Font License, Version 1.1 (text above).
+
+== rock salt ==
+Copyright (c) 2010 by Font Diner, Inc DBA Sideshow. Licensed under the Apache License, Version 2.0:
+http://www.apache.org/licenses/LICENSE-2.0

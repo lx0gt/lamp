@@ -16,7 +16,7 @@ pub const ACCENT: u32 = 0xffb86b; // lamplight, until a song brings its own colo
 
 pub const HAND: &str = "Gochi Hand";
 pub const SANS: &str = "Inter";
-pub const FONTS: [&[u8]; 10] = [
+pub const FONTS: [&[u8]; 15] = [
     include_bytes!("../assets/fonts/GochiHand_400Regular.ttf"),
     include_bytes!("../assets/fonts/Inter_400Regular.ttf"),
     include_bytes!("../assets/fonts/Inter_500Medium.ttf"),
@@ -27,6 +27,11 @@ pub const FONTS: [&[u8]; 10] = [
     include_bytes!("../assets/fonts/PlayfairDisplay_500Medium_Italic.ttf"),
     include_bytes!("../assets/fonts/Rubik_800ExtraBold.ttf"),
     include_bytes!("../assets/fonts/Anton_400Regular.ttf"),
+    include_bytes!("../assets/fonts/CabinSketch-Bold.ttf"),
+    include_bytes!("../assets/fonts/SairaStencilOne-Regular.ttf"),
+    include_bytes!("../assets/fonts/Monoton-Regular.ttf"),
+    include_bytes!("../assets/fonts/RockSalt-Regular.ttf"),
+    include_bytes!("../assets/fonts/Unbounded-Bold.ttf"),
 ];
 
 /// Mix two 0xRRGGBB colours; `k` = 1 is all `b`.

@@ -66,49 +66,13 @@
   }
 
   // ---- the music's own levels, so lamp's light follows the real beat ----
-  // The song is measured on its way to the speakers. If that ever goes wrong the sound would vanish, so the tap
-  // watches itself, and after any trouble songs play the plain way for ten minutes. (From the original lamp.)
-  const NO_TAP = "lamp.noTap"; let ctx = null, an = null, bins = null, tapped = null, silent = 0, noTap = false, sent = 0;
+  // After any trouble with it, songs play the plain way for ten minutes. (From the original lamp.)
+  const NO_TAP = "lamp.noTap"; let noTap = false;
   try { noTap = Date.now() - (+localStorage.getItem(NO_TAP) || 0) < 600000; } catch (e) {}
-  const giveUp = () => { try { localStorage.setItem(NO_TAP, String(Date.now())); } catch (e) {} noTap = true; const v = video(), t = v ? Math.floor(v.currentTime) : 0, i = id(); if (i) location.assign("https://music.youtube.com/watch?v=" + encodeURIComponent(i) + "&t=" + t + "s"); };
-  function tap(v) {
-    if (noTap || !v || tapped === v || window.__lampQuiet) return;
-    try { ctx = ctx || new AudioContext(); } catch (e) { noTap = true; return; }
-    if (ctx.state !== "running") { ctx.resume().catch(() => {}); return; }
-    let src; try { src = ctx.createMediaElementSource(v); } catch (e) { tapped = v; return; }
-    tapped = v; silent = 0;
-    try {
-      an = ctx.createAnalyser(); an.fftSize = 1024; an.smoothingTimeConstant = 0.5;
-      // turned back up before measuring and down again after, so the light is the same at any volume
-      const pre = ctx.createGain(), post = ctx.createGain();
-      const level = () => { const g = Math.max(0.02, Math.min(1, v.volume || 0)); pre.gain.value = 1 / g; post.gain.value = g; };
-      level(); v.addEventListener("volumechange", level);
-      src.connect(pre); pre.connect(an); an.connect(post); post.connect(ctx.destination);
-      bins = new Uint8Array(an.frequencyBinCount);
-      // a hidden page's timers crawl; this node is driven by the sound itself, so the levels keep full speed
-      const sp = ctx.createScriptProcessor(512, 1, 1), hush = ctx.createGain(); hush.gain.value = 0;
-      const kick = ctx.createAnalyser(); kick.fftSize = 512; kick.smoothingTimeConstant = 0;
-      an.connect(sp); sp.connect(hush); hush.connect(ctx.destination); an.connect(kick);
-      const kb = new Uint8Array(kick.frequencyBinCount); let prev = 0, avg = 0, beatAt = 0;
-      sp.onaudioprocess = () => {
-        const now = Date.now(); kick.getByteFrequencyData(kb);
-        const e = (kb[0] + kb[1] * 1.2 + kb[2]) / 3.2, rise = e - prev; prev = e; avg += (e - avg) * 0.06;
-        const beat = rise > 14 && e > 96 && e > avg * 1.1 && now - beatAt > 170; if (beat) beatAt = now;
-        if (!beat && now - sent < 40) return; sent = now;
-        an.getByteFrequencyData(bins);
-        let sum = 0; for (let i = 1; i < 160; i++) sum += bins[i];
-        const s = []; for (let i = 0; i < 24; i++) s.push(bins[1 + Math.floor(Math.pow(i / 24, 1.7) * 190)]);
-        send({ ev: "levels", e: Math.min(1, sum / 159 / 255 * 2.4), b: beat, s });
-      };
-      window.__lampKeep = [sp, hush, kick];
-    } catch (e) { an = null; try { src.disconnect(); src.connect(ctx.destination); } catch (x) {} }
-  }
+  const sound = lampSound(send, () => { try { localStorage.setItem(NO_TAP, String(Date.now())); } catch (e) {} noTap = true; const v = video(), t = v ? Math.floor(v.currentTime) : 0, i = id(); if (i) location.assign("https://music.youtube.com/watch?v=" + encodeURIComponent(i) + "&t=" + t + "s"); });
   setInterval(() => {
-    const v = video(); if (v && !v.paused) tap(v);
-    if (ctx && ctx.state === "suspended" && v && !v.paused) ctx.resume().catch(() => {});
-    if (!an || !v || v.paused || v.muted || v.volume === 0) { silent = 0; return; }
-    an.getByteFrequencyData(bins); let n = 0; for (let i = 0; i < 192; i++) n += bins[i];
-    if (n) silent = 0; else if (!silent) silent = Date.now(); else if (Date.now() - silent > 6000) giveUp();
+    const v = video(); if (v && !v.paused && !noTap && !window.__lampQuiet) sound.tap(v);
+    sound.watch(v);
   }, 400);
 
   // A music video beside a song that plays somewhere else: silent, and always where the song is.
@@ -161,6 +125,16 @@
     document.documentElement.classList.toggle("lamp-video", !!on);
     window.dispatchEvent(new Event("resize")); // the player re-fits itself
   }
+  // the picture's own look (lamp frames it; the page can only colour it)
+  const FILMS = {
+    noir: "grayscale(1) contrast(1.25) brightness(.92)", tint: "grayscale(1) sepia(1) hue-rotate(VARdeg) saturate(2.2) brightness(.9)",
+    film: "sepia(.28) contrast(1.12) saturate(.86) brightness(.96)", vhs: "saturate(1.5) contrast(1.08) blur(.6px) hue-rotate(-6deg)" };
+  function film(look) {
+    const [name, hue] = look.split(":"), f = FILMS[name];
+    let st = document.getElementById("lamp-film"); if (!st) { st = document.createElement("style"); st.id = "lamp-film"; (document.head || document.documentElement).appendChild(st); }
+    st.textContent = f ? `html.lamp-video #movie_player video { filter: ${f.replace("VAR", String(+hue || 0))} !important; }` +
+      (name === "film" || name === "vhs" ? `html.lamp-video #movie_player::after { content:""; position:absolute; inset:0; z-index:50; pointer-events:none; background:${name === "vhs" ? "repeating-linear-gradient(0deg,rgba(0,0,0,.20) 0 1px,transparent 1px 3px)" : "radial-gradient(120% 100% at 50% 50%,transparent 55%,rgba(0,0,0,.55)),linear-gradient(#000 0 9%,transparent 9% 91%,#000 91%)"}; }` : "") : "";
+  }
   // YouTube Music's own Song / Video switch, when a song has a music video
   function avSwitch() { return document.querySelector("ytmusic-av-toggle"); }
   function setAv(video) {
@@ -210,6 +184,9 @@
     else if (c.cmd === "seek" && v) v.currentTime = Math.max(0, +c.value || 0);
     else if (c.cmd === "volume") applyVolume(Math.max(0, Math.min(1, +c.value)));
     else if (c.cmd === "video") videoMode(!!c.value);
+    else if (c.cmd === "eq") sound.eq(c);
+    else if (c.cmd === "look") sound.look(!!c.value);
+    else if (c.cmd === "film") film(String(c.look || ""));
     else if (c.cmd === "av") { switched = Date.now(); setAv(!!c.value); }
   };
   // A song that never starts: say what the page says, so lamp can tell you instead of "loading" forever.

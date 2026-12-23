@@ -1,15 +1,16 @@
 //! Immersive mode: the whole screen is the song. Its cover fills the wall, its colours run round the edge as light,
-//! and one of four scenes stands in front. The controls leave when the mouse rests.
+//! and one of five scenes stands in front. The controls leave when the mouse rests.
 
 use crate::ui::*;
 use crate::*;
 use gpui::{AnyElement, Div, FontWeight};
 use lamp_shelf::canvas::Picture;
 use lamp_shelf::immerse::{Immerse, Line, On, FAN, ROWS};
+use lamp_shelf::viz::{self, Sound, Viz};
 use std::sync::{mpsc, Mutex};
 
 /// id, icon, name
-pub(crate) const SCENES: [(&str, &str, &str); 4] = [("flow", "beside", "Covers"), ("dial", "dial", "Dial"), ("words", "words", "Lyrics"), ("cinema", "video", "Music video")];
+pub(crate) const SCENES: [(&str, &str, &str); 5] = [("flow", "beside", "Covers"), ("dial", "dial", "Dial"), ("words", "words", "Lyrics"), ("cinema", "video", "Music video"), ("visuals", "bars", "Visuals")];
 const REST: Duration = Duration::from_millis(2800);
 /// Width over height of the two pictures that aren't the wall.
 const PANEL: f32 = 0.70;
@@ -18,12 +19,15 @@ const DIAL: f32 = 1.72;
 const WALL: usize = 0;
 const SHEET: usize = 1;
 const WHEEL: usize = 2;
+const VISUAL: usize = 3;
 
 enum Cmd {
     /// which one it is, so a slow older cover can't replace a newer one
     Cover(u64, image::RgbaImage),
     Lines(u64, Vec<Line>, u32, bool),
     Now(Now),
+    /// how the music sounds right now
+    Heard(Box<lamp_core::sound::Heard>),
     Active(bool),
 }
 #[derive(Clone, PartialEq)]
@@ -35,7 +39,8 @@ struct Now {
     progress: f32,
     volume: f32,
     light: bool,
-    colours: [u32; 2],
+    colours: [u32; 3],
+    visual: &'static str,
     hover: Option<usize>,
     tilt: (f32, f32),
     easy: bool,
@@ -44,7 +49,7 @@ struct Now {
     sf: f32,
 }
 
-type Frames = Arc<Mutex<[Option<Arc<gpui::RenderImage>>; 3]>>;
+type Frames = Arc<Mutex<[Option<Arc<gpui::RenderImage>>; 4]>>;
 
 /// Everything here is drawn on its own thread, each part only as often as it changes.
 fn start(rx: mpsc::Receiver<Cmd>, out: Frames, on_frame: impl Fn() + Send + 'static) {
@@ -52,7 +57,10 @@ fn start(rx: mpsc::Receiver<Cmd>, out: Frames, on_frame: impl Fn() + Send + 'sta
         let mut m = Immerse::new();
         let (mut now, mut on, mut n, mut last, mut moving) = (None::<Now>, false, 0u32, Instant::now(), true);
         let (mut cover, mut lines) = (0, 0);
-        let mut again = [true; 3];
+        let (mut viz, mut pic): (Option<Viz>, Option<image::RgbaImage>) = (None, None);
+        let mut pretend = 0f32;
+        let mut heard = Instant::now() - Duration::from_secs(9);
+        let mut again = [true; 4];
         loop {
             let first = if on && moving { rx.try_recv().ok() } else { rx.recv().ok() };
             if first.is_none() && !(on && moving) {
@@ -63,20 +71,29 @@ fn start(rx: mpsc::Receiver<Cmd>, out: Frames, on_frame: impl Fn() + Send + 'sta
                 let r = match c {
                     Cmd::Cover(k, p) if k >= cover => {
                         cover = k;
-                        again = [true; 3];
-                        let c = now.as_ref().map(|n: &Now| n.colours).unwrap_or([0xffb86b, 0xff7a5c]);
-                        m.set_cover(p.as_raw(), p.width(), p.height(), c)
+                        again = [true; 4];
+                        let c = now.as_ref().map(|n: &Now| n.colours).unwrap_or([0xffb86b, 0xff7a5c, 0x9b6bff]);
+                        if let Some(v) = &mut viz {
+                            v.set_cover(p.as_raw(), p.width(), p.height());
+                        }
+                        let r = m.set_cover(p.as_raw(), p.width(), p.height(), [c[0], c[1]]);
+                        pic = Some(p);
+                        r
                     }
                     Cmd::Lines(k, l, c, stepped) if k >= lines => {
                         lines = k;
-                        again = [true; 3];
+                        again = [true; 4];
                         m.set_lines(&l, c, stepped)
                     }
                     Cmd::Cover(..) | Cmd::Lines(..) => Ok(()),
                     Cmd::Now(w) => {
                         (m.playing, m.level, m.light, m.hover, m.tilt_to) = (w.playing, w.level, w.light, w.hover, w.tilt);
                         (m.progress, m.volume) = (w.progress, w.volume);
-                        m.set_colours(w.colours);
+                        m.set_colours([w.colours[0], w.colours[1]]);
+                        if let Some(v) = &mut viz {
+                            v.set_colours(w.colours);
+                            v.show(w.visual);
+                        }
                         m.beat(w.beats);
                         match &now {
                             Some(o) if o.scene == w.scene && o.win == w.win => {
@@ -84,14 +101,21 @@ fn start(rx: mpsc::Receiver<Cmd>, out: Frames, on_frame: impl Fn() + Send + 'sta
                                 again[WHEEL] |= o.hover != w.hover || o.volume != w.volume || (o.progress - w.progress).abs() > 0.0012;
                                 again[WALL] |= o.light != w.light;
                             }
-                            _ => again = [true; 3],
+                            _ => again = [true; 4],
                         }
                         now = Some(w);
                         Ok(())
                     }
+                    Cmd::Heard(h) => {
+                        heard = Instant::now();
+                        if let Some(v) = &mut viz {
+                            v.hear(Sound { spec: h.spec, wave: h.wave, bass: h.bass, mid: h.mid, high: h.high, level: h.level }, h.beat);
+                        }
+                        Ok(())
+                    }
                     Cmd::Active(a) => {
                         on = a;
-                        again = [true; 3];
+                        again = [true; 4];
                         Ok(())
                     }
                 };
@@ -110,7 +134,7 @@ fn start(rx: mpsc::Receiver<Cmd>, out: Frames, on_frame: impl Fn() + Send + 'sta
             n = n.wrapping_add(1);
             let turning = m.turning();
             let due = std::mem::take(&mut again);
-            let mut put = |part: usize, px: anyhow::Result<Vec<u8>>, s: (u32, u32)| match px {
+            let put = |part: usize, px: anyhow::Result<Vec<u8>>, s: (u32, u32)| match px {
                 Ok(px) => {
                     if let Some(i) = art::from_bgra(px, s.0, s.1) {
                         if out.lock().unwrap()[part].replace(i).is_none() {
@@ -124,6 +148,40 @@ fn start(rx: mpsc::Receiver<Cmd>, out: Frames, on_frame: impl Fn() + Send + 'sta
                     false
                 }
             };
+            if w.scene == "visuals" {
+                if viz.is_none() {
+                    match Viz::new() {
+                        Ok(mut v) => {
+                            v.set_colours(w.colours);
+                            v.show(w.visual);
+                            if let Some(p) = &pic {
+                                v.set_cover(p.as_raw(), p.width(), p.height());
+                            }
+                            viz = Some(v);
+                        }
+                        Err(e) => return tracing::error!("visuals: {e:#}"),
+                    }
+                }
+                let v = viz.as_mut().unwrap();
+                if w.playing && heard.elapsed() > Duration::from_millis(1200) {
+                    // lamp can't hear this song: move anyway
+                    pretend += dt;
+                    let b = (pretend * 1.9).fract() < (dt * 1.9);
+                    v.hear(Sound::pretend(pretend), b);
+                }
+                moving = v.step(dt, w.playing);
+                if moving || due[VISUAL] || due[WALL] {
+                    let k = (w.sf.max(1.)).min(if w.easy { 800. } else { 1440. } / w.win.0);
+                    let s = (((w.win.0 * k) as u32).max(64) & !1, ((w.win.1 * k) as u32).max(64) & !1);
+                    if !put(VISUAL, v.draw(s.0, s.1, dt), s) {
+                        return;
+                    }
+                }
+                if let Some(rest) = Duration::from_micros(if w.easy { 33_000 } else { 16_400 }).checked_sub(t0.elapsed()) {
+                    std::thread::sleep(rest);
+                }
+                continue;
+            }
             // the wall is soft: half the pixels and half the frames look the same
             let mut fine = true;
             if due[WALL] || (moving && n % if w.easy { 4 } else { 2 } == 0) {
@@ -168,7 +226,7 @@ pub(crate) struct Immersive {
     made_full: bool,
     tx: Option<mpsc::Sender<Cmd>>,
     out: Frames,
-    img: [Option<Arc<gpui::RenderImage>>; 3],
+    img: [Option<Arc<gpui::RenderImage>>; 4],
     told: Option<Now>,
     seq: u64,
     cover: String,
@@ -187,6 +245,8 @@ pub(crate) struct Immersive {
     bar: lamp_shelf::Spring,
     last: Instant,
     hidden: bool,
+    /// which visual is on, since when, and the song it came with
+    vis: (usize, Instant, String),
 }
 impl Immersive {
     pub fn new() -> Self {
@@ -213,6 +273,13 @@ impl Immersive {
             bar: lamp_shelf::Spring { x: 1., v: 0. },
             last: Instant::now(),
             hidden: false,
+            vis: (0, Instant::now(), String::new()),
+        }
+    }
+    /// The visuals hear the music the moment lamp does.
+    pub(crate) fn hear(&self, h: lamp_core::sound::Heard) {
+        if let (Some(tx), true) = (&self.tx, self.told.as_ref().is_some_and(|t| t.scene == "visuals")) {
+            let _ = tx.send(Cmd::Heard(Box::new(h)));
         }
     }
     fn hide_mouse(&mut self, hide: bool) {
@@ -255,6 +322,35 @@ impl Lamp {
             (self.im.drag, self.im.on_bar) = (None, false);
         }
     }
+    /// Straight to the visuals, or out of them.
+    pub(crate) fn show_visuals(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.im.on && self.settings.scene == "visuals" {
+            return self.leave_immersive();
+        }
+        if self.queue.current().is_none() {
+            return self.toast("play something first", cx);
+        }
+        self.set_scene("visuals");
+        if !self.im.on {
+            self.immerse(window, cx);
+        }
+        cx.notify();
+    }
+    /// The visual to show: the one you picked, or a new one now and then and with every song.
+    fn visual(&mut self) -> &'static str {
+        if let Some(s) = viz::SCENES.iter().find(|s| s.0 == self.settings.visual) {
+            return s.0;
+        }
+        let song = self.queue.current().map(|t| t.id.clone()).unwrap_or_default();
+        let every = self.settings.visual_secs;
+        if self.im.vis.2 != song || (self.playing && every > 0 && self.im.vis.1.elapsed() > Duration::from_secs(every as u64)) {
+            let n = viz::SCENES.len();
+            // any but the one that's on
+            let step = 1 + (self.opened_at.elapsed().as_micros() as usize) % (n - 1);
+            self.im.vis = ((self.im.vis.0 + step) % n, Instant::now(), song);
+        }
+        viz::SCENES[self.im.vis.0].0
+    }
     pub(crate) fn set_scene(&mut self, s: &str) {
         self.settings.scene = s.into();
         self.save_soon = true;
@@ -264,6 +360,11 @@ impl Lamp {
 
     /// Once per redraw, before anything is laid out.
     pub(crate) fn run_immersive(&mut self, window: &mut Window) {
+        let looking = self.im.on && self.settings.scene == "visuals";
+        if looking != self.snd.looking {
+            self.snd.looking = looking;
+            self.tell_sound();
+        }
         if !self.im.on {
             if self.im.told.take().is_some() {
                 if let Some(t) = &self.im.tx {
@@ -303,7 +404,8 @@ impl Lamp {
             progress,
             volume: self.volume as f32,
             light: self.settings.edge_light,
-            colours: [pal[0], pal[1]],
+            colours: pal,
+            visual: self.visual(),
             hover: self.im.hover,
             tilt: self.im.tilt,
             easy: self.settings.easy,
@@ -658,11 +760,71 @@ impl Lamp {
             .child(div().flex_1().min_w_0().h_full().child(self.video(cx)))
     }
 
+    /// Nothing but the picture. The song says its name when it starts, and whenever the controls are out.
+    fn scene_visuals(&mut self, cx: &mut Context<Self>) -> Div {
+        let bar = self.im.bar.x.clamp(0., 1.);
+        let age = self.started.elapsed().as_secs_f32();
+        let o = bar.max((1. - (age - 5.) / 1.5).clamp(0., 1.));
+        let art = self.queue.current().and_then(|t| t.artwork.clone());
+        let cover = self.art(art.as_ref(), 74., 12., cx).shadow(vec![shadow(0x000000a0, 8., 26., -4.)]);
+        let named = self.named(27., false, cx);
+        let accent = theme::mix(self.accent, 0xffffff, 0.25);
+        let on = self.settings.visual.clone();
+        let now = self.im.told.as_ref().map(|t| t.visual).unwrap_or_default();
+        let pick = |k: &'static str, l: &'static str, lit: bool, cx: &mut Context<Self>| {
+            div()
+                .id(("visual", k.len() * 40 + l.bytes().map(|b| b as usize).sum::<usize>()))
+                .flex_none()
+                .px(px(11.))
+                .py(px(4.))
+                .rounded(px(10.))
+                .cursor_pointer()
+                .text_size(px(13.5))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(if lit { rgb(accent) } else { rgba(0xffffffc8) })
+                .when(lit, |d| d.bg(rgba(theme::a(accent, 0.20))))
+                .hover(|s| s.bg(rgba(0xffffff20)))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.settings.visual = k.into();
+                    this.save_soon = true;
+                    cx.notify();
+                }))
+                .child(l)
+        };
+        let shuffle = !viz::SCENES.iter().any(|s| s.0 == on);
+        let picks = std::iter::once(pick("shuffle", "shuffle", shuffle, cx)).chain(viz::SCENES.iter().map(|s| pick(s.0, s.0, if shuffle { false } else { s.0 == now }, cx))).collect::<Vec<_>>();
+        div()
+            .absolute()
+            .size_full()
+            .child(div().absolute().left(px(40.)).top(px(36.)).max_w(relative(0.6)).flex().items_center().gap(px(18.)).opacity(o).child(cover).child(named))
+            .when(bar > 0.02, |d| {
+                d.child(
+                    div().absolute().bottom(px(104.)).w_full().px(px(28.)).flex().justify_center().opacity(bar).child(
+                        div()
+                            .id("visual-picks")
+                            .max_w(px(1180.))
+                            .flex()
+                            .flex_wrap()
+                            .justify_center()
+                            .gap(px(2.))
+                            .p(px(6.))
+                            .rounded(px(16.))
+                            .bg(rgba(0x0d0b0ab8))
+                            .on_hover(cx.listener(|this, over: &bool, _, _| {
+                                this.im.on_bar = *over;
+                                this.im.moved = Instant::now();
+                            }))
+                            .children(picks),
+                    ),
+                )
+            })
+    }
+
     fn immersive_bar(&mut self, w: f32, cx: &mut Context<Self>) -> Div {
         let accent = theme::mix(self.accent, 0xffffff, 0.25);
         let scene = self.settings.scene.clone();
         let roomy = w > 1000.;
-        let styles = matches!(scene.as_str(), "flow" | "words");
+        let styles = matches!(scene.as_str(), "flow" | "words" | "visuals");
         let scenes = div().flex().items_center().gap(px(2.)).children(SCENES.map(|(k, i, name)| {
             round(("scene", i.len() * 31 + k.len()), i, 36., Some(if scene == k { accent } else { theme::FG }), name).when(scene == k, |d| d.bg(rgba(theme::a(accent, 0.18)))).on_click(cx.listener(move |this, _, _, cx| {
                 this.set_scene(k);
@@ -700,7 +862,10 @@ impl Lamp {
                         .when(styles, |d| {
                             d.child(round("im-style", "style", 36., None, "Change the look").on_click(cx.listener(|this, _, _, cx| {
                                 let after = |all: Vec<&'static str>, now: &str| all[(all.iter().position(|s| *s == now).unwrap_or(0) + 1) % all.len()].to_string();
-                                if this.settings.scene == "words" {
+                                if this.settings.scene == "visuals" {
+                                    let now = this.im.told.as_ref().map(|t| t.visual).unwrap_or_default();
+                                    this.settings.visual = after(viz::SCENES.iter().map(|s| s.0).collect(), now);
+                                } else if this.settings.scene == "words" {
                                     this.settings.lyric_style = after(stage::WORDS.iter().map(|w| w.0).collect(), &this.settings.lyric_style);
                                 } else {
                                     this.settings.cover_style = after(lamp_shelf::flow::STYLES.iter().map(|s| s.1).collect(), &this.settings.cover_style);
@@ -709,11 +874,11 @@ impl Lamp {
                                 cx.notify();
                             })))
                         })
-                        .child(round("im-light", "glow", 36., Some(if light { accent } else { theme::FG }), "Light round the edge").on_click(cx.listener(|this, _, _, cx| {
+                        .when(scene != "visuals", |d| d.child(round("im-light", "glow", 36., Some(if light { accent } else { theme::FG }), "Light round the edge").on_click(cx.listener(|this, _, _, cx| {
                             this.settings.edge_light = !this.settings.edge_light;
                             this.save_soon = true;
                             cx.notify();
-                        })))
+                        }))))
                         .child(round("im-x", "x", 36., None, "Close").on_click(cx.listener(|this, _, _, cx| {
                             this.leave_immersive();
                             cx.notify();
@@ -733,6 +898,7 @@ impl Lamp {
                 "dial" => self.scene_dial(w, h, cx),
                 "words" => self.scene_words(w, h, window, cx),
                 "cinema" => self.scene_cinema(w, h, cx),
+                "visuals" => self.scene_visuals(cx),
                 _ => self.scene_flow(w, h, cx),
             }
         };
@@ -789,7 +955,7 @@ impl Lamp {
                 }
                 cx.notify();
             }))
-            .children(self.im.img[WALL].clone().map(|i| img(i).absolute().size_full().object_fit(gpui::ObjectFit::Fill)))
+            .children(self.im.img[VISUAL].clone().filter(|_| SCENES[scene].0 == "visuals").or(self.im.img[WALL].clone()).map(|i| img(i).absolute().size_full().object_fit(gpui::ObjectFit::Fill)))
             .child(arrive(("scene-in", scene), div().absolute().size_full().child(body)))
             .child(bar)
             .child(div().absolute().top(px(40.)).w_full().flex().flex_col().items_center().gap(px(8.)).children(self.toasts.iter().map(|t| div().px(px(18.)).py(px(9.)).max_w(px(620.)).rounded(px(15.)).bg(rgba(theme::GLASS_DEEP)).font_family(theme::HAND).text_size(px(19.)).child(t.0.clone()))))

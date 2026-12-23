@@ -51,5 +51,9 @@ fn main() -> anyhow::Result<()> {
     for i in 0..6 { let p = &pics[i % pics.len()]; f.set_picture(i, i as u64, p.as_raw(), p.width(), p.height()); }
     for _ in 0..120 { f.step(1. / 60.); }
     save(f.render(1200, 640)?, 1200, 640, &format!("{out}/case.png"));
+    for (s, name) in lamp_shelf::flow::STYLES.into_iter().skip(6) {
+        f.style = s;
+        save(f.render(720, 440)?, 720, 440, &format!("{out}/cover-{name}.png"));
+    }
     Ok(())
 }

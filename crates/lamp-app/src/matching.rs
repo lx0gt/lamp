@@ -39,6 +39,22 @@ pub fn version(t: &Track) -> String {
     format!("{}\u{1}{}", key(t), v.join(" "))
 }
 
+/// How well a song answers what was typed, about -0.2..0.2. The plain song beats a live take, a sped-up edit, a
+/// cover or a karaoke track, unless that was asked for. (The idea is lx0's.)
+pub fn fits(q: &str, t: &Track) -> f32 {
+    const VARIANT: [&str; 20] = ["live", "slowed", "reverb", "sped", "nightcore", "remix", "cover", "karaoke", "instrumental", "acoustic", "8d", "mashup", "tribute", "lofi", "boosted", "edit", "demo", "session", "concert", "version"];
+    let words = |s: &str| s.to_lowercase().replace(['\'', '\u{2019}'], "").split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(String::from).collect::<Vec<_>>();
+    let (q, title, by) = (words(q), words(&t.title), words(&t.artist_line()));
+    if q.is_empty() {
+        return 0.;
+    }
+    let hit = |w: &String| title.contains(w) || by.contains(w) || (w.len() > 2 && title.iter().chain(&by).any(|x| x.starts_with(w.as_str())));
+    let got = q.iter().filter(|w| hit(w)).count() as f32 / q.len() as f32;
+    let extra = VARIANT.iter().filter(|v| title.iter().any(|w| w == *v) && !q.iter().any(|w| w == *v)).count() as f32;
+    let more = title.iter().filter(|w| !q.contains(w)).count() as f32;
+    0.12 * got + if got == 1. { 0.06 } else { 0. } - 0.11 * extra.min(2.) - (0.006 * more).min(0.04)
+}
+
 /// Every word of a song's title is in the video's title.
 pub fn same_title(song: &str, video: &str) -> bool {
     let have = video.to_lowercase();
@@ -91,6 +107,15 @@ pub fn merge(lists: Vec<Vec<Track>>) -> Vec<Track> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_real_song_comes_first() {
+        let t = |title: &str, by: &str| Track { id: title.into(), service: lamp_core::Service::YouTubeMusic, title: title.into(), artists: vec![by.into()], album: None, duration_ms: None, artwork: None };
+        let best = |q: &str, l: &[Track]| l.iter().max_by(|a, b| fits(q, a).total_cmp(&fits(q, b))).unwrap().title.clone();
+        let l = [t("Creep (sped up)", "Radiohead"), t("Creep (Live)", "Radiohead"), t("Creep", "Radiohead"), t("Creep (Karaoke Version)", "Sing King")];
+        assert_eq!(best("radiohead creep", &l), "Creep");
+        assert_eq!(best("creep live", &l), "Creep (Live)");
+    }
     use lamp_core::Service::*;
     fn t(title: &str, artist: &str, secs: u64) -> Track {
         Track { id: title.into(), service: Spotify, title: title.into(), artists: vec![artist.into()], album: None, duration_ms: Some(secs * 1000), artwork: None }

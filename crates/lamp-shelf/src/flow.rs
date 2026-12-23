@@ -14,8 +14,15 @@ pub enum Style {
     Solo,
     /// CDs in their cases
     Case,
+    // from lx0's lamp
+    Fan,
+    Orbit,
+    Spiral,
+    Billboard,
+    Wall,
+    Scatter,
 }
-pub const STYLES: [(Style, &str); 6] = [(Style::Flow, "flow"), (Style::Vinyl, "vinyl"), (Style::Stack, "stack"), (Style::Polaroid, "polaroid"), (Style::Solo, "solo"), (Style::Case, "cd case")];
+pub const STYLES: [(Style, &str); 12] = [(Style::Flow, "flow"), (Style::Vinyl, "vinyl"), (Style::Stack, "stack"), (Style::Polaroid, "polaroid"), (Style::Solo, "solo"), (Style::Case, "cd case"), (Style::Fan, "fan"), (Style::Orbit, "orbit"), (Style::Spiral, "spiral"), (Style::Billboard, "billboard"), (Style::Wall, "wall"), (Style::Scatter, "scatter")];
 
 const MAX: usize = 12;
 /// covers either side of the current one
@@ -115,6 +122,21 @@ impl Flow {
         !(still(&self.pos, self.at) && still(&self.tilt.0, self.tilt_to.0) && still(&self.tilt.1, self.tilt_to.1) && still(&self.grow, self.playing as u8 as f32)) || self.beat > 0.02 || (self.playing && self.style == Style::Vinyl)
     }
 
+    /// How many songs away the cover under this point is (0..1 across and down).
+    pub fn hit(style: Style, x: f32, y: f32, aspect: f32) -> i32 {
+        let (u, v) = ((x - 0.5) * aspect * 1.72, (0.5 - y) * 1.72);
+        let (half, step) = match style {
+            Style::Billboard if v < -0.36 => return (u / 0.25).round() as i32,
+            Style::Billboard => return 0,
+            Style::Orbit => (0.46, 0.40),
+            Style::Spiral => (0.46, 0.26),
+            Style::Wall => (0.46, 0.55),
+            Style::Scatter => (0.44, 0.50),
+            _ => (0.52, 0.34),
+        };
+        if u.abs() < half { 0 } else { u.signum() as i32 * (1 + ((u.abs() - half) / step) as i32) }
+    }
+
     /// Which neighbour was clicked: queue index under `x` (0..1 across the picture).
     pub fn pick(&self, x: f32, aspect: f32) -> usize {
         let u = (x - 0.5) * aspect * 1.72;
@@ -141,13 +163,33 @@ impl Flow {
                 Style::Vinyl => (s * ((1. - e) * 1.28 + far * 0.5) - 0.17 * e, 0.0, -(1. - e) * 0.9, -s * (1. - e) * 0.55, 0.42 + 0.58 * e, 0.92, 0., 0.02, 0.),
                 Style::Stack => (s * ((1. - e) * 0.20 + far * 0.13), (1. - e) * 0.05 + far * 0.04, -(1. - e) * 0.35 - far * 0.3, 0., 0.55 + 0.45 * e, 0.95, -s * ((1. - e) * 0.10 + far * 0.05), 0.045, 0.),
                 Style::Polaroid => (s * ((1. - e) * 0.82 + far * 0.5), (1. - e) * (0.05 - 0.09 * (l % 3) as f32), -(1. - e) * 0.4, 0., 0.7 + 0.3 * e, 0.80, (if l % 2 == 0 { 0.055 } else { -0.07 }) * (1. - 0.6 * e), 0.012, 2.),
+                Style::Fan | Style::Orbit | Style::Spiral | Style::Billboard | Style::Wall | Style::Scatter => {
+                    let i = (d + self.pos.x).round();
+                    let r = |k: f32| ((i + 1.) * k).sin().mul_add(43_758.547, 0.).rem_euclid(1.) - 0.5;
+                    // where a neighbour is, and how the song now differs
+                    let (ox, oy, oz, oyaw, obright, osize, oroll) = match self.style {
+                        Style::Fan => (d * 0.36, -a * a * 0.045, -a * 0.03, 0., 0.72, 0.86, d * 0.21),
+                        Style::Orbit => ((d * 0.663).sin() * 1.15, 0., ((d * 0.663).cos() - 1.) * 1.05, d * 0.663, 0.62, 0.86, 0.),
+                        Style::Spiral => ((d * 0.85).sin() * a * 0.42, (1. - (d * 0.85).cos()) * 0.30, -a * 0.06, 0., 0.72, 0.86 * (1. - a * 0.16).max(0.3), d * 0.314),
+                        Style::Billboard => (d * 0.25, -0.62, 0.02, 0., 0.78, 0.20, 0.),
+                        Style::Wall => (d * 0.80, 0., -d * 0.40, -0.59, 0.62, 0.86, 0.),
+                        _ => (d * 0.56 + r(12.9898) * 0.14, r(78.233) * 0.26, -a * 0.03, 0., 0.80, 0.68, r(39.425) * 0.52),
+                    };
+                    let (cy, cz, cyaw, csize) = match self.style {
+                        Style::Billboard => (0.06, 0., 0., 0.98),
+                        Style::Wall => (0., 0.1, -0.35, 0.92),
+                        _ => (0., 0.02, 0., 0.92),
+                    };
+                    let m = |o: f32, c: f32| o + (c - o) * e;
+                    (ox * (1. - e * 0.999), m(oy, cy), m(oz, cz), m(oyaw, cyaw), m(obright, 1.), m(osize, csize), oroll * (1. - e), 0.045, 0.)
+                }
                 Style::Case => (s * ((1. - e) * 0.86 + far * 0.36), 0.0, -(1. - e) * 0.62 - far * 0.10, -s * (1. - e) * 1.05 + 0.16 * e, 0.5 + 0.5 * e, 0.90 + 0.05 * e, 0., 0.012, 3.),
                 Style::Solo => (s * (1. - e) * 1.9, 0., 0., 0., 1., 1.12, 0., 0.05, 0.),
             };
             let live = if e > 0.5 { 1. } else { 0.5 };
             let base = Cover {
                 pos: [x + tx * 0.03 * live, y + 0.10 - ty * 0.02 * live, z, size * if e > 0.5 { grow } else { 0.95 }],
-                look: [yaw + tx * 0.16 * e, fade, bright, l as f32],
+                look: [yaw + tx * (0.05 + 0.25 * e), fade, bright, l as f32],
                 kind: [kind, self.spin, roll, corner],
             };
             if self.style == Style::Vinyl && e > 0.02 && n < MAX - 1 {

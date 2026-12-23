@@ -51,6 +51,22 @@ pub struct Settings {
     pub scene: String,
     pub edge_light: bool,
     pub clock24: bool,
+    /// the picture on its music video: "", "noir", "tint", "polaroid", "film", "vhs" or "glow"
+    pub film: String,
+    /// which visual, or "shuffle"; how long each one stays then, in seconds
+    pub visual: String,
+    pub visual_secs: u32,
+    /// the equalizer: on, its bands in dB, and your own presets
+    pub eq_on: bool,
+    pub eq: [f32; 10],
+    pub eq_own: Vec<(String, [f32; 10])>,
+    /// the library beside the pages: "lists", "albums" or "artists"; "recent" or "name" first; as covers
+    pub lib_show: String,
+    pub lib_sort: String,
+    pub lib_grid: bool,
+    /// kept at the top, and when each was last opened
+    pub pins: Vec<String>,
+    pub opened: std::collections::HashMap<String, u64>,
     /// seconds added to a song's lyric timing, by song
     pub nudge: std::collections::HashMap<String, f64>,
     /// seconds a music video is moved against its song, by video
@@ -100,6 +116,17 @@ impl Default for Settings {
             scene: "flow".into(),
             edge_light: true,
             clock24: false,
+            film: String::new(),
+            visual: "shuffle".into(),
+            visual_secs: 25,
+            eq_on: false,
+            eq: [0.; 10],
+            eq_own: Vec::new(),
+            lib_show: "lists".into(),
+            lib_sort: "recent".into(),
+            lib_grid: false,
+            pins: Vec::new(),
+            opened: Default::default(),
             nudge: Default::default(),
             clip_nudge: Default::default(),
             rail_small: false,

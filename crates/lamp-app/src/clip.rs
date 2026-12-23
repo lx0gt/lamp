@@ -79,6 +79,21 @@ impl Lamp {
     fn own_video(&self) -> bool {
         self.voice() == Some(Service::YouTubeMusic) && self.av != "none"
     }
+    /// The colours of the picture, for whichever page shows it.
+    pub(crate) fn tell_film(&self) {
+        let look = match self.settings.film.as_str() {
+            "tint" => {
+                let [r, g, b] = [16, 8, 0].map(|s| ((self.accent >> s) & 0xff) as f32);
+                let hue = (3f32.sqrt() * (g - b)).atan2(2. * r - g - b).to_degrees();
+                format!("tint:{}", (hue - 40.).round()) // sepia is about 40 degrees already
+            }
+            k => k.to_string(),
+        };
+        for p in self.player.as_deref().into_iter().chain(self.preview.as_ref()) {
+            let _ = p.film(&look);
+        }
+    }
+
     /// A video is what's being looked at.
     pub(crate) fn watching(&self) -> bool {
         if self.im.on { self.settings.scene == "cinema" } else { self.page == Page::Now && self.settings.stage == "video" }
@@ -101,6 +116,11 @@ impl Lamp {
             }
         }
         let want = self.wants_clip();
+        let film = (self.watching(), self.accent, self.settings.film.clone(), self.clip.shown.clone());
+        if film.0 && film != self.snd.film {
+            self.snd.film = film;
+            self.tell_film();
+        }
         if want {
             let t = self.queue.current().cloned().unwrap();
             if self.clip.song != t.id {
@@ -283,10 +303,19 @@ impl Lamp {
             )
             .child(
                 div()
-                    .relative()
                     .flex_1()
                     .min_h_0()
-                    .rounded(px(18.))
+                    .w_full()
+                    .map(|d| match self.settings.film.as_str() {
+                        // the picture is a window of its own: lamp draws what goes round it
+                        "polaroid" => d.p(px(16.)).pb(px(58.)).rounded(px(5.)).bg(rgb(0xf3ede0)).shadow(vec![shadow(0x000000a0, 14., 40., -8.)]),
+                        "glow" => d.p(px(2.)).rounded(px(18.)).bg(rgba(theme::a(self.accent, 0.55))).shadow(vec![shadow(theme::a(self.accent, 0.75), 0., 60., 4.)]),
+                        _ => d,
+                    })
+                    .child(div()
+                    .relative()
+                    .size_full()
+                    .rounded(px(if self.settings.film == "polaroid" { 2. } else { 18. }))
                     .bg(rgb(0x080605))
                     .flex()
                     .flex_col()
@@ -295,7 +324,7 @@ impl Lamp {
                     .gap(px(14.))
                     .child(canvas(move |r, _, _| b.set(r), |_, _, _, _| {}).absolute().size_full())
                     .when(!self.im.on, |d| d.child(still)) // immersive mode has the cover beside it
-                    .when(waits, |d| d.child(ghost("clip-wait", Some(120.), 6., 3.))),
+                    .when(waits, |d| d.child(ghost("clip-wait", Some(120.), 6., 3.)))),
             )
             .into_any_element()
     }

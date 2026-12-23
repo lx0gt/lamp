@@ -1,3 +1,19 @@
+  const grp = document.createElement("div"); grp.className = "grp";
+  const lab = document.createElement("div"); lab.className = "lab"; lab.textContent = "the music video";
+  const box = document.createElement("div"); box.className = "tiles"; box.id = "mvTiles"; grp.append(lab, box);
+  // some videos are cut differently from the song (a spoken start, an extra scene): this slides the picture earlier or later for that one video
+  const vt = document.createElement("div"); vt.className = "sl"; vt.id = "mvOffRow";
+  vt.innerHTML = '<div class="row"><label for="oMvOff">Video timing, this song</label><span id="vMvOff"></span></div><input type="range" id="oMvOff" min="-15" max="15" step="0.25" value="0">';
+  grp.appendChild(vt);
+  const offShow = () => { const v = mvNudge(), el = vt.querySelector("#oMvOff"); if (document.activeElement !== el) el.value = v; vt.querySelector("#vMvOff").textContent = !mvShown ? "no video playing" : v === 0 ? "in step" : v > 0 ? "video " + v + " s ahead" : "video " + Math.abs(v) + " s behind"; el.disabled = !mvShown; };
+  vt.querySelector("#oMvOff").oninput = e => { if (!mvShown) return; const o = S.mvOff && typeof S.mvOff === "object" ? S.mvOff : {}; const v = +e.target.value; if (v) o[mvShown] = v; else delete o[mvShown]; const ks = Object.keys(o); if (ks.length > 300) delete o[ks[0]]; S.mvOff = o; save(); offShow(); };
+  vt.querySelector("#oMvOff").ondblclick = () => { if (S.mvOff && mvShown) delete S.mvOff[mvShown]; save(); offShow(); };
+  setInterval(offShow, 1000); offShow();
+  const bg = $("bgTiles") && $("bgTiles").closest(".grp"); if (bg) bg.after(grp); else $("stylePanel").appendChild(grp);
+  MV_STYLES.forEach(m => {
+    const t = document.createElement("button"); t.className = "tile"; t.dataset.mv = m.id; t.setAttribute("aria-pressed", m.id === mvMode());
+    const pv = document.createElement("div"); pv.className = "mvpv"; pv.dataset.mv = m.id; pv.appendChild(document.createElement("i"));
+    const cap = document.createElement("div"); cap.className = "cap"; const nb = document.createElement("b"); nb.textContent = m.id; const ns = document.createElement("span"); ns.textContent = m.note; cap.append(nb, ns);
     t.append(pv, cap); t.onclick = () => { if (m.id !== "off") S.mvLast = m.id; setMv(m.id); }; box.appendChild(t);
   });
   mvSync();

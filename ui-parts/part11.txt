@@ -1,3 +1,4 @@
+.stCard .art svg{width:34%;height:34%}
 .stCard.tall{grid-row:span 2}
 .stTop{margin-top:16px;display:grid;gap:2px}
 .stTop .r{display:grid;grid-template-columns:24px 44px minmax(0,1fr) auto;gap:11px;align-items:center;padding:6px 8px;border-radius:12px;transition:background .25s,transform .4s cubic-bezier(.2,1.5,.4,1);text-align:left;width:100%}

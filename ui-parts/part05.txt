@@ -1,3 +1,17 @@
+}, 3000);
+
+/* ---------- one-click link button (installed app only): does the same as the switch in the queue panel ---------- */
+$("linkBtn").onclick = () => { const box = $("oLink"); box.checked = !S.link; box.dispatchEvent(new Event("change")); };
+setInterval(() => {
+  const b = $("linkBtn"), on = !!(S.link && linkProc);
+  b.hidden = !(desk && desk.childProcess);
+  b.classList.toggle("lit", on);
+  const label = on ? (linkData ? "linked: " + linkApp() : "linked, waiting for music") : "link Spotify / YouTube Music";
+  if ($("linkLbl").textContent !== label) $("linkLbl").textContent = label;
+}, 1000);
+
+/* ---------- native lamp: YouTube Music runs inside the app ----------
+   In the native build a hidden YouTube Music window plays the music. Its bridge script tells lamp the song, cover, position,
    upcoming queue and live sound levels, and lamp's buttons are passed back to it.
    linkApp, linkCmd, upNext, renderLink and autoLink here replace the ones above. */
 const NATIVE = window.__TAURI__ || null;
@@ -292,19 +306,3 @@ if (NATIVE){
   yb.onclick = () => {
     if (ytmSigned === false){ ytmShown = true; ytmSend("signin").catch(() => {}); NATIVE.core.invoke("ytm_show", { show: true }).catch(e => toast("couldn't open the sign-in window: " + String(e).slice(0,100))); return; }
     openPanel("ytmPanel"); if ($("ytmPanel").hidden) return;
-    $("ytmSearch").focus(); if (!ytmReq && ytmSigned) ytmAsk("browse", "VLLM", "liked songs");
-  };
-  let ytmTypeT = 0, ytmLastQ = "";
-  const ytmFind = q => { clearTimeout(ytmTypeT); if (!q || q === ytmLastQ) return; ytmLastQ = q; ytmAsk("search", q.slice(0,120), '"' + q.slice(0,40) + '"'); };
-  $("ytmSearch").addEventListener("keydown", e => { if (e.key === "Enter"){ ytmLastQ = ""; ytmFind(e.target.value.trim()); } });
-  $("ytmLiked").onclick = () => ytmAsk("browse", "VLLM", "liked songs");
-  $("ytmLists").onclick = () => ytmAsk("browse", "FEmusic_liked_playlists", "playlists");
-  $("ytmHome").onclick = () => { homeLoad("", ""); setHome(true); };
-  $("ytmAlbums").onclick = () => ytmAsk("browse", "FEmusic_liked_albums", "albums");
-  $("ytmRecent").onclick = () => {
-    ytmCrumb = "recent"; $("ytmCrumb").textContent = "recent"; $("ytmBack").hidden = ytmTrail.length < 1; $("ytmAll").hidden = true; ytmRows = 0;
-    const items = ytmRecents().map(x => ({ title: x.title, sub: x.artist, thumb: x.thumb, id: x.id }));
-    ytmShowList({ req: ++ytmReq, items, list: "" }); if (!items.length){ $("ytmMsg").hidden = false; $("ytmMsg").textContent = "nothing yet. songs you play show up here."; }
-  };
-  $("ytmSearch").addEventListener("input", e => { clearTimeout(ytmTypeT); const q = e.target.value.trim(); if (q.length < 2){ ytmLastQ = ""; return; } ytmTypeT = setTimeout(() => ytmFind(q), 550); });
-  $("ytmSite").onclick = () => { NATIVE.core.invoke("ytm_show", { show: true }).catch(() => {}); };

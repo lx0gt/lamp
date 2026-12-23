@@ -371,7 +371,7 @@ function prev(){
 /* the covers lean the way you skipped the instant you press, so a skip never feels ignored while the song loads */
 var skipLeanT = 0;
 function skipLean(dir){
-  const f = $("flow"); if (!f) return;
+  const f = $("flow"); if (!f || document.documentElement.classList.contains("rest")) return;
   f.classList.remove("lean-l", "lean-r"); void f.offsetWidth;
   f.classList.add(dir > 0 ? "lean-l" : "lean-r");
   clearTimeout(skipLeanT); skipLeanT = setTimeout(() => f.classList.remove("lean-l", "lean-r"), 420);
@@ -456,17 +456,3 @@ setInterval(async () => {
   try { sib = room.peers().filter(p => p.isMe && !p.sameTab).map(p => p.presence && p.presence.dbg).filter(x => typeof x === "string" && / app=1 /.test(x))[0] || null; } catch(e){}
   const key = d + "|" + sib;
   if (key !== lastDbg){ lastDbg = key; room.presence({dbg: d, sib: sib ? clean(sib).slice(0, 900) : null}).catch(() => {}); }
-}, 3000);
-
-/* ---------- one-click link button (installed app only): does the same as the switch in the queue panel ---------- */
-$("linkBtn").onclick = () => { const box = $("oLink"); box.checked = !S.link; box.dispatchEvent(new Event("change")); };
-setInterval(() => {
-  const b = $("linkBtn"), on = !!(S.link && linkProc);
-  b.hidden = !(desk && desk.childProcess);
-  b.classList.toggle("lit", on);
-  const label = on ? (linkData ? "linked: " + linkApp() : "linked, waiting for music") : "link Spotify / YouTube Music";
-  if ($("linkLbl").textContent !== label) $("linkLbl").textContent = label;
-}, 1000);
-
-/* ---------- native lamp: YouTube Music runs inside the app ----------
-   In the native build a hidden YouTube Music window plays the music. Its bridge script tells lamp the song, cover, position,

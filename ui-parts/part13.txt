@@ -1,3 +1,31 @@
+    "#restDim{position:fixed;inset:0;z-index:1;pointer-events:none;background:rgba(4,4,8,.5);opacity:0;transition:opacity 1.1s ease}html.rest #restDim{opacity:1;transition:opacity 2.2s ease}",
+    "html.rest .top>*,html.rest .player,html.rest #winctl,html.rest #lyMenuBtn,html.rest #ctxBadge,html.rest .lyrics,html.rest .meta,html.rest .lyTools,html.rest #mvBtn{opacity:0!important;pointer-events:none!important;transition:opacity 1.3s ease!important}",
+    "html.rest .player{transform:translateY(16px);transition:opacity 1.3s ease,transform 1.6s cubic-bezier(.3,.9,.2,1)!important}",
+    "html.rest .flowWrap{-webkit-mask-image:none!important;mask-image:none!important}",
+    // a video that sits in front of the room (stage, tv, cinema, corner, porthole, split) steps back too, so only the cover is left
+    "html.rest[data-mv=stage] #mvLayer,html.rest[data-mv=tv] #mvLayer,html.rest[data-mv=cinema] #mvLayer,html.rest[data-mv=corner] #mvLayer,html.rest[data-mv=porthole] #mvLayer,html.rest[data-mv=split] #mvLayer{opacity:0!important;pointer-events:none!important}",
+    "html.rest .flow{translate:var(--restx,0px) var(--resty,0px);scale:1.08;transition:transform .8s var(--ease-out),translate 2s cubic-bezier(.3,.85,.2,1),scale 2s cubic-bezier(.3,.85,.2,1)!important}",
+    "html.rest .cv:not(.on){opacity:0!important;pointer-events:none}",
+    // left alone, the cover breathes very slowly
+    "html.rest .cv.on{animation:restBreath 7s ease-in-out 2.2s infinite}@keyframes restBreath{0%,100%{scale:1}50%{scale:1.035}}@media (prefers-reduced-motion:reduce){html.rest .cv.on{animation:none}}",
+    "html.calm-out .flow{transition:transform .8s var(--ease-out),translate 1.1s cubic-bezier(.2,1.05,.3,1),scale 1.1s cubic-bezier(.2,1.05,.3,1)!important}",
+    "html.calm-out .lyrics,html.calm-out .meta,html.calm-out .lyTools,html.calm-out .top>.brand{transition:opacity .7s ease,transform 1s cubic-bezier(.2,1.1,.3,1)!important}",
+    "html.native .brand,html.native #status{transform:translateX(var(--brandx,0px));transition:transform .6s cubic-bezier(.2,1,.3,1),opacity .6s ease}",
+    "html.calm-out .top>:not(.brand),html.calm-out #winctl,html.calm-out #lyMenuBtn,html.calm-out #ctxBadge{transition:opacity .6s ease!important}",
+    "html.calm-out .player{transition:opacity .6s ease,transform .8s cubic-bezier(.2,1.2,.3,1)!important}",
+    "html.calm-out .brand{transition:transform 1s cubic-bezier(.2,1.1,.3,1)!important}",
+    "@media (prefers-reduced-motion:reduce){html.calm .brand,html.calm .player{transform:none}}"
+  ].join("");
+  document.head.appendChild(st);
+  const root = document.documentElement; let calmT = null, outT = null, lx = -1, ly = -1;
+  const busy = () => (navigator.webdriver && !window.__calm) || islOn || document.hidden || PANELS.some(([p]) => $(p) && !$(p).hidden) || ($("homeView") && !$("homeView").hidden) || $("newsCard")
+    || /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement && document.activeElement.tagName) || "") || document.querySelector("dialog[open]") || [...document.querySelectorAll(".sheet")].some(e => e.offsetParent);
+  // where "lamp by midnite" sits: at the far left when there's room, beside the library or queue when one is open,
+  // and at the far right when lamp has gone quiet. It glides between them.
+  const brandPlace = () => {
+    const b = $("brand"), top = document.querySelector(".top"); if (!b || !top || islOn) return;
+    const base = (b.offsetParent === top ? top.getBoundingClientRect().left : (b.offsetParent ? b.offsetParent.getBoundingClientRect().left : 0)) + b.offsetLeft, w = b.offsetWidth;
+    const pill = $("status"), pw = pill && pill.offsetParent ? pill.offsetLeft + pill.offsetWidth - b.offsetLeft : w;
     let x = 22 - base, up = false;
     if (root.classList.contains("calm")) x = innerWidth - 30 - w - base;
     else if (root.classList.contains("lp-open")){
@@ -301,19 +329,3 @@ setTimeout(() => { try {
 /* ---------- lyric card: a line you love, as a picture to share ---------- */
 (function(){
   const tools = document.querySelector(".lyTools"); if (!tools) return;
-  const btn = document.createElement("button"); btn.className = "chipb"; btn.id = "lyCardBtn"; btn.textContent = "share card"; btn.title = "Make a picture of a lyric line, or of the song with its cover, to share";
-  tools.insertBefore(btn, tools.firstChild);
-  const st = document.createElement("style");
-  st.textContent = ".lyTools{display:flex;gap:8px;align-items:center}#lcWrap{position:fixed;inset:0;z-index:190;display:grid;place-items:center;background:rgba(4,4,8,.6);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);padding:20px;animation:inFade .4s both}"
-    + "#lcBox{display:grid;gap:14px;justify-items:center;padding:20px;border-radius:26px;background:rgba(30,30,38,.92);border:1px solid rgba(255,255,255,.14);box-shadow:0 30px 90px -20px rgba(0,0,0,.85)}#lcCan{width:min(52vh,420px);height:auto;aspect-ratio:1;border-radius:16px;box-shadow:0 20px 50px -18px #000}#lcBox .row{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}";
-  document.head.appendChild(st);
-  const lines = () => [...document.querySelectorAll("#lyrics .ln:not(.note)")].map(e => (e.textContent || "").replace(/\s+/g, " ").trim()).filter(Boolean);
-  let at = 0, art = null, artFor = "", songMode = false;
-  function colors(){ const g = getComputedStyle(document.documentElement), v = n => (g.getPropertyValue(n) || "").trim(); return [v("--accent") || "#ff5a7a", v("--accent2") || v("--accent3") || "#7a5cff", v("--accent3") || "#28dcff"]; }
-  function wrap(ctx, text, maxW){ const out = []; let line = ""; for (const w of text.split(" ")){ const t = line ? line + " " + w : w; if (ctx.measureText(t).width > maxW && line){ out.push(line); line = w; } else line = t; } if (line) out.push(line); return out; }
-  function draw(){
-    const c = $("lcCan"); if (!c) return; const x = c.getContext("2d"), W = 1080, L = lines(), text = (L[at] || "").slice(0, 220), t = cur() || {}, [a, b, d] = colors();
-    x.clearRect(0, 0, W, W);
-    const g = x.createLinearGradient(0, 0, W, W); g.addColorStop(0, "#0b0a12"); g.addColorStop(1, "#15101c"); x.fillStyle = g; x.fillRect(0, 0, W, W);
-    let drew = false;
-    if (art){ try { x.save(); x.filter = "blur(60px) saturate(1.3) brightness(.55)"; x.drawImage(art, -140, -140, W + 280, W + 280); x.restore(); drew = true; } catch(e){ x.restore(); } }

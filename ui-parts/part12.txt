@@ -1,3 +1,54 @@
+  const fmtMin = s => { const m = Math.round(s/60); return m < 1 ? "<1 min" : m + " min"; };
+  // left: the chosen week
+  const L = mk("div"), W = statsWeek(sel);
+  L.append(mk("h3", "", sel === nowK ? "this week" : "that week"), mk("div", "rng", statsRange(sel)));
+  const g = mk("div", "stGrid");
+  const c1 = mk("div", "stCard"); c1.append(mk("div", "k", "minutes listened")); const big = mk("div", "big", String(W ? W.min : 0)); big.append(mk("small", "", W && W.min === 1 ? "minute" : "minutes")); c1.append(big);
+  const c2 = mk("div", "stCard tall"); c2.append(mk("div", "k", "top artist"));
+  if (W){ c2.append(mk("div", "nm", W.artists[0].a), mk("div", "sm", fmtMin(W.artists[0].s) + " with them"), art("art round", W.artists[0].th)); } else c2.append(mk("div", "nm", "play some music to get your top artist"), art("art round", ""));
+  const c3 = mk("div", "stCard"); c3.append(mk("div", "k", "top song"));
+  if (W){ c3.append(mk("div", "nm", W.songs[0].t), mk("div", "sm", W.songs[0].a + " \u00b7 " + fmtMin(W.songs[0].s)), art("art", W.songs[0].th)); } else c3.append(mk("div", "nm", "play some music to get your top song"), art("art", ""));
+  g.append(c1, c2, c3); L.append(g);
+  if (W && W.songs.length > 1){
+    const top = mk("div", "stTop");
+    W.songs.slice(0, 8).forEach((x, i) => {
+      const r = mk("button", "r"); const th = mk("div", "th"); const u = ytmUrl(x.th); if (u) th.style.backgroundImage = `url("${u}")`;
+      const d = mk("div"); d.append(mk("b", "", x.t), mk("span", "", x.a)); r.append(mk("i", "", String(i + 1)), th, d, mk("em", "", fmtMin(x.s)));
+      r.style.animation = "rowIn .45s cubic-bezier(.2,1,.3,1) both"; r.style.animationDelay = i*35 + "ms";
+      if (/^[\w-]{6,20}$/.test(x.v || "")){ r.title = "Play it"; r.onclick = () => { toast("starting " + x.t.slice(0, 60) + "\u2026"); ytmCtx = null; ytmCtxDraw(); ytmSend("playId", null, x.v + "|").catch(() => {}); setHome(false); }; }
+      top.append(r);
+    });
+    L.append(top);
+  }
+  // right: the weeks before
+  const R = mk("div"); R.append(mk("h3", "", "past weeks"), mk("div", "rng", "the last five"));
+  const list = mk("div", "stWeeks"), d0 = new Date(nowK + "T00:00:00");
+  for (let i = 0; i <= 5; i++){
+    const d = new Date(d0); d.setDate(d0.getDate() - 7*i); const k = statsWeekKey(d), w = statsWeek(k);
+    if (i === 0 && sel === nowK) continue;
+    const b = mk("button", "stWeek" + (w ? "" : " none")); b.setAttribute("aria-pressed", k === sel);
+    const dv = mk("div"); dv.append(mk("b", "", i === 0 ? "this week" : statsRange(k)), mk("span", "", w ? w.songs[0].t + " \u00b7 " + w.artists[0].a : "no listening stats for this week"));
+    b.append(art("th", w ? w.songs[0].th : ""), dv, mk("em", "", w ? w.min + " min" : ""));
+    if (w || i === 0) b.onclick = () => statsShow(k);
+    b.style.animation = "rowIn .45s cubic-bezier(.2,1,.3,1) both"; b.style.animationDelay = i*45 + "ms";
+    list.append(b);
+  }
+  R.append(list, mk("p", "hint", "lamp counts this on your PC from the songs it plays. it started counting when this version was installed, and it stays here: nothing is sent anywhere."));
+  wrap.append(L, R); body.append(wrap); body.scrollTop = 0;
+  setHome(true);
+}
+if (NATIVE){
+  const st = document.createElement("style"); st.textContent = STATS_CSS; document.head.appendChild(st);
+  setInterval(statsTick, 5000); addEventListener("beforeunload", statsSave);
+  const sb = document.createElement("button"); sb.className = "pbtn"; sb.id = "ytmStats"; sb.textContent = "stats"; sb.title = "How much you listened, and to what";
+  const rc = $("ytmRecent"); if (rc) rc.after(sb);
+  sb.onclick = () => statsShow();
+  const hs = document.createElement("button"); hs.id = "homeStats"; hs.className = "pbtn"; hs.textContent = "listening stats"; hs.title = "How much you listened, and to what"; hs.style.cssText = "height:34px;padding:0 15px;flex:none";
+  const hc = $("homeClose"); if (hc) hc.before(hs);
+  hs.onclick = () => statsShow();
+}
+
+/* ---------- the music video: when a song has one, lamp can show it, silent, in step with the music. You choose how
    it sits in the window. Songs without a video simply look the way they always do. ---------- */
 const MV_STYLES = [
   {id:"off", note:"no video, just lamp"}, {id:"backdrop", note:"behind everything, dimmed"}, {id:"stage", note:"where the covers are"},
@@ -6,10 +57,10 @@ const MV_STYLES = [
   {id:"tv", note:"an old television"}, {id:"porthole", note:"through a round window"},
   {id:"noir", note:"behind everything, in black and white"}, {id:"tint", note:"behind everything, in the song's colour"},
   {id:"polaroid", note:"an instant photo that moves"}, {id:"film", note:"a strip of film across the middle"}, {id:"glow", note:"lit from behind"},
-  {id:"aqua", note:"behind glossy glass"}
+  {id:"aqua", note:"behind glossy glass"}, {id:"vhs", note:"an old tape, with scan lines"}, {id:"dream", note:"behind everything, soft and bright"}
 ];
 /* these looks sit where an older one sits and only dress it differently */
-const MV_BASE = { noir:"backdrop", tint:"backdrop", polaroid:"stage", film:"cinema", glow:"stage", aqua:"stage" };
+const MV_BASE = { noir:"backdrop", tint:"backdrop", polaroid:"stage", film:"cinema", glow:"stage", aqua:"stage", vhs:"cinema", dream:"backdrop" };
 const MV_CSS = `
 #mvLayer{position:fixed;z-index:0;left:0;top:0;width:100vw;height:100vh;overflow:hidden;opacity:0;pointer-events:none;background:#000;border-radius:0;transition:opacity .7s var(--ease,ease),left .6s cubic-bezier(.2,1,.3,1),top .6s cubic-bezier(.2,1,.3,1),width .6s cubic-bezier(.2,1,.3,1),height .6s cubic-bezier(.2,1,.3,1),border-radius .6s,box-shadow .6s,filter .6s}
 #mvLayer{container-type:size}
@@ -72,6 +123,11 @@ html[data-mv=stage][data-mvx=glow] #mvLayer{border-radius:28px;box-shadow:0 0 70
 html[data-mv=stage][data-mvx=aqua] #mvLayer{border-radius:28px;border:3px solid rgba(255,255,255,.8);box-sizing:border-box;box-shadow:0 0 0 1px rgba(0,110,230,.6),0 26px 60px -20px rgba(0,130,255,.85),0 0 60px -10px rgba(120,220,255,.6)}
 html.mv-on[data-mv=stage][data-mvx=aqua] #mvLayer::after{opacity:1;background:linear-gradient(180deg,rgba(255,255,255,.4),rgba(255,255,255,.05) 44%,transparent 46%)}
 .tile .mvpv[data-mv=aqua] i{left:12%;top:24%;width:38%;height:46%;border-radius:6px;border:2px solid #fff;background:linear-gradient(180deg,#bfeaff,#2ea0ff)}
+html.mv-on[data-mv=cinema][data-mvx=vhs] #mvLayer{filter:saturate(1.55) contrast(1.12) hue-rotate(-8deg);border-radius:10px}
+html.mv-on[data-mv=cinema][data-mvx=vhs] #mvLayer::after{opacity:1;background:repeating-linear-gradient(180deg,rgba(0,0,0,.3) 0 1px,transparent 1px 3px),linear-gradient(90deg,rgba(255,0,80,.1),transparent 12%,transparent 88%,rgba(0,200,255,.1)),linear-gradient(180deg,transparent 92%,rgba(255,255,255,.14) 94%,transparent 96%)}
+html.mv-on[data-mv=backdrop][data-mvx=dream] #mvLayer{filter:blur(3px) saturate(1.7) brightness(.66) contrast(.95)}
+.tile .mvpv[data-mv=vhs] i{left:6%;top:18%;width:88%;height:58%;border-radius:3px;background:repeating-linear-gradient(180deg,rgba(0,0,0,.45) 0 1px,transparent 1px 3px),linear-gradient(135deg,var(--accent),var(--accent3))}
+.tile .mvpv[data-mv=dream] i{inset:0;border-radius:0;opacity:.75;filter:blur(3px);background:linear-gradient(135deg,var(--accent),var(--accent3))}
 .tile .mvpv[data-mv=noir] i{inset:0;border-radius:0;opacity:.5;background:linear-gradient(135deg,#bbb,#333)}
 .tile .mvpv[data-mv=tint] i{inset:0;border-radius:0;opacity:.7;background:linear-gradient(135deg,var(--accent),var(--accent3))}
 .tile .mvpv[data-mv=polaroid] i{left:14%;top:14%;width:36%;height:60%;border-radius:2px;border:3px solid #f4f1e8;border-bottom-width:11px;rotate:-4deg}
@@ -222,31 +278,3 @@ if (NATIVE){
     "html.calm,html.calm *,html.rest,html.rest *{cursor:none!important}",
     "html.native #ytmPanel,html.native #queuePanel{transition:opacity .24s var(--ease),transform .5s var(--spring),display .3s allow-discrete,top .5s cubic-bezier(.2,1,.3,1),max-height .5s cubic-bezier(.2,1,.3,1)}",
     "html.lp-up #ytmPanel,html.lp-up #queuePanel{top:12px;max-height:calc(100% - 120px)}",
-    "#restDim{position:fixed;inset:0;z-index:1;pointer-events:none;background:rgba(4,4,8,.5);opacity:0;transition:opacity 1.1s ease}html.rest #restDim{opacity:1;transition:opacity 2.2s ease}",
-    "html.rest .top>*,html.rest .player,html.rest #winctl,html.rest #lyMenuBtn,html.rest #ctxBadge,html.rest .lyrics,html.rest .meta,html.rest .lyTools,html.rest #mvBtn{opacity:0!important;pointer-events:none!important;transition:opacity 1.3s ease!important}",
-    "html.rest .player{transform:translateY(16px);transition:opacity 1.3s ease,transform 1.6s cubic-bezier(.3,.9,.2,1)!important}",
-    "html.rest .flowWrap{-webkit-mask-image:none!important;mask-image:none!important}",
-    // a video that sits in front of the room (stage, tv, cinema, corner, porthole, split) steps back too, so only the cover is left
-    "html.rest[data-mv=stage] #mvLayer,html.rest[data-mv=tv] #mvLayer,html.rest[data-mv=cinema] #mvLayer,html.rest[data-mv=corner] #mvLayer,html.rest[data-mv=porthole] #mvLayer,html.rest[data-mv=split] #mvLayer{opacity:0!important;pointer-events:none!important}",
-    "html.rest .flow{translate:var(--restx,0px) var(--resty,0px);scale:1.08;transition:transform .8s var(--ease-out),translate 2s cubic-bezier(.3,.85,.2,1),scale 2s cubic-bezier(.3,.85,.2,1)!important}",
-    "html.rest .cv:not(.on){opacity:0!important;pointer-events:none}",
-    // left alone, the cover breathes very slowly
-    "html.rest .cv.on{animation:restBreath 7s ease-in-out 2.2s infinite}@keyframes restBreath{0%,100%{scale:1}50%{scale:1.035}}@media (prefers-reduced-motion:reduce){html.rest .cv.on{animation:none}}",
-    "html.calm-out .flow{transition:transform .8s var(--ease-out),translate 1.1s cubic-bezier(.2,1.05,.3,1),scale 1.1s cubic-bezier(.2,1.05,.3,1)!important}",
-    "html.calm-out .lyrics,html.calm-out .meta,html.calm-out .lyTools,html.calm-out .top>.brand{transition:opacity .7s ease,transform 1s cubic-bezier(.2,1.1,.3,1)!important}",
-    "html.native .brand,html.native #status{transform:translateX(var(--brandx,0px));transition:transform .6s cubic-bezier(.2,1,.3,1),opacity .6s ease}",
-    "html.calm-out .top>:not(.brand),html.calm-out #winctl,html.calm-out #lyMenuBtn,html.calm-out #ctxBadge{transition:opacity .6s ease!important}",
-    "html.calm-out .player{transition:opacity .6s ease,transform .8s cubic-bezier(.2,1.2,.3,1)!important}",
-    "html.calm-out .brand{transition:transform 1s cubic-bezier(.2,1.1,.3,1)!important}",
-    "@media (prefers-reduced-motion:reduce){html.calm .brand,html.calm .player{transform:none}}"
-  ].join("");
-  document.head.appendChild(st);
-  const root = document.documentElement; let calmT = null, outT = null, lx = -1, ly = -1;
-  const busy = () => (navigator.webdriver && !window.__calm) || islOn || document.hidden || PANELS.some(([p]) => $(p) && !$(p).hidden) || ($("homeView") && !$("homeView").hidden) || $("newsCard")
-    || /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement && document.activeElement.tagName) || "") || document.querySelector("dialog[open]") || [...document.querySelectorAll(".sheet")].some(e => e.offsetParent);
-  // where "lamp by midnite" sits: at the far left when there's room, beside the library or queue when one is open,
-  // and at the far right when lamp has gone quiet. It glides between them.
-  const brandPlace = () => {
-    const b = $("brand"), top = document.querySelector(".top"); if (!b || !top || islOn) return;
-    const base = (b.offsetParent === top ? top.getBoundingClientRect().left : (b.offsetParent ? b.offsetParent.getBoundingClientRect().left : 0)) + b.offsetLeft, w = b.offsetWidth;
-    const pill = $("status"), pw = pill && pill.offsetParent ? pill.offsetLeft + pill.offsetWidth - b.offsetLeft : w;

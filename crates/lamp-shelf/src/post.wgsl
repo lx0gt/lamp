@@ -76,7 +76,7 @@ fn hdr_at(uv: vec2<f32>) -> vec3<f32> {
     let soft = textureSampleLevel(blur_tex, smp, uv, 0.0);
     let wide = textureSampleLevel(wide_tex, smp, uv, 0.0).rgb;
     let focus = p.blur.z;
-    let coc = clamp((abs(sharp.a - focus) - 0.16) / focus * 1.35, 0.0, 0.7);
+    let coc = clamp((abs(sharp.a - focus) - p.blur.w) / focus * 1.35, 0.0, 0.7);
     var c = mix(sharp.rgb, soft.rgb, max(coc, smoothstep(0.0, 0.5, open)));
     c = mix(c, wide, 0.45 * smoothstep(0.3, 1.0, open));
     c *= mix(1.0, 0.50, smoothstep(0.0, 1.0, open));

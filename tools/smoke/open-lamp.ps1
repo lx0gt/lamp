@@ -59,16 +59,15 @@ $said = Get-Content (Join-Path $env:APPDATA "midnite lamp\lamp.log") -ErrorActio
 Write-Host "apple: $($said -join ' // ')"
 if (-not ($said -match "sign-in is up")) { Write-Host "apple: the sign-in never came up"; $script:bad = $true }
 Step "1-home" 3 { Click 750 72 }
-Step "2-search" 4 { Click 92 126 }
-Step "3-typed" 8 { SendText "blinding lights" }
-Step "4-found" 12 { SendText "{ENTER}" }
-Step "5a-bar" 8 { SendText "^k"; SendText "blinding lights" }
+Step "2-search" 2 { SendText "^k" }
+Step "3-found" 12 { SendText "blinding lights" }
+Step "4-picked" 2 { SendText "{DOWN}" }
 Step "5b-playing" 30 { SendText "{ENTER}" }
 Step "5b2-google" 6 -same
 Step "5b3-closed" 3 { Click 750 72 }
-Step "5c-now" 12 { Click 111 168 }
+Step "5c-now" 12 { Click 111 129 }
 Step "5d-page" 12 { Click 891 81 }
-Step "6-records" 40 { Click 98 210 }
+Step "6-records" 40 { Click 98 173 }
 Step "7-home" 5 { Click 83 84 }
 Step "8-later" 15 -same
 # the pocket player: a see-through layer over the right of the screen

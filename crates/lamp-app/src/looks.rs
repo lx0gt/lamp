@@ -131,10 +131,10 @@ impl Lamp {
                 "karaoke" => line.font_weight(FontWeight::EXTRA_BOLD).flex().gap(px(4.)).child(word("sing it").text_color(rgb(accent))).child(word("back").text_color(rgb(theme::DIM))),
                 "marker" => line.flex().flex_col().items_center().child(word("sing it back")).child(gpui::svg().path("i/squiggle.svg").w(px(size * 4.)).h(px(7.)).text_color(rgb(accent))),
                 "typewriter" => line.flex().items_end().child(word("sing it b")).child(div().ml(px(2.)).w(px(size * 0.42)).h(px(size * 0.9)).bg(rgb(accent))),
-                "echo" => line.child(div().relative().children([(3., pal[2]), (1.5, pal[1])].map(|(o, c)| div().absolute().left(px(o)).top(px(o)).text_color(rgb(c)).child("SING IT BACK"))).child(div().relative().child("SING IT BACK"))),
+                "echo" => line.child(div().relative().children([(3., pal[2]), (1.5, pal[1])].map(|(o, c)| div().absolute().whitespace_nowrap().left(px(o)).top(px(o)).text_color(rgb(c)).child("SING IT BACK"))).child(div().relative().child("SING IT BACK"))),
                 "poster" => line.border_b_2().border_color(rgb(accent)).child("SING IT BACK"),
                 "cinema" => div().relative().size_full().child(div().absolute().top_0().w_full().h(px(9.)).bg(rgb(0))).child(div().absolute().bottom_0().w_full().h(px(9.)).bg(rgb(0))).child(line.italic().size_full().flex().items_center().justify_center().child("sing it back")),
-                "neon" => line.child(div().relative().children([-1.6f32, 1.6].map(|o| div().absolute().left(px(o)).text_color(rgba(a(accent, 0.4))).child("sing it back"))).child(div().relative().text_color(rgb(theme::mix(accent, 0xffffff, 0.7))).child("sing it back"))),
+                "neon" => line.child(div().relative().children([-1.6f32, 1.6].map(|o| div().absolute().whitespace_nowrap().left(px(o)).text_color(rgba(a(accent, 0.4))).child("sing it back"))).child(div().relative().text_color(rgb(theme::mix(accent, 0xffffff, 0.7))).child("sing it back"))),
                 _ => div().flex().flex_col().items_center().gap(px(3.)).font_weight(FontWeight::BOLD).text_size(px(size * 0.72)).child(div().text_color(rgba(a(theme::FG, 0.45))).child("yeah")).child(div().text_size(px(size * 0.86)).child("sing it back")),
             };
             choice(name, on == name, accent, w, 66., pic, name).on_click(cx.listener(move |this, _, _, cx| this.set_look_of(|s| s.lyric_style = name.into(), cx)))

@@ -139,7 +139,7 @@ impl Room {
 
     fn wall(&self, inp: &Input) -> Vec<u8> {
         let mut out = vec![255u8; W * H * 4];
-        let ink = rgb(0x0b0910);
+        let ink = rgb(0x110d0b);
         let t = self.drift * 0.11;
         let fade = self.fade * self.fade * (3. - 2. * self.fade);
         let warm = self.pal[0];

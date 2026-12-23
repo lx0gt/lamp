@@ -44,46 +44,62 @@ fn save(sh: &mut Shelf, dt: f32, frames: usize, path: &str) {
     println!("{path}");
 }
 
+/// `snap out_dir [covers…]`: the store as pictures, with real covers if you give it some.
 fn main() {
-    let out = std::env::args().nth(1).unwrap_or_else(|| "/tmp/shelf".into());
+    let mut args = std::env::args().skip(1);
+    let out = args.next().unwrap_or_else(|| "/tmp/shelf".into());
+    let real: Vec<image::RgbaImage> = args.filter_map(|p| Some(image::load_from_memory(&std::fs::read(p).ok()?).ok()?.to_rgba8())).collect();
     std::fs::create_dir_all(&out).unwrap();
-    let (w, h) = (1280, 720);
+    let (w, h) = (1280, 760);
+    let t0 = std::time::Instant::now();
     let mut sh = Shelf::new(w, h).unwrap();
-    let names = [("Midnight City", "M83"), ("Blue Monday", "New Order"), ("Discovery", "Daft Punk"), ("In Rainbows", "Radiohead"), ("Currents", "Tame Impala"), ("Blonde", "Frank Ocean"), ("Random Access Memories", "Daft Punk"), ("Melodrama", "Lorde")];
-    let albums: Vec<Album> = (0..58)
+    let sections = ["A \u{2013} C", "D \u{2013} F", "G \u{2013} K", "L \u{2013} P", "Q \u{2013} S", "T \u{2013} Z", "playlists"];
+    let n = 130;
+    let albums: Vec<Album> = (0..n)
         .map(|i| {
-            let (t, a) = names[i % names.len()];
-            let c = [[180, 40, 40], [30, 60, 110], [230, 200, 140], [25, 25, 28], [60, 120, 80], [140, 60, 120], [235, 230, 220], [200, 120, 40]][(i * 5) % 8];
-            Album { title: t.into(), artist: a.into(), color: c }
+            let c = [[180, 40, 40], [130, 90, 60], [230, 200, 140], [45, 40, 38], [90, 100, 70], [140, 60, 70], [235, 230, 220], [200, 120, 40]][(i * 5) % 8];
+            Album { title: format!("record {i}"), artist: "someone".into(), color: c, section: sections[i * sections.len() / n].into() }
         })
         .collect();
     sh.set_albums(albums);
-    for i in 0..58 {
-        sh.set_art(i, &cover(i, 256), 256, 256);
+    sh.set_look(Look::Clean);
+    sh.render(1. / 60.).unwrap();
+    println!("open and first picture: {:?}", t0.elapsed());
+    save(&mut sh, 1. / 60., 1, &format!("{out}/0_bare.png"));
+    for i in 0..n {
+        match real.get(i % real.len().max(1)) {
+            Some(r) => sh.set_art(i, r.as_raw(), r.width(), r.height()),
+            None => sh.set_art(i, &cover(i, 256), 256, 256),
+        }
     }
-    let start = std::time::Instant::now();
+    let t0 = std::time::Instant::now();
+    sh.set_accent(0xffb060);
+    save(&mut sh, 1. / 60., 10, &format!("{out}/1_clean.png"));
+    println!("a frame takes {:?}", t0.elapsed() / 10);
     sh.set_on_deck(Some(3));
     sh.set_playing(true);
-    sh.set_look(Look::Clean);
-    save(&mut sh, 1. / 60., 30, &format!("{out}/1_clean.png"));
-    println!("frame time ~{:?}", start.elapsed() / 30);
-    // hover a spine: walk along until something is under the mouse
-    sh.set_accent(0xff5fb8);
-    let mut x = 300.;
-    while sh.hovered().is_none() && x < 700. {
-        x += 6.;
-        sh.input(Input::Move { x, y: 330. });
+    // flip two stacks, one of them half way
+    for (x, y, k) in [(640., 560., 4), (400., 330., 6)] {
+        sh.input(Input::Move { x, y });
         sh.render(1. / 60.).unwrap();
+        for _ in 0..k {
+            sh.input(Input::Flip(1.));
+        }
+        save(&mut sh, 1. / 60., 7, &format!("{out}/2_flipping_{k}.png"));
     }
-    save(&mut sh, 1. / 60., 40, &format!("{out}/2_hover.png"));
-    sh.input(Input::Click { x, y: 330. });
-    save(&mut sh, 1. / 60., 25, &format!("{out}/3_opening.png"));
-    save(&mut sh, 1. / 60., 70, &format!("{out}/4_held.png"));
-    println!("held rect {:?} events {:?}", sh.held_rect_px(), sh.take_events());
-    sh.set_look(Look::Vhs);
-    save(&mut sh, 1. / 60., 1, &format!("{out}/5_held_vhs.png"));
+    save(&mut sh, 1. / 60., 60, &format!("{out}/3_flipped.png"));
+    println!("under the mouse: {:?}", sh.hovered());
+    sh.input(Input::Walk(3.));
+    sh.input(Input::Move { x: 820., y: 520. });
+    save(&mut sh, 1. / 60., 60, &format!("{out}/4_walked.png"));
+    sh.input(Input::Down { x: 820., y: 520. });
+    sh.input(Input::Up { x: 820., y: 520. });
+    save(&mut sh, 1. / 60., 16, &format!("{out}/5_picking_up.png"));
+    save(&mut sh, 1. / 60., 70, &format!("{out}/6_held.png"));
+    println!("held at {:?}, {:?}", sh.held_rect_px(), sh.take_events());
     sh.input(Input::Back);
-    save(&mut sh, 1. / 60., 80, &format!("{out}/7_shelf_vhs.png"));
+    sh.set_look(Look::Vhs);
+    save(&mut sh, 1. / 60., 70, &format!("{out}/7_vhs.png"));
     sh.set_look(Look::Digicam);
-    save(&mut sh, 1. / 60., 1, &format!("{out}/8_shelf_digicam.png"));
+    save(&mut sh, 1. / 60., 1, &format!("{out}/8_digicam.png"));
 }

@@ -20,6 +20,8 @@ pub struct Settings {
     pub seen_version: String,
     /// Records page look: "vhs", "digicam" or "clean".
     pub shelf_look: String,
+    /// ...or no store at all: just the covers
+    pub shelf_list: bool,
     /// Pocket player: body, colour, screen; and whether the wheel clicks.
     pub pocket_body: String,
     pub pocket_color: String,
@@ -75,7 +77,8 @@ impl Default for Settings {
             source: "youtube".into(),
             apple_linked: false,
             seen_version: String::new(),
-            shelf_look: "vhs".into(),
+            shelf_look: "clean".into(),
+            shelf_list: false,
             pocket_body: "tall".into(),
             pocket_color: "graphite".into(),
             pocket_screen: "now".into(),

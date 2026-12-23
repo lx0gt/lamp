@@ -1,9 +1,8 @@
-//! lamp's record shelf: a native 3D view of the library as vinyl on a Kallax-style cube shelf.
+//! lamp's record store: a native 3D view of the library as records in long wooden bins, the way a shop has them.
 //!
-//! Hover a spine and the record slides out a little (lamp plays a snippet); click and it comes off the shelf,
-//! turns to face you and the disc slides out of the sleeve; it spins while it plays. Everything is drawn with
-//! wgpu off-screen and handed to the app as BGRA frames, so it works inside any UI (lamp's GPUI window).
-//! Looks: clean, VHS camcorder, early digicam.
+//! Sleeves face you. The wheel flips through a stack, dragging walks along the aisle, resting on a sleeve lifts it (lamp
+//! plays a snippet), a click picks it up: it comes to you and the disc slides out and spins while it plays. Everything
+//! is drawn with wgpu off-screen and handed to the app as BGRA frames. Looks: clean, VHS camcorder, early digicam.
 
 pub mod canvas;
 pub mod flow;
@@ -32,8 +31,10 @@ pub enum Look {
 pub struct Album {
     pub title: String,
     pub artist: String,
-    /// sRGB colour for the spine and card edges
+    /// sRGB colour for the card
     pub color: [u8; 3],
+    /// what the divider card of its section says; records of one section stand together
+    pub section: String,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -42,8 +43,15 @@ pub enum Input {
     Move { x: f32, y: f32 },
     Leave,
     Click { x: f32, y: f32 },
-    /// Wheel: positive moves along the shelf to the right.
-    Scroll(f32),
+    /// The button went down: a click if it comes up in the same place, otherwise it pulls you along the aisle.
+    Down { x: f32, y: f32 },
+    Up { x: f32, y: f32 },
+    /// Wheel over a stack: flip through it. In notches; positive goes further back.
+    Flip(f32),
+    /// Along the aisle, in stacks.
+    Walk(f32),
+    /// Go to this record.
+    Show(usize),
     /// Put the held record back.
     Back,
 }
@@ -61,8 +69,10 @@ pub enum Event {
 }
 
 const ART: u32 = 512;
-const SPINE_W: u32 = 1024;
-const SPINE_H: u32 = 64;
+const SPINE_W: u32 = 512;
+const SPINE_H: u32 = 128;
+/// divider cards
+const LABELS: u32 = 64;
 const SPINE_MIPS: u32 = 7;
 const MAX_RECORDS: u32 = 240;
 /// one more picture: the neon sign on the wall
@@ -151,7 +161,7 @@ pub struct Shelf {
     vb: wgpu::Buffer,
     ib: wgpu::Buffer,
     /// index range and base vertex of each mesh
-    meshes: [(std::ops::Range<u32>, i32); 5],
+    meshes: [(std::ops::Range<u32>, i32); 4],
     inst: wgpu::Buffer,
     globals: wgpu::Buffer,
     scene_bg: wgpu::BindGroup,
@@ -165,6 +175,9 @@ pub struct Shelf {
 
     pub scene: Scene,
     albums: Vec<Album>,
+    has_art: Vec<bool>,
+    /// where the button went down, where the aisle was then, and whether it became a drag
+    down: Option<(f32, f32, f32, bool)>,
     look: Look,
     strength: f32,
     mouse: Option<(f32, f32)>,
@@ -301,7 +314,7 @@ impl Shelf {
 
         // --- meshes ---
         let (mut verts, mut idx) = (Vec::new(), Vec::new());
-        let meshes = [cube_mesh(), disc_mesh(96), lathe(72, &SHADE), lathe(64, &ball(1.0, 28)), lathe(64, &ball(0.78, 32))].map(|(v, i)| {
+        let meshes = [cube_mesh(), disc_mesh(96), lathe(72, &SHADE), lathe(64, &ball(0.78, 32))].map(|(v, i)| {
             let r = (idx.len() as u32..(idx.len() + i.len()) as u32, verts.len() as i32);
             verts.extend(v);
             idx.extend(i);
@@ -311,7 +324,7 @@ impl Shelf {
         let ib = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("mesh indices"), contents: bytemuck::cast_slice(&idx), usage: wgpu::BufferUsages::INDEX });
         let inst = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("instances"),
-            size: (std::mem::size_of::<Instance>() * (MAX_RECORDS as usize + 400)) as u64,
+            size: (std::mem::size_of::<Instance>() * (MAX_RECORDS as usize + 700)) as u64,
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -342,7 +355,7 @@ impl Shelf {
         });
         let spines = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("spines"),
-            size: wgpu::Extent3d { width: SPINE_W, height: SPINE_H, depth_or_array_layers: MAX_RECORDS },
+            size: wgpu::Extent3d { width: SPINE_W, height: SPINE_H, depth_or_array_layers: LABELS },
             mip_level_count: SPINE_MIPS,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -407,8 +420,10 @@ impl Shelf {
             lin,
             post_u,
             t,
-            scene: Scene::new(0),
+            scene: Scene::new(&[]),
             albums: Vec::new(),
+            has_art: Vec::new(),
+            down: None,
             look: Look::Vhs,
             strength: 1.0,
             mouse: None,
@@ -459,35 +474,65 @@ impl Shelf {
     /// The record lying on the turntable (the one lamp is playing from).
     pub fn set_on_deck(&mut self, i: Option<usize>) {
         self.scene.on_deck = i;
+        if !self.albums.is_empty() {
+            self.hang_picks();
+        }
     }
 
-    /// Fill the shelf. Art comes later with [`set_art`](Self::set_art); until then each sleeve shows a printed placeholder.
+    /// Fill the bins. Art comes later with [`set_art`](Self::set_art); until then a sleeve is plain card in its colour.
+    /// Nothing is drawn or uploaded here, so the store opens at once however many records there are.
     pub fn set_albums(&mut self, albums: Vec<Album>) {
         let albums: Vec<Album> = albums.into_iter().take(MAX_RECORDS as usize).collect();
-        self.scene = Scene::new(albums.len());
+        let mut sections: Vec<(String, usize)> = Vec::new();
+        for a in &albums {
+            match sections.last_mut() {
+                Some((s, n)) if *s == a.section => *n += 1,
+                _ => sections.push((a.section.clone(), 1)),
+            }
+        }
+        self.scene = Scene::new(&sections.iter().map(|s| s.1).collect::<Vec<_>>());
         self.hover_sent = None;
-        for (i, a) in albums.iter().enumerate() {
-            self.upload_spine(i, a);
-            let placeholder = spine::placeholder_cover(a, ART);
-            self.upload_art(i, &placeholder);
+        self.down = None;
+        self.has_art = vec![false; albums.len()];
+        for (k, st) in self.scene.stacks.iter().enumerate().take(LABELS as usize) {
+            self.upload_label(k, &albums[st.first].section);
         }
         self.albums = albums;
+        self.hang_picks();
+    }
+    /// The wall shows what's playing, then records from all over the store that have a cover.
+    fn hang_picks(&mut self) {
+        let n = self.albums.len();
+        let want = ((self.scene.cols() as f32 * COL / PICK_STEP) as usize).clamp(3, 26);
+        let mut l: Vec<usize> = self.scene.on_deck.into_iter().filter(|i| *i < n).collect();
+        let step = (n / want.max(1)).max(1);
+        for i in (0..n).step_by(step).chain(0..n) {
+            if l.len() >= want {
+                break;
+            }
+            if self.has_art[i] && !l.contains(&i) {
+                l.push(i);
+            }
+        }
+        // the one playing hangs beside the sign, where you see it first
+        if self.scene.on_deck.is_some() && l.len() > SIGN_SLOT {
+            l[..=SIGN_SLOT].rotate_left(1);
+        }
+        self.scene.picks = l;
     }
 
-    /// Spine and card colour for record `i` (picked from its art once that has loaded).
+    /// Card colour for record `i` (picked from its art once that has loaded).
     pub fn set_color(&mut self, i: usize, color: [u8; 3]) {
         if let Some(a) = self.albums.get_mut(i) {
             a.color = color;
-            let a = a.clone();
-            self.upload_spine(i, &a);
         }
     }
 
-    fn upload_spine(&mut self, i: usize, a: &Album) {
-        let (mut level, mut lw, mut lh) = (spine::render(a, i, SPINE_W, SPINE_H), SPINE_W, SPINE_H);
+    fn upload_label(&self, k: usize, text: &str) {
+        let (mut level, mut lw, mut lh) = (spine::label(text, SPINE_W, SPINE_H), SPINE_W, SPINE_H);
         for mip in 0..SPINE_MIPS {
             self.g.queue.write_texture(
-                wgpu::TexelCopyTextureInfo { texture: &self.spines, mip_level: mip, origin: wgpu::Origin3d { x: 0, y: 0, z: i as u32 }, aspect: wgpu::TextureAspect::All },
+                wgpu::TexelCopyTextureInfo { texture: &self.spines, mip_level: mip, origin: wgpu::Origin3d { x: 0, y: 0, z: k as u32 }, aspect: wgpu::TextureAspect::All },
                 &level,
                 wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(lw * 4), rows_per_image: Some(lh) },
                 wgpu::Extent3d { width: lw, height: lh, depth_or_array_layers: 1 },
@@ -504,6 +549,10 @@ impl Shelf {
         }
         let img = spine::resize_rgba(rgba, w, h, ART, ART);
         self.upload_art(i, &img);
+        self.has_art[i] = true;
+        if self.scene.picks.len() < 26 {
+            self.hang_picks();
+        }
     }
 
     fn upload_art(&mut self, i: usize, img: &[u8]) {
@@ -532,11 +581,44 @@ impl Shelf {
         match inp {
             Input::Move { x, y } => {
                 self.mouse = Some((x, y));
+                if let Some((dx, _, from, dragged)) = &mut self.down {
+                    if *dragged || (x - *dx).abs() > w * 0.008 {
+                        *dragged = true;
+                        // the bins stay under the mouse as you pull them
+                        self.scene.cam_target_x = *from - (x - *dx) / h * 1.75;
+                    }
+                }
             }
-            Input::Leave => self.mouse = None,
-            Input::Scroll(d) => {
+            Input::Down { x, y } => self.down = self.scene.opened.is_none().then_some((x, y, self.scene.cam_target_x, false)),
+            Input::Up { x, y } => {
+                if !self.down.take().is_some_and(|d| d.3) {
+                    self.input(Input::Click { x, y });
+                }
+            }
+            Input::Flip(d) => {
                 if self.scene.opened.is_none() {
-                    self.scene.cam_target_x += d * 0.0025;
+                    if let Some(s) = self.mouse.and_then(|(x, y)| self.scene.stack_at(self.ndc(x, y), aspect)) {
+                        let st = &mut self.scene.stacks[s];
+                        // a slow wheel moves one record per notch, a trackpad adds up to one
+                        st.want = (st.want + d).clamp(-0.4, st.n as f32 - 0.6);
+                        if d.abs() >= 0.9 {
+                            st.want = st.want.round();
+                        }
+                        self.hover_since = 0.;
+                    }
+                }
+            }
+            Input::Show(i) => {
+                self.close();
+                self.scene.show(i);
+            }
+            Input::Leave => {
+                self.mouse = None;
+                self.down = None;
+            }
+            Input::Walk(d) => {
+                if self.scene.opened.is_none() {
+                    self.scene.cam_target_x += d * COL;
                 }
             }
             Input::Back => self.close(),
@@ -631,8 +713,9 @@ impl Shelf {
     /// True while anything is still moving (the app can stop asking for frames when it's all still).
     pub fn animating(&self) -> bool {
         let moving = |s: &scene::Spring, t: f32| (s.x - t).abs() > 1e-3 || s.v.abs() > 1e-3;
-        self.scene.playing || self.scene.deck_speed.v.abs() > 1e-3
+        self.scene.opened.is_some() && self.scene.playing
             || moving(&self.scene.cam_x, self.scene.cam_target_x)
+            || self.scene.stacks.iter().any(|s| moving(&s.front, s.target()))
             || self.scene.records.iter().any(|r| r.pull.v.abs() > 1e-3 || r.open.v.abs() > 1e-3 || r.disc_out.v.abs() > 1e-3)
             || moving(&self.lamp_on, if self.scene.playing { 1. } else { 0.42 }) || moving(&self.egg.0, 0.)
     }
@@ -642,7 +725,8 @@ impl Shelf {
         let (w, h) = (self.t.w, self.t.h);
         let aspect = w as f32 / h as f32;
         // hover follows the mouse, with a short rest before the snippet starts
-        let pick = self.mouse.and_then(|(x, y)| self.scene.pick(self.ndc(x, y), aspect));
+        let dragging = self.down.is_some_and(|d| d.3);
+        let pick = self.mouse.filter(|_| !dragging).and_then(|(x, y)| self.scene.pick(self.ndc(x, y), aspect));
         if self.scene.opened.is_none() {
             if pick != self.scene.hovered {
                 self.scene.hovered = pick;
@@ -664,7 +748,7 @@ impl Shelf {
         let held = self.scene.opened.is_some();
         self.scene.parallax.0.step(if held { mx * 0.3 } else { mx }, 3.0, dt.min(0.05));
         self.scene.parallax.1.step(if held { my * 0.3 } else { my }, 3.0, dt.min(0.05));
-        self.scene.step(dt);
+        self.scene.step(dt, aspect);
 
         let cam = self.scene.camera(aspect);
         self.lamp_on.step(if self.scene.playing { 1. } else { 0.42 }, 3.2, dt.min(0.05));
@@ -680,32 +764,29 @@ impl Shelf {
                 e.x += e.v * h;
             }
         }
-        // soft daylight-from-the-next-room key, from the upper left behind you; the lamp and the sign do the rest
-        let key_dir = Vec3::new(-0.46, 0.62, 0.86).normalize();
-        let focus = Vec3::new(cam.target.x, scene::unit_height() * 0.6, -0.2);
+        // the shop's front window, high and behind you; the pendant lamps do the rest
+        let key_dir = Vec3::new(-0.34, 0.92, 0.62).normalize();
+        let focus = Vec3::new(self.scene.cam_x.x, 1.0, -0.55);
         let lv = Mat4::look_at_rh(focus + key_dir * 4.0, focus, Vec3::Y);
-        let half_w = scene::unit_width() * 0.72 + 0.4;
-        let lp = Mat4::orthographic_rh(-half_w, half_w, -1.25, 1.25, 0.5, 8.0);
+        let half_w = 1.35 * aspect.max(1.3);
+        let lp = Mat4::orthographic_rh(-half_w, half_w, -1.35, 1.35, 0.5, 8.0);
         let ac = self.accent.0;
         let on = self.lamp_on.x * (1. + 0.10 * self.beat);
         // lamplight: always warm, leaning toward the song's colour
         let lamp = [0.55 * 1.00 + 0.45 * ac[0], 0.55 * 0.55 + 0.45 * ac[1], 0.55 * 0.24 + 0.45 * ac[2]];
         let sign_on = (0.10 + 0.90 * ((self.lamp_on.x - 0.42) / 0.58).clamp(0., 1.)) * (1. + 0.45 * self.beat);
-        let (uw, uh) = (scene::unit_width(), scene::unit_height());
-        let dz = -DEPTH / 2.;
-        let lamp_at = Vec3::new(-uw / 2. + LAMP_X, uh + 0.315, dz);
         let gl = Globals {
             view_proj: (cam.proj * cam.view).to_cols_array_2d(),
             light_vp: (lp * lv).to_cols_array_2d(),
             eye: [cam.eye.x, cam.eye.y, cam.eye.z, 1.],
-            key_dir: [key_dir.x, key_dir.y, key_dir.z, self.scene.units as f32],
-            key_col: [1.55, 1.30, 1.12, 0.],
+            key_dir: [key_dir.x, key_dir.y, key_dir.z, 0.],
+            key_col: [2.05, 1.78, 1.52, 0.],
             fill_dir: [0.80, 0.42, 0.60, 0.],
-            fill_col: [0.20, 0.27, 0.46, 0.],
-            misc: [self.scene.time, self.beat, DEPTH, cam.target.x],
-            lamp_pos: [lamp_at.x, lamp_at.y, lamp_at.z, on],
+            fill_col: [0.40, 0.30, 0.22, 0.],
+            misc: [self.scene.time, self.beat, self.scene.cols() as f32, self.scene.cam_x.x],
+            lamp_pos: [LAMP_STEP, 0., 0., on],
             lamp_col: [lamp[0], lamp[1], lamp[2], 0.],
-            sign_pos: [SIGN_X, uh + SIGN_Y, -DEPTH - 0.01, SIGN_SIZE],
+            sign_pos: [Scene::wall_x(SIGN_SLOT), PICK_Y + 0.03, WALL_Z + 0.02, 0.40],
             sign_col: [ac[0], ac[1], ac[2], sign_on],
         };
         self.g.queue.write_buffer(&self.globals, 0, bytemuck::bytes_of(&gl));
@@ -717,116 +798,103 @@ impl Shelf {
         };
         use Layer::*;
         use Mesh::*;
-        let cx = cam.target.x;
-        put(Back, Cube, Mat4::from_translation(Vec3::new(cx, 2.0, -DEPTH - 0.03)), Vec3::new(8.0, 2.2, 0.02), 0., [0.; 4], [0.; 4]);
-        put(Back, Cube, Mat4::from_translation(Vec3::new(cx, -0.02, 0.5)), Vec3::new(8.0, 0.02, 3.5), 1., [0.; 4], [0.; 4]);
-        const BEVEL: f32 = 0.0022;
-        {
-            let mut board = |c: Vec3, half: Vec3, axis: f32| put(Room, Cube, Mat4::from_translation(c), half, 2., [0., 0., axis, BEVEL], [0.; 4]);
-            for u in 0..self.scene.units {
-                let x0 = u as f32 * (uw + UNIT_GAP) - uw / 2.;
-                let y0 = PLINTH;
-                board(Vec3::new(x0 + BOARD / 2., y0 + uh / 2., dz), Vec3::new(BOARD / 2., uh / 2., DEPTH / 2.), 1.);
-                board(Vec3::new(x0 + uw - BOARD / 2., y0 + uh / 2., dz), Vec3::new(BOARD / 2., uh / 2., DEPTH / 2.), 1.);
-                board(Vec3::new(x0 + uw / 2., y0 + BOARD / 2., dz), Vec3::new(uw / 2. - BOARD, BOARD / 2., DEPTH / 2.), 0.);
-                board(Vec3::new(x0 + uw / 2., y0 + uh - BOARD / 2., dz), Vec3::new(uw / 2. - BOARD, BOARD / 2., DEPTH / 2.), 0.);
-                // a wooden back panel, so an empty cube is a warm shadow and not a black hole
-                board(Vec3::new(x0 + uw / 2., y0 + uh / 2., -DEPTH + 0.006), Vec3::new(uw / 2. - BOARD, uh / 2. - BOARD, 0.004), 0.);
-                for c in 1..COLS {
-                    let x = x0 + BOARD + c as f32 * (CUBE + SHELF_IN) - SHELF_IN / 2.;
-                    board(Vec3::new(x, y0 + uh / 2., dz), Vec3::new(SHELF_IN / 2., uh / 2. - BOARD, DEPTH / 2. - 0.002), 1.);
-                }
-                for r in 1..ROWS {
-                    let y = y0 + BOARD + r as f32 * (CUBE + SHELF_IN) - SHELF_IN / 2.;
-                    board(Vec3::new(x0 + uw / 2., y, dz), Vec3::new(uw / 2. - BOARD, SHELF_IN / 2., DEPTH / 2. - 0.002), 0.);
-                }
-            }
-        }
-        let at = |x: f32, y: f32, z: f32| Mat4::from_translation(Vec3::new(x, uh + y, z));
-        const INK: [f32; 3] = [0.020, 0.019, 0.023];
-        const SILVER: [f32; 3] = [0.62, 0.61, 0.59];
+        let cx = self.scene.cam_x.x;
+        put(Back, Cube, Mat4::from_translation(Vec3::new(cx, 1.6, WALL_Z - 0.02)), Vec3::new(8.0, 1.8, 0.02), 0., [0.; 4], [0.; 4]);
+        put(Back, Cube, Mat4::from_translation(Vec3::new(cx, -0.02, 1.0)), Vec3::new(8.0, 0.02, 3.5), 1., [0.; 4], [0.; 4]);
+        const BEVEL: f32 = 0.0026;
+        let near = |x: f32, r: f32| (x - cx).abs() < r;
+        let reach = 1.15 * aspect.max(1.2) + 0.5;
         const BRASS: [f32; 3] = [0.58, 0.38, 0.16];
+        const DARK: [f32; 3] = [0.030, 0.026, 0.023];
         macro_rules! satin {
             ($mesh:expr, $m:expr, $half:expr, $rough:expr, $metal:expr, $c:expr, $bevel:expr) => {
                 put(Room, $mesh, $m, $half, 5., [$rough, $metal, 0., $bevel], [$c[0], $c[1], $c[2], 1.])
             };
         }
-        // the lamp itself: a turned brass foot, a stem, and a linen shade with lamp's squiggle on it
-        let lx = -uw / 2. + LAMP_X;
-        satin!(Disc, at(lx, 0.007, dz), Vec3::new(0.066, 0.007, 0.066), 0.30, 1.0, BRASS, 0.);
-        satin!(Ball, at(lx, 0.014, dz), Vec3::new(0.030, 0.020, 0.030), 0.26, 1.0, BRASS, 0.);
-        satin!(Disc, at(lx, 0.120, dz), Vec3::new(0.0055, 0.110, 0.0055), 0.24, 1.0, BRASS, 0.);
-        satin!(Disc, at(lx + 0.050, 0.175, dz + 0.04), Vec3::new(0.0010, 0.040, 0.0010), 0.3, 1.0, BRASS, 0.);
-        satin!(Ball, at(lx + 0.050, 0.132, dz + 0.04), Vec3::new(0.0050, 0.0062, 0.0050), 0.25, 1.0, BRASS, 0.);
-        put(Room, Shade, at(lx, 0.315, dz), Vec3::new(0.125, 0.098, 0.125), 6., [0.; 4], [0.; 4]);
-        // turntable
-        let tx = DECK_X;
-        satin!(Cube, at(tx, 0.034, dz), Vec3::new(0.215, 0.024, 0.170), 0.22, 0.0, INK, 0.006);
-        for (x, z) in [(-0.18, -0.06), (0.18, -0.06), (-0.18, -0.33), (0.18, -0.33)] {
-            satin!(Disc, at(tx + x, 0.005, z), Vec3::new(0.018, 0.006, 0.018), 0.5, 1.0, [0.30, 0.29, 0.28], 0.);
+        let cols = self.scene.cols();
+        {
+            // params: how deep inside a bin the board is (it darkens there), unused, grain, bevel
+            let mut board = |c: Vec3, half: Vec3, axis: f32, inside: f32| put(Room, Cube, Mat4::from_translation(c), half, 2., [inside, 0., axis, BEVEL], [0.; 4]);
+            let (x0, x1) = (-COL / 2., (cols as f32 - 0.5) * COL);
+            let (mid, half) = ((x0 + x1) / 2., (x1 - x0) / 2.);
+            for t in 0..TIERS {
+                let (y, z) = tier(t);
+                let zc = z - BIN_D / 2.;
+                let skirt = if t == 0 { 0.16 } else { 0.56 };
+                // the long front board, its cap, and the panel under it
+                board(Vec3::new(mid, y + 0.010, z + 0.011), Vec3::new(half + 0.022, 0.062, 0.011), 0., 0.);
+                board(Vec3::new(mid, y + 0.076, z + 0.010), Vec3::new(half + 0.026, 0.006, 0.017), 0., 0.);
+                board(Vec3::new(mid, y - 0.052 - skirt / 2., z - 0.006), Vec3::new(half + 0.018, skirt / 2., 0.010), 0., 0.);
+                board(Vec3::new(mid, y - 0.010, zc), Vec3::new(half, 0.008, BIN_D / 2.), 0., 1.);
+                board(Vec3::new(mid, y + 0.115, z - BIN_D - 0.008), Vec3::new(half + 0.022, 0.125, 0.009), 0., 0.5);
+                for c in 0..=cols {
+                    let x = x0 + c as f32 * COL;
+                    if near(x, reach) {
+                        let end = c == 0 || c == cols;
+                        board(Vec3::new(x, y + RIM / 2., zc), Vec3::new(if end { 0.016 } else { (COL - STACK_W) / 2. }, RIM / 2. + 0.012, BIN_D / 2. + if end { 0.012 } else { 0. }), 2., if end { 0. } else { 0.4 });
+                    }
+                }
+            }
+            // the rail the wall's covers stand on
+            board(Vec3::new(mid, PICK_Y - 0.168, WALL_Z + 0.040), Vec3::new(half + 0.3, 0.010, 0.040), 0., 0.);
+            board(Vec3::new(mid, PICK_Y - 0.150, WALL_Z + 0.082), Vec3::new(half + 0.3, 0.014, 0.004), 0., 0.);
         }
-        satin!(Disc, at(tx - 0.035, 0.066, dz), Vec3::new(0.156, 0.008, 0.156), 0.22, 1.0, SILVER, 0.);
-        satin!(Disc, at(tx + 0.168, 0.068, dz - 0.105), Vec3::new(0.026, 0.012, 0.026), 0.28, 1.0, SILVER, 0.);
-        satin!(Disc, at(tx + 0.165, 0.060, dz + 0.125), Vec3::new(0.013, 0.005, 0.013), 0.25, 1.0, SILVER, 0.);
-        let opened = self.scene.opened;
-        let deck = at(tx - 0.035, 0.0765, dz) * Mat4::from_rotation_y(-self.scene.deck_spin);
-        let on_deck = self.scene.on_deck.filter(|i| *i < self.albums.len());
-        match on_deck.filter(|i| Some(*i) != opened) {
-            Some(i) => put(Room, Disc, deck, Vec3::new(DISC_R, 0.0012, DISC_R), 4., [i as f32, 0., 0., 0.], [0.; 4]),
-            None => satin!(Disc, deck, Vec3::new(DISC_R, 0.0018, DISC_R), 0.95, 0.0, [0.02; 3], 0.),
+        // pendant lamps along the aisle
+        let lamps = (cols as f32 * COL / LAMP_STEP).ceil() as i32 + 1;
+        for k in -1..=lamps {
+            let x = (k as f32 + 0.5) * LAMP_STEP;
+            if near(x, reach + 0.4) {
+                put(Room, Shade, Mat4::from_translation(Vec3::new(x, 1.825, -1.03)), Vec3::new(0.105, 0.062, 0.105), 6., [0.; 4], [0.; 4]);
+                satin!(Disc, Mat4::from_translation(Vec3::new(x, 2.10, -1.03)), Vec3::new(0.0022, 0.22, 0.0022), 0.6, 0.0, DARK, 0.);
+            }
         }
-        satin!(Disc, at(tx - 0.035, 0.080, dz), Vec3::new(0.0035, 0.007, 0.0035), 0.2, 1.0, SILVER, 0.);
-        // tonearm: rests at the side, swings over the record while it plays
-        let swing = 0.10 + 0.34 * self.scene.deck_speed.x.clamp(0., 1.);
-        let pivot = at(tx + 0.168, 0.086, dz - 0.105) * Mat4::from_rotation_y(-swing);
-        let arm = |x: f32, y: f32, z: f32| pivot * Mat4::from_translation(Vec3::new(x, y, z));
-        satin!(Disc, arm(0., 0., 0.105) * Mat4::from_rotation_x(std::f32::consts::FRAC_PI_2), Vec3::new(0.0034, 0.125, 0.0034), 0.2, 1.0, SILVER, 0.);
-        satin!(Cube, arm(0., -0.005, 0.232), Vec3::new(0.008, 0.006, 0.014), 0.3, 0.0, INK, 0.002);
-        satin!(Disc, arm(0., 0., -0.035) * Mat4::from_rotation_x(std::f32::consts::FRAC_PI_2), Vec3::new(0.013, 0.016, 0.013), 0.3, 1.0, SILVER, 0.);
-        // speakers: the cones breathe with the bass
-        let thump = 0.0032 * self.beat;
-        for sx in [SPEAKER_L, SPEAKER_R] {
-            satin!(Cube, at(sx, 0.140, dz), Vec3::new(0.086, 0.140, 0.115), 0.45, 0.0, [0.115, 0.058, 0.031], 0.005);
-            satin!(Cube, at(sx, 0.140, dz + 0.1155), Vec3::new(0.080, 0.134, 0.002), 0.6, 0.0, [0.022, 0.021, 0.024], 0.002);
-            let face = |y: f32, z: f32| at(sx, y, dz + 0.117 + z) * Mat4::from_rotation_x(std::f32::consts::FRAC_PI_2);
-            satin!(Disc, face(0.100, 0.001), Vec3::new(0.066, 0.004, 0.066), 0.35, 1.0, [0.16, 0.16, 0.17], 0.);
-            satin!(Disc, face(0.100, 0.003 + thump * 0.6), Vec3::new(0.059, 0.004, 0.059), 0.55, 0.0, [0.030, 0.029, 0.031], 0.);
-            satin!(Disc, face(0.100, 0.004 + thump), Vec3::new(0.047, 0.004, 0.047), 0.75, 0.0, [0.21, 0.185, 0.15], 0.);
-            satin!(Ball, face(0.100, 0.006 + thump), Vec3::new(0.018, 0.008, 0.018), 0.35, 0.0, [0.03; 3], 0.);
-            satin!(Disc, face(0.218, 0.001), Vec3::new(0.030, 0.004, 0.030), 0.35, 1.0, [0.16, 0.16, 0.17], 0.);
-            satin!(Ball, face(0.218, 0.004), Vec3::new(0.014, 0.008, 0.014), 0.22, 1.0, BRASS, 0.);
-        }
-        // a small cactus, because every shelf has one
-        let kx = uw / 2. - 0.075;
-        put(Room, Shade, at(kx, 0.030, dz + 0.02) * Mat4::from_rotation_x(std::f32::consts::PI), Vec3::new(0.042, 0.030, 0.042), 5., [0.8, 0., 0., 0.], [0.42, 0.155, 0.075, 1.]);
-        satin!(Disc, at(kx, 0.054, dz + 0.02), Vec3::new(0.037, 0.002, 0.037), 0.95, 0.0, [0.035, 0.022, 0.014], 0.);
-        put(Room, Ball, at(kx, 0.092, dz + 0.02), Vec3::new(0.033, 0.046, 0.033), 8., [0.; 4], [0.; 4]);
-        put(Room, Ball, at(kx + 0.032, 0.105, dz + 0.02), Vec3::new(0.013, 0.020, 0.013), 8., [0.; 4], [0.; 4]);
-        // the night egg, in its little brass cup
-        let ex = Vec3::from(scene::EGG);
-        satin!(Shade, at(ex.x, 0.012, ex.z), Vec3::new(0.026, 0.012, 0.026), 0.25, 1.0, BRASS, 0.);
+        // the night egg, in its little brass cup, on the rail by the sign
+        let ex = Vec3::from(EGG);
+        satin!(Shade, Mat4::from_translation(ex + Vec3::new(0., 0.012, 0.)), Vec3::new(0.026, 0.012, 0.026), 0.25, 1.0, BRASS, 0.);
         let wob = self.egg.0.x;
-        let egg = at(ex.x, 0.018, ex.z) * Mat4::from_rotation_z(wob * 0.55) * Mat4::from_rotation_x(wob * 0.25) * Mat4::from_translation(Vec3::new(0., 0.034, 0.));
+        let egg = Mat4::from_translation(ex + Vec3::new(0., 0.018, 0.)) * Mat4::from_rotation_z(wob * 0.55) * Mat4::from_rotation_x(wob * 0.25) * Mat4::from_translation(Vec3::new(0., 0.034, 0.));
         put(Room, Egg, egg, Vec3::new(0.026, 0.035, 0.026), 7., [wob.abs().min(1.), 0., 0., 0.], [0.; 4]);
+        // divider cards stand at the back of every stack, a head above the records
+        for (k, st) in self.scene.stacks.iter().enumerate().take(LABELS as usize) {
+            let (c, t) = Scene::place(k);
+            let (y, z) = tier(t);
+            let x = c as f32 * COL;
+            if near(x, reach) {
+                let room = 0.300 * ease(st.front.x.min(1.));
+                let back = z - 0.045 - room - PITCH * (st.n as f32 - 1. - st.front.x).max(0.) - 0.022;
+                let m = Mat4::from_translation(Vec3::new(x, y, back)) * Mat4::from_rotation_x(-0.25);
+                put(Room, Cube, m * Mat4::from_translation(Vec3::new(0., 0.165, 0.)), Vec3::new(0.160, 0.165, 0.0012), 10., [0., -1., 0., 0.], [0.; 4]);
+                put(Room, Cube, m * Mat4::from_translation(Vec3::new(0., 0.352, 0.)), Vec3::new(0.090, 0.0225, 0.0014), 10., [0., k as f32, 0., 0.], [0.; 4]);
+            }
+        }
 
+        let opened = self.scene.opened;
         let sleeve_half = Vec3::new(SLEEVE_T / 2., SLEEVE / 2., SLEEVE / 2.);
+        let has = &self.has_art;
+        let layer = |i: usize| if has[i] { i as f32 } else { -1. };
         let col = |a: &Album| {
             let l = |c: u8| (c as f32 / 255.).powf(2.2);
             [l(a.color[0]), l(a.color[1]), l(a.color[2]), 1.]
         };
-        // the sleeve of what's playing stands beside the turntable, like you'd do it
-        if let Some(i) = on_deck.filter(|i| Some(*i) != opened) {
-            let m = at(STAND_X, SLEEVE / 2. + 0.004, -DEPTH + 0.055) * Mat4::from_rotation_x(-0.13) * Mat4::from_rotation_y(-std::f32::consts::FRAC_PI_2);
-            put(Room, Cube, m, sleeve_half, 3., [i as f32, i as f32, 0., 0.3], col(&self.albums[i]));
+        for (k, &i) in self.scene.picks.iter().enumerate() {
+            let m = Scene::pick_mat(k);
+            if near(m.w_axis.x, reach) {
+                put(Room, Cube, m, sleeve_half, 3., [layer(i), 0., 0., 0.1], col(&self.albums[i]));
+            }
         }
         // records in your hand, or on their way back, are drawn on the sharp layer in front
         for i in 0..self.scene.records.len() {
             let r = &self.scene.records[i];
             let in_hand = Some(i) == opened || r.open.x > 0.05;
+            if !in_hand && (!self.scene.seen(i) || !near(Scene::place(r.stack).0 as f32 * COL, reach)) {
+                continue;
+            }
             let (m, d) = self.scene.record_mats(i, &cam);
-            put(if in_hand { Hand } else { Room }, Cube, m, sleeve_half, 3., [i as f32, i as f32, 0., r.jitter], col(&self.albums[i]));
+            // how much of it is down between the others
+            let deep = if in_hand { 0. } else { smoothstep(0., 1., self.scene.depth(i)) * (1. - 0.6 * r.pull.x.min(1.)) };
+            put(if in_hand { Hand } else { Room }, Cube, m, sleeve_half, 3., [layer(i), 0., deep, r.jitter * 0.6], col(&self.albums[i]));
             if in_hand && r.disc_out.x > 0.002 {
-                put(Hand, Disc, d, Vec3::new(DISC_R, 0.0009, DISC_R), 4., [i as f32, 0., 0., 0.], [0.; 4]);
+                put(Hand, Disc, d, Vec3::new(DISC_R, 0.0009, DISC_R), 4., [layer(i), 0., 0., 0.], col(&self.albums[i]));
             }
         }
         items.sort_by_key(|(l, m, _)| (*l as u8, *m as u8));
@@ -863,7 +931,7 @@ impl Shelf {
         let (hw, hh) = ((w / 2).max(1) as f32, (h / 2).max(1) as f32);
         self.g.queue.write_buffer(&self.post_u[0], 0, bytemuck::bytes_of(&pu([1. / hw * 1.0, 0., 0., 0.])));
         self.g.queue.write_buffer(&self.post_u[1], 0, bytemuck::bytes_of(&pu([0., 1. / hh * 1.0, 0., 0.])));
-        self.g.queue.write_buffer(&self.post_u[2], 0, bytemuck::bytes_of(&pu([0., 0., cam.eye.z + 0.02, 0.])));
+        self.g.queue.write_buffer(&self.post_u[2], 0, bytemuck::bytes_of(&pu([0., 0., 2.45, 0.80])));
         let (ww, wh) = ((w / 8).max(1) as f32, (h / 8).max(1) as f32);
         self.g.queue.write_buffer(&self.post_u[3], 0, bytemuck::bytes_of(&pu([1.4 / ww, 0., 0., 0.])));
         self.g.queue.write_buffer(&self.post_u[4], 0, bytemuck::bytes_of(&pu([0., 1.4 / wh, 0., 0.])));
@@ -1054,7 +1122,6 @@ enum Mesh {
     Disc,
     /// an open cone: the lamp's shade, a flower pot
     Shade,
-    Ball,
     Egg,
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1064,6 +1131,9 @@ enum Layer {
     Room,
     Hand,
 }
+
+/// Between two pendant lamps.
+const LAMP_STEP: f32 = 0.86;
 
 const SHADE: [(f32, f32); 5] = [(1.0, -1.0), (0.905, -0.5), (0.81, 0.0), (0.715, 0.5), (0.62, 1.0)];
 

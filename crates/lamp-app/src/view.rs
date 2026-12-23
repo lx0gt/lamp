@@ -846,6 +846,7 @@ impl Lamp {
                 E::Submit => this.search_enter(cx),
                 E::Up | E::Down => this.search_pick(matches!(e, E::Down), cx),
                 E::Cancel => {
+                    this.menu = None;
                     this.blur = true;
                     this.find.sel = None;
                     cx.notify();
@@ -856,6 +857,15 @@ impl Lamp {
             if let E::Changed = e {
                 cx.notify();
             }
+        });
+        on(&f.shop, cx, |this, e, cx| match e {
+            E::Changed => cx.notify(),
+            E::Cancel => {
+                this.f.shop.clone().update(cx, |i, cx| i.set_text("", cx));
+                this.blur = true;
+                cx.notify();
+            }
+            _ => {}
         });
         on(&f.within, cx, |_, e, cx| {
             if let E::Changed = e {
@@ -1437,6 +1447,7 @@ impl Lamp {
             (_, "escape") => {
                 if self.menu.is_some() {
                     self.menu = None;
+                } else if self.page == Page::Records && self.put_back() {
                 } else if self.connect.is_some() {
                     self.close_connect(cx);
                 } else if self.side.is_some() {
@@ -1448,6 +1459,8 @@ impl Lamp {
             }
             _ if typing || self.connect.is_some() => return, // the text box or the sheet has it
             (false, "space") => self.toggle(cx),
+            (false, "right") if self.page == Page::Records => self.walk(1.),
+            (false, "left") if self.page == Page::Records => self.walk(-1.),
             (false, "right") => self.seek((self.clock() + 5.).min(self.dur.max(0.))),
             (false, "left") => self.seek((self.clock() - 5.).max(0.)),
             (false, "l") => {
@@ -1493,7 +1506,7 @@ impl Render for Lamp {
             Page::Home => self.home_page(window, cx),
             Page::Search => self.search_page(cx),
             Page::Library => self.library_page(window, cx),
-            Page::Records => self.records_page(cx),
+            Page::Records => self.records_page(window, cx),
             Page::Playlist => self.playlist_page(window, cx),
             Page::Place => self.place_page(cx),
             Page::Now => self.now_page(window, cx),

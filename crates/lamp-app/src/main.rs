@@ -131,6 +131,8 @@ pub(crate) enum ArtSlot {
 /// Every text box in lamp.
 pub(crate) struct Fields {
     pub search: Entity<input::TextInput>,
+    /// find a record in the store
+    pub shop: Entity<input::TextInput>,
     /// find in the open playlist
     pub within: Entity<input::TextInput>,
     pub filter: Entity<input::TextInput>,
@@ -356,6 +358,7 @@ impl Lamp {
         let mut field = |hint: &str, text: &str| cx.new(|cx| input::TextInput::new(hint, text, cx));
         let f = Fields {
             search: field("search songs, artists, albums", ""),
+            shop: field("find a record", ""),
             within: field("find in this playlist", ""),
             filter: field("find in liked songs", ""),
             hue_ip: field("192.168.1.20", &settings.hue_ip),

@@ -11,19 +11,35 @@ pub const NOTES: &[Update] = &[Update {
     name: "ft. eggnite",
     parts: &[
         (
+            "just in",
+            &[
+                "One search. Type in the box up top and it looks on YouTube Music, Spotify and Apple Music at once.",
+                "Artist and album pages. Click a name anywhere to go there.",
+                "Music videos for Spotify and Apple Music songs too, in time with the song.",
+                "Records is now a record store, with long bins to flip through. Search it, or see all covers.",
+                "The player says which service is really playing, and why if it had to switch. Adverts are marked.",
+                "Apple Music goes straight into the next song, and no longer skips one.",
+                "Spotify tries again before switching, and plays at its best quality.",
+                "Moods open a page of songs and leave your music alone.",
+                "Search inside playlists.",
+                "Warm colours. No more edge light.",
+                "Settings show what each look does.",
+            ],
+        ),
+        (
             "a whole new lamp",
             &[
                 "Native app, rewritten in Rust.",
                 "YouTube Music, Spotify and Apple Music, with your own library from each.",
                 "Sign in to each service with one button.",
-                "New look: handwriting, colours from the cover, edge light on the beat, floating player bar.",
+                "New look: handwriting, warm light from the cover, floating player bar.",
             ],
         ),
         (
             "records",
             &[
-                "Your library as vinyl on a 3D shelf. Hover to preview, click to open.",
-                "A lamp and neon sign in the song's colour. Speakers move with the bass.",
+                "Your library as a record store. Rest on a sleeve to hear it, click to pick it up.",
+                "Divider cards from A to Z, and your playlists at the end.",
                 "VHS, digicam and clean camera looks.",
                 "There may be an egg.",
             ],
@@ -49,7 +65,7 @@ pub const NOTES: &[Update] = &[Update {
                 "Philips Hue sync.",
                 "Sleep timer, listening stats, moods and lamp playlists.",
                 "Copy playlists between services.",
-                "Ctrl K to search or run a command.",
+                "Ctrl K to search.",
             ],
         ),
         (

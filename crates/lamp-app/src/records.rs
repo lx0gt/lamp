@@ -1,4 +1,4 @@
-//! The Records page: lamp-shelf's 3D shelf, run on its own thread and shown as frames in lamp's window.
+//! The record store: lamp-shelf's 3D scene, run on its own thread and shown as frames in lamp's window.
 
 use gpui::RenderImage;
 use lamp_core::Track;
@@ -16,12 +16,16 @@ pub struct Rec {
     pub playlist: Option<crate::List>,
     /// its songs couldn't be loaded
     pub failed: bool,
+    /// the divider card it stands behind
+    pub section: String,
 }
 
 pub enum Cmd {
     Albums(Vec<Album>),
     Art { i: usize, bytes: image::RgbaImage, color: [u8; 3] },
     Input(Input),
+    /// walk to this one and pick it up
+    Open(usize),
     Size(u32, u32),
     Look(Look),
     Playing(bool),
@@ -89,6 +93,10 @@ fn run(rx: mpsc::Receiver<Cmd>, out: Arc<Mutex<Option<Frame>>>, on_event: impl F
                     shelf.set_art(i, bytes.as_raw(), bytes.width(), bytes.height());
                 }
                 Cmd::Input(i) => shelf.input(i),
+                Cmd::Open(i) => {
+                    shelf.input(Input::Show(i));
+                    shelf.open(i);
+                }
                 Cmd::Size(w, h) => shelf.resize(w, h),
                 Cmd::Look(l) => shelf.set_look(l),
                 Cmd::Playing(p) => shelf.set_playing(p),
@@ -149,11 +157,57 @@ pub fn albums_of<'a>(tracks: impl Iterator<Item = &'a Track>) -> Vec<Rec> {
             }
             None => {
                 at.insert(key, out.len());
-                out.push(Rec { title, artist, art: t.artwork.clone(), tracks: vec![t.clone()], playlist: None, failed: false });
+                out.push(Rec { title, artist, art: t.artwork.clone(), tracks: vec![t.clone()], playlist: None, failed: false, section: String::new() });
             }
         }
     }
     out
+}
+
+fn initial(artist: &str) -> char {
+    let a = artist.trim();
+    let a = a.strip_prefix("The ").or(a.strip_prefix("the ")).unwrap_or(a);
+    match a.chars().find(|c| c.is_alphanumeric()) {
+        Some(c) if c.is_ascii_digit() => '0',
+        Some(c) => c.to_uppercase().next().unwrap_or(c),
+        None => '~',
+    }
+}
+
+/// In a shop's order: albums by artist, then your playlists, with a divider card for every handful of letters.
+pub fn shelve(albums: Vec<Rec>, playlists: Vec<Rec>) -> Vec<Rec> {
+    let key = |r: &Rec| {
+        let c = initial(&r.artist);
+        // A to Z first, then everything written another way, then numbers
+        (if c.is_ascii_alphabetic() { 0 } else if c.is_alphabetic() { 1 } else { 2 }, r.artist.trim_start_matches("The ").to_lowercase(), r.title.to_lowercase())
+    };
+    let mut l = albums;
+    l.sort_by_cached_key(key);
+    let least = (l.len() / 9).clamp(5, 22);
+    let mut i = 0;
+    while i < l.len() {
+        let class = key(&l[i]).0;
+        let first = initial(&l[i].artist);
+        let mut j = i;
+        while j < l.len() && key(&l[j]).0 == class && (j - i < least || (class == 0 && initial(&l[j].artist) == initial(&l[j - 1].artist))) {
+            j += 1;
+        }
+        let last = initial(&l[j - 1].artist);
+        let name = match class {
+            2 => "0 \u{2013} 9".to_string(),
+            _ if first == last => first.to_string(),
+            _ => format!("{first} \u{2013} {last}"),
+        };
+        for r in &mut l[i..j] {
+            r.section = name.clone();
+        }
+        i = j;
+    }
+    l.extend(playlists.into_iter().map(|mut r| {
+        r.section = "playlists".into();
+        r
+    }));
+    l
 }
 
 #[cfg(test)]
@@ -162,6 +216,13 @@ mod tests {
     use lamp_core::Service;
     fn t(id: &str, album: Option<&str>) -> Track {
         Track { id: id.into(), service: Service::YouTubeMusic, title: format!("song {id}"), artists: vec!["A".into()], album: album.map(Into::into), duration_ms: None, artwork: None }
+    }
+    #[test]
+    fn stands_in_order() {
+        let r = |a: &str| Rec { title: "x".into(), artist: a.into(), art: None, tracks: vec![], playlist: None, failed: false, section: String::new() };
+        let l = shelve(["Zola", "The Beatles", "Abba", "2Pac", "فيروز", "Beck"].map(r).to_vec(), vec![r("Playlist")]);
+        assert_eq!(l.iter().map(|r| r.artist.as_str()).collect::<Vec<_>>(), ["Abba", "The Beatles", "Beck", "Zola", "فيروز", "2Pac", "Playlist"]);
+        assert_eq!((l[0].section.as_str(), l[4].section.as_str(), l[5].section.as_str(), l[6].section.as_str()), ("A \u{2013} Z", "ف", "0 \u{2013} 9", "playlists"));
     }
     #[test]
     fn groups_albums() {

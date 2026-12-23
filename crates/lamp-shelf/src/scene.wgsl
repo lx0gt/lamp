@@ -1,5 +1,5 @@
-// lamp shelf: one shader for every surface in the room. Materials are procedural so the room looks real
-// without shipping texture files: walnut-grain shelf, plaster wall, oak floor, card sleeves with wear, vinyl.
+// lamp shelf: one shader for every surface in the room. Materials are procedural so the store looks
+// real without shipping texture files: walnut bins, brick wall, oak floor, card sleeves with wear, vinyl.
 
 struct Globals {
     view_proj: mat4x4<f32>,
@@ -152,25 +152,55 @@ fn sign_at(p: vec2<f32>) -> vec3<f32> {
     return vec3<f32>(t.r, t.g, t.b * e);
 }
 
-fn plaster(p: vec3<f32>) -> Surf {
+/// Old brick, whitewashed once and rubbed back since, with the sign on it.
+fn brick(p: vec3<f32>) -> Surf {
     var s: Surf;
-    // hand-trowelled limewash, painted the colour of a late evening
-    let n = fbm(p * 5.0) * 0.6 + fbm(p * vec3<f32>(23.0, 31.0, 1.0)) * 0.4;
-    s.albedo = mix(vec3<f32>(0.088, 0.070, 0.105), vec3<f32>(0.140, 0.112, 0.160), smoothstep(0.2, 0.8, n));
-    s.rough = 0.9;
+    let bw = 0.215; let bh = 0.068;
+    let row = floor(p.y / bh);
+    let x = p.x + select(0.0, bw * 0.5, fract(row * 0.5) > 0.25);
+    let col = floor(x / bw);
+    let q = vec2<f32>(fract(x / bw) * bw, fract(p.y / bh) * bh);
+    let rough = fbm(p * 34.0);
+    let j = 0.0048 + 0.0036 * rough;
+    let d = min(min(q.x, bw - q.x), min(q.y, bh - q.y));
+    let b = smoothstep(j * 0.6, j * 1.5, d);
+    let tint = h3(vec3<f32>(row, col, 3.0));
+    let clay = mix(vec3<f32>(0.150, 0.056, 0.032), vec3<f32>(0.265, 0.112, 0.062), clamp(tint * 0.8 + rough * 0.5 - 0.1, 0.0, 1.0));
+    let mortar = vec3<f32>(0.205, 0.160, 0.122) * (0.7 + 0.5 * rough);
+    let wash = smoothstep(0.52, 0.72, fbm(p * 7.0 + 3.0) + 0.10 * rough) * 0.20;
+    s.albedo = mix(mix(mortar, clay * (0.72 + 0.5 * vnoise(p * 190.0)), b), vec3<f32>(0.42, 0.34, 0.26), wash);
+    s.rough = 0.92;
     s.metal = 0.0;
-    let e = 0.004;
-    let h0 = fbm(p * 38.0);
-    s.n = vec3<f32>(h0 - fbm((p + vec3<f32>(e, 0.0, 0.0)) * 38.0), h0 - fbm((p + vec3<f32>(0.0, e, 0.0)) * 38.0), 0.0) * 0.9;
+    let e = 0.0035;
+    let hx = smoothstep(j * 0.6, j * 1.5, min(q.x + e, bw - q.x - e)) - smoothstep(j * 0.6, j * 1.5, min(q.x, bw - q.x));
+    let hy = smoothstep(j * 0.6, j * 1.5, min(q.y + e, bh - q.y - e)) - smoothstep(j * 0.6, j * 1.5, min(q.y, bh - q.y));
+    let h0 = rough;
+    s.n = vec3<f32>(h0 - fbm((p + vec3<f32>(e, 0.0, 0.0)) * 34.0), h0 - fbm((p + vec3<f32>(0.0, e, 0.0)) * 34.0), 0.0) * 1.6 - vec3<f32>(hx, hy, 0.0) * 0.55;
     s.aniso = 0.0;
     let t = sign_at(p.xy);
     // unlit glass is still there, and throws a small shadow
     let back = sign_at(p.xy + vec2<f32>(-0.006, 0.010));
     s.albedo *= 1.0 - 0.5 * back.g;
-    s.albedo = mix(s.albedo, vec3<f32>(0.55, 0.54, 0.56), t.r * 0.8);
+    s.albedo = mix(s.albedo, vec3<f32>(0.60, 0.55, 0.48), t.r * 0.8);
     let on = g.sign_col.w;
     let flick = 1.0 - 0.10 * step(0.985, h3(vec3<f32>(floor(g.misc.x * 14.0), 3.0, 1.0)));
     s.emissive = (mix(g.sign_col.rgb, vec3<f32>(1.0), 0.45) * smoothstep(0.35, 0.9, t.r) * 3.6 + g.sign_col.rgb * (t.g * 2.6 + t.b * t.b * 0.42)) * on * flick;
+    return s;
+}
+
+/// Divider card: plain board, and a tab with the section's name on the side that faces you.
+fn card_tab(i: VOut) -> Surf {
+    var s: Surf;
+    let fibre = vnoise(vec3<f32>(i.local.xy * 700.0, 1.0));
+    s.albedo = vec3<f32>(0.62, 0.50, 0.33) * (0.90 + 0.14 * fibre);
+    if (i.face == 4u && i.params.y >= 0.0) {
+        s.albedo = srgb_to_lin(textureSample(spines, lin, i.uv, i32(i.params.y + 0.5)).rgb) * (0.94 + 0.1 * fibre);
+    }
+    s.rough = 0.85;
+    s.metal = 0.0;
+    s.n = vec3<f32>(0.0);
+    s.aniso = 0.0;
+    s.emissive = vec3<f32>(0.0);
     return s;
 }
 
@@ -206,38 +236,30 @@ fn sleeve(i: VOut, dpdx_uv: vec2<f32>, dpdy_uv: vec2<f32>) -> Surf {
     s.n = vec3<f32>(0.0);
     s.aniso = 0.0;
     s.emissive = vec3<f32>(0.0);
-    let layer = i32(i.params.x + 0.5);
+    let bare = i.params.x < -0.5;                  // its cover hasn't come yet: plain card
+    let layer = i32(max(i.params.x, 0.0) + 0.5);
     let card = i.color.rgb;
     let seed = i.params.w;
     let uv = i.uv;
     // ring wear and edge wear on the cover: years on a shelf
     let c = uv - vec2<f32>(0.5);
-    let ring = smoothstep(0.012, 0.0, abs(length(c) - 0.43)) * 0.12 * seed;
+    let ring = smoothstep(0.012, 0.0, abs(length(c) - 0.43)) * 0.07 * seed;
     let edge = 1.0 - smoothstep(0.0, 0.025, min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y)));
     let paper = fbm(vec3<f32>(uv * 240.0, seed * 10.0));
     if (i.face == 0u) {
         // front cover
-        let a = srgb_to_lin(textureSampleGrad(art, lin, uv, layer, dpdx_uv, dpdy_uv).rgb);
-        s.albedo = mix(a, vec3<f32>(0.8, 0.78, 0.74), edge * (0.05 + 0.5 * smoothstep(0.45, 0.75, vnoise(vec3<f32>(uv * 26.0, seed * 30.0)))) * (0.4 + seed) + ring) * (0.96 + 0.08 * paper);
+        let a = select(srgb_to_lin(textureSampleGrad(art, lin, uv, layer, dpdx_uv, dpdy_uv).rgb), card * (0.8 + 0.4 * uv.y), bare);
+        s.albedo = mix(a, vec3<f32>(0.8, 0.78, 0.74), edge * (0.02 + 0.16 * smoothstep(0.45, 0.75, vnoise(vec3<f32>(uv * 26.0, seed * 30.0)))) * (0.4 + seed) + ring) * (0.96 + 0.08 * paper);
         s.rough = 0.48 + 0.15 * paper; // laminated card
     } else if (i.face == 1u) {
         // back cover: the art, dimmed and soft, with lines of a track list
-        let a = srgb_to_lin(textureSampleLevel(art, lin, uv, layer, 5.0).rgb) * 0.45;
+        let a = select(srgb_to_lin(textureSampleLevel(art, lin, uv, layer, 5.0).rgb), card, bare) * 0.6;
         let line = step(0.55, fract(uv.y * 34.0)) * step(0.18, uv.x) * step(uv.x, 0.18 + 0.5 * h3(vec3<f32>(floor(uv.y * 34.0), seed, 1.0)) + 0.1) * step(0.25, uv.y) * step(uv.y, 0.8);
         s.albedo = mix(a, vec3<f32>(0.75), line * 0.45) + edge * 0.08;
         s.rough = 0.62;
-    } else if (i.face == 4u) {
-        // spine, facing out of the shelf: printed title
-        let sp = textureSampleGrad(spines, lin, vec2<f32>(uv.y, 1.0 - uv.x), i32(i.params.y + 0.5), vec2<f32>(dpdx_uv.y, -dpdx_uv.x) * 0.8, vec2<f32>(dpdy_uv.y, -dpdy_uv.x) * 0.8).rgb;
-        // folded card is round across the spine, and rubbed pale at its ends
-        s.n = i.ex * (uv.x - 0.5) * 1.5;
-        let rub = (1.0 - smoothstep(0.0, 0.02 + 0.03 * seed, min(uv.y, 1.0 - uv.y))) * vnoise(vec3<f32>(uv.y * 160.0, uv.x * 4.0, seed * 40.0));
-        s.albedo = mix(srgb_to_lin(sp) * (0.92 + 0.12 * paper), vec3<f32>(0.62, 0.58, 0.52), rub * 0.6);
-        s.albedo *= mix(0.35, 1.0, smoothstep(0.5, 0.40, abs(uv.x - 0.5)));
-        s.rough = 0.42 + 0.1 * paper;
     } else {
         // cut card edges
-        s.albedo = card * 0.55 + vec3<f32>(0.05);
+        s.albedo = card * 0.5 + vec3<f32>(0.20, 0.18, 0.15) * (0.7 + 0.5 * paper);
         s.rough = 0.85;
     }
     return s;
@@ -294,21 +316,6 @@ fn night_egg(i: VOut) -> Surf {
     return s;
 }
 
-fn cactus(i: VOut) -> Surf {
-    var s: Surf;
-    let a = atan2(i.unit.z, i.unit.x);
-    let rib = sin(a * 11.0);
-    s.albedo = mix(vec3<f32>(0.020, 0.062, 0.026), vec3<f32>(0.075, 0.165, 0.060), rib * 0.5 + 0.5);
-    let sp = step(0.93, h3(floor(vec3<f32>(a * 14.0, i.unit.y * 16.0, 2.0)))) * smoothstep(0.4, 0.9, rib);
-    s.albedo = mix(s.albedo, vec3<f32>(0.7, 0.62, 0.45), sp);
-    s.rough = 0.6;
-    s.metal = 0.0;
-    s.n = normalize(cross(i.axis_w, i.nrm) + vec3<f32>(1.3e-4, 0.7e-4, 1.1e-4)) * cos(a * 11.0) * 0.6;
-    s.aniso = 0.0;
-    s.emissive = vec3<f32>(0.0);
-    return s;
-}
-
 fn vinyl(i: VOut) -> Surf {
     var s: Surf;
     s.metal = 0.0;
@@ -333,7 +340,7 @@ fn vinyl(i: VOut) -> Surf {
         // the two sides of a disc face opposite ways, so one of them needs its label flipped to read right
         let side = select(1.0, -1.0, i.face == 3u);
         let luv = vec2<f32>(q.x, q.y * side) / 0.335 * 0.5 + vec2<f32>(0.5);
-        s.albedo = srgb_to_lin(textureSampleLevel(art, lin, luv, i32(i.params.x + 0.5), 0.0).rgb) * 0.92;
+        s.albedo = select(srgb_to_lin(textureSampleLevel(art, lin, luv, i32(max(i.params.x, 0.0) + 0.5), 0.0).rgb), i.color.rgb, i.params.x < -0.5) * 0.92;
         s.rough = 0.6;
         // a thin printed ring at the label edge
         s.albedo = mix(s.albedo, vec3<f32>(0.9, 0.88, 0.82), smoothstep(0.004, 0.0, abs(r - 0.315)) * 0.7);
@@ -381,65 +388,42 @@ fn ggx(n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, rough: f32, f0: vec3<f32>) -> v
     return d * gv * gl * f / max(4.0 * nv * nl, 0.001);
 }
 
-/// Ambient occlusion worked out from the shelf itself: corners and the depths of each cube go dark, the wall
-/// darkens around the shelf, and the floor has a contact shadow in front of it.
-const UW: f32 = 1.815;
-const UH: f32 = 0.762;
-fn shelf_ao(w: vec3<f32>, n: vec3<f32>, mat: u32, held: bool) -> f32 {
+/// Ambient occlusion worked out from what the thing is: a sleeve gets darker down between its neighbours, a board
+/// inside a bin likewise, the wall behind the bins and the floor in front of them.
+fn store_ao(i: VOut, held: bool) -> f32 {
     if (held) { return 1.0; }
-    let pitch = UW + 0.06;
-    let units = max(g.key_dir.w, 1.0);
-    let ui = clamp(floor((w.x + UW * 0.5) / pitch), 0.0, units - 1.0);
-    let x = w.x + UW * 0.5 - ui * pitch;
-    let ox = max(max(-x, x - UW), 0.0);
-    let oy = max(w.y - UH, 0.0);
-    if (mat == 0u) {
-        let dist = length(vec2<f32>(ox, oy));
-        let inside = step(dist, 0.0001);
-        return mix(mix(0.50, 1.0, smoothstep(0.0, 0.34, dist)), 0.16, inside);
+    if (i.mat == 0u) { return mix(0.35, 1.0, smoothstep(0.95, 1.30, i.world.y)); }
+    if (i.mat == 1u) { return mix(0.25, 1.0, smoothstep(0.0, 0.5, i.world.z)); }
+    if (i.mat == 2u) { return 1.0 - 0.72 * i.params.x; }
+    if (i.mat == 3u) {
+        let top = i.unit.y * 0.5 + 0.5;
+        let front = mix(0.55, 1.0, smoothstep(0.0, 0.32, top));                 // the foot of the cover you see
+        let between = mix(0.16, 1.0, smoothstep(0.70, 1.0, top));                // the strip above the one before it
+        return mix(front, between, clamp(i.params.z, 0.0, 1.0));
     }
-    if (mat == 1u) {
-        let dist = length(vec2<f32>(ox, max(w.z, 0.0)));
-        return mix(0.22, 1.0, smoothstep(0.0, 0.24, dist)) * mix(1.0, 0.4, step(w.z, 0.0) * step(ox, 0.0));
-    }
-    if (w.y > UH - 0.002 || w.z > 0.0 || ox > 0.0) {
-        // on top of the shelf: things standing there darken where they meet it
-        return mix(0.5, 1.0, smoothstep(0.0, 0.05, abs(w.y - UH) + 0.03));
-    }
-    let cell = 0.351;
-    let cx = fract((x - 0.038) / cell) * cell;
-    let cy = fract((w.y - 0.038) / cell) * cell;
-    let dx = min(cx, 0.335 - cx);
-    let dy = min(cy, 0.335 - cy);
-    let d = clamp(-w.z / g.misc.z, 0.0, 1.0);
-    var ao = mix(1.0, 0.30, smoothstep(0.0, 0.85, d));
-    if (mat == 2u) {
-        ao *= mix(mix(0.45, 1.0, smoothstep(0.0, 0.08, dx)), 1.0, max(abs(n.x), smoothstep(0.02, 0.0, d)));
-        ao *= mix(mix(0.45, 1.0, smoothstep(0.0, 0.08, dy)), 1.0, max(abs(n.y), smoothstep(0.02, 0.0, d)));
-    } else {
-        ao *= mix(0.62, 1.0, smoothstep(0.0, 0.10, cy));
-        ao *= mix(0.75, 1.0, smoothstep(0.335, 0.25, cy));
-    }
-    return ao;
+    if (i.mat == 10u) { return mix(0.25, 1.0, smoothstep(0.2, 0.9, i.unit.y * 0.5 + 0.5 + step(0.0, i.params.y))); }
+    return 1.0;
 }
 
-/// Light from the lamp: straight up and down out of the shade, soft through the cloth.
-fn from_lamp(w: vec3<f32>, n: vec3<f32>, v: vec3<f32>, s: Surf, f0: vec3<f32>, ao: f32) -> vec3<f32> {
-    let on = g.lamp_pos.w;
-    let to = g.lamp_pos.xyz - w;
-    let d2 = dot(to, to);
-    let l = to / sqrt(d2);
-    // the open ends of the shade throw two hard-edged cones; between them light only comes through the linen
-    let up = smoothstep(0.62, 0.74, -l.y);
-    let down = smoothstep(0.58, 0.72, l.y);
-    let beam = 0.34 + 1.9 * up + 1.5 * down;
-    // the top board keeps it out of the cubes; a little spills over the front edge
-    let under = smoothstep(UH - 0.03, UH + 0.002, w.y);
-    let open = mix(0.30 * smoothstep(-0.05, 0.10, w.z) + 0.05, 1.0, under);
-    let e = g.lamp_col.rgb * on * beam * open * 0.80 / (d2 + 0.045);
-    let nl = max(dot(n, l), 0.0);
-    let sp = ggx(n, v, l, max(s.rough, 0.14), f0);
-    return (s.albedo * (1.0 - s.metal) / 3.14159 + sp) * e * nl * mix(ao, 1.0, 0.5);
+/// Pendant lamps in two rows down the aisle: one you can see by the wall, one over your head.
+fn from_lamps(w: vec3<f32>, n: vec3<f32>, v: vec3<f32>, s: Surf, f0: vec3<f32>, ao: f32) -> vec3<f32> {
+    let p = g.lamp_pos.x;
+    let k = floor(w.x / p);
+    var sum = vec3<f32>(0.0);
+    for (var r = 0; r < 2; r++) {
+        for (var c = -1; c <= 1; c++) {
+            let at = vec3<f32>((k + f32(c) + 0.5) * p, select(2.05, 1.80, r == 0), select(0.12, -1.03, r == 0));
+            let to = at - w;
+            let d2 = dot(to, to);
+            let l = to / sqrt(d2);
+            // straight down out of the shade in a soft cone; a little comes through the cloth all round
+            let beam = 0.16 + 1.5 * smoothstep(0.30, 0.86, l.y);
+            let e = g.lamp_col.rgb * g.lamp_pos.w * beam * select(1.25, 0.62, r == 0) / (d2 + 0.12);
+            let sp = ggx(n, v, l, max(s.rough, 0.22), f0);
+            sum += (s.albedo * (1.0 - s.metal) / 3.14159 + sp) * e * max(dot(n, l), 0.0);
+        }
+    }
+    return sum * mix(ao, 1.0, 0.25);
 }
 
 /// The sign washes the wall and whatever stands near it.
@@ -448,8 +432,7 @@ fn from_sign(w: vec3<f32>, n: vec3<f32>, v: vec3<f32>, s: Surf, f0: vec3<f32>, a
     let d2 = dot(to, to);
     let l = to / sqrt(d2);
     let nl = max(dot(n, l) * 0.75 + 0.25, 0.0);
-    let under = mix(0.12, 1.0, smoothstep(UH - 0.02, UH + 0.002, w.y));
-    let e = g.sign_col.rgb * g.sign_col.w * under * 0.30 / (d2 + 0.05);
+    let e = g.sign_col.rgb * g.sign_col.w * 0.22 / (d2 + 0.05);
     return (s.albedo * (1.0 - s.metal) / 3.14159 + ggx(n, v, l, max(s.rough, 0.2), f0)) * e * nl * ao;
 }
 
@@ -464,14 +447,14 @@ fn surface(i: VOut) -> vec3<f32> {
     let mat = i.mat;
     let ddx = dpdx(i.uv);
     let ddy = dpdy(i.uv);
-    if (mat == 0u) { s = plaster(i.world); }
+    if (mat == 0u) { s = brick(i.world); }
     else if (mat == 1u) { s = oak_floor(i.world); }
     else if (mat == 2u) { s = walnut(i.local + i.center_w, i.params.z); }
     else if (mat == 3u) { s = sleeve(i, ddx, ddy); }
     else if (mat == 5u) { s = satin(i); }
     else if (mat == 6u) { s = shade_cloth(i); }
     else if (mat == 7u) { s = night_egg(i); }
-    else if (mat == 8u) { s = cactus(i); }
+    else if (mat == 10u) { s = card_tab(i); }
     else { s = vinyl(i); }
 
     var base = normalize(i.nrm);
@@ -490,14 +473,14 @@ fn surface(i: VOut) -> vec3<f32> {
 
     let lk = normalize(g.key_dir.xyz);
     let lf = normalize(g.fill_dir.xyz);
-    let held = i.world.z > 0.35 && mat >= 3u;
+    let held = i.world.z > 0.30 && mat >= 3u;
     let sh = select(shadow(i.world, base), 1.0, held);
     var col = vec3<f32>(0.0);
-    let ao = shelf_ao(i.world, base, mat, held);
+    let ao = store_ao(i, held);
     // the room falls away into the dark beyond the shelf
-    let px = (i.world.x - g.misc.w) / 1.7;
-    let py = (i.world.y - 0.55) / 1.1;
-    let pool = select(mix(0.30, 1.0, exp(-(px * px + py * py))), 1.0, held);
+    let px = (i.world.x - g.misc.w) / 2.4;
+    let py = (i.world.y - 1.0) / 1.0;
+    let pool = select(mix(0.45, 1.0, exp(-(px * px + py * py))), 1.0, held);
     let nlk = max(dot(n, lk), 0.0);
     let nlf = max(dot(n, lf), 0.0);
     var spec_k = ggx(n, v, lk, max(s.rough, 0.10), f0);
@@ -517,30 +500,23 @@ fn surface(i: VOut) -> vec3<f32> {
         spec_f = spec_f * 0.05 + mix(vec3<f32>(af), g.sign_col.rgb * af * 2.0, 0.6) * s.aniso * 0.34 * micro;
     }
     let key = select(1.0, 0.92, held);
-    col += (diff + spec_k) * g.key_col.rgb * nlk * sh * pool * key;
+    col += (diff + spec_k) * g.key_col.rgb * nlk * mix(sh, 1.0, 0.12) * mix(ao, 1.0, 0.55) * pool * key;
     col += (diff + spec_f) * g.fill_col.rgb * nlf * ao;
     if (!held) {
-        col += from_lamp(i.world, n, v, s, f0, ao);
+        col += from_lamps(i.world, n, v, s, f0, ao);
         col += from_sign(i.world, n, v, s, f0, ao);
     } else {
         // in your hand, the lamp's light comes over your shoulder
         col += (diff * 0.55) * g.lamp_col.rgb * g.lamp_pos.w * max(dot(n, normalize(vec3<f32>(-0.75, 0.5, 0.5))), 0.0);
     }
-    // bounce: warm off the wood, cool off the wall
-    let hemi = mix(vec3<f32>(0.105, 0.070, 0.055), vec3<f32>(0.075, 0.078, 0.120), n.y * 0.5 + 0.5) * 1.25;
+    // bounce: warm off the wood and the brick
+    let hemi = mix(vec3<f32>(0.105, 0.070, 0.055), vec3<f32>(0.120, 0.098, 0.078), n.y * 0.5 + 0.5) * 1.25;
     col += s.albedo * (1.0 - s.metal * 0.7) * hemi * ao * mix(0.55, 1.0, pool);
     // soft environment reflection so glossy things never look flat
     let r = reflect(-v, n);
-    let env = mix(vec3<f32>(0.040, 0.030, 0.035), vec3<f32>(0.24, 0.21, 0.23), smoothstep(-0.3, 0.8, r.y))
-        + g.lamp_col.rgb * g.lamp_pos.w * 0.9 * pow(max(dot(r, normalize(g.lamp_pos.xyz - i.world)), 0.0), mix(60.0, 6.0, s.rough)) * step(UH - 0.01, i.world.y);
+    let env = mix(vec3<f32>(0.040, 0.032, 0.026), vec3<f32>(0.24, 0.20, 0.16), smoothstep(-0.3, 0.8, r.y));
     let fres = f0 + (max(vec3<f32>(1.0 - s.rough), f0) - f0) * pow(saturate(1.0 - dot(n, v)), 5.0);
     col += env * fres * (1.0 - s.rough * 0.7) * mix(ao, 1.0, 0.25);
-    if (mat == 1u) {
-        // a waxed floor: the lit shelf stands in it, blurred
-        let side = pow(abs(i.world.x - g.misc.w) / 1.05, 2.0);
-        let up = exp(-max(i.world.z, 0.0) * 2.6) * exp(-side * side);
-        col += vec3<f32>(0.060, 0.030, 0.018) * up * (0.5 + 0.5 * vnoise(vec3<f32>(i.world.x * 9.0, 1.0, i.world.z * 3.0)));
-    }
     return clean(col + s.emissive);
 }
 

@@ -141,7 +141,10 @@ impl Lamp {
             self.go(Page::Search, cx);
         }
         match self.find.sel.and_then(|i| self.find.hits.get(i)).map(|h| h.t.clone()) {
-            Some(t) => self.play_one(t, cx),
+            Some(t) => {
+                self.blur = true;
+                self.play_one(t, cx)
+            }
             None => self.search_now(cx),
         }
     }
@@ -455,6 +458,9 @@ impl Lamp {
         let n = tracks.len();
         let ms: u64 = tracks.iter().filter_map(|t| t.duration_ms).sum();
         let artist = matches!(s.place, Place::Artist(_));
+        if artist {
+            return self.artist_page(s, cx);
+        }
         self.song_list(
             "place",
             tracks.clone(),
@@ -478,24 +484,47 @@ impl Lamp {
                         extra.push(button("al-artist", artist.clone()).h(px(40.)).rounded(px(14.)).child(icon("right", 14.)).on_click(cx.listener(move |this, _, _, cx| this.open_place(Place::Artist(a.clone()), Some(from), cx))).into_any_element());
                     }
                 }
-                let h = this.hero(s.art.clone(), if artist { 98. } else { 18. }, kind, name, sub, tracks.clone(), extra, cx);
-                let mut page = div().child(h);
-                for (key, title, single) in [("pl-al", "albums", false), ("pl-si", "singles", true)] {
-                    let cards = this.album_cards(&s.albums.iter().filter(|a| a.single == single).cloned().collect::<Vec<_>>(), s.from, key, cx);
-                    if !cards.is_empty() {
-                        page = page.child(this.strip(key, title, this.accent, cards, 170., cx).px(px(8.)).pb(px(22.)));
-                    }
-                }
-                if artist && n > 0 {
-                    page = page.child(section("top songs", this.accent).px(px(8.)).pb(px(8.)));
-                }
-                if s.loading {
-                    page = page.child(ghost_rows("plg", 7));
-                }
+                let h = this.hero(s.art.clone(), 18., kind, name, sub, tracks.clone(), extra, cx);
+                let page = div().child(h).when(s.loading, |d| d.child(ghost_rows("plg", 7)));
                 page.into_any_element()
             },
             cx,
         )
+    }
+
+    /// Songs first, then the records they came from.
+    fn artist_page(&mut self, s: Spot, cx: &mut Context<Self>) -> AnyElement {
+        let Place::Artist(name) = &s.place else { return div().into_any_element() };
+        let n = s.tracks.len();
+        let sub = match (&s.failed, s.loading) {
+            (Some(e), _) => format!("couldn't load it: {e}"),
+            (_, true) => "loading\u{2026}".into(),
+            _ => format!("{n} top songs · {} records · from {}", s.albums.len(), s.from.name()),
+        };
+        let h = self.hero(s.art.clone(), 98., "artist".into(), name.clone(), sub, s.tracks.clone(), vec![], cx);
+        let mut rows: Vec<AnyElement> = Vec::new();
+        for i in 0..n.min(30) {
+            let all = s.tracks.clone();
+            rows.push(self.row(("pa", i), Some(i), &s.tracks[i], true, None, &[], cx).flex_none().on_click(cx.listener(move |this, _, _, cx| this.play_list(all.to_vec(), i, cx))).into_any_element());
+        }
+        let rest = rows.split_off(rows.len().min(8));
+        let mut page = div().id("artist").size_full().overflow_y_scroll().pb(px(30.)).flex().flex_col().child(h);
+        if s.loading {
+            page = page.child(ghost_rows("pag", 7));
+        }
+        if n > 0 {
+            page = page.child(section("top songs", self.accent).flex_none().px(px(8.)).pb(px(8.))).children(rows);
+        }
+        for (key, title, single) in [("pl-al", "albums", false), ("pl-si", "singles", true)] {
+            let cards = self.album_cards(&s.albums.iter().filter(|a| a.single == single).cloned().collect::<Vec<_>>(), s.from, key, cx);
+            if !cards.is_empty() {
+                page = page.child(self.strip(key, title, self.accent, cards, 170., cx).px(px(8.)).pt(px(26.)));
+            }
+        }
+        if !rest.is_empty() {
+            page = page.child(section("more songs", self.accent).flex_none().px(px(8.)).pt(px(26.)).pb(px(8.))).children(rest);
+        }
+        page.into_any_element()
     }
 
     fn album_cards(&mut self, l: &[Album], from: Service, key: &'static str, cx: &mut Context<Self>) -> Vec<AnyElement> {

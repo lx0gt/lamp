@@ -1,13 +1,24 @@
-//! The Records page: your library on lamp-shelf's 3D shelf, with snippets on hover.
+//! The record store: your library in lamp-shelf's 3D bins, with snippets on hover, or as a plain wall of covers.
 
 use crate::*;
 use crate::theme::a;
 use crate::ui::*;
 use lamp_shelf::Look;
 
+/// As many records as the 3D scene holds at once.
+const AISLE: usize = 240;
+
 pub(crate) struct ShelfPage {
+    /// changes every time the bins are filled
+    gen: usize,
     thread: Option<records::ShelfThread>,
+    /// what stands in the store now
     recs: Vec<records::Rec>,
+    /// everything you have; a big library fills more than one aisle
+    all: Vec<records::Rec>,
+    aisle: usize,
+    /// walk here once the bins are filled
+    then: Option<usize>,
     /// what the shelf was last filled from, to know when to refill it
     key: (String, usize, usize, usize, bool, usize),
     art_sent: std::collections::HashSet<usize>,
@@ -25,8 +36,12 @@ pub(crate) struct ShelfPage {
 impl ShelfPage {
     pub fn new() -> Self {
         Self {
+            gen: 0,
             thread: None,
             recs: Vec::new(),
+            all: Vec::new(),
+            aisle: 0,
+            then: None,
             key: Default::default(),
             art_sent: Default::default(),
             art_asked: Default::default(),
@@ -87,7 +102,10 @@ impl Lamp {
 
     /// Everything the shelf needs once per redraw: start and stop it, refill it, pass covers over, fade snippets.
     pub(crate) fn run_shelf(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let on = self.page == Page::Records;
+        let on = self.page == Page::Records && !self.settings.shelf_list;
+        if self.page == Page::Records && !on {
+            self.fill_shelf(cx);
+        }
         if on != self.sh.on {
             self.sh.on = on;
             if on && self.sh.thread.is_none() {
@@ -167,42 +185,79 @@ impl Lamp {
             return;
         }
         self.sh.key = key;
-        let list = |l: &List| records::Rec { title: l.p.name.clone(), artist: "Playlist".into(), art: l.p.artwork.clone(), tracks: Vec::new(), playlist: Some(l.clone()), failed: false };
-        let mut recs = records::albums_of(self.liked.iter());
-        recs.extend(self.own_as_lists().iter().map(list));
-        recs.extend(self.lists.iter().map(list));
-        if recs.len() < 24 {
+        let list = |l: &List| records::Rec { title: l.p.name.clone(), artist: "Playlist".into(), art: l.p.artwork.clone(), tracks: Vec::new(), playlist: Some(l.clone()), failed: false, section: String::new() };
+        let mut albums = records::albums_of(self.liked.iter());
+        let mut lists: Vec<records::Rec> = self.own_as_lists().iter().map(list).chain(self.lists.iter().map(list)).collect();
+        if albums.len() + lists.len() < 24 {
             if let Some(h) = &self.home {
-                recs.extend(records::albums_of(h.recent.iter().chain(&h.top).chain(&h.trending)));
-                recs.extend(h.playlists.iter().map(|p| list(&List { p: p.clone(), from: From::On(Service::YouTubeMusic) })));
+                albums = records::albums_of(self.liked.iter().chain(&h.recent).chain(&h.top).chain(&h.trending));
+                lists.extend(h.playlists.iter().map(|p| list(&List { p: p.clone(), from: From::On(Service::YouTubeMusic) })));
             }
         }
-        recs.truncate(240);
-        self.sh.recs = recs;
+        self.sh.all = records::shelve(albums, lists);
+        self.sh.aisle = self.sh.aisle.min(self.sh.all.len().saturating_sub(1) / AISLE);
+        self.stock(cx);
+    }
+
+    /// Put this aisle's records in the bins.
+    fn stock(&mut self, cx: &mut Context<Self>) {
+        let from = self.sh.aisle * AISLE;
+        self.sh.recs = self.sh.all.iter().skip(from).take(AISLE).cloned().collect();
+        self.sh.gen += 1;
         self.sh.art_sent.clear();
         self.sh.art_asked.clear();
         self.sh.deck = None;
         self.sh.hover = None;
+        self.sh.open = None;
+        self.sh.told.1 = None;
         if let Some(s) = &self.sh.thread {
             // until a cover arrives, sleeves wear a few quiet card colours
-            const CARD: [[u8; 3]; 6] = [[64, 58, 52], [92, 40, 36], [38, 54, 70], [120, 98, 62], [46, 62, 48], [170, 160, 142]];
+            const CARD: [[u8; 3]; 6] = [[96, 82, 68], [118, 62, 48], [140, 112, 78], [72, 60, 52], [104, 88, 60], [178, 160, 132]];
             s.send(records::Cmd::Albums(
-                self.sh.recs.iter().enumerate().map(|(i, r)| lamp_shelf::Album { title: r.title.clone(), artist: r.artist.clone(), color: CARD[(i * 7 + r.title.len()) % CARD.len()] }).collect(),
+                self.sh.recs.iter().enumerate().map(|(i, r)| lamp_shelf::Album { title: r.title.clone(), artist: r.artist.clone(), color: CARD[(i * 7 + r.title.len()) % CARD.len()], section: r.section.clone() }).collect(),
             ));
+            if let Some(i) = self.sh.then.take() {
+                s.send(records::Cmd::Open(i));
+            }
         }
         cx.notify();
+    }
+
+    /// Walk to a record, wherever it stands, and pick it up.
+    fn fetch_rec(&mut self, i: usize, cx: &mut Context<Self>) {
+        self.settings.shelf_list = false;
+        if i / AISLE != self.sh.aisle {
+            self.sh.aisle = i / AISLE;
+            self.sh.then = Some(i % AISLE);
+            self.stock(cx);
+        } else if let Some(s) = &self.sh.thread {
+            s.send(records::Cmd::Open(i % AISLE));
+        }
+        cx.notify();
+    }
+    pub(crate) fn walk(&self, by: f32) {
+        if let Some(s) = &self.sh.thread {
+            s.send(records::Cmd::Input(lamp_shelf::Input::Walk(by)));
+        }
+    }
+    pub(crate) fn put_back(&self) -> bool {
+        if let (Some(s), true) = (&self.sh.thread, self.sh.open.is_some()) {
+            s.send(records::Cmd::Input(lamp_shelf::Input::Back));
+            return true;
+        }
+        false
     }
 
     /// Covers for the shelf go straight from disk to the 3D scene, a few at a time.
     fn shelf_art(&mut self, cx: &mut Context<Self>) {
         let waiting = self.sh.art_asked.len() - self.sh.art_sent.len();
         for i in 0..self.sh.recs.len() {
-            if self.sh.art_asked.len() - self.sh.art_sent.len() >= 6 || waiting >= 6 {
+            if self.sh.art_asked.len() - self.sh.art_sent.len() >= 12 || waiting >= 12 {
                 break;
             }
             let Some(u) = self.sh.recs[i].art.clone().filter(|_| !self.sh.art_asked.contains(&i)) else { continue };
             self.sh.art_asked.insert(i);
-            let key = self.sh.key.clone();
+            let gen = self.sh.gen;
             let u2 = u.clone();
             let job = rt().spawn_blocking(move || {
                 let img = art::square(&art::bytes(&art::sized(&u2, 512))?, 512)?;
@@ -212,8 +267,8 @@ impl Lamp {
             cx.spawn(async move |this, cx| {
                 let res = job.await;
                 let _ = this.update(cx, |this, cx| {
-                    if this.sh.key != key {
-                        return; // the shelf was refilled meanwhile
+                    if this.sh.gen != gen {
+                        return; // the bins were refilled meanwhile
                     }
                     this.sh.art_sent.insert(i);
                     if let (Ok(Ok((img, p))), Some(s)) = (res, &this.sh.thread) {
@@ -352,7 +407,114 @@ impl Lamp {
         }
     }
 
-    pub(crate) fn records_page(&mut self, cx: &mut Context<Self>) -> gpui::AnyElement {
+    /// The box that finds a record, and what it found.
+    fn rec_finder(&mut self, window: &Window, cx: &mut Context<Self>) -> gpui::Div {
+        let q = self.f.shop.read(cx).text().trim().to_lowercase();
+        let field = self.boxed(&self.f.shop.clone(), window, cx).bg(rgba(0x171412f0)).child(div().flex_1());
+        let mut out = div().flex().flex_col().gap(px(6.)).w(px(300.)).child(field);
+        if !q.is_empty() && !self.settings.shelf_list {
+            let found: Vec<(usize, String, String, Option<String>)> =
+                self.sh.all.iter().enumerate().filter(|(_, r)| r.title.to_lowercase().contains(&q) || r.artist.to_lowercase().contains(&q)).take(7).map(|(i, r)| (i, r.title.clone(), r.artist.clone(), r.art.clone())).collect();
+            let none = found.is_empty();
+            let mut l = catch(sheet()).p(px(6.)).flex().flex_col();
+            for (i, title, artist, art) in found {
+                let c = self.art(art.as_ref(), 40., 5., cx);
+                l = l.child(
+                    div()
+                        .id(("rf", i))
+                        .h(px(50.))
+                        .px(px(6.))
+                        .flex()
+                        .items_center()
+                        .gap(px(10.))
+                        .rounded(px(11.))
+                        .cursor_pointer()
+                        .hover(|s| s.bg(rgba(theme::HOVER)))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.f.shop.clone().update(cx, |f, cx| f.set_text("", cx));
+                            this.blur = true;
+                            this.fetch_rec(i, cx);
+                        }))
+                        .child(c)
+                        .child(div().flex_1().min_w_0().child(div().truncate().text_size(px(13.5)).child(title)).child(muted(12.5).truncate().child(artist))),
+                );
+            }
+            out = out.child(if none { l.child(muted(13.5).p(px(10.)).child("Not in the store.")) } else { l });
+        }
+        out
+    }
+
+    /// Everything as covers, for finding things fast.
+    fn rec_wall(&mut self, window: &Window, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let q = self.f.shop.read(cx).text().trim().to_lowercase();
+        let bounds = self.sh.bounds.clone();
+        let hits: Arc<Vec<usize>> = Arc::new(self.sh.all.iter().enumerate().filter(|(_, r)| q.is_empty() || r.title.to_lowercase().contains(&q) || r.artist.to_lowercase().contains(&q)).map(|x| x.0).collect());
+        let per = ((f32::from(self.sh.bounds.get().size.width) - 8.) / 176.).floor().clamp(3., 12.) as usize;
+        let n = hits.len();
+        let find = self.rec_finder(window, cx);
+        let view = self.rec_view(cx);
+        let top = div().flex().flex_none().items_start().justify_between().gap(px(12.)).child(find).child(view);
+        div()
+            .size_full()
+            .relative()
+            .flex()
+            .flex_col()
+            .gap(px(14.))
+            .child(canvas(move |b, _, _| bounds.set(b), |_, _, _, _| {}).absolute().size_full())
+            .child(top)
+            .child(muted(13.).px(px(4.)).child(if q.is_empty() { format!("{n} records") } else { format!("{n} of {} records", self.sh.all.len()) }))
+            .child(if n == 0 {
+                div().flex_1().flex().items_center().justify_center().child(hand(28.).child("nothing with that name")).into_any_element()
+            } else {
+                gpui::uniform_list(
+                    "rec-wall",
+                    n.div_ceil(per),
+                    cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
+                        range
+                            .map(|row| {
+                                div().flex().gap(px(16.)).h(px(222.)).children((row * per..((row + 1) * per).min(n)).map(|k| {
+                                    let i = hits[k];
+                                    let r = this.sh.all[i].clone();
+                                    let c = this.art(r.art.as_ref(), 160., 6., cx);
+                                    div()
+                                        .id(("rw", i))
+                                        .w(px(160.))
+                                        .flex_none()
+                                        .cursor_pointer()
+                                        .hover(|s| s.opacity(0.84))
+                                        .on_click(cx.listener(move |this, _, _, cx| match &r.playlist {
+                                            Some(l) => this.open_list(l.clone(), cx),
+                                            None => this.open_place(find::Place::Album { name: r.title.clone(), artist: r.artist.clone() }, r.tracks.first().map(|t| t.service), cx),
+                                        }))
+                                        .child(c.shadow(vec![shadow(0x00000090, 10., 22., -10.)]))
+                                        .child(div().pt(px(8.)).truncate().text_size(px(13.5)).font_weight(gpui::FontWeight::MEDIUM).child(this.sh.all[i].title.clone()))
+                                        .child(muted(12.5).truncate().child(this.sh.all[i].artist.clone()))
+                                }))
+                            })
+                            .collect::<Vec<_>>()
+                    }),
+                )
+                .flex_1()
+                .min_h_0()
+                .into_any_element()
+            })
+            .into_any_element()
+    }
+    fn rec_view(&self, cx: &mut Context<Self>) -> gpui::Div {
+        let me = cx.entity();
+        div().rounded(px(13.)).bg(rgba(0x171412f0)).child(segments("rec-view", &[("store", "store"), ("list", "all covers")], if self.settings.shelf_list { "list" } else { "store" }, move |k, _, cx| {
+            me.update(cx, |this, cx| {
+                this.settings.shelf_list = k == "list";
+                this.save_soon = true;
+                cx.notify();
+            })
+        }))
+    }
+
+    pub(crate) fn records_page(&mut self, window: &Window, cx: &mut Context<Self>) -> gpui::AnyElement {
+        if self.settings.shelf_list {
+            return self.rec_wall(window, cx);
+        }
         let bounds = self.sh.bounds.clone();
         let accent = self.accent;
         let look = self.look();
@@ -370,12 +532,14 @@ impl Lamp {
             .shadow(vec![shadow(0x00000080, 18., 44., -14.)])
             .child(canvas(move |b, _, _| bounds.set(b), |_, _, _, _| {}).absolute().size_full())
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, _| this.shelf_input(e.position, |x, y| lamp_shelf::Input::Move { x, y })))
-            .on_mouse_down(MouseButton::Left, cx.listener(|this, e: &MouseDownEvent, _, _| this.shelf_input(e.position, |x, y| lamp_shelf::Input::Click { x, y })))
+            .on_mouse_down(MouseButton::Left, cx.listener(|this, e: &MouseDownEvent, _, _| this.shelf_input(e.position, |x, y| lamp_shelf::Input::Down { x, y })))
+            .on_mouse_up(MouseButton::Left, cx.listener(|this, e: &gpui::MouseUpEvent, _, _| this.shelf_input(e.position, |x, y| lamp_shelf::Input::Up { x, y })))
             .on_scroll(cx.listener(|this, e: &gpui::ScrollEvent, _, _| {
                 let d = e.delta.pixel_delta(px(40.));
-                let v = if f32::from(d.x).abs() > f32::from(d.y).abs() { f32::from(d.x) } else { f32::from(d.y) };
+                let (dx, dy) = (f32::from(d.x) / 40., f32::from(d.y) / 40.);
+                let i = if dx.abs() > dy.abs() { lamp_shelf::Input::Walk(-dx * 0.5) } else if e.modifiers.shift { lamp_shelf::Input::Walk(-dy) } else { lamp_shelf::Input::Flip(-dy) };
                 if let Some(s) = &this.sh.thread {
-                    s.send(records::Cmd::Input(lamp_shelf::Input::Scroll(-v)));
+                    s.send(records::Cmd::Input(i));
                 }
             }))
             .on_hover(cx.listener(|this, over: &bool, _, _| {
@@ -388,14 +552,14 @@ impl Lamp {
         }
         match &self.sh.img {
             Some(i) => page = page.child(img(i.clone()).absolute().size_full().rounded(px(22.)).object_fit(gpui::ObjectFit::Fill)),
-            None => page = page.child(div().size_full().flex().items_center().justify_center().child(hand(26.).text_color(rgb(theme::MUTED)).child("loading\u{2026}"))),
+            None => page = page.child(div().size_full().flex().items_center().justify_center().child(hand(30.).child("opening the store\u{2026}"))),
         }
         // the camera's own lettering
         if self.sh.img.is_some() {
             match look {
                 Look::Vhs => {
                     page = page
-                        .child(stamp(if self.playing { "PLAY \u{25b6}".into() } else { "PAUSE \u{275a}\u{275a}".into() }, 0xf2f2ee).top(px(24.)).left(px(32.)).text_size(px(22.)))
+                        .child(stamp(if self.playing { "PLAY \u{25b6}".into() } else { "PAUSE \u{275a}\u{275a}".into() }, 0xf2f2ee).top(px(76.)).left(px(32.)).text_size(px(22.)))
                         .child(stamp(format!("SP  {}", hms(self.pos)), 0xf2f2ee).bottom(px(50.)).left(px(32.)).text_size(px(18.)))
                         .child(stamp(now.format("%b.%d %Y  %I:%M %p").to_string().to_uppercase(), 0xf2f2ee).bottom(px(24.)).left(px(32.)).text_size(px(18.)));
                 }
@@ -404,21 +568,33 @@ impl Lamp {
             }
         }
         let me = cx.entity();
-        page = page.child(catch(div().absolute().top(px(18.)).right(px(18.)).occlude().rounded(px(13.)).bg(rgba(0x171412e0)).child(segments(
-            "look",
-            &[("vhs", "VHS"), ("digicam", "Digicam"), ("clean", "Clean")],
-            &self.settings.shelf_look,
-            move |k, _, cx| {
-                me.update(cx, |this, cx| {
-                    this.settings.shelf_look = k.into();
-                    this.settings.save();
-                    if let Some(s) = &this.sh.thread {
-                        s.send(records::Cmd::Look(this.look()));
-                    }
-                    cx.notify();
-                })
-            },
-        ))));
+        let finder = self.rec_finder(window, cx);
+        let looks = div().rounded(px(13.)).bg(rgba(0x171412f0)).child(segments("look", &[("clean", "Clean"), ("vhs", "VHS"), ("digicam", "Digicam")], &self.settings.shelf_look, move |k, _, cx| {
+            me.update(cx, |this, cx| {
+                this.settings.shelf_look = k.into();
+                this.settings.save();
+                this.tell_look();
+                cx.notify();
+            })
+        }));
+        let view = self.rec_view(cx);
+        // clicks on these aren't clicks in the store
+        let over = |d: gpui::Div| catch(d.occlude());
+        page = page.child(over(div().absolute().top(px(18.)).right(px(18.)).flex().gap(px(8.)).child(looks).child(view)));
+        if self.sh.open.is_none() {
+            page = page.child(over(div().absolute().top(px(18.)).left(px(18.)).child(finder)));
+        }
+        let (have, all) = (self.sh.art_sent.len(), self.sh.recs.iter().filter(|r| r.art.is_some()).count());
+        if have < all {
+            let k = have as f32 / all.max(1) as f32;
+            page = page.child(
+                div().absolute().top(px(18.)).w_full().flex().justify_center().child(
+                    div().w(px(190.)).px(px(14.)).py(px(8.)).rounded(px(12.)).bg(rgba(0x171412f0)).flex().flex_col().gap(px(6.)).child(div().text_size(px(12.5)).text_center().child(format!("covers: {have} of {all}"))).child(
+                        div().h(px(3.)).w_full().rounded(px(2.)).bg(rgba(0xffffff2b)).child(div().h_full().w(relative(k)).rounded(px(2.)).bg(rgb(accent))),
+                    ),
+                ),
+            );
+        }
         if self.sh.recs.is_empty() {
             return page.child(div().absolute().bottom(px(80.)).w_full().flex().justify_center().child(hand(24.).child("no records yet"))).into_any_element();
         }
@@ -487,9 +663,48 @@ impl Lamp {
                         .min_h_0(),
                     ),
             );
-        } else if let Some(r) = self.sh.hover.and_then(|i| self.sh.recs.get(i)) {
+            return page.into_any_element();
+        }
+        let mut sections: Vec<(String, usize)> = Vec::new();
+        for (i, r) in self.sh.recs.iter().enumerate() {
+            if sections.last().is_none_or(|s| s.0 != r.section) {
+                sections.push((r.section.clone(), i));
+            }
+        }
+        let aisles = self.sh.all.len().div_ceil(AISLE);
+        let aisle = self.sh.aisle;
+        let jump = |id: gpui::ElementId, l: String, on: bool| div().id(id).h(px(32.)).px(px(12.)).flex().items_center().rounded(px(10.)).cursor_pointer().font_family(theme::HAND).text_size(px(18.)).when(on, |d| d.bg(rgba(a(accent, 0.3)))).hover(|s| s.bg(rgba(theme::HOVER))).child(l);
+        let looking = !self.f.shop.read(cx).text().is_empty();
+        page = page
+            .when(!looking, |d| d.child(over(div().absolute().left(px(14.)).top(relative(0.55)).rounded_full().bg(rgba(0x171412e0)).child(round("rec-left", "left", 42., None, "Walk left").on_click(cx.listener(|this, _, _, _| this.walk(-3.)))))))
+            .child(over(div().absolute().right(px(14.)).top(relative(0.55)).rounded_full().bg(rgba(0x171412e0)).child(round("rec-right", "right", 42., None, "Walk right").on_click(cx.listener(|this, _, _, _| this.walk(3.))))))
+            .child(
+                div().absolute().bottom(px(16.)).w_full().flex().justify_center().child(
+                    over(div().p(px(4.)).rounded(px(14.)).bg(rgba(0x171412f0)).border_1().border_color(rgba(theme::LINE)).flex().items_center().gap(px(2.)))
+                        .when(aisles > 1, |d| {
+                            d.children((0..aisles).map(|k| {
+                                jump(("aisle", k).into(), format!("aisle {}", k + 1), k == aisle).on_click(cx.listener(move |this, _, _, cx| {
+                                    this.sh.aisle = k;
+                                    this.stock(cx);
+                                }))
+                            }))
+                            .child(div().w(px(1.)).h(px(18.)).mx(px(6.)).bg(rgba(theme::STROKE)))
+                        })
+                        .children(sections.into_iter().map(|(l, i)| {
+                            jump(("sec", i).into(), l, false).on_click(cx.listener(move |this, _, _, _| {
+                                if let Some(s) = &this.sh.thread {
+                                    s.send(records::Cmd::Input(lamp_shelf::Input::Show(i)));
+                                }
+                            }))
+                        })),
+                ),
+            );
+        if self.sh.hover.is_none() && self.sh.img.is_some() {
+            page = page.child(div().absolute().bottom(px(66.)).w_full().flex().justify_center().child(div().px(px(14.)).py(px(7.)).rounded(px(12.)).bg(rgba(0x171412d0)).text_size(px(13.)).child("Scroll to flip  ·  drag to walk  ·  click to pick up")));
+        }
+        if let Some(r) = self.sh.hover.and_then(|i| self.sh.recs.get(i)) {
             page = page.child(
-                div().absolute().bottom(px(24.)).w_full().flex().justify_center().child(
+                div().absolute().bottom(px(66.)).w_full().flex().justify_center().child(
                     div()
                         .px(px(18.))
                         .py(px(9.))

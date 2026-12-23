@@ -450,9 +450,9 @@ impl Lamp {
         let accent = self.accent;
         let on = self.connected(s);
         let (mark, photo) = match s {
-            Service::YouTubeMusic => ("video", self.yt.photo.clone()),
-            Service::Spotify => ("radio", self.sp_account.as_ref().and_then(|a| a.photo.clone())),
-            Service::AppleMusic => ("words", None),
+            Service::YouTubeMusic => ("play", self.yt.photo.clone()),
+            Service::Spotify => ("waves", self.sp_account.as_ref().and_then(|a| a.photo.clone())),
+            Service::AppleMusic => ("note", None),
         };
         let photo = photo.filter(|_| on);
         let face = match &photo {

@@ -1,55 +1,14 @@
-//! Printed spines (title and artist down the edge, like a real sleeve), placeholder covers, and small image helpers.
+//! Hand-lettered divider cards, the sign, and small image helpers.
 
-use crate::canvas::{self, bold, hand, sans, Align, Canvas};
-use crate::Album;
+use crate::canvas::{self, hand, Align, Canvas};
 
-fn lum(c: [u8; 3]) -> f32 {
-    (0.299 * c[0] as f32 + 0.587 * c[1] as f32 + 0.114 * c[2] as f32) / 255.
-}
-
-fn hex(c: [u8; 3]) -> u32 {
-    (c[0] as u32) << 16 | (c[1] as u32) << 8 | c[2] as u32
-}
-
-/// RGBA, `w`×`h`: the spine read left to right (the shader turns it to run down the edge).
-pub fn render(a: &Album, index: usize, w: u32, h: u32) -> Vec<u8> {
-    let bg = hex(a.color);
-    let ink = if lum(a.color) > 0.55 { 0x161412 } else { 0xeeeae2 };
+/// A divider card's tab: cream card, lettered by hand with a marker.
+pub fn label(text: &str, w: u32, h: u32) -> Vec<u8> {
     let (wf, hf) = (w as f32, h as f32);
     let mut c = Canvas::new(wf, hf, 1.);
-    c.clear(canvas::rgb(bg, 1.));
-    // labels print their spines differently: a colour band, a hairline, or nothing
-    match index % 5 {
-        0 => c.rect(0., 0., 26., hf, 0., canvas::rgb(ink, 0.85)),
-        2 => {
-            c.rect(20., 0., 2., hf, 0., canvas::rgb(ink, 0.6));
-            c.rect(wf - 150., 0., 2., hf, 0., canvas::rgb(ink, 0.6));
-        }
-        _ => {}
-    }
-    let end = wf - 160.;
-    let by_hand = index % 7 == 3;
-    let f = if by_hand { hand(hf * 0.66) } else { bold(hf * 0.47) };
-    let y = |size: f32| (hf - size * 1.24) / 2.;
-    let artist = if by_hand { a.artist.to_lowercase() } else { a.artist.to_uppercase() };
-    let used = c.text(&artist, 40., y(f.size), (end - 40.).min(wf * 0.45), f, canvas::rgb(ink, 1.), Align::Left, 0.).min(wf * 0.45);
-    let f2 = if by_hand { hand(hf * 0.62) } else { sans(hf * 0.45) };
-    let x = 40. + used + 26.;
-    c.text(&a.title, x, y(f2.size), (end - x).max(10.), f2, canvas::rgb(ink, 0.88), Align::Left, 0.);
-    // catalogue number at the far end
-    c.text(&format!("LMP {:04}", 1000 + index), wf - 140., y(hf * 0.28), 120., sans(hf * 0.28), canvas::rgb(ink, 0.75), Align::Right, 0.);
-    c.rgba()
-}
-
-/// Before the art arrives: the title set large on plain card, with lamp's mark in the corner.
-pub fn placeholder_cover(a: &Album, size: u32) -> Vec<u8> {
-    let mut c = Canvas::new(300., 300., size as f32 / 300.);
-    let ink = if lum(a.color) > 0.55 { 0x161412 } else { 0xeeeae2 };
-    c.clear(canvas::rgb(hex(a.color), 1.));
-    c.grad(0., 0., 300., 300., 0., canvas::rgb(0xffffff, 0.08), canvas::rgb(0, 0.18));
-    c.lines(&a.title.to_lowercase(), 22., 20., 256., 4, hand(40.), canvas::rgb(ink, 0.95), Align::Left, 0.);
-    c.text(&a.artist, 22., 262., 200., sans(14.), canvas::rgb(ink, 0.7), Align::Left, 0.);
-    c.icon(canvas::LAMP_MARK, 64., 244., 244., 36., ink, 0.7);
+    c.clear(canvas::rgb(0xf0e4c8, 1.));
+    let size = if text.chars().count() > 12 { hf * 0.52 } else { hf * 0.74 };
+    c.text(text, 16., (hf - size * 1.24) / 2., wf - 32., hand(size), canvas::rgb(0x2a1a12, 1.), Align::Center, 0.);
     c.rgba()
 }
 

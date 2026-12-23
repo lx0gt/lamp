@@ -1,24 +1,3 @@
-  vt.querySelector("#oMvOff").oninput = e => { if (!mvShown) return; const o = S.mvOff && typeof S.mvOff === "object" ? S.mvOff : {}; const v = +e.target.value; if (v) o[mvShown] = v; else delete o[mvShown]; const ks = Object.keys(o); if (ks.length > 300) delete o[ks[0]]; S.mvOff = o; save(); offShow(); };
-  vt.querySelector("#oMvOff").ondblclick = () => { if (S.mvOff && mvShown) delete S.mvOff[mvShown]; save(); offShow(); };
-  setInterval(offShow, 1000); offShow();
-  const bg = $("bgTiles") && $("bgTiles").closest(".grp"); if (bg) bg.after(grp); else $("stylePanel").appendChild(grp);
-  MV_STYLES.forEach(m => {
-    const t = document.createElement("button"); t.className = "tile"; t.dataset.mv = m.id; t.setAttribute("aria-pressed", m.id === mvMode());
-    const pv = document.createElement("div"); pv.className = "mvpv"; pv.dataset.mv = m.id; pv.appendChild(document.createElement("i"));
-    const cap = document.createElement("div"); cap.className = "cap"; const nb = document.createElement("b"); nb.textContent = m.id; const ns = document.createElement("span"); ns.textContent = m.note; cap.append(nb, ns);
-    t.append(pv, cap); t.onclick = () => { if (m.id !== "off") S.mvLast = m.id; setMv(m.id); }; box.appendChild(t);
-  });
-  mvSync();
-}
-
-/* ---------- quiet: leave the mouse alone and lamp clears the room, so only the covers and the words stay ---------- */
-if (NATIVE){
-  const st = document.createElement("style");
-  st.textContent = [
-    "html.calm .top>:not(.brand),html.calm .player,html.calm #winctl,html.calm #lyMenuBtn,html.calm #ctxBadge,html.calm #islTab{opacity:0!important;pointer-events:none!important;transition:opacity 1.3s ease!important}",
-    "html.calm .player{transform:translateY(16px);transition:opacity 1.3s ease,transform 1.6s cubic-bezier(.3,.9,.2,1)!important}",
-    "html.calm .brand{transform:translateX(var(--brandx,0px));transition:transform 1.8s cubic-bezier(.3,.9,.2,1)!important}",
-    "html.calm,html.calm *,html.rest,html.rest *{cursor:none!important}",
     "html.native #ytmPanel,html.native #queuePanel{transition:opacity .24s var(--ease),transform .5s var(--spring),display .3s allow-discrete,top .5s cubic-bezier(.2,1,.3,1),max-height .5s cubic-bezier(.2,1,.3,1)}",
     "html.lp-up #ytmPanel,html.lp-up #queuePanel{top:12px;max-height:calc(100% - 120px)}",
     "#restDim{position:fixed;inset:0;z-index:1;pointer-events:none;background:rgba(4,4,8,.5);opacity:0;transition:opacity 1.1s ease}html.rest #restDim{opacity:1;transition:opacity 2.2s ease}",
@@ -239,6 +218,32 @@ if (NATIVE){
   fw.addEventListener("pointerdown", () => { tx *= .4; ty *= .4; go(); }, {passive:true});
   addEventListener("blur", drop);
 })();
+/* ---------- the looks panel: jump to a part of it, or let lamp pick a look ---------- */
+setTimeout(() => { try {
+  const sp = $("stylePanel"); if (!sp || $("lookJump")) return;
+  const cs = getComputedStyle(sp), pt = parseFloat(cs.paddingTop) || 20, px = parseFloat(cs.paddingLeft) || 20;
+  const bar = document.createElement("div"); bar.id = "lookJump"; bar.className = "chips";
+  const st = document.createElement("style");
+  st.textContent = "#lookJump{position:sticky;top:" + (-pt) + "px;z-index:3;display:flex;flex-wrap:wrap;gap:8px;margin:" + (-pt) + "px " + (-px) + "px 4px;padding:" + Math.max(10, pt - 6) + "px " + px + "px 10px;background:linear-gradient(180deg,rgba(26,22,32,.94) 70%,rgba(26,22,32,0));backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-radius:inherit}"
+    + "#lookJump button.dice{margin-left:auto;border-color:color-mix(in srgb,var(--accent) 60%,transparent);color:var(--fg)}#lookJump button.dice:active{transform:scale(.94) rotate(-4deg)}";
+  document.head.appendChild(st);
+  const spots = [["words", () => sp.querySelector("h2")], ["covers", () => $("coverTiles") && $("coverTiles").closest(".grp")], ["background", () => $("bgTiles") && $("bgTiles").closest(".grp")], ["video", () => $("mvTiles") && $("mvTiles").closest(".grp")], ["size", () => $("oSize") && $("oSize").closest(".sl")]];
+  spots.forEach(([name, find]) => {
+    if (!find()) return;
+    const b = document.createElement("button"); b.type = "button"; b.textContent = name; b.title = "Jump to " + name;
+    b.onclick = () => { const t = find(); if (!t) return; const y = t.getBoundingClientRect().top - sp.getBoundingClientRect().top + sp.scrollTop - bar.offsetHeight - 6; sp.scrollTo({ top: Math.max(0, y), behavior: "smooth" }); };
+    bar.appendChild(b);
+  });
+  const dice = document.createElement("button"); dice.type = "button"; dice.className = "dice"; dice.textContent = "surprise me"; dice.title = "Pick a random lyric style, cover style and background";
+  dice.onclick = () => {
+    const pick = sel => { const all = [...document.querySelectorAll(sel)].filter(t => t.getAttribute("aria-pressed") !== "true" && !t.hidden); const t = all[Math.floor(Math.random() * all.length)]; if (t) t.click(); return t; };
+    const a = pick("#tiles .tile"), b = pick("#coverTiles .tile"), c = pick("#bgTiles .tile");
+    const nm = t => t ? (t.dataset.style || t.dataset.cover || t.dataset.bg || "") : "";
+    toast("lyrics: " + nm(a) + " \u00b7 covers: " + nm(b) + " \u00b7 background: " + nm(c));
+  };
+  bar.appendChild(dice);
+  sp.insertBefore(bar, sp.firstChild);
+} catch(e){ console.error(e); } }, 0);
 /* ---------- skipping: lean ---------- */
 (function(){
   const st = document.createElement("style");

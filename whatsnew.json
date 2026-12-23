@@ -1,9 +1,9 @@
 {
-  "update": 78,
+  "update": 79,
   "notes": [
-    "Coming back from the island, the window returns to exactly where it was, at the size it was.",
-    "Pressed nice too fast? what's new sits beside check for updates at the bottom of the library.",
-    "The playing cover tilts fully under your mouse, and the covers beside it only lean a little.",
-    "Search finds the real song first, and there is a search box on home."
+    "The looks panel is easier to get around: buttons at its top jump to words, covers, background, video and size.",
+    "Surprise me picks a random lyric style, cover style and background in one press.",
+    "Coming back from the island, the window returns to exactly where it was.",
+    "One what's new button in the library instead of two, and a softer glow on the gold island."
   ]
 }

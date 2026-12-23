@@ -1,18 +1,3 @@
-.stTop .r em{font-style:normal;color:var(--muted);font-size:14px}
-.stWeeks{display:grid;gap:10px;margin-top:16px}
-.stWeek{display:grid;grid-template-columns:64px minmax(0,1fr) auto;gap:14px;align-items:center;padding:11px 14px;border-radius:18px;border:1px solid rgba(255,255,255,.08);background:rgba(255,255,255,.035);text-align:left;width:100%;transition:transform .45s cubic-bezier(.2,1.5,.4,1),background .25s,border-color .3s}
-.stWeek:not(.none):hover{transform:translateX(5px);background:rgba(255,255,255,.08);border-color:color-mix(in srgb,var(--accent) 55%,transparent)}
-.stWeek.none{opacity:.45;cursor:default}
-.stWeek[aria-pressed=true]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent)}
-.stWeek .th{width:64px;height:64px;border-radius:11px;background:#17171f center/cover;display:grid;place-items:center;color:rgba(255,255,255,.3)}
-.stWeek .th svg{width:40%;height:40%}
-.stWeek b{display:block;font-family:var(--f-hand);font-weight:400;font-size:21px}
-.stWeek span{display:block;color:var(--muted);font-size:14.500px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.stWeek em{font-style:normal;font-size:17px;color:var(--accent)}
-`;
-const NOTE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4v11.500"/><circle cx="10.500" cy="16" r="3.500"/></svg>';
-function statsWeekKey(d){ const x = new Date(d); x.setHours(0, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x.getFullYear() + "-" + String(x.getMonth() + 1).padStart(2, "0") + "-" + String(x.getDate()).padStart(2, "0"); }
-function statsRange(key){
   const a = new Date(key + "T00:00:00"), b = new Date(a); b.setDate(a.getDate() + 6);
   const m = d => d.toLocaleDateString(undefined, { month: "short" });
   return m(a) + " " + a.getDate() + " \u2013 " + (a.getMonth() === b.getMonth() ? "" : m(b) + " ") + b.getDate();
@@ -300,3 +285,24 @@ if (NATIVE){
   vt.innerHTML = '<div class="row"><label for="oMvOff">Video timing, this song</label><span id="vMvOff"></span></div><input type="range" id="oMvOff" min="-15" max="15" step="0.25" value="0">';
   grp.appendChild(vt);
   const offShow = () => { const v = mvNudge(), el = vt.querySelector("#oMvOff"); if (document.activeElement !== el) el.value = v; vt.querySelector("#vMvOff").textContent = !mvShown ? "no video playing" : v === 0 ? "in step" : v > 0 ? "video " + v + " s ahead" : "video " + Math.abs(v) + " s behind"; el.disabled = !mvShown; };
+  vt.querySelector("#oMvOff").oninput = e => { if (!mvShown) return; const o = S.mvOff && typeof S.mvOff === "object" ? S.mvOff : {}; const v = +e.target.value; if (v) o[mvShown] = v; else delete o[mvShown]; const ks = Object.keys(o); if (ks.length > 300) delete o[ks[0]]; S.mvOff = o; save(); offShow(); };
+  vt.querySelector("#oMvOff").ondblclick = () => { if (S.mvOff && mvShown) delete S.mvOff[mvShown]; save(); offShow(); };
+  setInterval(offShow, 1000); offShow();
+  const bg = $("bgTiles") && $("bgTiles").closest(".grp"); if (bg) bg.after(grp); else $("stylePanel").appendChild(grp);
+  MV_STYLES.forEach(m => {
+    const t = document.createElement("button"); t.className = "tile"; t.dataset.mv = m.id; t.setAttribute("aria-pressed", m.id === mvMode());
+    const pv = document.createElement("div"); pv.className = "mvpv"; pv.dataset.mv = m.id; pv.appendChild(document.createElement("i"));
+    const cap = document.createElement("div"); cap.className = "cap"; const nb = document.createElement("b"); nb.textContent = m.id; const ns = document.createElement("span"); ns.textContent = m.note; cap.append(nb, ns);
+    t.append(pv, cap); t.onclick = () => { if (m.id !== "off") S.mvLast = m.id; setMv(m.id); }; box.appendChild(t);
+  });
+  mvSync();
+}
+
+/* ---------- quiet: leave the mouse alone and lamp clears the room, so only the covers and the words stay ---------- */
+if (NATIVE){
+  const st = document.createElement("style");
+  st.textContent = [
+    "html.calm .top>:not(.brand),html.calm .player,html.calm #winctl,html.calm #lyMenuBtn,html.calm #ctxBadge,html.calm #islTab{opacity:0!important;pointer-events:none!important;transition:opacity 1.3s ease!important}",
+    "html.calm .player{transform:translateY(16px);transition:opacity 1.3s ease,transform 1.6s cubic-bezier(.3,.9,.2,1)!important}",
+    "html.calm .brand{transform:translateX(var(--brandx,0px));transition:transform 1.8s cubic-bezier(.3,.9,.2,1)!important}",
+    "html.calm,html.calm *,html.rest,html.rest *{cursor:none!important}",

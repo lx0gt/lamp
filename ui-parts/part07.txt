@@ -62,7 +62,7 @@ function setBg(id){ S.bg = id; save(); applyBg(); const b = BG_STYLES.find(x => 
 })();
 
 /* ---------- updates: lamp checks its own GitHub page, offers the new version, and says what changed ---------- */
-const LAMP_UPDATE = 79;
+const LAMP_UPDATE = 80;
 // what someone sees the very first time lamp opens
 const LAMP_WELCOME = [
   "lamp plays your YouTube Music. Open the library, sign in once, and your liked songs, playlists and albums are here.",
@@ -73,6 +73,7 @@ const LAMP_WELCOME = [
   "Press the lamp in the corner for settings. When there is an update, an update button appears at the top."
 ];
 const LAMP_NEW = [
+  "The covers beside the playing one now barely lean under your mouse; the playing cover keeps its full tilt.",
   "The looks panel is easier to get around: buttons at its top jump to words, covers, background, video and size, and surprise me picks a random look for you.",
   "Coming back from the island, the window returns to exactly where it was, at the size it was.",
   "Pressed nice too fast? what\u2019s new sits right beside check for updates at the bottom of the library (the version line opens it too), and the card now opens at the top with its title and the nice button always in view.",
@@ -259,5 +260,3 @@ html.native .meta h1,html.native .panel h2,html.native .sheet h2,html.native .dr
 html.native .meta h1{font-size:clamp(28px,3vw,40px);line-height:1.02}
 html.native .panel h2,html.native .sheet h2{font-size:25px}
 html.native .tbtn{font-size:16.500px;font-weight:400}
-html.native .pbtn{font-size:16px;font-weight:400}
-html.native .lab{font-family:var(--f-hand);font-size:16.500px;font-weight:400;letter-spacing:0;text-transform:none}

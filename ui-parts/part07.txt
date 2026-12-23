@@ -62,7 +62,7 @@ function setBg(id){ S.bg = id; save(); applyBg(); const b = BG_STYLES.find(x => 
 })();
 
 /* ---------- updates: lamp checks its own GitHub page, offers the new version, and says what changed ---------- */
-const LAMP_UPDATE = 75;
+const LAMP_UPDATE = 76;
 // what someone sees the very first time lamp opens
 const LAMP_WELCOME = [
   "lamp plays your YouTube Music. Open the library, sign in once, and your liked songs, playlists and albums are here.",
@@ -73,6 +73,7 @@ const LAMP_WELCOME = [
   "Press the lamp in the corner for settings. When there is an update, an update button appears at the top."
 ];
 const LAMP_NEW = [
+  "The playing cover tilts fully under your mouse, and the covers beside it only lean a little.",
   "The vinyl keeps spinning while it tilts under your mouse. A switch for the tilt is in lamp settings, and pressing V now says which view you switched to.",
   "Search finds the real song: type the singer and the song, and the original now comes first. Live takes, slowed or sped-up edits, covers and karaoke drop down unless you typed that word. The big top result is no longer skipped.",
   "Search on home: a search box sits at the top of home, and the results open right there. Press / to jump to it.",
@@ -250,3 +251,13 @@ html.native .tbtn{font-size:16.500px;font-weight:400}
 html.native .pbtn{font-size:16px;font-weight:400}
 html.native .lab{font-family:var(--f-hand);font-size:16.500px;font-weight:400;letter-spacing:0;text-transform:none}
 html.native .qi b,html.native .rp b{font-size:16px;font-weight:400}
+html.native .qi span,html.native .rp span{font-size:14px}
+html.native .hint{font-size:14.500px}
+html.native .tile .cap b{font-family:var(--f-hand);font-size:18px;font-weight:400}
+html.native .tile .cap span{font-size:13px}
+html.native .meta p,html.native #mArtist{font-size:17px}
+html.native .np b,html.native #npTitle{font-size:16.500px;font-weight:400}
+html.native #toast{font-family:var(--f-hand);font-size:16px}
+html.native #newsCard ul{font-size:16.500px!important}
+html.native #isl{font-family:var(--f-hand)}
+html.native #islT{font-size:21px;font-weight:400} html.native #islA{font-size:15.500px} html.native #islBar{font-size:13px}

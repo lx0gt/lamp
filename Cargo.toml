@@ -1,5 +1,5 @@
-# midnite lamp, Rust rewrite (branch rust-rewrite).
-# The old Tauri app in src-tauri/ is untouched and keeps building from main until the rewrite replaces it.
+# midnite lamp in Rust. The Tauri app in src-tauri/ is separate and keeps building from main.
+# This one is worked on in the branch rust-rewrite, which is where its builds come from.
 [workspace]
 resolver = "2"
 members = [

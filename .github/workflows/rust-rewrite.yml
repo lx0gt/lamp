@@ -14,6 +14,9 @@ jobs:
     env:
       # only these builds update themselves; others would be replaced while someone is trying them
       LAMP_BUILD: ${{ github.ref == 'refs/heads/rust-rewrite' && github.run_number || '' }}
+      # the Visual C++ runtime goes into lamp.exe, so it runs on a PC without it. Set here, not in .cargo/config.toml,
+      # which would change the old lamp's build in src-tauri/ too
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable

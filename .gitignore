@@ -6,3 +6,4 @@ ui/
 build.log
 body.md
 target/
+rustypipe_cache.json

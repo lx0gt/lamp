@@ -1,9 +1,9 @@
 {
-  "update": 79,
+  "update": 80,
   "notes": [
-    "The looks panel is easier to get around: buttons at its top jump to words, covers, background, video and size.",
-    "Surprise me picks a random lyric style, cover style and background in one press.",
+    "The covers beside the playing one now barely lean under your mouse; the playing cover keeps its full tilt.",
+    "The looks panel has jump buttons at its top, and surprise me picks a random look.",
     "Coming back from the island, the window returns to exactly where it was.",
-    "One what's new button in the library instead of two, and a softer glow on the gold island."
+    "Search finds the real song first, and there is a search box on home."
   ]
 }

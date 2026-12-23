@@ -1,9 +1,9 @@
 {
-  "update": 80,
+  "update": 84,
   "notes": [
-    "The covers beside the playing one now barely lean under your mouse; the playing cover keeps its full tilt.",
-    "The looks panel has jump buttons at its top, and surprise me picks a random look.",
-    "Coming back from the island, the window returns to exactly where it was.",
-    "Search finds the real song first, and there is a search box on home."
+    "Saved looks: name the look you have and bring it back in one press, or tie a look to an artist.",
+    "Share card and visualizer: by the lyrics, share card makes a picture of a line or the song, and visualizer (Z) fills the window.",
+    "Accent colour: follow each song or pick one of eight. Press ? for every keyboard shortcut.",
+    "The sleep timer now works with YouTube Music, lamp offers to carry on where you stopped, and stats end with the big picture."
   ]
 }

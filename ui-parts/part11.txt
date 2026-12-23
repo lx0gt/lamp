@@ -1,3 +1,18 @@
+        else { setHome(false); openPanel("ytmPanel"); if ($("ytmPanel").hidden) openPanel("ytmPanel"); ytmKind = /^MPRE/.test(br) ? "album" : /^VL|^PL|^RD|^OLAK/.test(br) ? "playlist" : ""; ytmAsk("browse", br, tb.textContent.slice(0, 60)); }
+      };
+      row.appendChild(c);
+    });
+    if (!row.children.length) return;
+    // lamp lays each row out its own way: one big pick with the rest beside it, photos tossed on a desk, records in a crate
+    if (s.kind !== "list"){ let L = ["spot", "scatter", "crate"][lay++ % 3]; const n = row.children.length; if (L === "spot" && n < 4) L = "scatter"; if (L === "crate" && n < 6) L = "scatter"; row.classList.add(L); }
+    sec.append(hh, row); body.appendChild(sec);
+  });
+  if (!body.querySelector("#pageHero")) body.scrollTop = 0;
+}
+if (NATIVE){
+  const st = document.createElement("style"); st.textContent = HOME_CSS + HOME2_CSS; document.head.appendChild(st);
+  const v = document.createElement("section"); v.id = "homeView"; v.hidden = true; v.setAttribute("aria-label", "Home");
+  v.innerHTML = '<div id="homeHead"><button id="homeBack" hidden title="Back to home"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg></button><h2 id="homeTitle">home</h2><div class="sp"></div><button id="homeClose" title="Close home (Esc)"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div><div id="homeChips"></div><div id="homeBody"></div>';
   document.body.appendChild(v);
   $("homeClose").onclick = () => setHome(false);
   // the mouse wheel over a row of covers moves along that row; at either end of the row it goes back to moving the page
@@ -259,11 +274,3 @@ html.mv-track #mvLayer{transition:opacity .7s var(--ease,ease),border-radius .6s
 .tile .mvpv[data-mv=stage] i{left:10%;top:26%;width:38%;height:44%}
 .tile .mvpv[data-mv=cinema] i{left:9%;top:16%;width:82%;height:62%}
 .tile .mvpv[data-mv=corner] i{right:8%;bottom:12%;width:30%;height:36%}
-html.mv-on[data-mv=backdrop][data-mvx=noir] #mvLayer{filter:grayscale(1) contrast(1.2) brightness(.5)}
-html.mv-on[data-mv=backdrop][data-mvx=tint] #mvLayer{filter:grayscale(1) contrast(1.1) brightness(.62)}
-html.mv-on[data-mv=backdrop][data-mvx=tint] #mvLayer::after{opacity:.78;background:linear-gradient(135deg,var(--accent),var(--accent3));mix-blend-mode:multiply}
-html[data-mv=stage][data-mvx=polaroid] #mvLayer{border-radius:4px;border:12px solid #f4f1e8;border-bottom-width:46px;box-sizing:border-box;rotate:-2.2deg;box-shadow:0 34px 70px -24px rgba(0,0,0,.95),0 0 0 1px rgba(0,0,0,.2)}
-html.mv-on[data-mv=stage][data-mvx=polaroid] #mvLayer{filter:saturate(1.15) contrast(1.05) sepia(.12)}
-html[data-mv=cinema][data-mvx=film] #mvLayer{border-radius:6px;box-shadow:0 30px 80px -26px rgba(0,0,0,.95)}
-html.mv-on[data-mv=cinema][data-mvx=film] #mvLayer{filter:sepia(.28) contrast(1.08) saturate(.9)}
-html.mv-on[data-mv=cinema][data-mvx=film] #mvLayer::after{opacity:1;background:repeating-linear-gradient(90deg,#08080a 0 12px,#e9e6dc 12px 28px,#08080a 28px 40px) 0 6px/100% 14px no-repeat,repeating-linear-gradient(90deg,#08080a 0 12px,#e9e6dc 12px 28px,#08080a 28px 40px) 0 calc(100% - 6px)/100% 14px no-repeat,linear-gradient(#08080a,#08080a) 0 0/100% 26px no-repeat,linear-gradient(#08080a,#08080a) 0 100%/100% 26px no-repeat}

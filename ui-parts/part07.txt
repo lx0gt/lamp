@@ -1,3 +1,11 @@
+.bgx[data-bg=mirror]::after{background:radial-gradient(75% 75% at 50% 45%,transparent,rgba(0,0,0,.72))}
+.bgx[data-bg=grain]::before{background:linear-gradient(135deg,color-mix(in srgb,var(--A) 46%,#06060a),color-mix(in srgb,var(--C) 30%,#06060a) 55%,#050508)}
+.bgx[data-bg=grain]::after{background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .55 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");opacity:.2;mix-blend-mode:overlay}
+.bgx[data-bg=stripes]::before{inset:0 -240px 0 0;background:repeating-linear-gradient(115deg,color-mix(in srgb,var(--A) 60%,#000) 0 40px,color-mix(in srgb,var(--B) 50%,#000) 40px 80px,color-mix(in srgb,var(--C) 55%,#000) 80px 120px);background-size:240px 100%;opacity:.34;animation:bgSlide 14s linear infinite}
+.bgx[data-bg=stripes]::after{background:linear-gradient(180deg,rgba(5,5,8,.2),rgba(5,5,8,.75))}
+.bgx[data-bg=grid]::before{background:linear-gradient(180deg,#05040c 0,color-mix(in srgb,var(--C) 38%,#05040c) 46%,color-mix(in srgb,var(--A) 55%,#05040c) 58%,#05040c 58.4%)}
+.bgx[data-bg=grid]::after{inset:58% -60% -12% -60%;background:linear-gradient(color-mix(in srgb,var(--B) 80%,transparent) 2px,transparent 2px) 0 0/100% 16%,linear-gradient(90deg,color-mix(in srgb,var(--B) 80%,transparent) 2px,transparent 2px) 0 0/4% 100%;transform:perspective(420px) rotateX(64deg);transform-origin:50% 0;opacity:calc(.4 + var(--b,0)*.35);animation:bgRoad 1.6s linear infinite}
+.bgx[data-bg=stars]::before{background:radial-gradient(1.6px 1.6px at 8% 18%,#fff,transparent),radial-gradient(1.2px 1.2px at 21% 62%,#fff,transparent),radial-gradient(1.8px 1.8px at 33% 30%,#fff,transparent),radial-gradient(1.2px 1.2px at 44% 78%,#fff,transparent),radial-gradient(1.5px 1.5px at 57% 14%,#fff,transparent),radial-gradient(1.2px 1.2px at 66% 52%,#fff,transparent),radial-gradient(1.9px 1.9px at 76% 26%,#fff,transparent),radial-gradient(1.2px 1.2px at 87% 70%,#fff,transparent),radial-gradient(1.4px 1.4px at 93% 40%,#fff,transparent),radial-gradient(1.2px 1.2px at 14% 88%,#fff,transparent),radial-gradient(1.5px 1.5px at 51% 46%,#fff,transparent),radial-gradient(1.1px 1.1px at 72% 90%,#fff,transparent);background-size:50% 50%;opacity:.8;animation:bgTwinkle 5s ease-in-out infinite}
 .bgx[data-bg=stars]::after{background:radial-gradient(60% 50% at 30% 20%,color-mix(in srgb,var(--C) 30%,transparent),transparent 70%),radial-gradient(50% 50% at 80% 80%,color-mix(in srgb,var(--A) 22%,transparent),transparent 70%)}
 .bgx[data-bg=waves]::before{inset:-10%;background:repeating-radial-gradient(130% 62% at 50% 118%,transparent 0 5.4%,color-mix(in srgb,var(--A) 34%,transparent) 5.4% 6%,transparent 6% 11%,color-mix(in srgb,var(--B) 26%,transparent) 11% 11.5%);transform-origin:50% 100%;transform:scale(calc(1 + var(--b,0)*.07));transition:transform .12s}
 .bgx[data-bg=waves]::after{background:linear-gradient(180deg,rgba(5,5,8,.85),transparent 60%)}
@@ -62,7 +70,7 @@ function setBg(id){ S.bg = id; save(); applyBg(); const b = BG_STYLES.find(x => 
 })();
 
 /* ---------- updates: lamp checks its own GitHub page, offers the new version, and says what changed ---------- */
-const LAMP_UPDATE = 85;
+const LAMP_UPDATE = 86;
 // what someone sees the very first time lamp opens
 const LAMP_WELCOME = [
   "lamp plays your YouTube Music. Open the library, sign in once, and your liked songs, playlists and albums are here.",
@@ -73,6 +81,7 @@ const LAMP_WELCOME = [
   "Press the lamp in the corner for settings. When there is an update, an update button appears at the top."
 ];
 const LAMP_NEW = [
+  "Back from the island: lamp now keeps checking for a second and a half that its window is where you left it, in case another program moved it.",
   "When a song\u2019s lyrics end before the music does, lamp now says so, and the last line dims, so it never looks stuck.",
   "Video zoom: some music videos have black bars built into the picture. A new slider under the video looks zooms in until they are gone, and lamp remembers it for that song.",
   "Accent colour: in the looks panel, let lamp follow each song\u2019s colours or pick one of eight to keep.",
@@ -201,28 +210,3 @@ if (NATIVE){
       // the feed named no finished build for it: ask the other way too before deciding it isn't built yet
       if (!tag && !(Date.now() < updHold && !asked)){
         // only offer it once the installer for exactly that version has finished building
-        const rels = await j("https://api.github.com/repos/" + REPO + "/releases?per_page=12");
-        const rel = Array.isArray(rels) && rels.find(r => r && typeof r.body === "string" && r.body.includes(sha) && (IS_MAC ? /^mac-\d+$/ : /^build-\d+$/).test(r.tag_name || ""));
-        tag = rel ? rel.tag_name : "";
-      }
-      if (!tag){ say("update " + n + " is being built. the update button will appear in a few minutes."); return; }
-      const first = ub.hidden || !upd || upd.update !== n;
-      upd = { build: +tag.replace(/^\D+/, ""), update: n, notes: Array.isArray(news.notes) ? news.notes.slice(0, 12).map(String) : [] };
-      if (first) toast("lamp update " + upd.update + " is ready. press update when you like.");
-      ub.hidden = false; label("update"); ub.title = "lamp update " + upd.update + " is ready. Press to install it.";
-      say("lamp update " + upd.update + " is ready. press the update button at the top.");
-    } catch(e){
-      if (e && (e.status === 403 || e.status === 429)){ updHold = Date.now() + 8*60*1000; say("GitHub is asking lamp to slow down. it will look again in a few minutes."); }
-      else say("lamp couldn't reach GitHub to look for an update. check the internet connection.");
-    } finally { updGo = false; }
-  }
-  // a button to look right now, and a line that always says where things stand
-  const ver = $("ytmVer");
-  if (ver){
-    const row = document.createElement("div"); row.className = "btnrow"; row.style.marginTop = "8px";
-    const cb = document.createElement("button"); cb.className = "pbtn"; cb.id = "ytmUpdChk"; cb.textContent = "check for updates"; cb.title = "Look for a newer lamp right now";
-    const line = document.createElement("p"); line.className = "hint"; line.id = "ytmUpdSay"; line.textContent = updSay;
-    cb.onclick = async () => { cb.disabled = true; say("looking\u2026"); updGo = false; await checkUpdate(true); cb.disabled = false; toast(updSay); };
-    // the what's-new card again, for when "nice" was pressed too fast: right beside the update button, and from the version line
-    const nb2 = document.createElement("button"); nb2.className = "pbtn"; nb2.id = "ytmNewsBtn2"; nb2.textContent = "what\u2019s new"; nb2.title = "Show what changed in the latest updates";
-    nb2.onclick = () => lampNews("what\u2019s new in lamp", LAMP_NEW, "lamp update " + LAMP_UPDATE);

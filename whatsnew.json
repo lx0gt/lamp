@@ -1,9 +1,9 @@
 {
-  "update": 85,
+  "update": 87,
   "notes": [
-    "Video zoom: for music videos with black bars built into the picture, a slider under the video looks zooms in until they are gone. lamp remembers it per song.",
-    "When a song's lyrics end before the music does, lamp says so and dims the last line, so it never looks stuck.",
-    "Saved looks, share card, visualizer (Z), accent colours and a shortcut list on ?.",
-    "The sleep timer works with YouTube Music, and lamp offers to carry on where you stopped."
+    "Retro deck: press W, or retro deck by the lyrics, for a classic little player with six skins of lamp's own.",
+    "The deck can load classic .wsz skin files from your PC and remembers them.",
+    "Back from the island: lamp keeps checking for a second and a half that its window is where you left it.",
+    "Video zoom for videos with built-in black bars, and a note when a song's lyrics have run out."
   ]
 }

@@ -1,9 +1,9 @@
 {
-  "update": 70,
+  "update": 71,
   "notes": [
+    "Covers tilt under your mouse: the corner you point at dips away, and the cover settles back when you leave.",
     "Skip as fast as you like: lamp follows YouTube Music's own next song, so the queue no longer jumps back to the start.",
     "When a queue runs out, lamp carries on with more songs of the same feel.",
-    "The covers lean the way you skipped the instant you press.",
     "A check for updates button in the library, with a line that says where things stand."
   ]
 }

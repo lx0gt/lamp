@@ -437,6 +437,32 @@ fn make_ytm(app: &tauri::AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+/// Read the project's two public news feeds on GitHub (the changes to whatsnew.json, and the finished builds), so lamp
+/// can tell whether a newer version is ready. These pages have no hourly limit, unlike GitHub's programme interface.
+/// Nothing about the person or their computer is sent: these are plain page reads.
+#[tauri::command]
+async fn update_feed() -> Result<String, String> {
+    fn get(url: &str) -> String {
+        let mut cmd = std::process::Command::new(if cfg!(windows) { "curl.exe" } else { "curl" });
+        cmd.args(["-L", "--fail", "--silent", "--max-time", "10", url]);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x0800_0000); // no console window
+        }
+        match cmd.output() {
+            Ok(out) => String::from_utf8_lossy(&out.stdout).chars().take(200_000).collect(),
+            Err(_) => String::new(),
+        }
+    }
+    let commits = get("https://github.com/lx0gt/lamp/commits/main/whatsnew.json.atom");
+    let releases = get("https://github.com/lx0gt/lamp/releases.atom");
+    if commits.is_empty() || releases.is_empty() {
+        return Err("feeds unavailable".into());
+    }
+    Ok(format!("{}\n<!--lamp-split-->\n{}", commits, releases))
+}
+
 /// Ask YouTube for one video's width and height (its public "oEmbed" card), so lamp can size the video to fit.
 /// The page inside lamp isn't allowed to ask YouTube directly, so the app asks for it. Only the video id is sent.
 #[tauri::command]
@@ -499,7 +525,7 @@ fn main() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![ytm_show, ytm_cmd, update_install, island, island_size, island_home, island_top, island_tuck, island_untuck, win_drag, win_ctl, ytm_restart, discord_set, discord_off, video_shape])
+        .invoke_handler(tauri::generate_handler![ytm_show, ytm_cmd, update_install, island, island_size, island_home, island_top, island_tuck, island_untuck, win_drag, win_ctl, ytm_restart, discord_set, discord_off, video_shape, update_feed])
         .run(tauri::generate_context!())
         .expect("error while running midnite lamp");
 }

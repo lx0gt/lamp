@@ -1,4 +1,3 @@
-  $("ytmSite").onclick = () => { NATIVE.core.invoke("ytm_show", { show: true }).catch(() => {}); };
   $("ytmFix").onclick = () => { ytmSend("retap").catch(() => {}); ytmSend("reload").catch(() => {}); ytmSynced = false; toast("restarting YouTube Music. give it a few seconds, then pick a song."); };
   $("ytmStatBtn").onclick = () => {
     const el = $("ytmStat"), g = ytmDiag || {}, age = ytmStateAt ? Math.round((Date.now() - ytmStateAt)/1000) + "s ago" : "never";
@@ -259,7 +258,7 @@ function setBg(id){ S.bg = id; save(); applyBg(); const b = BG_STYLES.find(x => 
 })();
 
 /* ---------- updates: lamp checks its own GitHub page, offers the new version, and says what changed ---------- */
-const LAMP_UPDATE = 69;
+const LAMP_UPDATE = 70;
 // what someone sees the very first time lamp opens
 const LAMP_WELCOME = [
   "lamp plays your YouTube Music. Open the library, sign in once, and your liked songs, playlists and albums are here.",
@@ -270,6 +269,7 @@ const LAMP_WELCOME = [
   "Press the lamp in the corner for settings. When there is an update, an update button appears at the top."
 ];
 const LAMP_NEW = [
+  "Skip as fast as you like: lamp now follows YouTube Music's own next song, and when a queue runs out it carries on with more songs of the same feel.",
   "Updates are easier to trust: the library has a check for updates button, and a line under it always says where things stand (you have the newest, one is being built, or one is ready). lamp also finds updates a new way that GitHub does not limit.",
   "All of it now: every liked song, whole playlists and all your albums load, not only the first part, and home keeps going with the rest of its rows. A song you start on its own gets an endless mix with the same feel.",
   "The music video keeps much closer step with the song: lamp checks three times a second and closes small slips by running the video a touch faster or slower. For a video cut differently from the song, a new Video timing slider under the video looks slides the picture earlier or later for that song.",

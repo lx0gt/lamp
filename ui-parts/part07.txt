@@ -284,3 +284,4 @@ html.island #isl{display:block}
 /* looks */
 #isl.s-mono{--bg:#000} #isl.s-mono #islBox::before,#isl.s-mono #islBox::after{display:none} #isl.s-mono #islBox{box-shadow:0 0 0 1px rgba(255,255,255,.14)} #isl.s-mono #islSeek b{background:var(--ink)} #isl.s-mono #islLogo{color:var(--ink);filter:none} #isl.s-mono #islR p.on{text-shadow:none}
 #isl.s-cover #islBox::before{inset:-12%;background:var(--cv) center/cover;filter:blur(26px) saturate(1.6) brightness(.5);opacity:1;animation:none}
+#isl.s-cover{--bg:#0a0a0e}

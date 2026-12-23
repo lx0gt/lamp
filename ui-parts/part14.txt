@@ -1,3 +1,5 @@
+    const r = el.getBoundingClientRect(), pad = 6;
+    ring.style.cssText = "position:fixed;z-index:181;pointer-events:none;border-radius:999px;border:2px solid var(--accent);box-shadow:0 0 0 9999px rgba(4,4,8,.55),0 0 26px 2px var(--accent);transition:all .45s cubic-bezier(.2,.8,.2,1);left:" + (r.left - pad) + "px;top:" + (r.top - pad) + "px;width:" + (r.width + pad*2) + "px;height:" + (r.height + pad*2) + "px";
     box.querySelector("b").textContent = s[1]; box.querySelector("p").textContent = s[2]; box.querySelector("small").textContent = (i + 1) + " of " + STOPS.length; box.querySelector("#tourNext").textContent = i === STOPS.length - 1 ? "done" : "next";
     const bw = Math.min(320, innerWidth - 24); box.style.width = bw + "px";
     box.style.left = Math.max(12, Math.min(innerWidth - bw - 12, r.left + r.width/2 - bw/2)) + "px"; box.style.top = (r.bottom + 18) + "px";

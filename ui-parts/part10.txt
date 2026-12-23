@@ -284,4 +284,3 @@ const STATS_CSS = `
 .stTop .r .th{width:44px;height:44px;border-radius:8px;background:#17171f center/cover}
 .stTop .r b{display:block;font-weight:400;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .stTop .r span{display:block;color:var(--muted);font-size:13.500px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.stTop .r em{font-style:normal;color:var(--muted);font-size:14px}

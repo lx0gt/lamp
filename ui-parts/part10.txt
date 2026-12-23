@@ -1,3 +1,7 @@
+#homeChips button:nth-child(odd){rotate:-1.6deg} #homeChips button:nth-child(even){rotate:1.3deg}
+#homeChips button:hover{rotate:0deg;border-style:solid;background:rgba(255,255,255,.08)}
+#homeChips button[aria-pressed=true]{rotate:0deg;border:1px solid var(--accent);background:color-mix(in srgb,var(--accent) 26%,transparent);color:var(--fg);box-shadow:0 0 22px -4px var(--accent)}
+.hsec .hh b::before{content:'';display:inline-block;width:9px;height:9px;margin-right:11px;border-radius:50%;vertical-align:middle;background:var(--accent);box-shadow:0 0 14px 3px var(--accent)}
 .hsec .hh b{font-size:27px}
 .hsec:nth-of-type(even) .hh b::before{background:var(--accent3,var(--accent));box-shadow:0 0 14px 3px var(--accent3,var(--accent))}
 .hrow.scatter{gap:10px;padding-top:16px;padding-bottom:20px}
@@ -280,6 +284,3 @@ const STATS_CSS = `
 .stTop .r .th{width:44px;height:44px;border-radius:8px;background:#17171f center/cover}
 .stTop .r b{display:block;font-weight:400;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .stTop .r span{display:block;color:var(--muted);font-size:13.500px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.stTop .r em{font-style:normal;color:var(--muted);font-size:14px}
-.stWeeks{display:grid;gap:10px;margin-top:16px}
-.stWeek{display:grid;grid-template-columns:64px minmax(0,1fr) auto;gap:14px;align-items:center;padding:11px 14px;border-radius:18px;border:1px solid rgba(255,255,255,.08);background:rgba(255,255,255,.035);text-align:left;width:100%;transition:transform .45s cubic-bezier(.2,1.5,.4,1),background .25s,border-color .3s}

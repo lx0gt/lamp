@@ -195,8 +195,25 @@ async fn island(app: tauri::AppHandle, on: bool, top: bool, w: f64, h: f64) {
                         let _ = win.set_position(p);
                         let _ = win.maximize();
                     } else {
-                        let _ = win.set_size(s);
+                        // Give the window its normal frame back first. The frame changes the window's measurements,
+                        // so putting the size and place back before it left lamp a little off from where it had been.
+                        let _ = win.set_shadow(true);
+                        let _ = win.set_resizable(true);
                         let _ = win.set_position(p);
+                        let _ = win.set_size(s);
+                        // Then check, and put it back again if Windows nudged it (a different screen scale, or the
+                        // frame settling a moment later), until it sits exactly where it was.
+                        for _ in 0..4 {
+                            std::thread::sleep(std::time::Duration::from_millis(70));
+                            let at = (win.outer_position().ok(), win.inner_size().ok());
+                            if let (Some(p1), Some(s1)) = at {
+                                if p1.x == p.x && p1.y == p.y && s1.width == s.width && s1.height == s.height {
+                                    break;
+                                }
+                            }
+                            let _ = win.set_position(p);
+                            let _ = win.set_size(s);
+                        }
                     }
                 }
                 None => {

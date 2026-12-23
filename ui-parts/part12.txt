@@ -1,3 +1,4 @@
+  vt.querySelector("#oMvOff").oninput = e => { if (!mvShown) return; const o = S.mvOff && typeof S.mvOff === "object" ? S.mvOff : {}; const v = +e.target.value; if (v) o[mvShown] = v; else delete o[mvShown]; const ks = Object.keys(o); if (ks.length > 300) delete o[ks[0]]; S.mvOff = o; save(); offShow(); };
   vt.querySelector("#oMvOff").ondblclick = () => { if (S.mvOff && mvShown) delete S.mvOff[mvShown]; save(); offShow(); };
   setInterval(offShow, 1000); offShow();
   const bg = $("bgTiles") && $("bgTiles").closest(".grp"); if (bg) bg.after(grp); else $("stylePanel").appendChild(grp);

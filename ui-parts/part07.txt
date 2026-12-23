@@ -62,7 +62,7 @@ function setBg(id){ S.bg = id; save(); applyBg(); const b = BG_STYLES.find(x => 
 })();
 
 /* ---------- updates: lamp checks its own GitHub page, offers the new version, and says what changed ---------- */
-const LAMP_UPDATE = 76;
+const LAMP_UPDATE = 78;
 // what someone sees the very first time lamp opens
 const LAMP_WELCOME = [
   "lamp plays your YouTube Music. Open the library, sign in once, and your liked songs, playlists and albums are here.",
@@ -73,6 +73,8 @@ const LAMP_WELCOME = [
   "Press the lamp in the corner for settings. When there is an update, an update button appears at the top."
 ];
 const LAMP_NEW = [
+  "Coming back from the island, the window returns to exactly where it was, at the size it was.",
+  "Pressed nice too fast? what\u2019s new sits right beside check for updates at the bottom of the library (the version line opens it too), and the card now opens at the top with its title and the nice button always in view.",
   "The playing cover tilts fully under your mouse, and the covers beside it only lean a little.",
   "The vinyl keeps spinning while it tilts under your mouse. A switch for the tilt is in lamp settings, and pressing V now says which view you switched to.",
   "Search finds the real song: type the singer and the song, and the original now comes first. Live takes, slowed or sped-up edits, covers and karaoke drop down unless you typed that word. The big top result is no longer skipped.",
@@ -130,7 +132,10 @@ function lampNews(title, lines, foot){
   // pressing things on this card is not "clicking away" from the panel behind it, so that panel stays open
   w.addEventListener("pointerdown", e => e.stopPropagation());
   c.style.animation = "homeIn .5s cubic-bezier(.2,1.2,.3,1) both";
-  row.append(sm, ok); c.append(h, ul, row); w.appendChild(c); document.body.appendChild(w); ok.focus();
+  c.style.display = "flex"; c.style.flexDirection = "column"; c.style.overflow = "hidden";
+  ul.style.overflow = "auto"; ul.style.minHeight = "0"; ul.style.paddingRight = "8px"; h.style.flex = row.style.flex = "none";
+  row.append(sm, ok); c.append(h, ul, row); w.appendChild(c); document.body.appendChild(w);
+  try { ok.focus({ preventScroll: true }); } catch(e){ ok.focus(); } ul.scrollTop = 0;
 }
 if (NATIVE){
   const REPO = "lx0gt/lamp", IS_MAC = /Macintosh|Mac OS X/.test(navigator.userAgent);
@@ -204,7 +209,11 @@ if (NATIVE){
     const cb = document.createElement("button"); cb.className = "pbtn"; cb.id = "ytmUpdChk"; cb.textContent = "check for updates"; cb.title = "Look for a newer lamp right now";
     const line = document.createElement("p"); line.className = "hint"; line.id = "ytmUpdSay"; line.textContent = updSay;
     cb.onclick = async () => { cb.disabled = true; say("looking\u2026"); updGo = false; await checkUpdate(true); cb.disabled = false; toast(updSay); };
-    row.appendChild(cb); ver.before(row); ver.before(line);
+    // the what's-new card again, for when "nice" was pressed too fast: right beside the update button, and from the version line
+    const nb2 = document.createElement("button"); nb2.className = "pbtn"; nb2.id = "ytmNewsBtn2"; nb2.textContent = "what\u2019s new"; nb2.title = "Show what changed in the latest updates";
+    nb2.onclick = () => lampNews("what\u2019s new in lamp", LAMP_NEW, "lamp update " + LAMP_UPDATE);
+    ver.style.cursor = "pointer"; ver.title = "Show what changed in the latest updates"; ver.addEventListener("click", () => nb2.click());
+    row.appendChild(cb); row.appendChild(nb2); ver.before(row); ver.before(line);
   }
   ub.onclick = () => {
     if (!upd || updBusy) return;
@@ -246,18 +255,3 @@ html.native body{font-family:var(--f-hand);font-size:16.500px;letter-spacing:.01
 html.native button,html.native input,html.native select,html.native textarea{font-family:var(--f-hand)}
 html.native .meta h1,html.native .panel h2,html.native .sheet h2,html.native .drop b,html.native #newsCard h2{font-family:var(--f-hand);font-weight:400;letter-spacing:0}
 html.native .meta h1{font-size:clamp(28px,3vw,40px);line-height:1.02}
-html.native .panel h2,html.native .sheet h2{font-size:25px}
-html.native .tbtn{font-size:16.500px;font-weight:400}
-html.native .pbtn{font-size:16px;font-weight:400}
-html.native .lab{font-family:var(--f-hand);font-size:16.500px;font-weight:400;letter-spacing:0;text-transform:none}
-html.native .qi b,html.native .rp b{font-size:16px;font-weight:400}
-html.native .qi span,html.native .rp span{font-size:14px}
-html.native .hint{font-size:14.500px}
-html.native .tile .cap b{font-family:var(--f-hand);font-size:18px;font-weight:400}
-html.native .tile .cap span{font-size:13px}
-html.native .meta p,html.native #mArtist{font-size:17px}
-html.native .np b,html.native #npTitle{font-size:16.500px;font-weight:400}
-html.native #toast{font-family:var(--f-hand);font-size:16px}
-html.native #newsCard ul{font-size:16.500px!important}
-html.native #isl{font-family:var(--f-hand)}
-html.native #islT{font-size:21px;font-weight:400} html.native #islA{font-size:15.500px} html.native #islBar{font-size:13px}

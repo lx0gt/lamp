@@ -1,9 +1,9 @@
 {
-  "update": 73,
+  "update": 74,
   "notes": [
+    "Search finds the real song: type the singer and the song, and the original comes first. Live, slowed, sped-up, cover and karaoke versions drop down unless you typed that word.",
     "Search on home: a search box at the top of home, with results opening right there. Press / to jump to it.",
     "A big batch of new looks for covers, lyrics, backgrounds, the music video and the island.",
-    "Covers tilt under your mouse.",
-    "Skipping fast no longer sends the queue back to the start, and a queue that runs out carries on."
+    "Covers tilt under your mouse, and fast skipping no longer resets the queue."
   ]
 }

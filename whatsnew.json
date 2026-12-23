@@ -1,9 +1,9 @@
 {
-  "update": 84,
+  "update": 85,
   "notes": [
-    "Saved looks: name the look you have and bring it back in one press, or tie a look to an artist.",
-    "Share card and visualizer: by the lyrics, share card makes a picture of a line or the song, and visualizer (Z) fills the window.",
-    "Accent colour: follow each song or pick one of eight. Press ? for every keyboard shortcut.",
-    "The sleep timer now works with YouTube Music, lamp offers to carry on where you stopped, and stats end with the big picture."
+    "Video zoom: for music videos with black bars built into the picture, a slider under the video looks zooms in until they are gone. lamp remembers it per song.",
+    "When a song's lyrics end before the music does, lamp says so and dims the last line, so it never looks stuck.",
+    "Saved looks, share card, visualizer (Z), accent colours and a shortcut list on ?.",
+    "The sleep timer works with YouTube Music, and lamp offers to carry on where you stopped."
   ]
 }

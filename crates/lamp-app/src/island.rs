@@ -1035,11 +1035,16 @@ fn style_spots(w: f32, h: f32) -> Vec<((f32, f32, f32, f32), Spot)> {
         v.push(((12. + (i % per) as f32 * (bw + 6.), top + (i / per) as f32 * 30., bw, 24.), Spot::Body(i)));
     }
     let y = top + (4 / per) as f32 * 30. + 8.;
-    let per = if h < 120. { 8 } else { 4 };
-    let s = if h < 120. { 27. } else { ((h - y - 14. - 10.) / 2.).min((w - 24. - 30.) / 4.).min(34.) };
-    let gap = (w - 24. - per as f32 * s) / (per as f32 - 1.);
+    // as big as they'll go, however many there are
+    let size = |per: usize| {
+        let rows = COLORS.len().div_ceil(per) as f32;
+        ((h - y - 9. - (rows - 1.) * 7.) / rows).min((w - 24. - (per as f32 - 1.) * 6.) / per as f32).min(34.)
+    };
+    let per = (3..=COLORS.len()).max_by(|a, b| size(*a).total_cmp(&size(*b))).unwrap_or(4);
+    let s = size(per);
+    let gap = ((w - 24. - per as f32 * s) / (per as f32 - 1.)).min(12.);
     for i in 0..COLORS.len() {
-        v.push(((12. + (i % per) as f32 * (s + gap), y + (i / per) as f32 * (s + 10.), s, s), Spot::Color(i)));
+        v.push(((12. + (i % per) as f32 * (s + gap), y + (i / per) as f32 * (s + 7.), s, s), Spot::Color(i)));
     }
     v
 }

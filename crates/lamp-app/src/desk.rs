@@ -379,8 +379,8 @@ impl Lamp {
             // the page has to be laid out once before it knows where things are
             if self.set_scroll.bounds_for_item(i).is_none() {
                 self.jump = Some(names[i]);
-                window.request_animation_frame();
             }
+            window.request_animation_frame();
         }
         let find = self.boxed(&self.f.option.clone(), window, cx).w(px(320.));
         let here = self.set_scroll.top_item();

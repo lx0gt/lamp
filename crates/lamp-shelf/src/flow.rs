@@ -12,8 +12,10 @@ pub enum Style {
     Stack,
     Polaroid,
     Solo,
+    /// CDs in their cases
+    Case,
 }
-pub const STYLES: [(Style, &str); 5] = [(Style::Flow, "flow"), (Style::Vinyl, "vinyl"), (Style::Stack, "stack"), (Style::Polaroid, "polaroid"), (Style::Solo, "solo")];
+pub const STYLES: [(Style, &str); 6] = [(Style::Flow, "flow"), (Style::Vinyl, "vinyl"), (Style::Stack, "stack"), (Style::Polaroid, "polaroid"), (Style::Solo, "solo"), (Style::Case, "cd case")];
 
 const MAX: usize = 12;
 /// covers either side of the current one
@@ -139,6 +141,7 @@ impl Flow {
                 Style::Vinyl => (s * ((1. - e) * 1.28 + far * 0.5) - 0.17 * e, 0.0, -(1. - e) * 0.9, -s * (1. - e) * 0.55, 0.42 + 0.58 * e, 0.92, 0., 0.02, 0.),
                 Style::Stack => (s * ((1. - e) * 0.20 + far * 0.13), (1. - e) * 0.05 + far * 0.04, -(1. - e) * 0.35 - far * 0.3, 0., 0.55 + 0.45 * e, 0.95, -s * ((1. - e) * 0.10 + far * 0.05), 0.045, 0.),
                 Style::Polaroid => (s * ((1. - e) * 0.82 + far * 0.5), (1. - e) * (0.05 - 0.09 * (l % 3) as f32), -(1. - e) * 0.4, 0., 0.7 + 0.3 * e, 0.80, (if l % 2 == 0 { 0.055 } else { -0.07 }) * (1. - 0.6 * e), 0.012, 2.),
+                Style::Case => (s * ((1. - e) * 0.86 + far * 0.36), 0.0, -(1. - e) * 0.62 - far * 0.10, -s * (1. - e) * 1.05 + 0.16 * e, 0.5 + 0.5 * e, 0.90 + 0.05 * e, 0., 0.012, 3.),
                 Style::Solo => (s * (1. - e) * 1.9, 0., 0., 0., 1., 1.12, 0., 0.05, 0.),
             };
             let live = if e > 0.5 { 1. } else { 0.5 };
@@ -159,6 +162,7 @@ impl Flow {
         let a = |s: u32| ((self.accent >> s) & 0xff) as f32 / 255.;
         let refl = match self.style {
             Style::Flow => 0.26,
+            Style::Case => 0.20,
             Style::Vinyl => 0.12,
             _ => 0.,
         };

@@ -79,8 +79,12 @@ impl Lamp {
     fn own_video(&self) -> bool {
         self.voice() == Some(Service::YouTubeMusic) && self.av != "none"
     }
+    /// A video is what's being looked at.
+    pub(crate) fn watching(&self) -> bool {
+        if self.im.on { self.settings.scene == "cinema" } else { self.page == Page::Now && self.settings.stage == "video" }
+    }
     pub(crate) fn wants_clip(&self) -> bool {
-        self.page == Page::Now && self.settings.stage == "video" && self.queue.current().is_some() && self.parked.is_none() && !self.own_video() && self.ad.is_none() && !self.loading
+        self.watching() && self.queue.current().is_some() && self.parked.is_none() && !self.own_video() && self.ad.is_none() && !self.loading
     }
     fn clip_at(&self) -> f64 {
         let n = self.clip.shown.as_ref().and_then(|v| self.settings.clip_nudge.get(v)).copied().unwrap_or(0.);
@@ -90,7 +94,7 @@ impl Lamp {
     /// Once per redraw: find the video, show it, put it away.
     pub(crate) fn run_clip(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // a song on YouTube Music with a video of its own: just switch it over
-        if self.page == Page::Now && self.settings.stage == "video" && self.voice() == Some(Service::YouTubeMusic) && self.av == "song" && !self.av_switched && !self.loading && self.ad.is_none() {
+        if self.watching() && self.voice() == Some(Service::YouTubeMusic) && self.av == "song" && !self.av_switched && !self.loading && self.ad.is_none() {
             if let Some(p) = &self.player {
                 let _ = p.switch_to_video(true);
                 self.av_switched = true;
@@ -290,7 +294,7 @@ impl Lamp {
                     .justify_center()
                     .gap(px(14.))
                     .child(canvas(move |r, _, _| b.set(r), |_, _, _, _| {}).absolute().size_full())
-                    .child(still)
+                    .when(!self.im.on, |d| d.child(still)) // immersive mode has the cover beside it
                     .when(waits, |d| d.child(ghost("clip-wait", Some(120.), 6., 3.))),
             )
             .into_any_element()

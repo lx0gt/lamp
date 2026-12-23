@@ -102,8 +102,8 @@ impl Lamp {
 
     /// Everything the shelf needs once per redraw: start and stop it, refill it, pass covers over, fade snippets.
     pub(crate) fn run_shelf(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let on = self.page == Page::Records && !self.settings.shelf_list;
-        if self.page == Page::Records && !on {
+        let on = self.page == Page::Records && !self.settings.shelf_list && !self.im.on;
+        if self.page == Page::Records && self.settings.shelf_list {
             self.fill_shelf(cx);
         }
         if on != self.sh.on {

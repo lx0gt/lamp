@@ -16,6 +16,7 @@ mod find;
 mod ghost;
 mod hue;
 mod icons;
+mod immerse;
 mod input;
 mod island;
 mod looks;
@@ -282,6 +283,7 @@ pub(crate) struct Lamp {
     // 3D
     pub(crate) sh: shelf::ShelfPage,
     pub(crate) st: stage::StagePage,
+    pub(crate) im: immerse::Immersive,
     /// a second hidden player, for snippets, so the song you're playing keeps its place
     preview: Option<lamp_webplay::YtmWebPlayer>,
     _preview_ctx: Option<lamp_webplay::WebContextHolder>,
@@ -490,6 +492,7 @@ impl Lamp {
             pulse: 0.,
             sh: shelf::ShelfPage::new(),
             st: stage::StagePage::new(),
+            im: immerse::Immersive::new(),
             preview: None,
             _preview_ctx: None,
             preview_rec: None,
@@ -688,6 +691,7 @@ impl Lamp {
         }
     }
     pub(crate) fn go(&mut self, p: Page, cx: &mut Context<Self>) {
+        self.leave_immersive();
         if self.page != p {
             self.leave();
             self.page = p;
@@ -932,6 +936,9 @@ impl Lamp {
                     self.hear(if self.dur > 0. { p.min(self.dur) } else { p });
                     cx.notify();
                 }
+                if self.im.on {
+                    cx.notify(); // the clock, and hiding the controls
+                }
                 self.look_ahead(cx);
                 self.tell_clip();
                 self.run_sleep(cx);
@@ -1018,6 +1025,7 @@ impl Lamp {
         self.place_apple(window, cx);
         self.run_shelf(window, cx);
         self.make_preview(window, cx);
+        self.run_immersive(window);
         self.run_stage(window, cx);
         self.run_clip(window, cx);
     }
@@ -1032,7 +1040,7 @@ impl Lamp {
     /// The hidden page shows itself in two places: the video on the Now page, and Google's sign-in.
     fn place_web(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(p) = &self.player else { return };
-        let video = self.page == Page::Now && self.settings.stage == "video" && self.queue.current().is_some() && self.voice() == Some(Service::YouTubeMusic) && self.av != "none" && self.menu.is_none() && self.connect.is_none();
+        let video = self.watching() && self.queue.current().is_some() && self.voice() == Some(Service::YouTubeMusic) && self.av != "none" && self.menu.is_none() && self.connect.is_none();
         // Google's page shows while it has something to ask; lamp covers the hops before and after
         let sign = self.connect == Some(connect::Connect::With(Service::YouTubeMusic)) && self.yt.asking();
         if video != self.video_shown {

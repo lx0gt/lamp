@@ -140,7 +140,7 @@ impl Lamp {
         if let Some(u) = self.queue.current().and_then(|t| t.artwork.clone()) {
             self.cover(Some(&u), view::BIG, cx);
         }
-        let on = self.page == Page::Now && matches!(self.settings.stage.as_str(), "beside" | "cover") && !self.queue.is_empty();
+        let on = !self.queue.is_empty() && if self.im.on { self.settings.scene == "flow" } else { self.page == Page::Now && matches!(self.settings.stage.as_str(), "beside" | "cover") };
         if on != self.st.on {
             self.st.on = on;
             if on && self.st.thread.is_none() {
@@ -230,6 +230,7 @@ impl Lamp {
                     cx.notify();
                 })
             }))
+            .child(button("immersive", "immersive").child(icon("full", 15.)).tooltip(tip("F")).on_click(cx.listener(|this, _, window, cx| this.immerse(window, cx))))
             .child(button("styles", "looks").child(icon("style", 15.)).on_click(cx.listener(|this, _, _, cx| {
                 this.side = if this.side == Some(view::Side::Styles) { None } else { Some(view::Side::Styles) };
                 cx.notify();
@@ -244,8 +245,46 @@ impl Lamp {
         page.child(tools).into_any_element()
     }
 
-    fn covers(&mut self, t: &Track, cx: &mut Context<Self>) -> gpui::AnyElement {
+    /// The covers themselves: turn toward the mouse, click one to play it.
+    pub(crate) fn cover_row(&mut self, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
         let b = self.st.bounds.clone();
+        div()
+            .id("covers")
+            .relative()
+            .w_full()
+            .flex_1()
+            .min_h_0()
+            .cursor_pointer()
+            .child(canvas(move |r, _, _| b.set(r), |_, _, _, _| {}).absolute().size_full())
+            .when_some(self.st.img.clone(), |d, i| d.child(img(i).absolute().size_full().object_fit(gpui::ObjectFit::Fill)))
+            .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, _| {
+                let b = this.st.bounds.get();
+                let at = (f32::from(e.position.x - b.origin.x) / f32::from(b.size.width).max(1.) * 2. - 1., f32::from(e.position.y - b.origin.y) / f32::from(b.size.height).max(1.) * 2. - 1.);
+                if let Some(t) = &this.st.thread {
+                    let _ = t.tx.send(Cmd::Look(Some(at)));
+                }
+            }))
+            .on_hover(cx.listener(|this, over: &bool, _, _| {
+                if let (false, Some(t)) = (*over, &this.st.thread) {
+                    let _ = t.tx.send(Cmd::Look(None));
+                }
+            }))
+            .on_click(cx.listener(|this, e: &gpui::ClickEvent, _, cx| {
+                let b = this.st.bounds.get();
+                let x = f32::from(e.position().x - b.origin.x) / f32::from(b.size.width).max(1.);
+                let u = (x - 0.5) * f32::from(b.size.width) / f32::from(b.size.height).max(1.) * 1.72;
+                let d = if u.abs() < 0.52 { 0 } else { u.signum() as i32 * (1 + ((u.abs() - 0.52) / 0.34) as i32) };
+                let i = this.queue.current_index().unwrap_or(0) as i32 + d;
+                if d == 0 {
+                    this.toggle(cx);
+                } else if i >= 0 && (i as usize) < this.queue.len() {
+                    this.queue.jump(i as usize);
+                    this.start_current(cx);
+                }
+            }))
+    }
+
+    fn covers(&mut self, t: &Track, cx: &mut Context<Self>) -> gpui::AnyElement {
         let next = self.queue.tracks().get(self.queue.current_index().unwrap_or(0) + 1).cloned();
         let s = self.voice().unwrap_or(t.service);
         let from = format!("Playing from {}", s.name());
@@ -258,41 +297,7 @@ impl Lamp {
             .flex_col()
             .justify_center()
             .child(
-                div()
-                    .id("covers")
-                    .relative()
-                    .w_full()
-                    .flex_1()
-                    .max_h(px(560.))
-                    .min_h_0()
-                    .cursor_pointer()
-                    .child(canvas(move |r, _, _| b.set(r), |_, _, _, _| {}).absolute().size_full())
-                    .when_some(self.st.img.clone(), |d, i| d.child(img(i).absolute().size_full().object_fit(gpui::ObjectFit::Fill)))
-                    .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, _| {
-                        let b = this.st.bounds.get();
-                        let at = (f32::from(e.position.x - b.origin.x) / f32::from(b.size.width).max(1.) * 2. - 1., f32::from(e.position.y - b.origin.y) / f32::from(b.size.height).max(1.) * 2. - 1.);
-                        if let Some(t) = &this.st.thread {
-                            let _ = t.tx.send(Cmd::Look(Some(at)));
-                        }
-                    }))
-                    .on_hover(cx.listener(|this, over: &bool, _, _| {
-                        if let (false, Some(t)) = (*over, &this.st.thread) {
-                            let _ = t.tx.send(Cmd::Look(None));
-                        }
-                    }))
-                    .on_click(cx.listener(|this, e: &gpui::ClickEvent, _, cx| {
-                        let b = this.st.bounds.get();
-                        let x = f32::from(e.position().x - b.origin.x) / f32::from(b.size.width).max(1.);
-                        let u = (x - 0.5) * f32::from(b.size.width) / f32::from(b.size.height).max(1.) * 1.72;
-                        let d = if u.abs() < 0.52 { 0 } else { u.signum() as i32 * (1 + ((u.abs() - 0.52) / 0.34) as i32) };
-                        let i = this.queue.current_index().unwrap_or(0) as i32 + d;
-                        if d == 0 {
-                            this.toggle(cx);
-                        } else if i >= 0 && (i as usize) < this.queue.len() {
-                            this.queue.jump(i as usize);
-                            this.start_current(cx);
-                        }
-                    })),
+                self.cover_row(cx).max_h(px(560.)),
             )
             .child(
                 div()
@@ -312,7 +317,7 @@ impl Lamp {
 
     // ---------- the words ----------
 
-    fn words(&mut self, center: bool, window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
+    pub(crate) fn words(&mut self, center: bool, window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
         let note = |a: &'static str, b: &'static str| div().size_full().flex().flex_col().justify_center().gap(px(6.)).when(center, |d| d.items_center()).child(hand(30.).child(a)).child(muted(14.).child(b)).into_any_element();
         if let Some(left) = self.ad {
             let t = self.queue.current().map(|t| t.title.clone()).unwrap_or_default();

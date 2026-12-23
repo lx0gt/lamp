@@ -520,7 +520,7 @@ impl Lamp {
             ("R".into(), "records"),
             ("H".into(), "home"),
             ("P".into(), "pocket player"),
-            ("F".into(), "full screen"),
+            ("F".into(), "immersive mode"),
             ("Esc".into(), "close what's open"),
             ("right-click".into(), "more for any song"),
         ];

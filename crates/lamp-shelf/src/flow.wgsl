@@ -71,6 +71,8 @@ fn fs(i: FullOut) -> @location(0) vec4<f32> {
         var half = vec2<f32>(0.5);
         var mid = vec2<f32>(0.0);
         if (kind == 2) { half = vec2<f32>(0.545, 0.62); mid = vec2<f32>(0.0, -0.075); }
+        // a CD case is wider than its booklet: the black tray shows down the left side, through clear plastic
+        if (kind == 3) { half = vec2<f32>(0.575, 0.515); mid = vec2<f32>(-0.062, 0.0); }
         let d = sd_rect(lr - mid, half, c.kind.w);
         // shadow on whatever is behind
         let ds = sd_rect(lr - mid + vec2<f32>(0.0, 0.05), half - vec2<f32>(0.02), c.kind.w + 0.03);
@@ -83,6 +85,19 @@ fn fs(i: FullOut) -> @location(0) vec4<f32> {
                 let di = sd_rect(lr, vec2<f32>(0.5), 0.008);
                 let paper = vec3<f32>(0.945, 0.925, 0.886) * (0.97 + 0.03 * hash2(floor(lr * 420.0)));
                 col = mix(paper, col, smoothstep(aa, -aa, di));
+            }
+            if (kind == 3) {
+                let di = sd_rect(lr, vec2<f32>(0.5), 0.004);
+                let ribs = 0.5 + 0.5 * sin(lr.y * 210.0);
+                var tray = vec3<f32>(0.035, 0.034, 0.036) + vec3<f32>(0.05) * ribs * smoothstep(-0.548, -0.556, lr.x) * smoothstep(-0.612, -0.604, lr.x);
+                tray += vec3<f32>(0.20) * smoothstep(0.004, 0.0, abs(lr.x + 0.535)) + vec3<f32>(0.12) * smoothstep(0.003, 0.0, abs(lr.x + 0.508));
+                col = mix(tray, col, smoothstep(aa, -aa, di));
+                // the two little tabs that hold the booklet, and light caught in the plastic's edges
+                let tab = min(sd_rect(vec2<f32>(lr.x - 0.485, abs(lr.y) - 0.27), vec2<f32>(0.018, 0.045), 0.016), 1.0);
+                col = mix(col, col * 0.75 + vec3<f32>(0.14), smoothstep(aa, -aa, tab));
+                col += vec3<f32>(0.30) * smoothstep(0.006, 0.0, abs(d + 0.007));
+                let g2 = lr.x - lr.y * 0.45 + sin(yaw) * 1.1 - 0.12;
+                col += vec3<f32>(0.075) * smoothstep(0.0, 0.012, g2) * smoothstep(0.20, 0.185, g2) + vec3<f32>(0.045) * smoothstep(0.24, 0.252, g2) * smoothstep(0.30, 0.29, g2);
             }
             // a sheet of light slides over glossy card as it turns
             let g = lr.x * 0.8 + lr.y * 0.6 - sin(yaw) * 1.3 - 0.35;

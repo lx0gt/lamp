@@ -47,6 +47,10 @@ pub struct Settings {
     pub cover_style: String,
     /// "beside", "words", "cover" or "video"
     pub stage: String,
+    /// immersive mode: "flow", "dial", "words" or "cinema"; the light round the edge; a 24-hour clock
+    pub scene: String,
+    pub edge_light: bool,
+    pub clock24: bool,
     /// seconds added to a song's lyric timing, by song
     pub nudge: std::collections::HashMap<String, f64>,
     /// seconds a music video is moved against its song, by video
@@ -93,6 +97,9 @@ impl Default for Settings {
             lyric_style: "rise".into(),
             cover_style: "flow".into(),
             stage: "beside".into(),
+            scene: "flow".into(),
+            edge_light: true,
+            clock24: false,
             nudge: Default::default(),
             clip_nudge: Default::default(),
             rail_small: false,

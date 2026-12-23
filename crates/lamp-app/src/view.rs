@@ -411,27 +411,14 @@ impl Lamp {
     }
 
     /// The floating player.
-    fn dock(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let accent = self.accent;
-        let t = self.queue.current().cloned();
+    /// The time, a line to drag, and how long the song is.
+    pub(crate) fn time_row(&mut self, cx: &mut Context<Self>) -> gpui::Div {
         let pos = match (self.dragging, self.seek_hover) {
             (Some(Knob::Seek), Some(f)) => f * self.dur,
             _ => self.clock(),
         };
         let frac = if self.dur > 0. { (pos / self.dur).clamp(0., 1.) } else { 0. };
-        let (seek_b, vol_b) = (self.seek_bounds.clone(), self.vol_bounds.clone());
-        let cover = self.art(t.as_ref().and_then(|t| t.artwork.as_ref()), 58., 11., cx);
-        let slider = |frac: f64, group: &'static str, c: u32| {
-            div()
-                .w_full()
-                .h(px(4.))
-                .rounded_full()
-                .bg(rgba(0xffffff2b))
-                .relative()
-                .group_hover(group, |s| s.h(px(6.)))
-                .child(div().h_full().w(relative(frac as f32)).rounded_full().bg(rgb(c)))
-                .child(div().absolute().top(px(-3.5)).left(relative(frac as f32)).ml(px(-6.)).size(px(12.)).rounded_full().bg(rgb(0xffffff)).shadow(vec![shadow(0x00000070, 1., 5., 0.)]).opacity(0.).group_hover(group, |s| s.opacity(1.)))
-        };
+        let seek_b = self.seek_bounds.clone();
         let hover = self.seek_hover.filter(|_| self.dur > 0.);
         let seek = div()
             .id("seek")
@@ -462,6 +449,51 @@ impl Lamp {
                 this.seek_hover = Some(along(this.seek_bounds.get(), e.position));
                 cx.notify();
             }));
+        div()
+            .w_full()
+            .flex()
+            .items_center()
+            .gap(px(10.))
+            .text_size(px(12.5))
+            .text_color(rgb(theme::MUTED))
+            .child(div().w(px(40.)).text_right().child(view::clock(pos)))
+            .child(seek)
+            .child(div().w(px(40.)).child(view::clock(self.dur)))
+    }
+    pub(crate) fn transport(&mut self, cx: &mut Context<Self>) -> gpui::Div {
+        let accent = self.accent;
+        div()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .child(round("shuf", "shuffle", 34., Some(if self.shuffled { accent } else { theme::DIM }), "Shuffle").on_click(cx.listener(|this, _, _, cx| this.toggle_shuffle(cx))))
+            .child(round("prev", "prev", 36., None, "Previous").on_click(cx.listener(|this, _, _, cx| this.previous(cx))))
+            .child(
+                div()
+                    .id("play")
+                    .size(px(44.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_full()
+                    .bg(rgb(0xffffff))
+                    .cursor_pointer()
+                    .shadow(vec![shadow(if self.playing { a(accent, 0.55) } else { 0x00000080 }, 3., 18., -3.)])
+                    .hover(|s| s.bg(rgb(theme::FG)))
+                    .active(|s| s.opacity(0.8))
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle(cx)))
+                    .child(icon(if self.playing { "pause" } else { "play" }, 23.).text_color(rgb(theme::INK))),
+            )
+            .child(round("next", "next", 36., None, "Next").on_click(cx.listener(|this, _, _, cx| this.next(false, cx))))
+            .child(
+                round("rep", if self.queue.repeat == Repeat::One { "repeat1" } else { "repeat" }, 34., Some(if self.queue.repeat == Repeat::Off { theme::DIM } else { accent }), "Repeat")
+                    .on_click(cx.listener(|this, _, _, cx| this.cycle_repeat(cx))),
+            )
+    }
+    /// The speaker and its line.
+    pub(crate) fn loudness(&mut self, cx: &mut Context<Self>) -> gpui::Div {
+        let vol_b = self.vol_bounds.clone();
+        let vicon = if self.volume <= 0.001 { "mute" } else if self.volume < 0.5 { "volume1" } else { "volume" };
         let vol = div()
             .id("vol")
             .group("vol")
@@ -478,7 +510,13 @@ impl Lamp {
                 this.set_volume(along(this.vol_bounds.get(), e.position));
                 cx.notify();
             }));
-        let vicon = if self.volume <= 0.001 { "mute" } else if self.volume < 0.5 { "volume1" } else { "volume" };
+        div().flex().items_center().gap(px(2.)).child(round("mute", vicon, 34., None, "Mute").on_click(cx.listener(|this, _, _, cx| this.toggle_mute(cx)))).child(vol)
+    }
+
+    fn dock(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let accent = self.accent;
+        let t = self.queue.current().cloned();
+        let cover = self.art(t.as_ref().and_then(|t| t.artwork.as_ref()), 58., 11., cx);
         let sleep = match self.sleep {
             Sleep::At(t) => Some(format!("{}m", (t.saturating_duration_since(Instant::now()).as_secs() + 59) / 60)),
             Sleep::EndOfSong => Some("song".into()),
@@ -559,46 +597,10 @@ impl Lamp {
                             .items_center()
                             .gap(px(1.))
                             .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(8.))
-                                    .child(round("shuf", "shuffle", 34., Some(if self.shuffled { accent } else { theme::DIM }), "Shuffle").on_click(cx.listener(|this, _, _, cx| this.toggle_shuffle(cx))))
-                                    .child(round("prev", "prev", 36., None, "Previous").on_click(cx.listener(|this, _, _, cx| this.previous(cx))))
-                                    .child(
-                                        div()
-                                            .id("play")
-                                            .size(px(44.))
-                                            .flex()
-                                            .items_center()
-                                            .justify_center()
-                                            .rounded_full()
-                                            .bg(rgb(0xffffff))
-                                            .cursor_pointer()
-                                            .shadow(vec![shadow(if self.playing { a(accent, 0.55) } else { 0x00000080 }, 3., 18., -3.)])
-                                            .hover(|s| s.bg(rgb(theme::FG)))
-                                            .active(|s| s.opacity(0.8))
-                                            .on_click(cx.listener(|this, _, _, cx| this.toggle(cx)))
-                                            .child(icon(if self.playing { "pause" } else { "play" }, 23.).text_color(rgb(theme::INK))),
-                                    )
-                                    .child(round("next", "next", 36., None, "Next").on_click(cx.listener(|this, _, _, cx| this.next(false, cx))))
-                                    .child(
-                                        round("rep", if self.queue.repeat == Repeat::One { "repeat1" } else { "repeat" }, 34., Some(if self.queue.repeat == Repeat::Off { theme::DIM } else { accent }), "Repeat")
-                                            .on_click(cx.listener(|this, _, _, cx| this.cycle_repeat(cx))),
-                                    ),
+                                self.transport(cx),
                             )
                             .child(
-                                div()
-                                    .w_full()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(10.))
-                                    .text_size(px(12.5))
-                                    .text_color(rgb(theme::MUTED))
-                                    .when(ad, |d| d.opacity(0.3))
-                                    .child(div().w(px(40.)).text_right().child(view::clock(pos)))
-                                    .child(seek)
-                                    .child(div().w(px(40.)).child(view::clock(self.dur))),
+                                self.time_row(cx).when(ad, |d| d.opacity(0.3)),
                             ),
                     )
                     .child(
@@ -622,8 +624,7 @@ impl Lamp {
                                     d.child(div().absolute().bottom(px(-3.)).w_full().text_center().text_size(px(9.5)).text_color(rgb(accent)).child(s))
                                 }),
                             )
-                            .child(round("mute", vicon, 34., None, "Mute").on_click(cx.listener(|this, _, _, cx| this.toggle_mute(cx))))
-                            .child(vol),
+                            .child(self.loudness(cx)),
                     ),
             )
             .into_any_element()
@@ -931,7 +932,7 @@ impl Lamp {
         }))
     }
 
-    fn menu_view(&mut self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+    pub(crate) fn menu_view(&mut self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let Some(m) = &self.menu else { return div().into_any_element() };
         let (t, at, queued, own, lists) = (m.track.clone(), m.at, m.queued, m.own.clone(), m.lists);
         let vp = window.viewport_size();
@@ -1423,7 +1424,7 @@ impl Lamp {
 
     // ---------- keys ----------
 
-    fn on_key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn on_key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let k = &e.keystroke;
         let ctrl = k.modifiers.control || k.modifiers.platform;
         let typing = !self.focus.is_focused(window);
@@ -1436,11 +1437,13 @@ impl Lamp {
             (_, "escape") => {
                 if self.menu.is_some() {
                     self.menu = None;
-                } else if self.page == Page::Records && self.put_back() {
+                } else if !self.im.on && self.page == Page::Records && self.put_back() {
                 } else if self.connect.is_some() {
                     self.close_connect(cx);
                 } else if self.side.is_some() {
                     self.side = None;
+                } else if self.im.on {
+                    self.leave_immersive();
                 } else if window.is_fullscreen() {
                     window.toggle_fullscreen();
                 }
@@ -1461,7 +1464,10 @@ impl Lamp {
             (false, "i") | (false, "p") => self.toggle_island(cx),
             (false, "m") => self.toggle_mute(cx),
             (false, "s") => self.toggle_shuffle(cx),
-            (false, "f") => window.toggle_fullscreen(),
+            (false, "f") => self.immerse(window, cx),
+            (false, k @ ("1" | "2" | "3" | "4")) if self.im.on => self.set_scene(immerse::SCENES[k.parse::<usize>().unwrap() - 1].0),
+            (false, "up") if self.im.on => self.set_volume(self.volume + 0.05),
+            (false, "down") if self.im.on => self.set_volume(self.volume - 0.05),
             (false, "?") => {
                 self.tab = "keys";
                 self.go(Page::Settings, cx);
@@ -1472,13 +1478,27 @@ impl Lamp {
     }
 }
 
-fn along(b: Bounds<Pixels>, p: gpui::Point<Pixels>) -> f64 {
+/// A line with how much of it is done.
+fn slider(frac: f64, group: &'static str, c: u32) -> gpui::Div {
+    div()
+        .w_full()
+        .h(px(4.))
+        .rounded_full()
+        .bg(rgba(0xffffff2b))
+        .relative()
+        .group_hover(group, |s| s.h(px(6.)))
+        .child(div().h_full().w(relative(frac as f32)).rounded_full().bg(rgb(c)))
+        .child(div().absolute().top(px(-3.5)).left(relative(frac as f32)).ml(px(-6.)).size(px(12.)).rounded_full().bg(rgb(0xffffff)).shadow(vec![shadow(0x00000070, 1., 5., 0.)]).opacity(0.).group_hover(group, |s| s.opacity(1.)))
+}
+
+pub(crate) fn along(b: Bounds<Pixels>, p: gpui::Point<Pixels>) -> f64 {
     let w = f32::from(b.size.width);
     if w <= 0. { 0. } else { (f32::from(p.x - b.origin.x) / w).clamp(0., 1.) as f64 }
 }
 
 impl Render for Lamp {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    #[allow(refining_impl_trait)]
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         self.before_draw(window, cx);
         if std::mem::take(&mut self.want_front) {
             window.activate_window();
@@ -1489,6 +1509,9 @@ impl Render for Lamp {
         // when nothing is being typed, the shortcuts are listening
         if window.focused(cx).is_none() || std::mem::take(&mut self.blur) {
             self.focus.focus(window, cx);
+        }
+        if self.im.on {
+            return self.immersive_view(window, cx);
         }
         let page = self.page;
         let body = match page {
@@ -1563,5 +1586,6 @@ impl Render for Lamp {
             .when(self.updating, |d| {
                 d.child(div().absolute().top_0().left_0().size_full().occlude().bg(rgba(0x0d0b0ae6)).flex().flex_col().items_center().justify_center().gap(px(10.)).child(self.glow(60., true)).child(hand(34.).child("updating\u{2026}")))
             })
+            .into_any_element()
     }
 }

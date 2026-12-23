@@ -13,6 +13,8 @@ pub const NOTES: &[Update] = &[Update {
         (
             "just in",
             &[
+                "Immersive mode: press F. The cover fills your screen, its colours light the edges, and there are four scenes: covers, a dial, lyrics and the music video.",
+                "Covers can be CDs in their cases.",
                 "One search. Type in the box up top and it looks on YouTube Music, Spotify and Apple Music at once.",
                 "Artist and album pages. Click a name anywhere to go there.",
                 "Music videos for Spotify and Apple Music songs too, in time with the song.",
@@ -22,7 +24,7 @@ pub const NOTES: &[Update] = &[Update {
                 "Spotify plays on accounts where it wouldn't before (one extra step in Settings), in lossless if your plan has it.",
                 "Moods open a page of songs and leave your music alone.",
                 "Search inside playlists.",
-                "Warm colours. No more edge light.",
+                "Warm colours, and no edge light outside immersive mode.",
                 "Settings show what each look does.",
             ],
         ),

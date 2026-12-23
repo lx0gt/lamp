@@ -111,6 +111,10 @@ impl Lamp {
                     let c = self.sample(34., 1., cx);
                     div().w(px(42.)).h(px(50.)).pt(px(4.)).flex().justify_center().bg(rgb(0xf3ede0)).rounded(px(2.)).child(c)
                 }
+                "cd case" => {
+                    let c = self.sample(44., 1., cx);
+                    div().flex().rounded(px(2.)).border_1().border_color(rgba(0xffffff60)).child(div().w(px(6.)).h(px(44.)).bg(rgb(0x0b0909)).border_r_1().border_color(rgba(0xffffff30))).child(c)
+                }
                 _ => {
                     let c = self.sample(54., 6., cx);
                     row(0.).child(c)

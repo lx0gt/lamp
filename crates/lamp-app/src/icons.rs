@@ -57,6 +57,9 @@ fn body(name: &str) -> Option<(&'static str, f32, &'static str)> {
         "side" => (O, 24., r#"<rect x="3.500" y="5" width="17" height="14" rx="3"/><path d="M9.500 5v14"/>"#),
         "full" => (O, 24., r#"<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>"#),
         "style" => (O, 24., r#"<path d="M4 19l5-14 5 14M6 14h6M17 10v9M14.500 12.500c3-3 6-1 5 2.500s-5 4-5 0"/>"#),
+        "dial" => (O, 24., r#"<circle cx="10" cy="12" r="6.500"/><path d="M19 6.500l1.500-.9M20 12h1.800M19 17.500l1.500.9M10 8.500V12"/>"#),
+        "clock" => (O, 24., r#"<circle cx="12" cy="12" r="8"/><path d="M12 7.500V12l3 2"/>"#),
+        "glow" => (O, 24., r#"<rect x="7.500" y="8.500" width="9" height="7" rx="1.500"/><path d="M12 5V3M12 21v-2M4.500 12h-2M21.500 12h-2M6 6L4.700 4.700M18 6l1.300-1.300M6 18l-1.300 1.300M18 18l1.300 1.300"/>"#),
         "keys" => (O, 24., r#"<path d="M9 6v12M15 6v12M6 9h12M6 15h12"/>"#),
         _ => return None,
     })
@@ -67,11 +70,32 @@ pub fn shapes(name: &str) -> Option<(String, f32)> {
     body(name).map(|(attr, v, b)| (format!("<g {}>{}</g>", attr.replace("black", "currentColor"), b.replace("black", "currentColor")), v))
 }
 
+/// The immersive clock's own numbers: tall, narrow, drawn with one round pen.
+fn digit(c: char) -> Option<&'static str> {
+    Some(match c {
+        '0' => r#"<rect x="8" y="8" width="28" height="104" rx="14"/>"#,
+        '1' => r#"<path d="M14 24L25 9V112"/>"#,
+        '2' => r#"<path d="M8 30V22a14 14 0 0 1 28 0v14c0 9-3 15-7 23L8 112H36"/>"#,
+        '3' => r#"<path d="M8 27v-5a14 14 0 0 1 28 0v20a14 14 0 0 1-14 14h-2M22 56a14 14 0 0 1 14 14v28a14 14 0 0 1-28 0v-5"/>"#,
+        '4' => r#"<path d="M26 9L8 82H37M29 58V112"/>"#,
+        '5' => r#"<path d="M34 8H10V54c3-4 7-6 12-6a14 14 0 0 1 14 14V98a14 14 0 0 1-28 0v-5"/>"#,
+        '6' => r#"<path d="M36 26v-4a14 14 0 0 0-28 0V98a14 14 0 0 0 28 0V66a14 14 0 0 0-28 0"/>"#,
+        '7' => r#"<path d="M8 8H36L18 112"/>"#,
+        '8' => r#"<rect x="9.500" y="8" width="25" height="46" rx="12.500"/><rect x="8" y="54" width="28" height="58" rx="14"/>"#,
+        '9' => r#"<path d="M8 94v4a14 14 0 0 0 28 0V22a14 14 0 0 0-28 0V54a14 14 0 0 0 28 0"/>"#,
+        _ => return None,
+    })
+}
+
 /// Hands icons to GPUI as "i/<name>.svg".
 pub struct Assets;
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> gpui::Result<Option<Cow<'static, [u8]>>> {
         let Some(name) = path.strip_prefix("i/").and_then(|p| p.strip_suffix(".svg")) else { return Ok(None) };
+        if let Some(d) = name.strip_prefix("digit-").and_then(|n| n.chars().next()).and_then(digit) {
+            let s = format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 120" width="44" height="120"><g fill="none" stroke="black" stroke-width="9" stroke-linecap="round" stroke-linejoin="round">{d}</g></svg>"#);
+            return Ok(Some(Cow::Owned(s.into_bytes())));
+        }
         Ok(body(name).map(|(attr, v, b)| {
             let (y, h) = if name == "squiggle" { (88., 26.) } else { (0., v) };
             Cow::Owned(format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 {y} {v} {h}" width="{v}" height="{h}"><g {attr}>{b}</g></svg>"#).into_bytes())

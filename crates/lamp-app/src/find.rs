@@ -571,7 +571,8 @@ impl Lamp {
         let n = t.artists.len().min(4);
         div().flex().min_w_0().max_w_full().overflow_hidden().children(t.artists.iter().take(n).enumerate().map(|(i, a)| {
             let more = i + 1 < n;
-            div().flex().min_w_0().child(self.link((id, i), a.clone(), Place::Artist(a.clone()), Some(t.service), cx)).when(more, |d| d.child(div().flex_none().child(",\u{a0}")))
+            // one name shortens to fit; of several, the last ones run off the edge instead of all of them shrinking to dots
+            div().flex().map(|d| if n == 1 { d.min_w_0() } else { d.flex_none() }).child(self.link((id, i), a.clone(), Place::Artist(a.clone()), Some(t.service), cx)).when(more, |d| d.child(div().flex_none().child(",\u{a0}")))
         }))
     }
 

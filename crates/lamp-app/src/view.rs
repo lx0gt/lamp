@@ -148,7 +148,7 @@ impl Lamp {
                     ),
             )
             .when(heart, |d| d.child(icon("heart", 15.).text_color(rgb(accent))))
-            .when(album, |d| d.child(muted(13.).w(relative(0.26)).flex_none().flex().min_w_0().children(album_link)))
+            .when(album, |d| d.child(muted(13.).w(relative(0.22)).flex_none().flex().min_w_0().children(album_link)))
             .child(
                 div()
                     .flex_none()

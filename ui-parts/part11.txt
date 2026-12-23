@@ -1,3 +1,66 @@
+#homeFresh{width:34px;height:34px;flex:none;border-radius:50%;display:grid;place-items:center;border:1px solid var(--line);color:var(--muted);transition:background .25s,color .25s,box-shadow .3s}
+#homeFresh[hidden]{display:none}
+#homeFresh:hover{background:rgba(255,255,255,.12);color:var(--fg);box-shadow:0 0 18px -4px var(--accent)}
+#homeFresh.spin svg{animation:freshSpin .8s cubic-bezier(.3,1.3,.4,1)}
+@keyframes freshSpin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){#lampDesk::before{animation:none}#homeFresh.spin svg{animation:none}}
+`;
+var homeReq = 0, homeMood = "", homeChipsDone = false, homeMix = false, homeLay = 0;
+function setHome(on, page){
+  const v = $("homeView"); if (!v || v._leaving || v.hidden === !on) return;
+  if (!on){ lampLeave(v, () => { v.hidden = true; }); } else v.hidden = false;
+  const b = $("homeBtn"); if (b){ b.classList.toggle("lit", on); b.setAttribute("aria-expanded", on); }
+  if (on){ PANELS.forEach(([p, bt]) => { $(p).hidden = true; $(bt).setAttribute("aria-expanded", false); }); if (!page && (v.dataset.mode !== "home" || !$("homeBody").children.length || $("homeBody").querySelector(".msg"))) homeLoad(homeMood, homeMoodName); }
+}
+var homeMoodName = "", pageReq = 0, ytmArtistId = "", ytmVid = "";
+function pageMode(m, title){
+  $("homeView").dataset.mode = m; if ($("homeFresh")) $("homeFresh").hidden = m !== "home"; $("homeTitle").textContent = m === "home" ? "home" : (title || "");
+  $("homeChips").hidden = m !== "home"; $("homeBack").hidden = m === "home";
+}
+function pageWait(m, title, msg){
+  pageMode(m, title); homeReq = 0; pageReq = (Date.now() % 1e9) + 1;
+  const body = $("homeBody"); body.textContent = ""; const d = document.createElement("div"); d.className = "msg"; d.textContent = msg; body.appendChild(d);
+  setHome(true, true);
+  const r = pageReq; setTimeout(() => { if (r === pageReq && body.querySelector(".msg")) d.textContent = "YouTube Music didn't answer. try again in a moment."; }, 12000);
+  return pageReq;
+}
+function openArtist(){
+  if (!NATIVE || !(cur() && cur().kind === "link")) return;
+  if (!ytmArtistId){ toast("lamp doesn't know this artist's page yet. try again in a second."); return; }
+  ytmSend("artist", pageWait("artist", cur().artist, "opening " + cur().artist + "\u2026"), ytmArtistId).catch(() => {});
+}
+function openRelated(){
+  if (!NATIVE || !(cur() && cur().kind === "link")) return;
+  if (!ytmVid){ toast("give it a second, the song is still loading."); return; }
+  ytmSend("related", pageWait("related", "goes well with \u201c" + cur().title + "\u201d", "finding songs like this one\u2026"), ytmVid).catch(() => {});
+}
+function pageShow(d){
+  if (!d || d.req !== pageReq) return;
+  const body = $("homeBody"); body.textContent = "";
+  const ok = (w) => w && typeof w.id === "string" && /^[\w-]{6,20}$/.test(w.id) ? w.id + "|" + (typeof w.list === "string" && /^[\w-]{2,80}$/.test(w.list) ? w.list : "") : "";
+  if (d.kind === "artist" && !d.error){
+    const name = String(d.name || (cur() && cur().artist) || "").slice(0, 120); $("homeTitle").textContent = name;
+    const hero = document.createElement("div"); hero.id = "pageHero";
+    const img = ytmUrl(d.image); if (img) hero.style.setProperty("--hero", `url("${img}")`);
+    const h1 = document.createElement("h1"); h1.textContent = name;
+    const sub = document.createElement("small"); sub.textContent = String(d.sub || "").slice(0, 120);
+    const ab = document.createElement("p"); ab.textContent = String(d.about || "").slice(0, 900); ab.title = "Click to read all of it"; ab.onclick = () => ab.classList.toggle("all");
+    const row = document.createElement("div"); row.className = "acts";
+    const mk = (label, w, ic) => { const t = ok(w); if (!t) return; const b = document.createElement("button"); b.className = "pbtn"; b.innerHTML = ic; const sp = document.createElement("span"); sp.textContent = label; b.appendChild(sp);
+      b.onclick = () => { toast("starting " + label + " of " + name.slice(0, 40) + "\u2026"); ytmCtx = null; ytmCtxDraw(); ytmSend("playId", null, t).catch(() => {}); setHome(false); }; row.appendChild(b); };
+    const O = p => '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round">' + p + '</svg>';
+    mk("shuffle", d.shuffle, O('<path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/>')); mk("mix", d.radio, O('<circle cx="12" cy="12" r="2.500"/><path d="M7.500 7.500a6.400 6.400 0 0 0 0 9M16.500 7.500a6.400 6.400 0 0 1 0 9M4.600 4.600a10.500 10.500 0 0 0 0 14.800M19.400 4.600a10.500 10.500 0 0 1 0 14.800"/>'));
+    hero.append(h1, sub); if (ab.textContent) hero.appendChild(ab); if (row.children.length) hero.appendChild(row);
+    body.appendChild(hero);
+  }
+  homeSecs(d, d.kind === "related" && typeof d.list === "string" ? d.list : "");
+  body.scrollTop = 0;
+}
+function homeLoad(params, name){
+  homeMood = params || ""; homeMoodName = name || ""; homeReq = (Date.now() % 1e9) + 1; pageReq = 0; pageMode("home");
+  const body = $("homeBody"); body.textContent = ""; const m = document.createElement("div"); m.className = "msg"; m.textContent = name ? "finding " + name.toLowerCase() + "\u2026" : "opening your home\u2026"; body.appendChild(m);
+  $("homeChips").querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", (b.dataset.p || "") === homeMood && !!homeMood));
+  ytmSend("home", homeReq, homeMood).catch(() => { m.textContent = "couldn't reach YouTube Music."; });
   const r = homeReq; setTimeout(() => { if (r === homeReq && body.querySelector(".msg")) m.textContent = "YouTube Music didn't answer. it may still be starting, so try again in a moment."; }, 12000);
 }
 function homeShow(d){
@@ -236,54 +299,3 @@ function statsShow(sel){
   const wrap = document.createElement("div"); wrap.id = "statsWrap";
   const mk = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
   const art = (cls, u) => { const d = mk("div", cls); const x = ytmUrl(u); if (x) d.style.backgroundImage = `url("${x}")`; else d.innerHTML = NOTE_SVG; return d; };
-  const fmtMin = s => { const m = Math.round(s/60); return m < 1 ? "<1 min" : m + " min"; };
-  // left: the chosen week
-  const L = mk("div"), W = statsWeek(sel);
-  L.append(mk("h3", "", sel === nowK ? "this week" : "that week"), mk("div", "rng", statsRange(sel)));
-  const g = mk("div", "stGrid");
-  const c1 = mk("div", "stCard"); c1.append(mk("div", "k", "minutes listened")); const big = mk("div", "big", String(W ? W.min : 0)); big.append(mk("small", "", W && W.min === 1 ? "minute" : "minutes")); c1.append(big);
-  const c2 = mk("div", "stCard tall"); c2.append(mk("div", "k", "top artist"));
-  if (W){ c2.append(mk("div", "nm", W.artists[0].a), mk("div", "sm", fmtMin(W.artists[0].s) + " with them"), art("art round", W.artists[0].th)); } else c2.append(mk("div", "nm", "play some music to get your top artist"), art("art round", ""));
-  const c3 = mk("div", "stCard"); c3.append(mk("div", "k", "top song"));
-  if (W){ c3.append(mk("div", "nm", W.songs[0].t), mk("div", "sm", W.songs[0].a + " \u00b7 " + fmtMin(W.songs[0].s)), art("art", W.songs[0].th)); } else c3.append(mk("div", "nm", "play some music to get your top song"), art("art", ""));
-  g.append(c1, c2, c3); L.append(g);
-  if (W && W.songs.length > 1){
-    const top = mk("div", "stTop");
-    W.songs.slice(0, 8).forEach((x, i) => {
-      const r = mk("button", "r"); const th = mk("div", "th"); const u = ytmUrl(x.th); if (u) th.style.backgroundImage = `url("${u}")`;
-      const d = mk("div"); d.append(mk("b", "", x.t), mk("span", "", x.a)); r.append(mk("i", "", String(i + 1)), th, d, mk("em", "", fmtMin(x.s)));
-      r.style.animation = "rowIn .45s cubic-bezier(.2,1,.3,1) both"; r.style.animationDelay = i*35 + "ms";
-      if (/^[\w-]{6,20}$/.test(x.v || "")){ r.title = "Play it"; r.onclick = () => { toast("starting " + x.t.slice(0, 60) + "\u2026"); ytmCtx = null; ytmCtxDraw(); ytmSend("playId", null, x.v + "|").catch(() => {}); setHome(false); }; }
-      top.append(r);
-    });
-    L.append(top);
-  }
-  // right: the weeks before
-  const R = mk("div"); R.append(mk("h3", "", "past weeks"), mk("div", "rng", "the last five"));
-  const list = mk("div", "stWeeks"), d0 = new Date(nowK + "T00:00:00");
-  for (let i = 0; i <= 5; i++){
-    const d = new Date(d0); d.setDate(d0.getDate() - 7*i); const k = statsWeekKey(d), w = statsWeek(k);
-    if (i === 0 && sel === nowK) continue;
-    const b = mk("button", "stWeek" + (w ? "" : " none")); b.setAttribute("aria-pressed", k === sel);
-    const dv = mk("div"); dv.append(mk("b", "", i === 0 ? "this week" : statsRange(k)), mk("span", "", w ? w.songs[0].t + " \u00b7 " + w.artists[0].a : "no listening stats for this week"));
-    b.append(art("th", w ? w.songs[0].th : ""), dv, mk("em", "", w ? w.min + " min" : ""));
-    if (w || i === 0) b.onclick = () => statsShow(k);
-    b.style.animation = "rowIn .45s cubic-bezier(.2,1,.3,1) both"; b.style.animationDelay = i*45 + "ms";
-    list.append(b);
-  }
-  R.append(list, mk("p", "hint", "lamp counts this on your PC from the songs it plays. it started counting when this version was installed, and it stays here: nothing is sent anywhere."));
-  wrap.append(L, R); body.append(wrap); body.scrollTop = 0;
-  setHome(true);
-}
-if (NATIVE){
-  const st = document.createElement("style"); st.textContent = STATS_CSS; document.head.appendChild(st);
-  setInterval(statsTick, 5000); addEventListener("beforeunload", statsSave);
-  const sb = document.createElement("button"); sb.className = "pbtn"; sb.id = "ytmStats"; sb.textContent = "stats"; sb.title = "How much you listened, and to what";
-  const rc = $("ytmRecent"); if (rc) rc.after(sb);
-  sb.onclick = () => statsShow();
-  const hs = document.createElement("button"); hs.id = "homeStats"; hs.className = "pbtn"; hs.textContent = "listening stats"; hs.title = "How much you listened, and to what"; hs.style.cssText = "height:34px;padding:0 15px;flex:none";
-  const hc = $("homeClose"); if (hc) hc.before(hs);
-  hs.onclick = () => statsShow();
-}
-
-/* ---------- the music video: when a song has one, lamp can show it, silent, in step with the music. You choose how

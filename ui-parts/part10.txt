@@ -1,3 +1,77 @@
+  const g = document.createElement("div"); g.className = "grp"; g.id = "dcGrp";
+  g.innerHTML = '<div class="lab">Discord</div>'
+    + '<div class="row"><label for="dcOn">Show my song on my Discord profile</label><span class="sw"><input type="checkbox" id="dcOn"><i></i></span></div>'
+    + '<input class="qsearch" id="dcId" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="Discord application ID (numbers)" aria-label="Discord application ID">'
+    + '<p class="hint" id="dcMsg"></p>'
+    + '<p class="hint">One-time setup: in your browser open <b style="user-select:text;-webkit-user-select:text">discord.com/developers/applications</b>, press New Application, name it <b>lamp</b>, then copy its Application ID and paste it here. That name is what your friends see.</p>';
+  $("drawer").appendChild(g);
+  let dcT = 0, dcKey = "", dcState = "";
+  const say = t => { $("dcMsg").textContent = t; };
+  function dcActivity(){
+    const t = cur(); if (!t || !playing) return null;
+    const pad = s => { s = String(s || "").slice(0, 120); return s.length < 2 ? s + " \u00b7" : s; };
+    const a = { type: 2, details: pad(t.title), state: pad(t.artist), assets: { large_text: "midnite lamp" } };
+    const cv = t.kind === "link" ? (ytmRecents()[0] && ytmRecents()[0].title === t.title ? ytmRecents()[0].thumb : (ytmUrl(t.cover) || "")) : "";
+    if (cv) a.assets.large_image = cv;
+    const dur = t.duration || 0, pos = position();
+    if (dur > 0){ const now = Date.now(); a.timestamps = { start: Math.round(now - pos*1000), end: Math.round(now + (dur - pos)*1000) }; }
+    return a;
+  }
+  async function dcPush(force){
+    const c = dcCfg(); if (!c.on || !c.id) return;
+    const a = dcActivity(), key = a ? a.details + "|" + a.state + "|" + Math.round(((a.timestamps || {}).start || 0)/4000) : "none";
+    if (!force && key === dcKey) return; dcKey = key;
+    try { await NATIVE.core.invoke("discord_set", { clientId: c.id, activity: a }); dcState = "ok"; say(a ? "showing on Discord: " + a.details : "connected. nothing is showing while the music is paused."); }
+    catch(e){ dcState = "err"; dcKey = ""; say(String(e && e.message || e).slice(0, 160)); }
+  }
+  function dcOff(){ dcKey = ""; const c = dcCfg(); if (c.id) NATIVE.core.invoke("discord_set", { clientId: c.id, activity: null }).catch(() => {}).then(() => NATIVE.core.invoke("discord_off").catch(() => {})); say("off. nothing about your music goes to Discord."); }
+  function dcShow(){ const c = dcCfg(); $("dcOn").checked = c.on; if (document.activeElement !== $("dcId")) $("dcId").value = c.id; if (!c.on) say("off. nothing about your music goes to Discord."); else if (!c.id) say("paste your application ID to switch it on."); }
+  $("dcOn").onchange = e => { S.dc = Object.assign({}, dcCfg(), { on: e.target.checked }); save(); dcShow(); if (e.target.checked) dcPush(true); else dcOff(); };
+  $("dcId").oninput = e => { const v = e.target.value.replace(/\D/g, "").slice(0, 22); S.dc = Object.assign({}, dcCfg(), { id: v }); save(); if (/^\d{15,22}$/.test(v)){ if (dcCfg().on) dcPush(true); } else say(v ? "an application ID is 17 to 20 numbers long." : "paste your application ID to switch it on."); };
+  dcShow();
+  // Discord allows a status change every few seconds, so changes are gathered and sent calmly
+  setInterval(() => { if (dcCfg().on && dcCfg().id) dcPush(false); }, 5000);
+}
+
+/* ---------- the view switch says what each view is ---------- */
+if (NATIVE){
+  const seg = document.querySelector(".seg");
+  if (seg){
+    const O = d => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg>';
+    const V = {
+      beside: ["both", "The cover and the lyrics side by side", '<rect x="3" y="6.500" width="9" height="11" rx="2.500"/><path d="M15.500 9h5.500M15.500 12h5.500M15.500 15h3.500"/>'],
+      words: ["lyrics", "Only the lyrics, big and centred", '<path d="M5 7h14M5 12h14M5 17h9"/>'],
+      cover: ["cover", "Only the covers", '<rect x="5" y="5" width="14" height="14" rx="3.500"/><circle cx="12" cy="12" r="2.600"/>']
+    };
+    seg.querySelectorAll("button").forEach(b => {
+      const v = V[b.dataset.view]; if (!v){ b.remove(); return; }   // the small player is the island now
+      b.innerHTML = O(v[2]) + '<span class="t">' + v[0] + '</span>'; b.title = v[1] + " (V switches)"; b.setAttribute("aria-label", v[1]);
+    });
+    if (S.view === "mini"){ S.view = "beside"; save(); }
+    const st = document.createElement("style");
+    st.textContent = "html.native .seg{display:inline-grid!important;grid-template-columns:repeat(3,minmax(0,1fr))}html.native .seg::before{width:calc((100% - 4px)/3)}html.native .seg button{display:flex!important;align-items:center;justify-content:center;gap:6px;padding:0 13px;font-size:15px;white-space:nowrap}html.native .seg button svg{flex:none}html.native .seg button .t{display:inline!important}@media (max-width:1250px){html.native .seg button .t{display:none!important}}";
+    document.head.appendChild(st);
+    // V goes round the three views only
+    document.addEventListener("keydown", e => {
+      if (e.key.toLowerCase() !== "v" || e.ctrlKey || e.metaKey || e.altKey || e.target.matches("textarea,input")) return;
+      e.stopImmediatePropagation(); const order = ["beside", "words", "cover"]; const nv = order[(order.indexOf(S.view) + 1) % 3]; setView(nv);
+      // say what just happened: a stray V used to hide the cover or the words with no word of why
+      toast("view: " + ({ beside: "cover and lyrics", words: "lyrics only", cover: "cover only" })[nv] + ". press V to change it.");
+    }, true);
+  }
+}
+
+/* ---------- lamp's own window frame: no grey Windows title bar; lamp's top strip drags the window and holds its buttons ---------- */
+if (NATIVE){
+  const st = document.createElement("style");
+  st.textContent = "#winctl{position:fixed;top:11px;right:13px;z-index:70;display:flex;gap:6px}"
+    + "#winctl button{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;color:var(--muted);border:1px solid var(--line);background:rgba(255,255,255,.06);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);transition:background .25s,color .25s,transform .35s cubic-bezier(.2,1.5,.4,1),border-color .25s}"
+    + "#winctl button:hover{color:var(--fg);background:rgba(255,255,255,.14);transform:scale(1.1)}#winctl button:active{transform:scale(.9)}"
+    + "#winctl svg{width:13px;height:13px}#winX:hover{background:#e5484d!important;border-color:#e5484d!important;color:#fff!important}"
+    + "@media (max-width:1720px){html.native .top{padding-right:118px}}html.island #winctl{display:none}";
+  document.head.appendChild(st);
+  const O = d => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg>';
+  const wc = document.createElement("div"); wc.id = "winctl";
   wc.innerHTML = '<button id="winMin" title="Minimise">' + O('<path d="M5 12h14"/>') + '</button><button id="winMax" title="Make the window fill the screen, or shrink it back">' + O('<rect x="5" y="5" width="14" height="14" rx="3"/>') + '</button><button id="winX" title="Close lamp">' + O('<path d="M6 6l12 12M18 6L6 18"/>') + '</button>';
   document.body.appendChild(wc);
   const ctl = a => NATIVE.core.invoke("win_ctl", { action: a }).catch(() => {});
@@ -188,66 +262,3 @@ const HOME2_CSS = `
 @media (max-width:1100px){.hrow.scatter .hcard{width:148px}.hrow.scatter .hcard .im{width:132px;height:132px}.hrow.crate .hcard{margin-right:-66px}}
 .hrow{scroll-snap-type:none}
 #ytmRes>li{content-visibility:auto;contain-intrinsic-size:auto 60px}
-#homeFresh{width:34px;height:34px;flex:none;border-radius:50%;display:grid;place-items:center;border:1px solid var(--line);color:var(--muted);transition:background .25s,color .25s,box-shadow .3s}
-#homeFresh[hidden]{display:none}
-#homeFresh:hover{background:rgba(255,255,255,.12);color:var(--fg);box-shadow:0 0 18px -4px var(--accent)}
-#homeFresh.spin svg{animation:freshSpin .8s cubic-bezier(.3,1.3,.4,1)}
-@keyframes freshSpin{to{transform:rotate(360deg)}}
-@media (prefers-reduced-motion:reduce){#lampDesk::before{animation:none}#homeFresh.spin svg{animation:none}}
-`;
-var homeReq = 0, homeMood = "", homeChipsDone = false, homeMix = false, homeLay = 0;
-function setHome(on, page){
-  const v = $("homeView"); if (!v || v._leaving || v.hidden === !on) return;
-  if (!on){ lampLeave(v, () => { v.hidden = true; }); } else v.hidden = false;
-  const b = $("homeBtn"); if (b){ b.classList.toggle("lit", on); b.setAttribute("aria-expanded", on); }
-  if (on){ PANELS.forEach(([p, bt]) => { $(p).hidden = true; $(bt).setAttribute("aria-expanded", false); }); if (!page && (v.dataset.mode !== "home" || !$("homeBody").children.length || $("homeBody").querySelector(".msg"))) homeLoad(homeMood, homeMoodName); }
-}
-var homeMoodName = "", pageReq = 0, ytmArtistId = "", ytmVid = "";
-function pageMode(m, title){
-  $("homeView").dataset.mode = m; if ($("homeFresh")) $("homeFresh").hidden = m !== "home"; $("homeTitle").textContent = m === "home" ? "home" : (title || "");
-  $("homeChips").hidden = m !== "home"; $("homeBack").hidden = m === "home";
-}
-function pageWait(m, title, msg){
-  pageMode(m, title); homeReq = 0; pageReq = (Date.now() % 1e9) + 1;
-  const body = $("homeBody"); body.textContent = ""; const d = document.createElement("div"); d.className = "msg"; d.textContent = msg; body.appendChild(d);
-  setHome(true, true);
-  const r = pageReq; setTimeout(() => { if (r === pageReq && body.querySelector(".msg")) d.textContent = "YouTube Music didn't answer. try again in a moment."; }, 12000);
-  return pageReq;
-}
-function openArtist(){
-  if (!NATIVE || !(cur() && cur().kind === "link")) return;
-  if (!ytmArtistId){ toast("lamp doesn't know this artist's page yet. try again in a second."); return; }
-  ytmSend("artist", pageWait("artist", cur().artist, "opening " + cur().artist + "\u2026"), ytmArtistId).catch(() => {});
-}
-function openRelated(){
-  if (!NATIVE || !(cur() && cur().kind === "link")) return;
-  if (!ytmVid){ toast("give it a second, the song is still loading."); return; }
-  ytmSend("related", pageWait("related", "goes well with \u201c" + cur().title + "\u201d", "finding songs like this one\u2026"), ytmVid).catch(() => {});
-}
-function pageShow(d){
-  if (!d || d.req !== pageReq) return;
-  const body = $("homeBody"); body.textContent = "";
-  const ok = (w) => w && typeof w.id === "string" && /^[\w-]{6,20}$/.test(w.id) ? w.id + "|" + (typeof w.list === "string" && /^[\w-]{2,80}$/.test(w.list) ? w.list : "") : "";
-  if (d.kind === "artist" && !d.error){
-    const name = String(d.name || (cur() && cur().artist) || "").slice(0, 120); $("homeTitle").textContent = name;
-    const hero = document.createElement("div"); hero.id = "pageHero";
-    const img = ytmUrl(d.image); if (img) hero.style.setProperty("--hero", `url("${img}")`);
-    const h1 = document.createElement("h1"); h1.textContent = name;
-    const sub = document.createElement("small"); sub.textContent = String(d.sub || "").slice(0, 120);
-    const ab = document.createElement("p"); ab.textContent = String(d.about || "").slice(0, 900); ab.title = "Click to read all of it"; ab.onclick = () => ab.classList.toggle("all");
-    const row = document.createElement("div"); row.className = "acts";
-    const mk = (label, w, ic) => { const t = ok(w); if (!t) return; const b = document.createElement("button"); b.className = "pbtn"; b.innerHTML = ic; const sp = document.createElement("span"); sp.textContent = label; b.appendChild(sp);
-      b.onclick = () => { toast("starting " + label + " of " + name.slice(0, 40) + "\u2026"); ytmCtx = null; ytmCtxDraw(); ytmSend("playId", null, t).catch(() => {}); setHome(false); }; row.appendChild(b); };
-    const O = p => '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round">' + p + '</svg>';
-    mk("shuffle", d.shuffle, O('<path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/>')); mk("mix", d.radio, O('<circle cx="12" cy="12" r="2.500"/><path d="M7.500 7.500a6.400 6.400 0 0 0 0 9M16.500 7.500a6.400 6.400 0 0 1 0 9M4.600 4.600a10.500 10.500 0 0 0 0 14.800M19.400 4.600a10.500 10.500 0 0 1 0 14.800"/>'));
-    hero.append(h1, sub); if (ab.textContent) hero.appendChild(ab); if (row.children.length) hero.appendChild(row);
-    body.appendChild(hero);
-  }
-  homeSecs(d, d.kind === "related" && typeof d.list === "string" ? d.list : "");
-  body.scrollTop = 0;
-}
-function homeLoad(params, name){
-  homeMood = params || ""; homeMoodName = name || ""; homeReq = (Date.now() % 1e9) + 1; pageReq = 0; pageMode("home");
-  const body = $("homeBody"); body.textContent = ""; const m = document.createElement("div"); m.className = "msg"; m.textContent = name ? "finding " + name.toLowerCase() + "\u2026" : "opening your home\u2026"; body.appendChild(m);
-  $("homeChips").querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", (b.dataset.p || "") === homeMood && !!homeMood));
-  ytmSend("home", homeReq, homeMood).catch(() => { m.textContent = "couldn't reach YouTube Music."; });

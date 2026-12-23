@@ -1,4 +1,3 @@
-  vt.querySelector("#oMvOff").oninput = e => { if (!mvShown) return; const o = S.mvOff && typeof S.mvOff === "object" ? S.mvOff : {}; const v = +e.target.value; if (v) o[mvShown] = v; else delete o[mvShown]; const ks = Object.keys(o); if (ks.length > 300) delete o[ks[0]]; S.mvOff = o; save(); offShow(); };
   vt.querySelector("#oMvOff").ondblclick = () => { if (S.mvOff && mvShown) delete S.mvOff[mvShown]; save(); offShow(); };
   setInterval(offShow, 1000); offShow();
   const bg = $("bgTiles") && $("bgTiles").closest(".grp"); if (bg) bg.after(grp); else $("stylePanel").appendChild(grp);
@@ -231,7 +230,9 @@ if (NATIVE){
       el = c; box = { left: r.left, right: r.right, top: r.top, bottom: r.bottom, w: r.width, h: r.height }; el.classList.add("tilt");
     }
     const nx = ((e.clientX - box.left) / box.w - .5) * 2, ny = ((e.clientY - box.top) / box.h - .5) * 2;
-    tx = -ny * MAX; ty = nx * MAX; go();
+    // the song that is playing tilts fully; the covers beside it only lean a little
+    const mx = el && el.classList.contains("on") ? MAX : 4.5;
+    tx = -ny * mx; ty = nx * mx; go();
   }, {passive:true});
   fw.addEventListener("pointerleave", drop);
   fw.addEventListener("pointerdown", () => { tx *= .4; ty *= .4; go(); }, {passive:true});

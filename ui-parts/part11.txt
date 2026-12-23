@@ -1,5 +1,3 @@
-.stWeeks{display:grid;gap:10px;margin-top:16px}
-.stWeek{display:grid;grid-template-columns:64px minmax(0,1fr) auto;gap:14px;align-items:center;padding:11px 14px;border-radius:18px;border:1px solid rgba(255,255,255,.08);background:rgba(255,255,255,.035);text-align:left;width:100%;transition:transform .45s cubic-bezier(.2,1.5,.4,1),background .25s,border-color .3s}
 .stWeek:not(.none):hover{transform:translateX(5px);background:rgba(255,255,255,.08);border-color:color-mix(in srgb,var(--accent) 55%,transparent)}
 .stWeek.none{opacity:.45;cursor:default}
 .stWeek[aria-pressed=true]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent)}
@@ -299,3 +297,4 @@ if (NATIVE){
   vt.innerHTML = '<div class="row"><label for="oMvOff">Video timing, this song</label><span id="vMvOff"></span></div><input type="range" id="oMvOff" min="-15" max="15" step="0.25" value="0">';
   grp.appendChild(vt);
   const offShow = () => { const v = mvNudge(), el = vt.querySelector("#oMvOff"); if (document.activeElement !== el) el.value = v; vt.querySelector("#vMvOff").textContent = !mvShown ? "no video playing" : v === 0 ? "in step" : v > 0 ? "video " + v + " s ahead" : "video " + Math.abs(v) + " s behind"; el.disabled = !mvShown; };
+  vt.querySelector("#oMvOff").oninput = e => { if (!mvShown) return; const o = S.mvOff && typeof S.mvOff === "object" ? S.mvOff : {}; const v = +e.target.value; if (v) o[mvShown] = v; else delete o[mvShown]; const ks = Object.keys(o); if (ks.length > 300) delete o[ks[0]]; S.mvOff = o; save(); offShow(); };

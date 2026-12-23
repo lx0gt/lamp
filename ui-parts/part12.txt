@@ -1,15 +1,3 @@
-  const mb = document.createElement("button"); mb.className = "ib tog"; mb.id = "mvBtn"; mb.hidden = true;
-  mb.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5.500" width="13" height="13" rx="3"/><path d="M16 10.500l5-3v9l-5-3z"/></svg>';
-  $("lyrBtn").before(mb);
-  mb.onclick = () => { const m = mvMode(); if (m === "off") setMv(MV_STYLES.some(x => x.id === S.mvLast && x.id !== "off") ? S.mvLast : "backdrop"); else { S.mvLast = m; setMv("off"); } };
-  const grp = document.createElement("div"); grp.className = "grp";
-  const lab = document.createElement("div"); lab.className = "lab"; lab.textContent = "the music video";
-  const box = document.createElement("div"); box.className = "tiles"; box.id = "mvTiles"; grp.append(lab, box);
-  // some videos are cut differently from the song (a spoken start, an extra scene): this slides the picture earlier or later for that one video
-  const vt = document.createElement("div"); vt.className = "sl"; vt.id = "mvOffRow";
-  vt.innerHTML = '<div class="row"><label for="oMvOff">Video timing, this song</label><span id="vMvOff"></span></div><input type="range" id="oMvOff" min="-15" max="15" step="0.25" value="0">';
-  grp.appendChild(vt);
-  const offShow = () => { const v = mvNudge(), el = vt.querySelector("#oMvOff"); if (document.activeElement !== el) el.value = v; vt.querySelector("#vMvOff").textContent = !mvShown ? "no video playing" : v === 0 ? "in step" : v > 0 ? "video " + v + " s ahead" : "video " + Math.abs(v) + " s behind"; el.disabled = !mvShown; };
   vt.querySelector("#oMvOff").oninput = e => { if (!mvShown) return; const o = S.mvOff && typeof S.mvOff === "object" ? S.mvOff : {}; const v = +e.target.value; if (v) o[mvShown] = v; else delete o[mvShown]; const ks = Object.keys(o); if (ks.length > 300) delete o[ks[0]]; S.mvOff = o; save(); offShow(); };
   vt.querySelector("#oMvOff").ondblclick = () => { if (S.mvOff && mvShown) delete S.mvOff[mvShown]; save(); offShow(); };
   setInterval(offShow, 1000); offShow();
@@ -196,7 +184,7 @@ if (NATIVE){
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
   const fw = document.querySelector(".flowWrap"); if (!fw) return;
   const st = document.createElement("style");
-  st.textContent = ".flow .cv.tilt{rotate:var(--tiltx,0) var(--tilty,0) 0 var(--tilta,0deg)!important;will-change:rotate}";
+  st.textContent = ".flow .cv.tilt{rotate:var(--tiltx,0) var(--tilty,0) var(--tiltz,0) var(--tilta,0deg)!important;will-change:rotate}";
   document.head.appendChild(st);
   const MAX = 13;
   let el = null, box = null, tx = 0, ty = 0, cx = 0, cy = 0, raf = 0;
@@ -205,15 +193,34 @@ if (NATIVE){
     cx += (tx - cx) * .18; cy += (ty - cy) * .18;
     const a = Math.hypot(cx, cy);
     if (!el){ return; }
-    if (a < .05 && !tx && !ty && !box){ el.classList.remove("tilt"); el.style.removeProperty("--tiltx"); el.style.removeProperty("--tilty"); el.style.removeProperty("--tilta"); el = null; cx = cy = 0; return; }
-    el.style.setProperty("--tiltx", (cx / (a || 1)).toFixed(3)); el.style.setProperty("--tilty", (cy / (a || 1)).toFixed(3)); el.style.setProperty("--tilta", a.toFixed(2) + "deg");
+    if (a < .05 && !tx && !ty && !box){ el.classList.remove("tilt"); el.style.removeProperty("--tiltx"); el.style.removeProperty("--tilty"); el.style.removeProperty("--tilta"); el.style.removeProperty("--tiltz"); el = null; cx = cy = 0; return; }
+    // a spinning record keeps spinning while it tilts: its turn (read from the spin itself, so there is no jump
+    // when the tilt lets go) and the tilt are folded into one rotation
+    let spin = null;
+    try { const an = el.getAnimations ? el.getAnimations().find(x => x.animationName === "spin") : null; if (an && an.currentTime != null){ const dur = (an.effect && an.effect.getTiming && +an.effect.getTiming().duration) || 7000; spin = ((+an.currentTime % dur) / dur) * Math.PI * 2; } } catch(e){}
+    if (spin != null){
+      const h = a * Math.PI / 360, sh = Math.sin(h), x1 = (cx / (a || 1)) * sh, y1 = (cy / (a || 1)) * sh, w1 = Math.cos(h), z2 = Math.sin(spin / 2), w2 = Math.cos(spin / 2);
+      const w = w1 * w2, x = w2 * x1 + y1 * z2, y = w2 * y1 - x1 * z2, z = w1 * z2, n = Math.hypot(x, y, z) || 1, ang = 2 * Math.acos(Math.max(-1, Math.min(1, w))) * 180 / Math.PI;
+      el.style.setProperty("--tiltx", (x / n).toFixed(4)); el.style.setProperty("--tilty", (y / n).toFixed(4)); el.style.setProperty("--tiltz", (z / n).toFixed(4)); el.style.setProperty("--tilta", ang.toFixed(2) + "deg");
+      raf = requestAnimationFrame(paint); return;
+    }
+    el.style.setProperty("--tiltx", (cx / (a || 1)).toFixed(3)); el.style.setProperty("--tilty", (cy / (a || 1)).toFixed(3)); el.style.removeProperty("--tiltz"); el.style.setProperty("--tilta", a.toFixed(2) + "deg");
     if (Math.abs(tx - cx) > .02 || Math.abs(ty - cy) > .02 || !box) raf = requestAnimationFrame(paint);
   }
   function go(){ if (!raf) raf = requestAnimationFrame(paint); }
   function drop(){ box = null; tx = ty = 0; go(); }
-  function clear(n){ n.classList.remove("tilt"); n.style.removeProperty("--tiltx"); n.style.removeProperty("--tilty"); n.style.removeProperty("--tilta"); }
+  function clear(n){ n.classList.remove("tilt"); n.style.removeProperty("--tiltz"); n.style.removeProperty("--tiltx"); n.style.removeProperty("--tilty"); n.style.removeProperty("--tilta"); }
+  // an off switch, beside the other mouse choices in lamp settings
+  setTimeout(() => {
+    const g = $("calmGrp"); if (!g || $("tiltOnT")) return;
+    const row = document.createElement("div"); row.className = "row";
+    row.innerHTML = '<label for="tiltOnT">Covers tilt under the mouse</label><span class="sw"><input type="checkbox" id="tiltOnT"><i></i></span>';
+    const chips = $("calmChips"); if (chips) g.insertBefore(row, chips); else g.appendChild(row);
+    $("tiltOnT").checked = S.tilt !== false;
+    $("tiltOnT").onchange = e => { S.tilt = e.target.checked; save(); if (!S.tilt){ if (el) clear(el); el = null; box = null; tx = ty = cx = cy = 0; } };
+  }, 0);
   fw.addEventListener("pointermove", e => {
-    if (e.pointerType === "touch") return;
+    if (e.pointerType === "touch" || S.tilt === false) return;
     // the place of the cover is measured once, as the mouse arrives: measuring a cover while it tilts would make it shake
     if (box && (e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom)) box = null;
     if (!box){

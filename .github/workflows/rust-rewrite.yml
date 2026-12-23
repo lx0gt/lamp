@@ -120,4 +120,4 @@ jobs:
         if: always()
         with:
           name: shots-update
-          path: shots
+          path: shots/*.png

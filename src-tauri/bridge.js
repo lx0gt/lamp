@@ -296,6 +296,18 @@
   function collect(node, out, depth) {
     if (!node || typeof node !== "object" || out.length >= 150 || depth > 40) return;
     if (Array.isArray(node)) { for (const n of node) collect(n, out, depth + 1); return; }
+    // the big "top result" card at the head of a search is very often the exact song that was asked for
+    const card = node.musicCardShelfRenderer;
+    if (card) {
+      try {
+        const tr = (card.title && card.title.runs) || [], nav = (tr[0] && tr[0].navigationEndpoint) || card.onTap || {};
+        const w = nav.watchEndpoint || (card.onTap && card.onTap.watchEndpoint) || null, b = nav.browseEndpoint || (card.onTap && card.onTap.browseEndpoint) || null;
+        const title = runs(card.title), id = (w && w.videoId) || "", browse = (b && b.browseId) || "";
+        if (title && (id || browse)) out.push({ title: title.slice(0, 140), sub: runs(card.subtitle).slice(0, 140), thumb: thumbOf(card.thumbnail), id, browse: id ? "" : browse, list: (w && w.playlistId) || "", card: true });
+      } catch (e) {}
+      collect(card.contents, out, depth + 1);
+      return;
+    }
     const r = node.musicResponsiveListItemRenderer;
     if (r) {
       try {
@@ -469,6 +481,30 @@
   }
   // search: the real songs come first (the studio version by the artist), then everything else YouTube Music found,
   // so a live upload or a slowed-down copy never sits above the song itself
+  // ---------- putting the song that was asked for first ----------
+  // Every word typed counts: in the song's name most, in the artist or album next. A live take, a slowed or sped-up
+  // edit, a cover, a remix or a karaoke track drops down unless that word was typed. Ties keep YouTube Music's order.
+  const VARIANT = ["live", "slowed", "reverb", "reverbed", "sped", "nightcore", "remix", "cover", "karaoke", "instrumental", "acoustic", "8d", "mashup", "tribute", "lofi", "bass", "boosted", "edit", "version", "demo", "concert", "session"];
+  function words(t) { return String(t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/['\u2019`]/g, "").split(/[^a-z0-9\u00c0-\uffff]+/).filter(Boolean); }
+  function rank(q, items) {
+    const qw = words(q); if (!qw.length) return items.slice();
+    const qs = new Set(qw);
+    return items.map((x, i) => {
+      const tw = words(x.title), sw = words(String(x.sub || "").replace(/^(song|video)\s*\u2022/i, "")), ts = new Set(tw), ss = new Set(sw);
+      let sc = 0, hit = 0;
+      for (const w of qs) {
+        if (ts.has(w)) { sc += 3; hit++; } else if (ss.has(w)) { sc += 2.5; hit++; }
+        else if (w.length > 2 && (tw.some((t) => t.startsWith(w)) || sw.some((t) => t.startsWith(w)))) { sc += 1.5; hit += .5; }
+      }
+      if (hit >= qs.size) sc += 5;
+      let pen = 0; for (const v of VARIANT) if (ts.has(v) && !qs.has(v)) pen += 5;
+      sc -= Math.min(pen, 10);
+      sc -= tw.filter((t) => !qs.has(t)).length * .25;   // the plain title beats the same title with extras tacked on
+      if (/^video\b/i.test(x.sub || "")) sc -= 1;        // a song before its video, all else equal
+      sc -= i * .12;
+      return { x, sc, i };
+    }).sort((a, b) => b.sc - a.sc || a.i - b.i).map((o) => o.x);
+  }
   async function search(req, q) {
     listReq = req;
     try {
@@ -479,11 +515,17 @@
       const rest = [], top = [], seen = {};
       collect(all, rest, 0);
       if (songs) { try { collect(songs, top, 0); } catch (e) {} }
-      const first = top.filter((x) => x && x.id).slice(0, 6).map((x) => Object.assign({}, x, { sub: /^song\b/i.test(x.sub || "") ? x.sub : "Song \u2022 " + (x.sub || "") }));
-      first.forEach((x) => { seen[x.id] = 1; });
       const isSong = (x) => /^song\b/i.test((x && x.sub) || "");
+      // every song either answer holds, each once, then ordered by how well it fits what was typed
+      const pool = [];
+      const put = (x) => { if (x && x.id && !seen[x.id]) { seen[x.id] = 1; pool.push(x); } };
+      rest.filter((x) => x && x.id && (x.card || isSong(x))).forEach((x) => put(/^(song|video)\b/i.test(x.sub || "") ? x : Object.assign({}, x, { sub: "Song \u2022 " + (x.sub || "") })));
+      top.filter((x) => x && x.id).slice(0, 20).forEach((x) => put(Object.assign({}, x, { sub: isSong(x) ? x.sub : "Song \u2022 " + (x.sub || "") })));
+      const songsOut = rank(q, pool);
       const others = rest.filter((x) => x && !(x.id && seen[x.id]));
-      const out = first.concat(others.filter(isSong), others.filter((x) => !isSong(x)));
+      // typed an artist or an album? its card stays on top, with the songs right under it
+      const lead = others.filter((x) => x.card), tail = others.filter((x) => !x.card);
+      const out = lead.concat(songsOut.slice(0, 12), tail, songsOut.slice(12)).map((x) => ({ title: x.title, sub: x.sub, thumb: x.thumb, id: x.id, browse: x.browse, list: x.list }));
       if (listReq === req) emit("ytm-list", { req, items: out, list: "" });
     } catch (e) { if (listReq === req) emit("ytm-list", { req, error: String((e && e.message) || e).slice(0, 160) }); }
   }

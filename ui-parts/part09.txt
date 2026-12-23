@@ -1,3 +1,17 @@
+      + "html.native .app[data-view=beside] .flowWrap{-webkit-mask-image:none;mask-image:none}"
+      + "html.native .app[data-view=beside] .lyrics{text-align:center}"
+      + "html.lp-open .panel.left{max-height:42vh}html.lp-open .stage{padding-top:calc(42vh + 6px)}"
+      + "html.lp-open .app[data-view=beside] .stage{grid-template-rows:minmax(0,1fr)}html.lp-open .app[data-view=beside] .lyrics{display:none}}",
+    // short window: the covers shrink with it
+    "@media (max-height:720px){html.native .flow{--cw:min(30vh,240px)}}"
+  ].join("");
+  document.head.appendChild(st);
+  let fitT = 0;
+  const fitSet = () => { // every window shape gets its own measure: wide ones are judged against a wide page, tall and square ones against a tall page
+    const tall = innerWidth/innerHeight <= 1.1, k = islOn ? 1 : Math.max(1, Math.min(tall ? innerWidth/760 : innerWidth/1440, tall ? innerHeight/1000 : innerHeight/820, 1.7)), r = document.documentElement; r.dataset.fit = k.toFixed(3); r.style.setProperty("--fit", k.toFixed(3)); r.style.setProperty("--fit2", (1 + (k - 1)*.5).toFixed(3)); };
+  fitSet(); addEventListener("resize", fitSet);
+  const refit = () => { clearTimeout(fitT); fitT = setTimeout(() => { if (islOn) return; layoutFlow(); lyKey = null; updateTime(true); }, 600); };
+  const sync = () => { const open = ["ytmPanel", "queuePanel", "drawer"].some(id => $(id) && !$(id).hidden && (id !== "drawer" || $(id).classList.contains("left"))); if (document.documentElement.classList.contains("lp-open") !== open){ document.documentElement.classList.toggle("lp-open", open); refit(); track(); } };
   // while the covers and words slide aside for a panel, everything tied to them moves with them, frame by frame:
   // the music video stays on the covers, and the words keep their place, instead of catching up afterwards in a second step
   let trackN = 0;
@@ -268,14 +282,3 @@ function homeSecs(d, list0){
       const c = document.createElement("button"); c.className = "hcard" + (id ? "" : " list");
       const im = document.createElement("div"); im.className = "im"; const u = ytmUrl(x.thumb); if (u) im.style.backgroundImage = `url("${u}")`;
       const tb = document.createElement("b"); tb.textContent = x.title.slice(0, 120); const ts = document.createElement("span"); ts.textContent = String(x.sub || "").slice(0, 120);
-      c.append(im, tb, ts); c.title = tb.textContent;
-      c.onclick = () => {
-        if (id){ toast("starting " + tb.textContent.slice(0, 60) + "\u2026"); ytmCtx = null; ytmCtxDraw(); ytmSend("playId", null, id + "|" + pl).catch(() => {}); setHome(false); }
-        else { setHome(false); openPanel("ytmPanel"); if ($("ytmPanel").hidden) openPanel("ytmPanel"); ytmKind = /^MPRE/.test(br) ? "album" : /^VL|^PL|^RD|^OLAK/.test(br) ? "playlist" : ""; ytmAsk("browse", br, tb.textContent.slice(0, 60)); }
-      };
-      row.appendChild(c);
-    });
-    if (!row.children.length) return;
-    // lamp lays each row out its own way: one big pick with the rest beside it, photos tossed on a desk, records in a crate
-    if (s.kind !== "list"){ let L = ["spot", "scatter", "crate"][lay++ % 3]; const n = row.children.length; if (L === "spot" && n < 4) L = "scatter"; if (L === "crate" && n < 6) L = "scatter"; row.classList.add(L); }
-    sec.append(hh, row); body.appendChild(sec);

@@ -11,10 +11,21 @@ pub struct Update {
 pub const NOTES: &[Update] = &[Update {
     version: "0.2.0",
     name: "ft. eggnite",
-    short: "The rave has a new guest on the biggest drop. Drive a pickup in the drift visual, and tune the sound for your headphones.",
+    short: "Play your own files. Paste a Spotify, Apple or YouTube link into search. See what lyrics mean. Turn the singer down.",
     parts: &[
         (
             "just in",
+            &[
+                "Your own files. Add a folder in settings, account, or drop songs on the window. mp3, flac, m4a, ogg, wav and aiff, without a gap between songs, and with everything lamp does to the others: equalizer, reverb, visuals, lyrics.",
+                "Paste a link into search: a song, album or playlist from Spotify, Apple Music or YouTube. It opens even if you're not signed in there.",
+                "What a line means, or how it's said, in small letters under the lyrics. It's the A next to full screen.",
+                "Turn the singer down and sing it yourself: in the sound panel (E).",
+                "Covers are bigger where there was room for it.",
+                "Songs without a cover get a sleeve of their own.",
+            ],
+        ),
+        (
+            "before that",
             &[
                 "Rave: slow, sad songs get lighters instead of jumping. lamp tells them apart by how they sound.",
                 "Rave: right before a drop everybody leaps, hangs in slow motion, and lands on it.",

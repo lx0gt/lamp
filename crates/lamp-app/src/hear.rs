@@ -4,6 +4,7 @@ use crate::theme::a;
 use crate::ui::*;
 use crate::*;
 use gpui::{AnyElement, FontWeight};
+use lamp_core::mood::Mood;
 use lamp_core::shape::{thirds, Plan, Shape, STEP};
 use lamp_core::space::{self, Phones, Wish};
 use lamp_core::sound::{self, Heard, Normal, BANDS, PRESETS, REACH, SPEC, WAVE};
@@ -15,6 +16,9 @@ pub(crate) struct Hearing {
     /// how loud this song is all along, as far as it's known, and which one that is
     shape: Shape,
     shape_of: String,
+    /// is it one to hold up a light to?
+    mood: Mood,
+    mood_kept: f32,
     /// how much of it was known when it was last put away
     kept: f32,
     plan: Arc<Plan>,
@@ -79,19 +83,22 @@ impl Lamp {
         // whatever still comes from the song before says so with its place
         let Some(at) = at.filter(|p| !self.loading && self.ad.is_none() && (*p as f64 - self.clock()).abs() < 2.5) else { return };
         self.snd.shape.put(at, thirds(bands));
+        self.snd.mood.hear(at, bands);
         self.plan_again();
     }
     /// The page has more of the song than it has played.
     pub(crate) fn hear_ahead(&mut self, at: f32, bands: &[u8]) {
         self.shape_for_now();
         for (i, b) in bands.chunks_exact(SPEC).enumerate() {
-            self.snd.shape.put(at + (i as f32 + 0.5) * STEP, thirds(&spec_of(b)));
+            let (at, b) = (at + (i as f32 + 0.5) * STEP, spec_of(b));
+            self.snd.shape.put(at, thirds(&b));
+            self.snd.mood.hear(at, &b);
         }
         self.plan_again();
     }
     fn plan_again(&mut self) {
         if self.snd.shape.news() {
-            self.snd.plan = Arc::new(self.snd.shape.plan());
+            self.snd.plan = Arc::new(self.snd.shape.plan().felt(self.snd.mood.tender()));
         }
     }
     /// Another song: put away what was learned about the last one, and look for what's known of this one.
@@ -106,7 +113,10 @@ impl Lamp {
         self.keep_shape();
         self.snd.shape = store::get_bytes("shape", &is).map(|b| Shape::from_bytes(&b)).unwrap_or_default();
         self.snd.kept = self.snd.shape.seconds();
-        self.snd.plan = Arc::new(if self.snd.kept > 0. { self.snd.shape.plan() } else { Plan::default() });
+        self.snd.mood = store::get_bytes("mood", &is).and_then(|b| Mood::from_bytes(&b)).unwrap_or_default();
+        self.snd.mood_kept = self.snd.mood.seconds();
+        let plan = if self.snd.kept > 0. { self.snd.shape.plan() } else { Plan::default() };
+        self.snd.plan = Arc::new(plan.felt(self.snd.mood.tender()));
         self.snd.shape_of = is;
     }
     fn keep_shape(&mut self) {
@@ -114,6 +124,10 @@ impl Lamp {
         if s.shape.seconds() > (s.kept + 15.).max(40.) {
             let (k, b) = (s.shape_of.clone(), s.shape.bytes());
             rt().spawn_blocking(move || store::put_bytes("shape", &k, &b));
+        }
+        if s.mood.seconds() > (s.mood_kept + 15.).max(40.) {
+            let (k, b) = (s.shape_of.clone(), s.mood.bytes());
+            rt().spawn_blocking(move || store::put_bytes("mood", &k, &b));
         }
     }
     fn on_beat(&mut self, e: f32) {

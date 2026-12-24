@@ -1,0 +1,115 @@
+//! Tells slow, tender songs from the ones people jump to, by the sound alone: which parts of it carry the song, how much
+//! they move about and how hard things are hit. How loud it's played makes no difference.
+
+use crate::sound::SPEC;
+
+const PARTS: usize = 8;
+/// Learned from 360 songs, half of them ones people cry to (tools/mood); right about nine in ten it hasn't heard.
+const WEIGH: [f32; SAYS] = [-2.404, 0.063, 5.174, 8.218, 0.788, -1.245, -4.974, -2.683, -1.153, -1.774, -3.320, -2.373, -1.693, -0.850, -0.398, -0.238, -2.133, -6.877, -1.801, 14.836, 8.975, 5.135, 1.773, -4.689];
+const START: f32 = 0.373;
+/// What a song measures: how strong each eighth of the sound is against the rest, how much starts in it, how much it swings.
+pub const SAYS: usize = PARTS * 3;
+/// Seconds between two looks.
+const STEP: f32 = 0.1;
+
+#[derive(Clone, Default, Debug, PartialEq)]
+pub struct Mood {
+    n: f32,
+    sum: [f32; SPEC],
+    square: [f32; SPEC],
+    up: [f32; SPEC],
+    /// the last look: when, and what
+    last: Option<(i32, [f32; SPEC])>,
+    heard: Vec<bool>,
+}
+impl Mood {
+    /// `at`: seconds into the song. Every moment counts once, however often it's played.
+    pub fn hear(&mut self, at: f32, b: &[f32; SPEC]) {
+        if !(0. ..3600.).contains(&at) || b.iter().sum::<f32>() < 0.8 {
+            return;
+        }
+        let i = (at / STEP) as i32;
+        if self.last.as_ref().is_some_and(|l| l.0 == i) {
+            return;
+        }
+        let was = self.last.replace((i, *b)).filter(|l| l.0 + 1 == i || l.0 + 2 == i);
+        if self.heard.len() <= i as usize {
+            self.heard.resize(i as usize + 1, false);
+        }
+        if std::mem::replace(&mut self.heard[i as usize], true) {
+            return;
+        }
+        let Some((_, w)) = was else { return };
+        self.n += 1.;
+        for k in 0..SPEC {
+            self.sum[k] += b[k];
+            self.square[k] += b[k] * b[k];
+            self.up[k] += (b[k] - w[k]).max(0.);
+        }
+    }
+    pub fn seconds(&self) -> f32 {
+        self.n * STEP
+    }
+    /// Above zero: slow and tender. None until enough of it was heard.
+    pub fn tender(&self) -> Option<f32> {
+        (self.seconds() > 8.).then(|| START + self.says().iter().zip(WEIGH).map(|(a, b)| a * b).sum::<f32>())
+    }
+    pub fn bytes(&self) -> Vec<u8> {
+        [self.n].iter().chain(&self.sum).chain(&self.square).chain(&self.up).flat_map(|v| v.to_le_bytes()).collect()
+    }
+    pub fn from_bytes(b: &[u8]) -> Option<Self> {
+        let v: Vec<f32> = b.chunks_exact(4).map(|b| f32::from_le_bytes(b.try_into().unwrap())).collect();
+        let part = |k: usize| v.get(1 + k * SPEC..1 + (k + 1) * SPEC)?.try_into().ok();
+        (v.len() == 1 + 3 * SPEC && v.iter().all(|v| v.is_finite())).then_some(())?;
+        Some(Self { n: v[0], sum: part(0)?, square: part(1)?, up: part(2)?, ..Default::default() })
+    }
+    pub fn says(&self) -> [f32; SAYS] {
+        let n = self.n.max(1.);
+        let all = self.sum.iter().sum::<f32>() / n / SPEC as f32;
+        let part = |g: usize, f: &dyn Fn(usize) -> f32| (g * SPEC / PARTS..(g + 1) * SPEC / PARTS).map(f).sum::<f32>() * PARTS as f32 / SPEC as f32;
+        std::array::from_fn(|i| match i / PARTS {
+            0 => part(i % PARTS, &|k| self.sum[k] / n - all),
+            1 => part(i % PARTS, &|k| self.up[k] / n) * 10.,
+            _ => part(i % PARTS, &|k| (self.square[k] / n - (self.sum[k] / n).powi(2)).max(0.).sqrt()),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// A voice and a piano, or a kick, hats and bass, a minute of it; `gain` is how loud it's played.
+    fn song(slow: bool, gain: f32) -> Mood {
+        let mut m = Mood::default();
+        for i in 0..600 {
+            let t = i as f32 / 10.;
+            let hit = |every: f32, fast: f32| (-(t % every) * fast).exp();
+            let b = std::array::from_fn(|k| {
+                let x = k as f32 / 31.;
+                let v = if slow { 0.62 - 1.6 * (x - 0.42).powi(2) + 0.06 * hit(0.9, 2.) } else { 0.62 + 0.22 * hit(0.47, 9.) * (x < 0.25) as u8 as f32 + 0.20 * hit(0.235, 12.) * (x > 0.6) as u8 as f32 };
+                (v + gain).clamp(0., 1.)
+            });
+            m.hear(t + 0.01, &b);
+        }
+        m
+    }
+    #[test]
+    fn knows_a_ballad_from_a_banger_at_any_volume() {
+        for gain in [-0.1, 0., 0.08] {
+            assert!(song(true, gain).tender().unwrap() > 0.35, "{:?}", song(true, gain).tender());
+            assert!(song(false, gain).tender().unwrap() < -0.35, "{:?}", song(false, gain).tender());
+        }
+    }
+    #[test]
+    fn takes_its_time_and_keeps_what_it_learned() {
+        let mut m = Mood::default();
+        for i in 0..40 {
+            m.hear(i as f32 / 10. + 0.01, &[0.5; SPEC]);
+        }
+        assert_eq!(m.tender(), None);
+        let m = song(true, 0.);
+        let back = Mood::from_bytes(&m.bytes()).unwrap();
+        assert_eq!(m.tender(), back.tender());
+        assert!(Mood::from_bytes(&[1, 2, 3]).is_none());
+    }
+}

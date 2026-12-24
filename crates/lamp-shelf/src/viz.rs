@@ -69,8 +69,11 @@ struct U {
     road: [f32; 4],
     /// him: which layer is the earlier picture, how far to the next, how far his head goes till then
     gait: [f32; 4],
+    /// the leap before a drop: how high, how tender the song is, how far into the move, how much of it is on. For the walk:
+    /// how far into the zone he is, seconds in it
+    more: [f32; 4],
     /// how far everyone in the crowd moves from one of their pictures to the next
-    hops: [[f32; 4]; 56],
+    hops: [[f32; 4]; 64],
     c: [[f32; 4]; 3],
     spec: [f32; 32],
     wave: [f32; 128],
@@ -163,6 +166,8 @@ pub struct Show {
     pub stomp: f32,
     /// it has dropped and is still going: only now everybody loses it
     pub party: f32,
+    /// how big this drop got: once it's clearly smaller than that, it's over
+    crest: f32,
     /// what the bass does to the dust: how far it has been blown, and how hard right now
     wind: f32,
     gust: f32,
@@ -170,6 +175,16 @@ pub struct Show {
     pub top: Option<f32>,
     pub beast: f32,
     beast_for: f32,
+    /// a slow, tender song: nobody jumps
+    pub tender: f32,
+    slow_song: bool,
+    /// everybody goes up before a drop and lands on it: how high they are, how far into the move, how much of it is on
+    pub leap: [f32; 3],
+    /// a drop lamp only expects, because the lows went away a while ago: beats since then, and how long ago one was expected
+    thin: f32,
+    usual: f32,
+    guessed: f32,
+    guess: Option<f32>,
     flashes: bool,
     gaps: Vec<f32>,
     since: f32,
@@ -177,7 +192,7 @@ pub struct Show {
 }
 impl Default for Show {
     fn default() -> Self {
-        Self { energy: 0., phase: 0., bpm: 110., flash: 0., dark: 0., drop: 0., count: 0., iris: 1., since_drop: 99., warm: 0., lights: 0., crowd: 0., size: 0.3, lift: 0., slow: 0., locked: false, double: false, hit: false, plan: Default::default(), at: 0., rate: 1., past: 0., build: 0., power: 1., groove: 0., hits: 0., low: 0., deep: 0., stomp: 0., party: 0., wind: 0., gust: 0., top: None, beast: 0., beast_for: 999., flashes: true, gaps: vec![], since: 9., last_flash: 9. }
+        Self { energy: 0., phase: 0., bpm: 110., flash: 0., dark: 0., drop: 0., count: 0., iris: 1., since_drop: 99., warm: 0., lights: 0., crowd: 0., size: 0.3, lift: 0., slow: 0., locked: false, double: false, hit: false, plan: Default::default(), at: 0., rate: 1., past: 0., build: 0., power: 1., groove: 0., hits: 0., low: 0., deep: 0., stomp: 0., party: 0., crest: 0., wind: 0., gust: 0., top: None, beast: 0., beast_for: 999., tender: 0., slow_song: false, leap: [0.; 3], thin: 0., usual: 0., guessed: 99., guess: None, flashes: true, gaps: vec![], since: 9., last_flash: 9. }
     }
 }
 impl Show {
@@ -264,6 +279,12 @@ impl Show {
         let coming = left.map(|l| s(0., 1., 1. - l / (beat * 16.).clamp(5., 9.))).unwrap_or(0.);
         self.build += (coming * on - self.build) * f(if coming > self.build { 6. } else { 14. });
         let mut want = known.unwrap_or(self.size) * on;
+        // slow and tender: it swells, but it never goes off
+        if let Some(m) = self.plan.mood {
+            self.slow_song = m > if self.slow_song { -0.35 } else { 0.35 };
+        }
+        self.tender += (self.slow_song as u8 as f32 - self.tender) * f(0.9);
+        want *= 1. - 0.42 * self.tender;
         if self.since > 2.5 && !self.locked && known.is_none() {
             want = want.min(0.42); // no beat, nothing to jump to
         }
@@ -296,6 +317,8 @@ impl Show {
                 b
             }
         };
+        let burst = burst && self.tender < 0.5;
+        self.fly(dt, left, lands, beat, on, known.is_some(), burst);
         if burst {
             self.energy = self.energy.max(0.92);
             self.drop = 1.;
@@ -314,11 +337,12 @@ impl Show {
             self.beast *= (-dt * 4.).exp();
         }
         // a song that's just loud, with nothing on its way, gets them going too, only slower
-        if self.energy > 0.64 && self.build < 0.02 && left.is_none_or(|l| l > beat * 16.) {
+        if self.energy > (self.crest * 0.84).max(0.64) && self.build < 0.02 && left.is_none_or(|l| l > beat * 16.) {
             self.party += (0.75 - self.party).max(0.) * f(if known.is_some() { 0.25 } else { 0.05 });
         }
         // the party goes on for as long as it stays loud, and it's over once the next build starts
-        self.party *= (-dt * if self.build > 0.03 { 1.6 } else if self.energy < 0.5 { 0.9 } else { 0.012 }).exp();
+        self.crest = if burst { self.energy } else { (self.crest * (-dt * 0.01).exp()).max(self.energy) };
+        self.party *= (-dt * if self.build > 0.03 { 1.6 } else if self.energy < (self.crest * 0.70).max(0.46) { 1.1 } else { 0.012 }).exp();
         // kicks have gaps between them: what counts is how deep they go, for as long as a bar has them
         self.deep = if self.low > self.deep { self.deep + (self.low - self.deep) * f(18.) } else { self.deep * (-dt * 0.55).exp() };
         let mut stomp = s(0.24, 0.52, self.deep) * s(0.30, 0.55, self.energy) * on * (0.26 + 0.74 * self.party);
@@ -328,6 +352,7 @@ impl Show {
         if self.since_drop < beat * 8. {
             stomp = stomp.max(on);
         }
+        stomp *= 1. - self.tender;
         self.stomp += (stomp - self.stomp) * f(if stomp > self.stomp { 14. } else { 2.6 });
         let groove = s(0.30, 0.62, self.energy).max(0.45 * s(0.10, 0.26, self.energy)) * s(0.10, 0.34, self.hits) * on;
         self.groove += (groove - self.groove) * f(if groove > self.groove { 5. } else { 1.8 });
@@ -341,9 +366,11 @@ impl Show {
             self.gust = self.gust.max(1.3 * self.low * (0.25 + 0.75 * self.stomp));
         }
         self.gust *= (-dt * 3.4).exp();
-        self.wind += dt * (0.018 + on * (0.030 + 0.05 * self.low + 0.42 * self.gust));
+        // while they hang in the air, so does everything else
+        let still = self.still();
+        self.wind += dt * still * (0.018 + on * (0.030 + 0.05 * self.low + 0.42 * self.gust));
         // it takes a moment to be allowed to flash, but not on a drop
-        let hard = if flashes { s(0.58, 0.80, e) * if known.is_some() { 1. } else { 0.4 + 0.6 * self.party.min(1.) } } else { 0. };
+        let hard = if flashes { (1. - self.tender) * s(0.58, 0.80, e) * if known.is_some() { 1. } else { 0.4 + 0.6 * self.party.min(1.) } } else { 0. };
         // never more than three bursts a second, however fast the song: more can hurt people sensitive to it
         if (hit || burst) && hard > 0.05 && self.last_flash >= 0.334 {
             self.last_flash = 0.;
@@ -356,9 +383,61 @@ impl Show {
         // dark between the bursts, but only for half of the bars, so the lights get their turn
         let bar = ((self.count / 8.) as i32) % 2 == 0 && self.since_drop > beat * 4.;
         let breath = left.is_some_and(|l| (0. ..beat * 0.9).contains(&l)) && flashes && !burst;
-        self.dark += ((hard * (bar as i32 as f32) * 0.95).max(breath as u8 as f32) - self.dark) * f(if breath { 22. } else { 12. });
-        self.lights += dt * (0.10 + 0.90 * on) * (0.35 + 2.5 * e * e * self.bpm / 120.);
-        self.crowd += dt * (0.15 + 0.85 * on) * (0.8 + 1.5 * e);
+        self.dark += ((hard * (bar as i32 as f32) * 0.95).max(breath as u8 as f32 * (1. - 0.55 * self.leap[2])) - self.dark) * f(if breath { 22. } else { 12. });
+        self.lights += dt * still * (0.10 + 0.90 * on) * (0.35 + 2.5 * e * e * self.bpm / 120.);
+        self.crowd += dt * still * (0.15 + 0.85 * on) * (0.8 + 1.5 * e);
+    }
+    /// Seconds until the next drop, when it's written down.
+    pub fn next_drop(&self) -> Option<f32> {
+        let t = self.at + SCREEN * self.rate;
+        self.plan.size(t + 0.10)?;
+        self.plan.next(self.past + 1.).map(|d| (d.at - t) / self.rate.max(0.1)).filter(|l| *l > 0. && self.tender < 0.5)
+    }
+    /// How fast time goes for the lights, the smoke and the dust.
+    pub fn still(&self) -> f32 {
+        let s = |a: f32, b: f32| { let t = ((self.leap[1] - a) / (b - a)).clamp(0., 1.); t * t * (3. - 2. * t) };
+        1. - 0.90 * s(0.26, 0.42) * (1. - s(0.62, 0.86)) * (self.leap[2] > 0.) as u8 as f32
+    }
+    /// The leap. A drop that's written down is met to the tenth of a second. One that isn't may still be expected: in dance
+    /// music the lows leave for sixteen beats or more, and come back with the next sixteenth.
+    #[allow(clippy::too_many_arguments)]
+    fn fly(&mut self, dt: f32, left: Option<f32>, lands: bool, beat: f32, on: f32, known: bool, burst: bool) {
+        self.guessed += dt * on;
+        self.usual = if self.low > self.usual { self.usual + (self.low - self.usual) * (1. - (-dt * 3.).exp()) } else { self.usual * (-dt * 0.02).exp() };
+        if self.deep > self.usual * 0.62 || on < 0.5 {
+            self.thin = 0.;
+        } else if lands {
+            self.thin += 1.;
+        }
+        // seconds until the first beat that's close enough to `at` to be the drop
+        let to_beat = |at: f32| {
+            if !self.locked {
+                return at;
+            }
+            let first = (1. - self.phase) * beat;
+            first + ((at - 0.20 - first) / beat).ceil().max(0.) * beat
+        };
+        let long = (beat * 4.).clamp(1.5, 2.3);
+        let sure = left.filter(|l| *l > -0.2 && *l < long + 0.5).map(to_beat);
+        if !known && self.locked && self.guess.is_none() && self.thin >= 12. && self.thin % 16. == 12. && lands && self.hits > 0.40 && self.usual > 0.45 && self.bpm > 104. && self.guessed > 20. {
+            self.guess = Some(beat * 4.);
+            self.guessed = 0.;
+        }
+        // it came early: down they go
+        self.guess = self.guess.map(|g| g - dt * on).filter(|g| *g > -0.05 && !known && !burst);
+        let to = sure.or(self.guess);
+        let x = to.filter(|t| *t < long && self.tender < 0.5 && on > 0.5).map(|t| 1. - t.max(0.) / long);
+        let Some(x) = x.filter(|_| !burst) else {
+            // down again; if nothing dropped after all they just carry on
+            self.leap = [self.leap[0] * (-dt * 30.).exp(), if self.leap[0] < 0.01 { 0. } else { 1. }, (self.leap[2] - dt * if burst { 60. } else { 4. }).max(0.)];
+            return;
+        };
+        // a hop in the clock isn't a hop of theirs
+        let x = if self.leap[2] > 0. && x < self.leap[1] { self.leap[1] } else { x };
+        let c = |a: f32, b: f32| ((x - a) / (b - a)).clamp(0., 1.);
+        let up = 1. - (1. - c(0.17, 0.44)).powi(3);
+        let hang = 0.94 + 0.06 * (c(0.44, 0.84) * std::f32::consts::PI).sin();
+        self.leap = [up * hang * (1. - c(0.84, 1.).powi(2)), x, c(0., 0.06)];
     }
 }
 
@@ -393,6 +472,10 @@ pub struct Walk {
     late: bool,
     /// how long a nod takes, in seconds
     long: f32,
+    /// the street is gone and there's only the music: 0..1, and for how long
+    pub zone: f32,
+    pub inside: f32,
+    deep: bool,
 }
 impl Walk {
     /// The drop of his head is as quick in slow songs as in fast ones.
@@ -419,6 +502,12 @@ impl Walk {
         self.amp += (sho.groove.min(1.) - self.amp) * (1. - (-dt * 4.).exp());
         let want = ((sho.energy - 0.22) / 0.5).clamp(0., 1.);
         self.rain += (want - self.rain) * (1. - (-dt * 0.5).exp());
+        // it takes the last second before a drop to pull the street in, or a moment when the song just got huge
+        let left = sho.next_drop().filter(|l| *l < 1.3);
+        self.deep = on > 0.3 && (sho.since_drop < 4. || sho.energy > if self.deep { 0.56 } else { 0.76 } && sho.party > 0.35);
+        let to = left.map(|l| (1. - l / 1.3).clamp(0., 1.)).unwrap_or(0.).max(self.deep as u8 as f32);
+        self.zone += (to - self.zone).clamp(-dt / 1.1, dt / if left.is_some() { 0.12 } else { 0.7 });
+        self.inside = if self.zone > 0.02 { self.inside + dt * on } else { 0. };
         self.metres += dt * on * 1.25 * (sho.bpm / if self.half { 160. } else { 80. }).clamp(0.8, 1.5);
         self.secs += dt * on;
     }
@@ -784,6 +873,7 @@ impl Viz {
         (self.tempo, self.size) = Default::default();
         self.sho.plan = Default::default();
         (self.sho.at, self.sho.past, self.sho.build) = (0., 0., 0.);
+        (self.sho.slow_song, self.sho.party, self.sho.guess, self.sho.usual, self.sho.thin, self.sho.crest) = (false, 0., None, 0., 0., 0.);
     }
     /// The arrow keys, for the visual that can be driven.
     pub fn keys(&mut self, k: Keys) {
@@ -822,7 +912,7 @@ impl Viz {
         g(&mut self.s.high, self.want.high);
         g(&mut self.s.level, self.want.level);
         let s = &self.s;
-        let slow = 0.10 + 0.90 * on;
+        let slow = (0.10 + 0.90 * on) * self.sho.still();
         self.run[0] += dt * slow * (0.55 + 0.75 * s.level + 0.35 * self.pulse);
         self.run[1] += dt * slow * s.bass;
         self.run[2] += dt * slow * s.mid;
@@ -906,7 +996,8 @@ impl Viz {
             cam: [self.sho.iris, self.sho.since_drop, self.sho.warm, if self.scene == "walk" { let x = crate::walker::snap(self.walk.nods.rem_euclid(1.), self.walk.fall()); 0.5 + (x - 0.5) * self.walk.amp } else { (self.sho.bpm > 165.) as u8 as f32 }],
             road,
             gait,
-            hops: if self.scene == "bones" { self.dance.joints() } else { HOPS },
+            more: if self.scene == "walk" { [self.walk.zone, self.walk.inside, 0., 0.] } else { [self.sho.leap[0], self.sho.tender, self.sho.leap[1], self.sho.leap[2]] },
+            hops: if self.scene == "bones" { let mut h = [[0.; 4]; 64]; h[..56].copy_from_slice(&self.dance.joints()); h } else { HOPS },
             c,
             spec: s.spec,
             wave: s.wave,
@@ -1044,6 +1135,34 @@ mod tests {
         play(&mut s, 12., 126., 0.6);
         play(&mut s, 12., 126., 0.2);
         assert!(s.stomp < 0.1 && s.party < 0.2);
+    }
+    #[test]
+    fn they_leap_into_a_drop_and_land_on_it() {
+        let mut shape = lamp_core::shape::Shape::default();
+        for i in 0..900 {
+            let t = i as f32 * 0.1;
+            shape.put(t + 0.05, if (30.0..60.).contains(&t) { [0.75, 0.45, 0.55] } else { [0.10, 0.30, 0.15] });
+        }
+        for (mood, jumps) in [(-3., true), (3., false)] {
+            let mut s = Show::default();
+            s.plan = std::sync::Arc::new(shape.plan().felt(Some(mood)));
+            let (mut top, mut at_drop, mut down) = (0f32, None, 0f32);
+            for i in 0..60 * 34 {
+                s.place(i as f32 / 60.);
+                s.step(1. / 60., 1., 1., true);
+                if s.since_drop < 0.02 && at_drop.is_none() {
+                    (at_drop, down) = (Some(i as f32 / 60.), s.leap[0]);
+                }
+                if at_drop.is_none() {
+                    top = top.max(s.leap[0]);
+                    assert!(i < 60 * 27 || jumps || s.leap[0] == 0.);
+                }
+            }
+            assert_eq!(at_drop.is_some(), jumps);
+            if jumps {
+                assert!((at_drop.unwrap() - 30.).abs() < 0.25 && top > 0.95 && down < 0.2, "{at_drop:?} {top} {down}");
+            }
+        }
     }
     #[test]
     fn he_nods_on_the_beat_without_jerking() {

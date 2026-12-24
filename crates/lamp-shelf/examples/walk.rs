@@ -26,8 +26,15 @@ fn main() -> anyhow::Result<()> {
     let plan = std::sync::Arc::new({
         let mut s = lamp_core::shape::Shape::default();
         song.iter().enumerate().for_each(|(i, h)| s.put(i as f32 / 60., lamp_core::shape::thirds(&h.spec)));
-        if std::env::var("PLAN").is_ok() { s.plan() } else { Default::default() }
+        let mut mood = lamp_core::mood::Mood::default();
+        song.iter().enumerate().for_each(|(i, h)| mood.hear(i as f32 / 60., &h.spec));
+        let mut p = if std::env::var("PLAN").is_ok() { s.plan() } else { Default::default() };
+        // MOOD: tender or not, whatever it sounds like
+        p.mood = std::env::var("MOOD").ok().and_then(|m| m.parse().ok()).or(mood.tender());
+        p
     });
+    // MOODS: "0 3 14 -3": tender from the start, not any more from second 14
+    let moods: Vec<f32> = std::env::var("MOODS").map(|s| s.split(' ').filter_map(|a| a.parse().ok()).collect()).unwrap_or_default();
     v.plan(plan);
     // PEAK: when its biggest moment is
     if let Some(t) = std::env::var("PEAK").ok().and_then(|s| s.parse().ok()) {
@@ -39,7 +46,13 @@ fn main() -> anyhow::Result<()> {
         v.place(k as f32 / 60., 1.);
         v.hear(Sound { spec: h.spec, wave: h.wave, bass: h.bass, mid: h.mid, high: h.high, level: h.level }, h.beat);
     };
+    let felt = |v: &mut Viz, at: f32| if let Some(m) = moods.chunks_exact(2).filter(|m| m[0] <= at).last() {
+        if v.sho.plan.mood != Some(m[1]) {
+            v.sho.plan = std::sync::Arc::new((*v.sho.plan).clone().felt(Some(m[1])));
+        }
+    };
     for k in 0..(from * 60.) as usize {
+        felt(&mut v, k as f32 / 60.);
         v.step(1. / 60., true);
         give(&mut v, k);
     }
@@ -83,7 +96,12 @@ fn main() -> anyhow::Result<()> {
                 _ => k(true, false, true, false),
             });
         }
+        felt(&mut v, from + t);
         v.step(1. / fps, true);
+        if std::env::var("SAY").is_ok() && i % 15 == 0 {
+            let o = &v.sho;
+            println!("{:5.1} energy {:.2} size {:.2} stomp {:.2} party {:.2} build {:.2} tender {:.2} leap {:.2?} low {:.2} bpm {:.0} drop {:.1}", from + t, o.energy, o.size, o.stomp, o.party, o.build, o.tender, o.leap, o.low, o.bpm, o.since_drop);
+        }
         if !at_.is_empty() && !at_.iter().any(|a| (0. ..0.17).contains(&(a - from - t))) {
             continue;
         }

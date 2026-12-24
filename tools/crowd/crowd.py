@@ -55,7 +55,7 @@ def pose(w,p,calm):
         sw=math.sin(TAU*p); o.update(hop=0,crouch=.012+.012*math.cos(2*TAU*p),x=.035*sw,lean=2,roll=3.5*sw,twist=4*math.sin(TAU*p+.6),nod=3*math.cos(2*TAU*p)-4,tuck=0)
         dn=lambda k:(V([k*(.235+.01*sw*k),.05,.93]),V([k*.9,-.6,1.1]))
         up=lambda k,x,y,z:(V([k*x+.05*sw,y,z]),V([k*1.0,-.1,.75]))
-        H={'down':(dn(-1),dn(1)),'phone':(dn(-1),up(1,.10,.34,1.80)),'phone2':(up(-1,.085,.36,1.76),up(1,.085,.36,1.76)),'cross':(up(-1,.10,.27,1.18),up(1,.10,.25,1.22)),'wave':(dn(-1),(V([.24+.13*sw,.08,1.99]),V([1.1,-.1,1.4]))),'waves':((V([-.24+.12*sw,.08,1.97]),V([-1.1,-.1,1.4])),(V([.24+.12*sw,.08,1.97]),V([1.1,-.1,1.4]))),'drink':(dn(-1),up(1,.17,.27,1.36))}[a]
+        H={'down':(dn(-1),dn(1)),'phone':(dn(-1),up(1,.10,.34,1.80)),'phone2':(up(-1,.085,.36,1.76),up(1,.085,.36,1.76)),'cross':(up(-1,.10,.27,1.18),up(1,.10,.25,1.22)),'wave':(dn(-1),(V([.24+.13*sw,.08,1.99]),V([1.1,-.1,1.4]))),'waves':((V([-.24+.12*sw,.08,1.97]),V([-1.1,-.1,1.4])),(V([.24+.12*sw,.08,1.97]),V([1.1,-.1,1.4]))),'drink':(dn(-1),up(1,.17,.27,1.36)),'light':(dn(-1),(V([.16+.15*sw,.15,2.02]),V([.85,-.2,1.45]))),'light2':((V([-.17+.15*sw,.13,1.98]),V([-.9,-.2,1.42])),(V([.10+.02*sw,.20,1.20]),V([.9,-.3,1.1])))}[a]
     else:
         u=min(max((p-.22)/.68,0),1); o.update(hop=.20*4*u*(1-u),crouch=.115*bell(p,.10,.115),x=.012*math.sin(TAU*p+b),lean=6+9*bell(p,.10,.16),roll=2.*math.sin(TAU*p+b),twist=3*math.sin(TAU*p+b*2),nod=11*bell(p,.08,.14)-9,tuck=.10*4*u*(1-u))
         P=bell(p,.02+b*.03,.20); z=2.0+.07*P-.10*bell(p,.52,.2)
@@ -72,7 +72,7 @@ def make(w,calm,out):
     phone=None
     if 'phone' in w['arms'] :
         bpy.ops.mesh.primitive_cube_add(size=1); phone=bpy.context.object; phone.scale=(.148,.009,.072); m=phone.modifiers.new('b','BEVEL'); phone.data.materials.append(mat('phone',(.02,)*3,.3))
-    sc.render.fps=34; pb=rig.pose.bones
+    a_=w['arms']; sc.render.fps=34; pb=rig.pose.bones
     for b in pb: b.rotation_mode='QUATERNION'
     def turn(n,ax,deg):
         M=rig.data.bones[n].matrix_local.to_3x3().inverted(); return Quaternion(M@Vector(ax),math.radians(deg))
@@ -111,12 +111,14 @@ def make(w,calm,out):
                 hw=X('haR')@np.append(F.W(1)+(F.W(1)-F.E(1))*.38,1); c=hw[:3]; 
                 if w['arms']=='phone2': c=(c+(X('haL')@np.append(F.W(-1)+(F.W(-1)-F.E(-1))*.38,1))[:3])/2
                 c=c+V([0,-.012,.03]); phone.location=c; bpy.context.view_layer.update(); meta.append([float((c[0])/WIDE+.5),float((c[2]-cam.location.z)/(WIDE*RES[1]/RES[0])+.5)])
+            if a_[:5]=='light':
+                n,k2=('L',-1) if a_=='light2' else ('R',1); c=(X('ha'+n)@np.append(F.W(k2)+(F.W(k2)-F.E(k2))*.34,1))[:3]; meta.append([float(c[0]/WIDE+.5),float((c[2]-cam.location.z)/(WIDE*RES[1]/RES[0])+.5)])
             sc.render.filepath=f'{out}_{i:02d}.png'; bpy.ops.render.render(write_still=True)
     json.dump(meta,open(out+'.json','w'))
 G=lambda v:(v,)*3
 def W(seed,hair,arms,top=1,**k): return dict(seed=seed,hair=hair,arms=arms,skin=G(.34),**k)
 JUMP=[W(1,'short','both',cloth=G(.06)),W(2,'long','vee',f=1,cloth=G(.22),sleeve=.22,hem=.90,loose=.012,haircol=.10),W(3,'cap','pump',cloth=G(.10),fist=1,loose=.034),W(4,'pony','one',f=1,cloth=G(.05),sleeve=.35,hem=.90,loose=.012,haircol=.16),W(5,'messy','clap',cloth=G(.30),build=.95),W(6,'curly','half',cloth=G(.08),loose=.03,sleeve=.7),W(7,'bucket','both',cloth=G(.14),fist=1,bias=.8),W(8,'fade','phone',cloth=G(.04),build=1.07)]
-CALM=[W(11,'short','down',cloth=G(.07)),W(12,'long','phone',f=1,cloth=G(.2),sleeve=.35,hem=.92,loose=.012,haircol=.08),W(13,'messy','phone2',cloth=G(.12)),W(14,'pony','waves',f=1,cloth=G(.06),sleeve=.22,hem=.88,loose=.012,haircol=.14),W(15,'cap','drink',cloth=G(.1),loose=.034),W(16,'curly','wave',cloth=G(.25),loose=.028)]
+CALM=[W(11,'short','down',cloth=G(.07)),W(12,'long','phone',f=1,cloth=G(.2),sleeve=.35,hem=.92,loose=.012,haircol=.08),W(13,'messy','phone2',cloth=G(.12)),W(14,'pony','waves',f=1,cloth=G(.06),sleeve=.22,hem=.88,loose=.012,haircol=.14),W(15,'cap','drink',cloth=G(.1),loose=.034),W(16,'curly','wave',cloth=G(.25),loose=.028),W(17,'messy','light',cloth=G(.09),loose=.030,fist=1),W(18,'long','light2',f=1,cloth=G(.16),sleeve=.5,hem=.92,loose=.014,haircol=.10,fist=1)]
 if __name__=='__main__':
     os.makedirs('/tmp/hu/out',exist_ok=True)
     for a in sys.argv[1:]:

@@ -1,7 +1,8 @@
 // LX22 on his way through the city at night, music in his ears: a black shape against fog and lights that are far out of
 // focus. He and the fog are filmed; every light in it is made here, so it can follow the song. The louder it gets, the more
 // his outline comes off him and streams away. All of it wears the cover's colours (c0, c1, c2; see skin.rs).
-// u.road: nothing, metres walked, rain, seconds walked. u.gait: which layer is first, how far to the other, his move.
+// When it's as big as it gets the street is pulled into his head and it's him, in the dark, with all of it inside him.
+// u.more: how far into that, and for how many seconds. u.road: nothing, metres walked, rain, seconds walked. u.gait: which layer is first, how far to the other, his move.
 @group(0) @binding(8) var him: texture_2d_array<f32>;
 @group(0) @binding(9) var fog: texture_2d_array<f32>;
 const LENS: f32 = 3.1;
@@ -25,7 +26,11 @@ fn skin(x: f32) -> vec3<f32> {
 /// Something this bright, in the cover's colour.
 fn tone(warm: vec3<f32>, x: f32) -> vec3<f32> { let own = skin(x); return own * looks(warm) / looks(own); }
 /// What was left of the trails there in the picture before: everything that wasn't street (its brightness is kept in alpha).
-fn left(uv: vec2<f32>, street: vec3<f32>) -> vec3<f32> { let b = textureSampleLevel(last, rep, uv, 0.0); return max(b.rgb - street * b.a * 1.02 - 0.0012, vec3<f32>(0.0)); }
+fn left(uv: vec2<f32>, street: vec3<f32>) -> vec3<f32> {
+    let b = textureSampleLevel(last, rep, uv, 0.0);
+    // nothing but black out there: a little of what's inside him gets out with it
+    if (u.more.x > 0.55) { return b.rgb * max(1.0 - 0.96 * b.a / max(grey(b.rgb), 1e-4), 0.0); }
+    return max(b.rgb - street * b.a * 1.02 - 0.0012, vec3<f32>(0.0)); }
 fn edge(d: f32, b: f32) -> f32 { return smoothstep(b * 0.5, -b * 0.5, d); }
 /// A light out of focus, a little taller than wide like an anamorphic lens draws it.
 fn disc(p: vec2<f32>, at: vec2<f32>, r: f32) -> f32 {
@@ -133,37 +138,74 @@ fn figure(p0: vec2<f32>) -> vec2<f32> {
     // where the two don't agree the edge is somewhere between them, not half of each
     let soft = mix(0.30, 0.13, smoothstep(0.1, 0.5, abs(a.x - b.x))); return vec2<f32>(smoothstep(0.51 - soft, 0.51 + soft, m.x), m.y);
 }
+/// Where the street goes, and where everything in there comes from.
+const MIND: vec2<f32> = vec2<f32>(0.20, 0.10);
+/// What's inside him when nothing else is left: a flight through clouds and stars in the song's colours, pushed by the bass.
+fn inside(p: vec2<f32>, lift: f32) -> vec3<f32> {
+    let t = u.res.w; let run = u.run.x * 0.16 + u.run.y * 0.13; let v = p - MIND - 0.03 * vec2<f32>(sin(t * 0.5), cos(t * 0.4)); let r = length(v); let turn_ = rot(0.10 * t + 0.5 * exp(-r * 2.0));
+    var c = vec3<f32>(0.0);
+    for (var i = 0; i < 4; i++) {
+        let d = fract(f32(i) * 0.25 + run); let s = exp2(mix(2.6, -1.5, d)); let q = turn_ * v * s * 1.5 + f32(i) * 9.7 + floor(f32(i) * 0.25 + run) * 3.1;
+        let w = fbm(q * 0.8 + vec2<f32>(0.0, t * 0.06)); let n = fbm(q + vec2<f32>(w * 2.6, -w * 1.8)); let vein = pow(1.0 - abs(2.0 * n - 0.95), 9.0);
+        c += sin(PI * d) * (skin(w * 1.6 + f32(i) * 0.13 + t * 0.03) * (1.35 * n * n * n + 0.65 * vein * (0.5 + 1.5 * lift)) + skin(w * 1.6 + 0.45) * 0.5 * vein * vein);
+    }
+    // stars, long when it's fast
+    for (var i = 0; i < 5; i++) {
+        let d = fract(f32(i) * 0.2 + run * 2.2); let z = exp(-3.0 * d) * 3.2; let g = turn_ * v * z * 5.0 + f32(i) * 13.0; let id = floor(g); let h = hash2(id + f32(i) * 5.0); if (h > 0.42) { continue; }
+        let o = fract(g) - 0.5 - 0.6 * (vec2<f32>(hash2(id + 3.0), hash2(id + 7.0)) - 0.5); let a = turn_ * v / max(r, 0.02); let e = vec2<f32>(dot(o, a) / (1.0 + 2.5 * d + 5.0 * lift * d), dot(o, vec2<f32>(-a.y, a.x)));
+        c += mix(vec3<f32>(1.0), skin(h * 5.0), 0.35) * glow(length(e), 0.018 + 0.030 * h) * smoothstep(0.42, 0.10, length(o)) * sin(PI * d) * 1.3;
+    }
+    // every sound a ring that comes past
+    let k = log(r + 0.03) * 1.15 - run * 3.2; let b = band(0.08 + 0.75 * fract(floor(k) * 0.381)); c += skin(floor(k) * 0.29) * smoothstep(0.42, 0.50, abs(fract(k) - 0.5)) * b * b * b * 1.6 * smoothstep(0.03, 0.20, r);
+    c *= 0.12 + 1.75 * smoothstep(0.30, 0.68, fbm(turn_ * v * 2.3 + vec2<f32>(run * 0.6, 4.0 - t * 0.05)));
+    c = c * c / (c + 0.30) * 1.55;
+    return c * (0.55 + 0.75 * lift) * smoothstep(0.0, 0.12, r) + (vec3<f32>(1.0, 0.93, 0.86) * 0.8 + skin(0.1)) * (0.035 + 0.05 * lift) / (0.02 + r * r * 9.0) * 0.16;
+}
 fn hue(c: vec3<f32>, a: f32) -> vec3<f32> { let k = vec3<f32>(0.57735); return c * cos(a) + cross(k, c) * sin(a) + k * dot(k, c) * (1.0 - cos(a)); }
 
 fn draw(uv: vec2<f32>, p0: vec2<f32>) -> vec3<f32> {
     let e = u.rave.x; let trip = smoothstep(0.56, 0.84, e) * u.beat.w; let t = u.show.w; let beat = u.beat.x * u.beat.w; let f60 = u.beat.z * 60.0;
     let lift = beat * (0.10 + 0.90 * smoothstep(0.2, 0.7, e)) + 1.2 * u.show.z; let hand = (vec2<f32>(noise(vec2<f32>(t * 0.6, 3.0)), noise(vec2<f32>(t * 0.5, 9.0))) - 0.5) * 0.010; let p = p0 + hand;
-    let q = p + (vec2<f32>(fbm(p * 3.0 + vec2<f32>(0.0, t * 0.25)), fbm(p * 3.0 + vec2<f32>(7.0, -t * 0.22))) - 0.47) * 0.060 * trip;
-    var c = street(q, lift);
+    var q = p + (vec2<f32>(fbm(p * 3.0 + vec2<f32>(0.0, t * 0.25)), fbm(p * 3.0 + vec2<f32>(7.0, -t * 0.22))) - 0.47) * 0.060 * trip;
+    // the street goes round and into his head, like down a drain
+    let gone = u.more.x * u.more.x * (3.0 - 2.0 * u.more.x); var here = 1.0;
+    if (gone > 0.0) { let v = q - MIND; let l = length(v); q = MIND + rot(gone * gone * 5.5 * exp(-l * 0.9)) * v / max(1.0 - 0.99 * pow(gone, 0.75), 0.004); here = smoothstep(1.30, 0.80, length((q - MIND) * vec2<f32>(0.72, 1.0))) * smoothstep(0.995, 0.90, gone); }
+    var c = vec3<f32>(0.0); if (here > 0.001) { c = street(q, lift) * here * (1.0 + 2.5 * gone); } bodies *= here;
     // light in the fog right behind his face: it breathes with the bass and opens on a drop
     let d = length((p - vec2<f32>(-0.24, 0.05)) * vec2<f32>(0.85, 1.0)); let haze = 0.45 + 1.1 * fbm(p * 2.6 + vec2<f32>(t * 0.10, -t * 0.06));
-    c += tone(vec3<f32>(1.0, 0.40, 0.11), 0.04) * exp(-d * 3.6) * haze * (0.012 + 0.07 * max(u.now.x - 0.6, 0.0) * u.beat.w + 0.26 * lift) * (1.0 - 0.82 * bodies);
-    c += (c * 0.85 + vec3<f32>(0.0085)) * rain(p) * 1.25;
+    c += tone(vec3<f32>(1.0, 0.40, 0.11), 0.04) * exp(-d * 3.6) * haze * (0.012 + 0.07 * max(u.now.x - 0.6, 0.0) * u.beat.w + 0.26 * lift) * (1.0 - 0.82 * bodies) * (1.0 - gone);
+    c += (c * 0.85 + vec3<f32>(0.0085)) * rain(p) * 1.25 * (1.0 - gone);
     let w = figure(p); var tr = vec3<f32>(0.0); var halo = 0.0; if (trip > 0.003) { for (var i = 0; i < 5; i++) { let a = f32(i) * 1.2566 + 0.4; let v = vec2<f32>(cos(a), sin(a)); halo += 0.6 * figure(p + v * 0.0055).x + 0.4 * figure(p + v.yx * 0.0125).x; } halo = smoothstep(0.02, 0.75, halo / 5.0); }
 
     // what the loud parts do: his outline leaves him, one beat after the other, and everything bright drags behind itself
     if (trip > 0.003) {
         let ctr = vec2<f32>(0.20, 0.00); let r = p0 - ctr; let zoom = 1.0 - (0.0056 + 0.0070 * beat) * f60; let swirl = (vec2<f32>(fbm(p0 * 2.1 + vec2<f32>(0.0, t * 0.22)), fbm(p0 * 2.1 + vec2<f32>(9.0, -t * 0.19))) - 0.47) * 0.012 * trip * f60;
-        let b = rot(0.0040 * sin(t * 0.55) * f60) * r * zoom + ctr + swirl; let bu = vec2<f32>(b.x / u.res.z + 0.5, 0.5 - b.y); let sp = (bu - uv) * 0.45;
+        // in there it doesn't only leave him, it burns off him: up and back, in curls
+        let curl = (vec2<f32>(noise(p0 * 5.0 + vec2<f32>(3.0, t * 0.9)), noise(p0 * 5.0 + vec2<f32>(11.0, -t * 0.8))) - 0.5) * 0.020 * gone * f60;
+        let b = rot(0.0040 * sin(t * 0.55) * f60) * r * zoom + ctr + swirl + curl - vec2<f32>(0.0022, 0.0034) * gone * f60 * (0.4 + 1.6 * beat); let bu = vec2<f32>(b.x / u.res.z + 0.5, 0.5 - b.y); let sp = (bu - uv) * 0.45;
         c *= 1.0 - 0.20 * trip; let st = c / max(grey(c), 1e-4);
         let l1 = left(bu + sp, st); let l2 = left(bu, st); let l3 = left(bu - sp, st); var o = vec3<f32>(0.5 * (l1.r + l2.r), 0.7 * l2.g + 0.15 * (l1.g + l3.g), 0.5 * (l2.b + l3.b)); let m = max(o.r, max(o.g, o.b)); o *= min(1.0, 1.5 / max(m, 0.01));
-        tr = max(hue(o, 0.0035 * trip * f60), vec3<f32>(0.0)) * keep(mix(0.002, 0.42, trip));
+        tr = max(hue(o, 0.0035 * trip * f60), vec3<f32>(0.0)) * keep(mix(mix(0.002, 0.42, trip), 0.075, gone));
         // a new line on every beat, in the song's colours
         let line = max(halo - w.x, 0.0); let ang = 0.12 * sin(atan2(r.y, r.x) + t * 0.4); let own = skin(ang + floor(u.show.y + 0.5) * 0.3333); tr = max(tr, mix(own, vec3<f32>(1.0), 0.16) * (0.75 / looks(own)) * line * trip * (0.03 + 2.6 * beat * beat));
+        if (gone > 0.0) { let fire = pow(noise(p0 * vec2<f32>(26.0, 26.0) + vec2<f32>(t * 1.9, -t * 2.6)), 2.0) * line * gone; tr = max(tr, mix(skin(0.5 * noise(p0 * 3.0 + t * 0.3) + t * 0.07), vec3<f32>(1.0), 0.10) * fire * (0.35 + 2.4 * beat)); }
     }
     // him: next to nothing, what the film has of him, and the light behind him creeping round the edge
-    let v = w.y / 4.5 + 0.018; let own = pow(vec3<f32>(v), vec3<f32>(2.2)) * mix(vec3<f32>(1.0), u.c0.rgb / looks(u.c0.rgb), 0.18) * (0.80 + 0.5 * lift); let ov = vec2<f32>(-0.0022, 0.0011); let rim = max(w.x - (figure(p + ov).x + figure(p + ov * 2.2).x + figure(p + ov * 4.0).x) / 3.0, 0.0) * smoothstep(0.10, -0.12, p.x);
+    let v = w.y / 4.5 + 0.018; var own = pow(vec3<f32>(v), vec3<f32>(2.2)) * mix(vec3<f32>(1.0), u.c0.rgb / looks(u.c0.rgb), 0.18) * (0.80 + 0.5 * lift); let ov = vec2<f32>(-0.0022, 0.0011); let rim = max(w.x - (figure(p + ov).x + figure(p + ov * 2.2).x + figure(p + ov * 4.0).x) / 3.0, 0.0) * smoothstep(0.10, -0.12, p.x);
     // people are between the trails and you
     tr *= 1.0 - 0.90 * bodies;
-    c = mix(c + tr, own + tone(vec3<f32>(1.0, 0.50, 0.20), 0.06) * rim * (0.012 + 0.34 * lift), w.x);
-    c *= 1.0 - brush_by(p);
+    if (gone > 0.001) {
+        let l = length(p - MIND); let since = u.cam.y;
+        // what's inside him, brightest where it lies deepest, and his outline against nothing
+        let deep = smoothstep(0.55, 1.0, w.x); own = mix(own, inside(p, lift) * deep, smoothstep(0.35, 1.0, gone));
+        own += mix(skin(l * 0.6 + t * 0.05), vec3<f32>(1.0), 0.45) * w.x * (1.0 - smoothstep(0.75, 1.0, figure(p * 0.992 + MIND * 0.008).x * figure(p + vec2<f32>(0.006, 0.0)).x)) * gone * (0.10 + 0.9 * beat);
+        // when the street arrives it all goes off once
+        let shock = exp(-pow((l - since * 1.5 - 0.05) / (0.018 + 0.05 * since), 2.0)) * exp(-since * 1.9) * step(since, 3.0) * gone; c += mix(skin(l + 0.2), vec3<f32>(1.0), 0.5) * shock * 1.6;
+    }
+    c = mix(c + tr, own + tone(vec3<f32>(1.0, 0.50, 0.20), 0.06) * rim * (0.012 + 0.34 * lift) * (1.0 - gone), w.x);
+    c *= 1.0 - brush_by(p) * (1.0 - gone);
     // the lens: a thin flare across, corners falling off, film
-    c += tone(vec3<f32>(1.0, 0.40, 0.12), 0.0) * exp(-abs(p.y - 0.03) * 70.0) * exp(-abs(p.x + 0.55) * 1.8) * 0.030 * lift * (1.0 - w.x);
+    c += tone(vec3<f32>(1.0, 0.40, 0.12), 0.0) * exp(-abs(p.y - 0.03) * 70.0) * exp(-abs(p.x + 0.55) * 1.8) * 0.030 * lift * (1.0 - w.x) * (1.0 - gone);
     let corner = 1.0 - 0.22 * dot(p0 * vec2<f32>(0.8, 1.0), p0); c *= corner; let l = grey(c); c += (hash2(uv * u.res.xy + fract(u.res.w * 7.1) * 91.0) + hash2(floor(uv * u.res.xy * 0.5) + fract(u.res.w * 3.3) * 57.0) - 1.0) * (0.0010 + 0.055 * l / (1.0 + 2.0 * l));
-    c = max(c + vec3<f32>(0.00062, 0.00060, 0.00058), vec3<f32>(0.0)); alpha = max(grey(c) - grey(tr) * corner * (1.0 - w.x), 0.0); return c;
+    c = max(c + vec3<f32>(0.00062, 0.00060, 0.00058) * (1.0 - gone), vec3<f32>(0.0)); alpha = max(grey(c) - grey(tr) * corner * (1.0 - w.x), 0.0); return c;
 }

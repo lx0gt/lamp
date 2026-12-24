@@ -16,6 +16,10 @@ pub const NOTES: &[Update] = &[Update {
         (
             "just in",
             &[
+                "Rave: slow, sad songs get lighters instead of jumping. lamp tells them apart by how they sound.",
+                "Rave: right before a drop everybody leaps, hangs in slow motion, and lands on it.",
+                "Rave: a lamp in your eyes breaks into rainbow rays, like it does in a real one.",
+                "LX22 has a zone now. Give him a big drop.",
                 "Rave: people hold back through the build-up and only lose it on the drop.",
                 "Rave, on the biggest moment of a song: something with horns on the big screen, and midnite pyramids turning next to it.",
                 "Rave: a pill dissolving in water on the screens, dust the bass blows past your face, and lamps that blind you when they look at you.",

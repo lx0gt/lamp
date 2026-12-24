@@ -64,7 +64,7 @@ fn head(i: i32) -> Beam {
     b.w = mix(0.115, 0.034, hard);
     // now and then one of them turns and looks right at you
     let bt = (n + u.rave.y) / 8.0; let j = floor(bt); let f = fract(bt) * 8.0;
-    if (up && i == i32(hash2(vec2<f32>(j, 77.0)) * 7.99) && hash2(vec2<f32>(j, 78.0)) > 0.30) {
+    if (up && u.gait.y < 0.5 && i == i32(hash2(vec2<f32>(j, 77.0)) * 7.99) && hash2(vec2<f32>(j, 78.0)) > 0.30) {
         let you = smoothstep(1.8, 3.2, f) * smoothstep(5.9, 4.6, f) * hard;
         b.d = normalize(mix(b.d, normalize(vec3<f32>(0.05 * sin(t * 3.0), 0.04 * cos(t * 2.3), 0.0) - normalize(b.o)), you)); b.i = mix(b.i, (0.9 + 1.0 * e) * (1.0 - 0.9 * u.show.x), you);
     }
@@ -109,7 +109,7 @@ fn star(q: vec2<f32>, seed: f32) -> vec2<f32> {
     }
     let core = 2.6 * glow(r, 0.020) + 0.9 * glow(r, 0.055);
     let halo = 0.05 * exp(-pow((r - 0.30) / 0.045, 2.0)) * (0.5 + many);
-    return vec2<f32>(core + ray * exp(-r * reach) * 0.05 / (0.035 + r) + main_ * 1.15 + halo, 0.012 + 0.10 * exp(-r * 1.5) + 0.42 * exp(-r * 4.0));
+    return vec2<f32>(core + ray * exp(-r * reach) * 0.05 / (0.035 + r) + main_ * 1.15 + halo, 0.006 + 0.075 * exp(-r * 1.7) + 0.42 * exp(-r * 4.2));
 }
 fn box_(p: vec2<f32>, c: vec2<f32>, h: vec2<f32>) -> f32 { return sd_rect(p - c, h, 0.0); }
 
@@ -422,7 +422,7 @@ fn draw(uv: vec2<f32>, p0: vec2<f32>) -> vec3<f32> {
         bg += mix(b.c, vec3<f32>(1.0), 0.45) * lamp_(p, at, 0.0062) * b.i * stare * 0.9;
         air += mix(b.c, vec3<f32>(1.0), 0.3) * pow(face, 90.0) * b.i * 0.35 * glow(length(p - at), 0.10) * mix(1.0, through, 0.6);
         lamps += b.c * b.i * (0.25 + stare) * exp(-length(p - at) * 4.5);
-        let full = smoothstep(0.55, 1.0, pow(face, 160.0)) * min(b.i, 1.6);
+        let full = smoothstep(0.55, 1.0, pow(face, 160.0)) * min(b.i, 1.6) * (1.0 - 0.75 * devil);
         if (full > 0.01) { let v2 = star(p - at, f32(i)); blind += full * 0.62; stars += mix(b.c, vec3<f32>(1.0), clamp(v2.x * 0.55, 0.25, 1.0)) * v2.x * full; veiled += mix(b.c, vec3<f32>(1.0), 0.35) * full * v2.y; }
     }
 

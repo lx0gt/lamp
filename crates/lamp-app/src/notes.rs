@@ -20,7 +20,7 @@ pub const NOTES: &[Update] = &[Update {
                 "Paste a link into search: a song, album or playlist from Spotify, Apple Music or YouTube. It opens even if you're not signed in there.",
                 "What a line means, or how it's said, in small letters under the lyrics. It's the A next to full screen.",
                 "Turn the singer down and sing it yourself: in the sound panel (E).",
-                "Two new visuals. Void: a black hole, every ring of it a part of the sound. Sea: night on the water, with the cover for a moon.",
+                "Three new visuals. Void: a black hole, every ring of it a part of the sound. Sea: night on the water, with the cover for a moon. Field: sunflowers off an old tape, somebody flying the cover as a kite, and too much light at the drop.",
                 "Rain, silk, mirror and glass are done again, and the ring in embers has no seam any more.",
                 "Rave: if it takes a slow song for a loud one, or the other way round, right-click the song while it plays and say so.",
                 "Skip a song and its last beat echoes away, like a DJ would do it. The switch is in settings, playback.",

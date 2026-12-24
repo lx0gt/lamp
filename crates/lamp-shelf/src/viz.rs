@@ -8,6 +8,7 @@ use crate::cat::{Cat, Spin};
 use crate::drift::Drift;
 use crate::drive::Keys;
 use crate::dance::Dance;
+use crate::field::Field;
 use crate::beast::Beast;
 use crate::walker::Walker;
 use bytemuck::{Pod, Zeroable};
@@ -16,11 +17,12 @@ use lamp_core::tempo::{Beat, Size, Tempo};
 use std::collections::HashMap;
 
 /// id, what it is
-pub const SCENES: [(&str, &str); 15] = [
+pub const SCENES: [(&str, &str); 16] = [
     ("rave", "in the crowd"),
     ("embers", "a ring of fire"),
     ("void", "a black hole"),
     ("sea", "the cover for a moon"),
+    ("field", "too much light"),
     ("glass", "liquid glass"),
     ("silk", "folds of cloth"),
     ("tunnel", "down the cover"),
@@ -39,6 +41,7 @@ fn source(name: &str) -> &'static str {
         "glass" => include_str!("viz/glass.wgsl"),
         "void" => include_str!("viz/void.wgsl"),
         "sea" => include_str!("viz/sea.wgsl"),
+        "field" => include_str!("viz/field.wgsl"),
         "silk" => include_str!("viz/silk.wgsl"),
         "tunnel" => include_str!("viz/tunnel.wgsl"),
         "mirror" => include_str!("viz/mirror.wgsl"),
@@ -189,7 +192,7 @@ pub struct Show {
     usual: f32,
     guessed: f32,
     guess: Option<f32>,
-    flashes: bool,
+    pub flashes: bool,
     gaps: Vec<f32>,
     since: f32,
     last_flash: f32,
@@ -549,6 +552,7 @@ pub struct Viz {
     /// since the last time something was heard
     quiet: f32,
     dance: Dance,
+    field: Field,
     /// panes of glass over the picture: left, top, width, height, all 0..1 of the window; then the corners in pixels
     /// of a window 1000 high, and how much of it there is
     pub panes: [[f32; 6]; 2],
@@ -713,6 +717,7 @@ impl Viz {
             size: Default::default(),
             quiet: 0.,
             dance: Default::default(),
+            field: Default::default(),
             panes: Default::default(),
             walk: Walk::default(),
             folk: sheet(g, vec![(1, 1, vec![0; 4]); 2], 1),
@@ -880,6 +885,7 @@ impl Viz {
     }
     /// Another song: what was normal for the last one means nothing now.
     pub fn new_song(&mut self) {
+        self.field.again();
         (self.tempo, self.size) = Default::default();
         self.sho.plan = Default::default();
         (self.sho.at, self.sho.past, self.sho.build) = (0., 0., 0.);
@@ -931,6 +937,7 @@ impl Viz {
         self.spin.step(dt, &self.sho, self.pulse, on);
         self.dance.step(dt, &self.sho, on);
         let landed = std::mem::take(&mut self.landed);
+        self.field.step(dt, &self.sho, self.pulse, landed, on);
         if let (Some(d), "drift") = (&mut self.drift, self.scene.as_str()) {
             d.keys(self.keys);
             d.step(dt, &self.sho, landed, on);
@@ -986,6 +993,8 @@ impl Viz {
         };
         let [road, gait] = if self.scene == "cat" {
             self.spin.numbers()
+        } else if self.scene == "field" {
+            self.field.numbers()
         } else if let (Some(d), "drift") = (&self.drift, self.scene.as_str()) {
             d.numbers(self.sho.drop)
         } else if matches!(self.scene.as_str(), "rave" | "bones") {
@@ -1007,7 +1016,7 @@ impl Viz {
             road,
             gait,
             more: if self.scene == "walk" { [self.walk.zone, self.walk.inside, 0., 0.] } else { [self.sho.leap[0], self.sho.tender, self.sho.leap[1], self.sho.leap[2]] },
-            hops: if self.scene == "bones" { let mut h = [[0.; 4]; 64]; h[..56].copy_from_slice(&self.dance.joints()); h } else { HOPS },
+            hops: if self.scene == "bones" { let mut h = [[0.; 4]; 64]; h[..56].copy_from_slice(&self.dance.joints()); h } else if self.scene == "field" { self.field.lines() } else { HOPS },
             c,
             spec: s.spec,
             wave: s.wave,

@@ -16,6 +16,7 @@ mod spine;
 mod beast;
 mod walker;
 mod cat;
+mod field;
 mod dance;
 pub mod drive;
 mod drift;

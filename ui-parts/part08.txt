@@ -1,3 +1,27 @@
+  const cg = $("coverTiles").closest(".grp"); if (cg) cg.after(grp); else $("stylePanel").appendChild(grp);
+  BG_STYLES.forEach(b => {
+    const t = document.createElement("button"); t.className = "tile"; t.dataset.bg = b.id;
+    const pv = document.createElement("div"); pv.className = "bgx"; pv.dataset.bg = b.id;
+    const cap = document.createElement("div"); cap.className = "cap";
+    const nb = document.createElement("b"); nb.textContent = b.id; const ns = document.createElement("span"); ns.textContent = b.note; cap.append(nb, ns);
+    t.append(pv, cap); t.onclick = () => setBg(b.id); box.appendChild(t);
+  });
+  applyBg();
+  // keep the cover and the beat flowing into the background
+  let lastCv = null, lastB = -1;
+  (function tick(){
+    requestAnimationFrame(tick);
+    const t = cur(); if (t && t.cover !== lastCv){ lastCv = t.cover; document.documentElement.style.setProperty("--cv", `url("${t.cover}")`); }
+    const m = el.dataset.bg;
+    if (m === "spot" || m === "grid" || m === "waves" || m === "rings" || m === "halo" || m === "beams" || m === "floor"){ const b = Math.round(pulse*40)/40; if (b !== lastB){ lastB = b; el.style.setProperty("--b", b); } }
+  })();
+})();
+
+/* ---------- updates: lamp checks its own GitHub page, offers the new version, and says what changed ---------- */
+const LAMP_UPDATE = 90;
+// what someone sees the very first time lamp opens
+const LAMP_WELCOME = [
+  "lamp plays your YouTube Music. Open the library, sign in once, and your liked songs, playlists and albums are here.",
   "Make it yours: the Aa button has cover styles, lyric styles, backgrounds and music video looks.",
   "home has moods and picks for you, and search puts the real song first.",
   "island turns lamp into a small bar that stays on top while you do other things.",
@@ -5,6 +29,7 @@
   "Press the lamp in the corner for settings. When there is an update, an update button appears at the top."
 ];
 const LAMP_NEW = [
+  "Themes: at the top of the looks panel, one pick restyles the whole app. Buttons, panels, scroll bars, sliders and the player bar all change, along with matching lyrics, covers, background and colours. Ten to choose from: lamp, aero, cyber, sakura, candy, lofi, horror, retro, vapor and noir.",
   "Another big batch of styles: lyric styles cyber, candy, lofi, horror, spray, block and sakura; backgrounds matrix, sakura, lava, nebula, city and snow; cover styles cascade, tunnel and book; video looks vhs and dream; cyber and sakura for the island, the deck and the accent colour, plus a sunset accent.",
   "A Frutiger Aero pack: lyric styles aero, gel and dew; backgrounds aero, orbs and meadow; cover styles gloss and pebble; the aqua video look; an aero island and an aero deck skin; and aqua and leaf accent colours.",
   "Retro deck: press W, or retro deck by the lyrics, for a classic little player. It comes in six skins of lamp\u2019s own and can load classic .wsz skin files from your PC.",
@@ -238,36 +263,3 @@ html.ytmwait #islSeek i{background-image:linear-gradient(90deg,transparent 0,var
 .flow .cv:not(.on):hover,.flow .cv.hov:not(.on){translate:0 -18px;scale:1.08;z-index:300!important;filter:brightness(1.1) saturate(1.1)!important;box-shadow:0 46px 70px -24px rgba(0,0,0,.9),0 0 0 1px rgba(255,255,255,.22),0 0 38px -6px var(--accent)}
 .flow .cv:not(.on):active{translate:0 -8px;scale:1.02;transition-duration:1.2s,.12s,.12s,.8s,.45s,.45s,.7s}
 .flow .cv.on:hover{box-shadow:0 34px 70px -22px rgba(0,0,0,.85),0 0 0 1px rgba(255,255,255,.2),0 0 46px -8px var(--accent)}
-.flow[data-cover=vinyl] .cv.on:hover{box-shadow:0 24px 70px -18px var(--accent),0 0 0 6px rgba(0,0,0,.55),0 0 0 7px rgba(255,255,255,.2)}
-/* vinyl: every cover is a record, the one playing spins */
-.flow[data-cover=vinyl] .cv{border-radius:50%;background-color:#0c0c10;box-shadow:0 18px 44px -16px rgba(0,0,0,.8),0 0 0 5px rgba(0,0,0,.55),0 0 0 6px rgba(255,255,255,.08)}
-.flow[data-cover=vinyl] .cv::before{content:"";position:absolute;inset:0;border-radius:50%;background:repeating-radial-gradient(circle,transparent 0 3px,rgba(0,0,0,.14) 3px 4px)}
-.flow[data-cover=vinyl] .cv::after{content:"";position:absolute;left:50%;top:50%;width:17%;aspect-ratio:1;translate:-50% -50%;border-radius:50%;background:var(--ink);box-shadow:0 0 0 .5em rgba(12,12,16,.55),0 0 0 calc(.5em + 2px) rgba(255,255,255,.14),inset 0 0 0 2px rgba(255,255,255,.18)}
-.flow[data-cover=vinyl] .cv:not(.on){filter:saturate(.85) brightness(.8)}
-.flow[data-cover=vinyl] .cv:not(.on):hover{filter:none}
-@keyframes rowIn{from{opacity:0;transform:translateY(10px)}}
-#ctxList li{animation:rowIn .4s cubic-bezier(.2,1,.3,1) both}
-#toast{transition:opacity .35s var(--ease),transform .5s cubic-bezier(.2,1.4,.4,1)}
-html.native .tile{transition:border-color .3s var(--ease),transform .5s cubic-bezier(.2,1.5,.4,1),box-shadow .3s var(--ease)}
-html.native .pbtn,html.native .tbtn{transition:background .3s var(--ease),border-color .3s var(--ease),color .3s var(--ease),transform .45s cubic-bezier(.2,1.5,.4,1),box-shadow .3s var(--ease)}
-html.native .pbtn:hover,html.native .tbtn:hover{transform:translateY(-1.500px)} html.native .pbtn:active,html.native .tbtn:active{transform:scale(.95)}
-html.native .qi{transition:background .3s var(--ease),transform .4s cubic-bezier(.2,1.5,.4,1)} html.native .qi:hover{transform:translateX(3px)}
-/* long song names stay inside their panel: the list can shrink, names end in "..." and nothing slides sideways */
-.panel{overflow-x:hidden}
-.qlist{grid-template-columns:minmax(0,1fr)}
-.qlist li{min-width:0}
-.qsearch{box-sizing:border-box;max-width:100%}
-.qi b,.qi span{max-width:100%}
-`;
-const ISL_CSS = `
-html.native body{transition:opacity .28s ease,transform .42s cubic-bezier(.22,1,.3,1);transform-origin:var(--mox,50%) var(--moy,50%)}
-html.morph body{opacity:0!important;transform:scale(var(--msc,.9))}
-html.morph-set body{transition:none!important}
-#morphPlate{position:fixed;inset:0;z-index:2147483000;border-radius:26px;display:grid;place-items:center;pointer-events:none;opacity:0;transition:opacity .2s ease;background:radial-gradient(120% 140% at 50% 0%,color-mix(in srgb,var(--accent,#ff5fb8) 20%,#0d0d13),#0d0d13 62%);box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--accent,#ff5fb8) 55%,transparent),inset 0 0 70px -24px var(--accent,#ff5fb8)}
-#morphPlate svg{width:clamp(26px,22vh,64px);height:clamp(26px,22vh,64px);color:#f6f3ea;filter:drop-shadow(0 0 16px var(--accent,#ff5fb8));animation:plateGlow 1.1s ease-in-out infinite alternate}
-@keyframes plateGlow{from{opacity:.7;scale:.94}to{opacity:1;scale:1.04}}
-html.morph #morphPlate{opacity:0}
-@media (prefers-reduced-motion:reduce){#morphPlate svg{animation:none}}
-html.island,html.island body{background:transparent!important;overflow:hidden!important}
-html.island body{position:fixed;inset:0;width:100%;height:100%}
-html.island .app,html.island #wall,html.island #bgx,html.island #shade,html.island #edge,html.island #glow,html.island .panel,html.island #splash,html.island #toast{display:none!important}

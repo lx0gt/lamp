@@ -139,27 +139,3 @@ function setBg(id){ S.bg = id; save(); applyBg(); const b = BG_STYLES.find(x => 
   const grp = document.createElement("div"); grp.className = "grp";
   const lab = document.createElement("div"); lab.className = "lab"; lab.textContent = "the background";
   const box = document.createElement("div"); box.className = "tiles"; box.id = "bgTiles"; grp.append(lab, box);
-  const cg = $("coverTiles").closest(".grp"); if (cg) cg.after(grp); else $("stylePanel").appendChild(grp);
-  BG_STYLES.forEach(b => {
-    const t = document.createElement("button"); t.className = "tile"; t.dataset.bg = b.id;
-    const pv = document.createElement("div"); pv.className = "bgx"; pv.dataset.bg = b.id;
-    const cap = document.createElement("div"); cap.className = "cap";
-    const nb = document.createElement("b"); nb.textContent = b.id; const ns = document.createElement("span"); ns.textContent = b.note; cap.append(nb, ns);
-    t.append(pv, cap); t.onclick = () => setBg(b.id); box.appendChild(t);
-  });
-  applyBg();
-  // keep the cover and the beat flowing into the background
-  let lastCv = null, lastB = -1;
-  (function tick(){
-    requestAnimationFrame(tick);
-    const t = cur(); if (t && t.cover !== lastCv){ lastCv = t.cover; document.documentElement.style.setProperty("--cv", `url("${t.cover}")`); }
-    const m = el.dataset.bg;
-    if (m === "spot" || m === "grid" || m === "waves" || m === "rings" || m === "halo" || m === "beams" || m === "floor"){ const b = Math.round(pulse*40)/40; if (b !== lastB){ lastB = b; el.style.setProperty("--b", b); } }
-  })();
-})();
-
-/* ---------- updates: lamp checks its own GitHub page, offers the new version, and says what changed ---------- */
-const LAMP_UPDATE = 89;
-// what someone sees the very first time lamp opens
-const LAMP_WELCOME = [
-  "lamp plays your YouTube Music. Open the library, sign in once, and your liked songs, playlists and albums are here.",

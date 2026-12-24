@@ -321,10 +321,8 @@ impl YouTubeMusic {
 
     /// Liked songs (needs sign-in). Up to `limit`.
     pub async fn liked(&self, limit: usize) -> anyhow::Result<Vec<Track>> {
-        let q = self.rp.query();
-        let mut pl = q.music_liked_tracks().await?;
-        pl.tracks.extend_limit(&q, limit).await?;
-        Ok(pl.tracks.items.into_iter().take(limit).map(to_track).collect())
+        // rustypipe can't read this list any more
+        self.playlist_tracks("LM", limit).await
     }
 
     /// Playlists saved in the library (needs sign-in).

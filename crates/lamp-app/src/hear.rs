@@ -106,9 +106,21 @@ impl Lamp {
         }
         self.plan_again();
     }
+    /// Slow and tender, or one to jump to: what you said it is, or else what it sounds like.
+    pub(crate) fn feels(&self) -> Option<f32> {
+        let said = self.queue.current().and_then(|t| self.settings.slow_ones.get(&matching::key(t)));
+        said.map(|s| if *s { 4. } else { -4. }).or(self.snd.mood.tender())
+    }
+    pub(crate) fn call_it(&mut self, t: &Track, slow: bool, cx: &mut Context<Self>) {
+        self.settings.slow_ones.insert(matching::key(t), slow);
+        self.settings.save();
+        let m = self.feels();
+        self.snd.plan = Arc::new((*self.snd.plan).clone().felt(m));
+        cx.notify();
+    }
     fn plan_again(&mut self) {
         if self.snd.shape.news() {
-            self.snd.plan = Arc::new(self.snd.shape.plan().felt(self.snd.mood.tender()));
+            self.snd.plan = Arc::new(self.snd.shape.plan().felt(self.feels()));
         }
     }
     /// Another song: put away what was learned about the last one, and look for what's known of this one.
@@ -126,7 +138,7 @@ impl Lamp {
         self.snd.mood = store::get_bytes("mood", &is).and_then(|b| Mood::from_bytes(&b)).unwrap_or_default();
         self.snd.mood_kept = self.snd.mood.seconds();
         let plan = if self.snd.kept > 0. { self.snd.shape.plan() } else { Plan::default() };
-        self.snd.plan = Arc::new(plan.felt(self.snd.mood.tender()));
+        self.snd.plan = Arc::new(plan.felt(self.feels()));
         self.snd.shape_of = is;
     }
     fn keep_shape(&mut self) {

@@ -973,6 +973,15 @@ impl Lamp {
                     }
                     cx.notify();
                 })))
+                .children(self.queue.current().is_some_and(|c| c.id == t.id).then(|| {
+                    // only while it plays: that's when lamp knows how it sounds
+                    let slow = self.feels().is_some_and(|m| m > 0.);
+                    let t = t.clone();
+                    item("m-slow", if slow { "bolt" } else { "flame" }, if slow { "This one goes hard" } else { "This one is slow" }.into()).on_click(cx.listener(move |this, _, _, cx| {
+                        this.menu = None;
+                        this.call_it(&t, !slow, cx);
+                    }))
+                }))
                 .child(item("m-pic", "picture", "Copy as a picture".into()).on_click(Self::menu_act(|this, t, cx| this.copy_card(t, cx), &t, cx)))
                 .child(item("m-copy", "copy", if t.service == Service::Files { "Copy as path" } else { "Copy link" }.into()).on_click(Self::menu_act(
                     |this, t, cx| {
@@ -1012,7 +1021,7 @@ impl Lamp {
                     })))
                 });
         }
-        let h = 330.;
+        let h = 370.;
         div()
             .id("menu-back")
             .absolute()

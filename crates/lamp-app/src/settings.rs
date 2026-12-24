@@ -87,6 +87,8 @@ pub struct Settings {
     pub nudge: std::collections::HashMap<String, f64>,
     /// seconds a music video is moved against its song, by video
     pub clip_nudge: std::collections::HashMap<String, f64>,
+    /// songs you said are slow ones, or aren't, for the rave
+    pub slow_ones: std::collections::HashMap<String, bool>,
     pub rail_small: bool,
     /// x, y, width, height, maximised
     pub window: Option<(f32, f32, f32, f32, bool)>,
@@ -157,6 +159,7 @@ impl Default for Settings {
             opened: Default::default(),
             nudge: Default::default(),
             clip_nudge: Default::default(),
+            slow_ones: Default::default(),
             rail_small: false,
             window: None,
             tray: false,

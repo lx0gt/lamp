@@ -59,7 +59,7 @@ function Step($name, $wait, $do, [switch]$same) {
 }
 Step "0-welcome" 12
 # Apple's own sign-in has to come up inside the sheet, with no key asked for
-Step "0b-apple" 30 { Click 673 509 }
+Step "0b-apple" 30 { Click 673 478 }
 # Apple's page is sometimes slow to load on a build machine
 for ($i = 0; $i -lt 60; $i++) {
   $said = Get-Content (Join-Path $env:APPDATA "midnite lamp\lamp.log") -ErrorAction SilentlyContinue | Select-String "Apple"

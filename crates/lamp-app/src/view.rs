@@ -28,6 +28,8 @@ pub(crate) enum Side {
 pub(crate) enum Knob {
     Seek,
     Volume,
+    Speed,
+    Room,
 }
 /// A right-click menu for a song.
 pub(crate) struct Menu {
@@ -557,7 +559,11 @@ impl Lamp {
                                 cx.notify();
                             })))
                             .child(round("queue", "queue", 34., Some(if self.side == Some(Side::Queue) { accent } else { theme::FG }), "Up next").on_click(cx.listener(|this, _, _, cx| this.flip_side(Side::Queue, cx))))
-                            .child(round("eq", "eq", 34., Some(if self.settings.eq_on || self.side == Some(Side::Sound) { accent } else { theme::FG }), "Equalizer").on_click(cx.listener(|this, _, _, cx| this.flip_side(Side::Sound, cx))))
+                            .child(
+                                div().relative().child(round("eq", "eq", 34., Some(if self.settings.eq_on || self.warped() || self.side == Some(Side::Sound) { accent } else { theme::FG }), "Equalizer, speed and reverb").on_click(cx.listener(|this, _, _, cx| this.flip_side(Side::Sound, cx)))).when(self.rate() != 1., |d| {
+                                    d.child(div().absolute().bottom(px(-3.)).w_full().text_center().text_size(px(9.5)).text_color(rgb(accent)).child(format!("{:.2}\u{d7}", self.rate())))
+                                }),
+                            )
                             .child(
                                 div().relative().child(round("sleep", "moon", 34., Some(if sleep.is_some() { accent } else { theme::FG }), "Sleep timer").on_click(cx.listener(|this, _, _, cx| this.flip_side(Side::Sleep, cx)))).when_some(sleep, |d, s| {
                                     d.child(div().absolute().bottom(px(-3.)).w_full().text_center().text_size(px(9.5)).text_color(rgb(accent)).child(s))
@@ -578,7 +584,7 @@ impl Lamp {
             Side::Sleep => "sleep timer",
             Side::Together => "listen together",
             Side::Styles => "how it looks",
-            Side::Sound => "equalizer",
+            Side::Sound => "sound",
         };
         let head = div().flex().flex_none().items_center().justify_between().child(hand(27.).child(title)).child(round("side-x", "x", 30., None, "Close").on_click(cx.listener(|this, _, _, cx| {
             this.side = None;
@@ -641,7 +647,8 @@ impl Lamp {
             },
             Side::Sound => {
                 let eq = self.equalizer(292., window, cx);
-                panel.child(div().id("eq-side").flex_1().min_h_0().overflow_y_scroll().child(eq))
+                let speed = self.speed_panel(cx);
+                panel.child(div().id("eq-side").flex_1().min_h_0().overflow_y_scroll().flex().flex_col().gap(px(20.)).child(speed).child(div().flex_none().flex().flex_col().gap(px(10.)).child(hand(22.).child("equalizer")).child(eq)))
             }
             Side::Styles => {
                 let (covers, words) = (self.pick_covers(cx), self.pick_words(142., cx));
@@ -953,6 +960,7 @@ impl Lamp {
                     }
                     cx.notify();
                 })))
+                .child(item("m-pic", "picture", "Copy as a picture".into()).on_click(Self::menu_act(|this, t, cx| this.copy_card(t, cx), &t, cx)))
                 .child(item("m-copy", "copy", "Copy link".into()).on_click(Self::menu_act(
                     |this, t, cx| {
                         let url = match t.service {
@@ -1449,7 +1457,7 @@ impl Lamp {
 }
 
 /// A line with how much of it is done.
-fn slider(frac: f64, group: &'static str, c: u32) -> gpui::Div {
+pub(crate) fn slider(frac: f64, group: &'static str, c: u32) -> gpui::Div {
     div()
         .w_full()
         .h(px(4.))
@@ -1527,6 +1535,7 @@ impl Render for Lamp {
                     this.set_volume(along(this.vol_bounds.get(), e.position));
                     cx.notify();
                 }
+                Some(k @ (Knob::Speed | Knob::Room)) => this.turn_warp(k, e.position, cx),
                 None => {}
             }}))
             .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, cx| {

@@ -13,6 +13,7 @@
   const sound = lampSound(send, () => { try { localStorage.setItem(DEAF, String(Date.now())); } catch (e) {} send({ ev: "deaf", restarting: true }); setTimeout(() => location.reload(), 150); }, 3500);
   setInterval(() => {
     const v = [...document.querySelectorAll("audio,video")].find((m) => !m.paused && m.readyState >= 3);
+    sound.pace(v);
     // a preview comes straight from another address, and a page never hears those
     if (deaf || !v || /^https?:/.test(v.currentSrc || "")) return;
     if (sound.wanted()) sound.tap(v);
@@ -184,6 +185,7 @@
   window.__lamp = async (c) => {
     const answer = (o) => { if (c.req) send({ ev: "result", req: c.req, ...o }); };
     if (c.cmd === "eq") { if (deaf && c.on) send({ ev: "deaf" }); return void sound.eq(c); }
+    if (c.cmd === "warp") { sound.warp(c); return void sound.pace([...document.querySelectorAll("audio,video")].find((m) => !m.paused)); }
     if (c.cmd === "look") return void sound.look(!!c.value);
     if (c.cmd === "volume") volume = Math.max(0, Math.min(1, +c.value || 0));
     if (!music && c.cmd === "signIn") return kept.set("1"); // as soon as it has started

@@ -196,11 +196,15 @@ impl Lamp {
         }
         let y = self.ytm.clone();
         let ask = job(async move { y.home().await });
+        // Spotify and Apple songs too: YouTube Music only knows its own
+        let mine = rt().spawn_blocking(|| store::plays().into_iter().rev().take(200).map(|p| p.track).collect::<Vec<_>>());
         cx.spawn(async move |this, cx| {
             let res = ask.await;
+            let mine = mine.await.unwrap_or_default();
             let _ = this.update(cx, |this, cx| {
                 match res {
-                    Ok(h) => {
+                    Ok(mut h) => {
+                        player::blend(&mut h.recent, mine);
                         store::put("home", "v2", &h);
                         this.home = Some(h);
                         this.home_error = None;

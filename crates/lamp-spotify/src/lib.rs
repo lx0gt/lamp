@@ -280,7 +280,7 @@ impl Spotify {
         let mixer = Arc::new(SoftMixer::open(MixerConfig::default()).map_err(|e| anyhow!("{e}"))?);
         mixer.set_volume((*self.volume.lock().unwrap() * u16::MAX as f64) as u16);
         let backend = audio_backend::find(None).ok_or_else(|| anyhow!("no audio output"))?;
-        let player = Player::new(PlayerConfig { bitrate: Bitrate::Bitrate320, ..Default::default() }, session.clone(), mixer.get_soft_volume(), {
+        let player = Player::new(PlayerConfig { bitrate: Bitrate::Bitrate320, normalisation: true, ..Default::default() }, session.clone(), mixer.get_soft_volume(), {
             let (sound, volume) = (self.sound.clone(), mixer.get_soft_volume());
             move || Box::new(out::Tap::new(backend(None, AudioFormat::default()), sound, volume))
         });
@@ -525,6 +525,10 @@ impl Spotify {
     /// Gains in dB for each band; None leaves the sound alone.
     pub fn set_eq(&self, gains: Option<[f32; 10]>) {
         *self.sound.eq.lock().unwrap() = gains;
+    }
+    /// How fast it plays (its pitch goes along), and how much of a room it rings in, 0..1.
+    pub fn set_warp(&self, speed: f32, room: f32) {
+        *self.sound.warp.lock().unwrap() = (speed - 1., room);
     }
     /// What is coming out of the speakers right now. A beat since the last look isn't lost.
     pub fn heard(&self) -> Option<lamp_core::sound::Heard> {

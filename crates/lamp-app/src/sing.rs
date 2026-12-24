@@ -6,8 +6,8 @@ use std::sync::{mpsc, Mutex};
 
 enum Cmd {
     Words(Vec<Verse>),
-    /// the song was here, then; and whether it runs
-    Clock(f32, Instant, bool),
+    /// the song was here, then; and how fast it runs, 0 when it's stopped
+    Clock(f32, Instant, f32),
     Size(u32, u32, f32),
     Way(Way),
     Font(&'static str),
@@ -31,7 +31,7 @@ pub(crate) struct Singing {
     k: f32,
     on: bool,
     words: (String, usize, bool),
-    clock: Option<(f64, Instant, bool)>,
+    clock: Option<(f64, Instant, f64)>,
     size: (u32, u32, u32),
     way: Option<Way>,
     font: &'static str,
@@ -45,7 +45,7 @@ fn start(rx: mpsc::Receiver<Cmd>, out: Arc<Mutex<Option<Sung>>>, on_frame: impl 
             Err(e) => return tracing::error!("lyrics: {e:#}"),
         };
         let (mut on, mut size, mut last, mut moving) = (false, (0, 0), Instant::now(), true);
-        let (mut told, mut now) = ((0f32, Instant::now(), false), 0f32);
+        let (mut told, mut now) = ((0f32, Instant::now(), 0f32), 0f32);
         loop {
             let first = if on && moving { rx.try_recv().ok() } else { rx.recv().ok() };
             if first.is_none() && !(on && moving) {
@@ -55,7 +55,7 @@ fn start(rx: mpsc::Receiver<Cmd>, out: Arc<Mutex<Option<Sung>>>, on_frame: impl 
             for m in first.into_iter().chain(rx.try_iter()) {
                 match m {
                     Cmd::Words(v) => c.set(v),
-                    Cmd::Clock(p, at, playing) => told = (p, at, playing),
+                    Cmd::Clock(p, at, speed) => told = (p, at, speed),
                     Cmd::Size(w, h, em) => {
                         size = (w, h);
                         c.set_size(w, h, em);
@@ -76,11 +76,11 @@ fn start(rx: mpsc::Receiver<Cmd>, out: Arc<Mutex<Option<Sung>>>, on_frame: impl 
             let dt = if rested { 0.016 } else { last.elapsed().as_secs_f32() };
             last = t0;
             // the players say where they are now and then, a little early or late: lean toward it, don't jump
-            let want = told.0 + if told.2 { told.1.elapsed().as_secs_f32() } else { 0. };
-            now += if told.2 { dt } else { 0. };
+            let want = told.0 + told.1.elapsed().as_secs_f32() * told.2;
+            now += dt * told.2;
             let off = want - now;
             now += if off.abs() > 0.4 { off } else { off * 0.10 };
-            moving = c.step(now, dt, told.2) || off.abs() > 0.01;
+            moving = c.step(now, dt, told.2 > 0.) || off.abs() > 0.01;
             match c.draw() {
                 Ok(px) => {
                     if let Some(img) = art::from_bgra(px, size.0, size.1) {
@@ -164,12 +164,12 @@ impl Lamp {
                 let _ = tx.send(Cmd::Size(size.0, size.1, size.2 as f32 / 4.));
             }
         }
-        let (pos, playing) = (self.lyric_clock(), self.playing && !self.loading);
+        let (pos, speed) = (self.lyric_clock(), if self.playing && !self.loading { self.rate() } else { 0. });
         // only when it isn't where the lyrics would think it is
-        let stale = self.sing.clock.is_none_or(|(p, at, on)| on != playing || (p + if on { at.elapsed().as_secs_f64() } else { 0. } - pos).abs() > 0.02);
+        let stale = self.sing.clock.is_none_or(|(p, at, was)| was != speed || (p + at.elapsed().as_secs_f64() * was - pos).abs() > 0.02);
         if stale {
-            self.sing.clock = Some((pos, Instant::now(), playing));
-            let _ = tx.send(Cmd::Clock(pos as f32, Instant::now(), playing));
+            self.sing.clock = Some((pos, Instant::now(), speed));
+            let _ = tx.send(Cmd::Clock(pos as f32, Instant::now(), speed as f32));
         }
         let light = (theme::mix(self.accent, 0xffffff, 0.25), (self.level.unwrap_or(0.4) * 8.) as u32);
         if light != self.sing.light {

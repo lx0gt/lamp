@@ -42,7 +42,7 @@ impl Lamp {
                 .rounded(px(20.))
                 .cursor_pointer()
                 .hover(|s| s.bg(rgba(theme::HOVER)))
-                .on_click(cx.listener(move |this, _, _, cx| if playing_now { this.go(Page::Now, cx) } else { this.play_one(t2.clone(), cx) }))
+                .on_click(cx.listener(move |this, _, _, cx| if this.parked.is_some() { this.toggle(cx) } else if playing_now { this.go(Page::Now, cx) } else { this.play_one(t2.clone(), cx) }))
                 .child(cover.shadow(vec![shadow(0x000000a0, 14., 30., -10.), shadow(a(accent, 0.5), 0., 40., -8.)]))
                 .child(
                     div()
@@ -50,7 +50,7 @@ impl Lamp {
                         .flex()
                         .flex_col()
                         .gap(px(3.))
-                        .child(hand(17.).text_color(rgb(accent)).child(if playing_now { "now playing" } else { "last played" }))
+                        .child(hand(17.).text_color(rgb(accent)).child(if self.parked.is_some() { "where you left off" } else if playing_now { "now playing" } else { "last played" }))
                         .child(div().text_size(px(19.)).font_weight(FontWeight::BOLD).line_clamp(2).text_ellipsis().child(t.title.clone()))
                         .child(muted(13.).truncate().child(t.artist_line())),
                 )
@@ -478,7 +478,8 @@ impl Lamp {
         playback.push(self.flip("t-tray", "Keep playing in the tray", "Closing the window hides lamp instead.", |s| s.tray, |l, v, _| l.settings.tray = v, cx));
 
         let eq = self.equalizer(860., window, cx);
-        let eq = vec![Opt("equalizer eq bass treble presets sound".into(), eq)];
+        let speed = self.speed_panel(cx);
+        let eq = vec![Opt("equalizer eq bass treble presets sound".into(), eq), Opt("speed slowed reverb sped up nightcore slow fast pitch".into(), speed)];
 
         let visual = self.pick_visual(cx);
         let secs = self.settings.visual_secs.to_string();

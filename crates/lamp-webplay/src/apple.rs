@@ -256,6 +256,10 @@ impl ApplePlayer {
         self.webview.evaluate_script(&crate::eq_script(gains, pre))?;
         Ok(())
     }
+    pub fn warp(&self, speed: f32, room: f32) -> anyhow::Result<()> {
+        self.webview.evaluate_script(&crate::warp_script(speed, room))?;
+        Ok(())
+    }
     pub fn look(&self, on: bool) -> anyhow::Result<()> {
         self.cmd("look", None, serde_json::json!(on), 0)
     }

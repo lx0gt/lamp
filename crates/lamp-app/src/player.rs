@@ -12,6 +12,12 @@ pub(crate) enum Sleep {
     EndOfSong,
 }
 
+/// What you played, newest first, whoever played it; what a service remembers goes after.
+pub(crate) fn blend(recent: &mut Vec<Track>, mine: Vec<Track>) {
+    let mut seen = std::collections::HashSet::new();
+    *recent = mine.into_iter().chain(std::mem::take(recent)).filter(|t| t.artwork.is_some() && seen.insert(matching::key(t))).take(24).collect();
+}
+
 impl Lamp {
     /// Who is making the sound for the current song.
     pub(crate) fn voice(&self) -> Option<Service> {
@@ -292,6 +298,7 @@ impl Lamp {
         self.load_lyrics(t, cx);
         self.tell_discord();
         self.tell_room();
+        self.remember();
         let left = self.queue.len() - self.queue.current_index().unwrap_or(0);
         if left < 5 {
             self.fetch_mix(cx);
@@ -431,6 +438,7 @@ impl Lamp {
         }
         self.state_changed();
         self.tell_room();
+        self.remember();
         cx.notify();
     }
 
@@ -474,7 +482,7 @@ impl Lamp {
 
     /// The clock between the players' reports, so the seek bar and lyrics glide instead of stepping.
     pub(crate) fn clock(&self) -> f64 {
-        let ahead = if self.playing && !self.loading && self.ad.is_none() { self.pos_at.elapsed().as_secs_f64().min(1.2) } else { 0. };
+        let ahead = if self.playing && !self.loading && self.ad.is_none() { self.pos_at.elapsed().as_secs_f64().min(1.2) * self.rate() } else { 0. };
         let p = self.pos + ahead;
         if self.dur > 0. { p.min(self.dur) } else { p }
     }
@@ -569,6 +577,9 @@ impl Lamp {
         if self.settings.history && (heard >= 30. || (self.dur > 0. && heard > self.dur * 0.5)) {
             let p = store::Play { at: chrono::Local::now().timestamp(), secs: heard as u32, track: t };
             self.plays_dirty = true;
+            if let Some(h) = &mut self.home {
+                blend(&mut h.recent, vec![p.track.clone()]);
+            }
             rt().spawn_blocking(move || store::add_play(&p));
         }
     }
@@ -595,8 +606,9 @@ impl Lamp {
                 artist: t.artist_line(),
                 album: t.album.clone(),
                 art: t.artwork.clone(),
-                pos: self.pos,
-                dur: self.dur,
+                // in real seconds, however fast it runs
+                pos: self.pos / self.rate(),
+                dur: self.dur / self.rate(),
             }),
             _ => discord::Cmd::Clear,
         };
@@ -730,6 +742,7 @@ impl Lamp {
         }) {
             Ok(r) => {
                 self.room = Some(r);
+                self.tell_sound(); // everyone hears it at the same speed
                 if hosting {
                     cx.write_to_clipboard(gpui::ClipboardItem::new_string(code));
                     self.toast("code copied", cx);
@@ -745,6 +758,7 @@ impl Lamp {
     pub(crate) fn leave_room(&mut self, cx: &mut Context<Self>) {
         if let Some(r) = self.room.take() {
             r.leave(&self.my_name());
+            self.tell_sound();
             self.toast("left the room", cx);
         }
     }

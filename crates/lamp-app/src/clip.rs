@@ -237,7 +237,7 @@ impl Lamp {
     /// Twice a second, and whenever the song jumps: tell the video where to be.
     pub(crate) fn tell_clip(&self) {
         if let (Some(p), true) = (&self.preview, self.clip.shown.is_some()) {
-            let _ = p.follow(self.clip_at(), self.playing && !self.loading && self.ad.is_none());
+            let _ = p.follow(self.clip_at(), self.playing && !self.loading && self.ad.is_none(), self.rate());
         }
     }
 

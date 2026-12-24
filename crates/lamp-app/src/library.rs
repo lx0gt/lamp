@@ -74,7 +74,7 @@ impl Lamp {
                         From::Own => "In lamp".to_string(),
                         From::On(s) => short(s).to_string(),
                     };
-                    let sub = l.p.track_count.map(|n| format!("{from} \u{b7} {n} songs")).unwrap_or(from);
+                    let sub = l.p.track_count.map(|n| format!("{from} \u{b7} {n} song{}", if n == 1 { "" } else { "s" })).unwrap_or(from);
                     Item { key: format!("list {}", l.p.id), name: l.p.name.clone(), sub, art: l.p.artwork.clone(), to: To::List(l) }
                 }));
             }
@@ -201,7 +201,7 @@ impl Lamp {
         items.sort_by_key(|i| !self.settings.pins.contains(&i.key));
         let songs = self.liked.len();
         if show == "lists" && (q.is_empty() || "liked songs".contains(&q)) {
-            items.insert(0, Item { key: "liked".into(), name: "Liked songs".into(), sub: if songs == 0 { "Every song you like".into() } else { format!("{songs} songs") }, art: None, to: To::Liked });
+            items.insert(0, Item { key: "liked".into(), name: "Liked songs".into(), sub: if songs == 0 { "Every song you like".into() } else { format!("{songs} song{}", if songs == 1 { "" } else { "s" }) }, art: None, to: To::Liked });
         }
         let n = items.len();
         let items = Rc::new(items);

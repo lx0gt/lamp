@@ -1,6 +1,6 @@
 //! The last stop before the speakers: the equalizer, and an ear for the lights and visuals.
 
-use lamp_core::sound::{Ear, Eq, Heard};
+use lamp_core::sound::{Ear, Eq, Heard, Warp};
 use librespot_playback::audio_backend::{Sink, SinkResult};
 use librespot_playback::convert::Converter;
 use librespot_playback::decoder::AudioPacket;
@@ -13,6 +13,8 @@ const RATE: f64 = 44_100.;
 
 #[derive(Default)]
 pub struct Sound {
+    /// speed and room, as offsets from untouched: how much faster, how much room
+    pub warp: Mutex<(f32, f32)>,
     pub eq: Mutex<Option<[f32; 10]>>,
     /// heard on its way out, and when it reaches the speakers
     coming: Mutex<VecDeque<(Instant, Heard)>>,
@@ -33,6 +35,7 @@ pub struct Tap {
     inner: Box<dyn Sink>,
     sound: Arc<Sound>,
     volume: Box<dyn VolumeGetter + Send>,
+    warp: Warp,
     eq: Eq,
     ear: Ear,
     /// when the sound handed over so far will have been played
@@ -40,7 +43,7 @@ pub struct Tap {
 }
 impl Tap {
     pub fn new(inner: Box<dyn Sink>, sound: Arc<Sound>, volume: Box<dyn VolumeGetter + Send>) -> Self {
-        Self { inner, sound, volume, eq: Eq::new(RATE as f32), ear: Ear::new(RATE as f32), end: Instant::now() }
+        Self { inner, sound, volume, warp: Warp::new(RATE as f32), eq: Eq::new(RATE as f32), ear: Ear::new(RATE as f32), end: Instant::now() }
     }
 }
 impl Sink for Tap {
@@ -54,6 +57,9 @@ impl Sink for Tap {
     }
     fn write(&mut self, packet: AudioPacket, converter: &mut Converter) -> SinkResult<()> {
         let AudioPacket::Samples(mut s) = packet else { return self.inner.write(packet, converter) };
+        let (faster, room) = *self.sound.warp.lock().unwrap();
+        self.warp.set(1. + faster, room);
+        s = self.warp.run(s);
         let from = self.end.max(Instant::now());
         self.end = from + Duration::from_secs_f64(s.len() as f64 / 2. / RATE);
         {

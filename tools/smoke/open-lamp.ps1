@@ -34,6 +34,11 @@ function Click($x, $y) {
   [void][U]::SetCursorPos($r.l + $x, $r.t + $y); Start-Sleep -Milliseconds 150
   [U]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 80; [U]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero)
 }
+function RClick($x, $y) {
+  $p.Refresh(); $r = New-Object U+R; [void][U]::GetWindowRect($p.MainWindowHandle, [ref]$r)
+  [void][U]::SetCursorPos($r.l + $x, $r.t + $y); Start-Sleep -Milliseconds 150
+  [U]::mouse_event(8, 0, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 80; [U]::mouse_event(16, 0, 0, 0, [IntPtr]::Zero)
+}
 function SendText($keys) { Start-Sleep -Milliseconds 400; [System.Windows.Forms.SendKeys]::SendWait($keys) }
 # do something, wait, take a picture; the picture must have changed unless told otherwise
 function Step($name, $wait, $do, [switch]$same) {
@@ -71,6 +76,17 @@ Step "5b-playing" 30 { SendText "{ENTER}" }
 Step "5b2-google" 6 -same
 Step "5b3-closed" 3 { Click 750 72 }
 Step "5c-now" 12 { Click 111 129 }
+# a song as a picture, on the clipboard
+Step "5d-menu" 2 -same { RClick 160 640 }
+Step "5e-card" 6 -same { Click 250 660 }
+$png = Join-Path $Out "5f-clipboard.png"
+$got = & powershell -STA -NoProfile -Command "Add-Type -AssemblyName System.Windows.Forms; `$d = [System.Windows.Forms.Clipboard]::GetDataObject(); `$s = `$d.GetData('PNG'); if (`$s) { [IO.File]::WriteAllBytes('$png', `$s.ToArray()) }; `$d.GetFormats() -join ','"
+Write-Host "clipboard: $got | picture: $(Test-Path $png)"
+# the sound panel: slowed + reverb, then back
+Step "5g-sound" 2 -same { SendText "e" }
+Step "5h-slowed" 2 -same { Click 787 216 }
+Step "5i-normal" 2 -same { Click 744 174 }
+Step "5j-closed" 2 -same { SendText "{ESC}" }
 Step "6-records" 40 { Click 98 173 }
 Step "7-home" 5 { Click 83 84 }
 Step "8-later" 15 -same

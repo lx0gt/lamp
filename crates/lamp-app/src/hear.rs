@@ -71,15 +71,19 @@ impl Lamp {
     pub(crate) fn tell_sound(&self) {
         let gains = self.settings.eq_on.then(|| sound::settle(&self.settings.eq));
         let pre = gains.map(|g| sound::headroom(&g)).unwrap_or(0.);
+        let (speed, room) = (self.rate() as f32, self.warp.1);
         if let Some(s) = &self.spotify {
             s.set_eq(gains);
+            s.set_warp(speed, room);
         }
         if let Some(p) = &self.player {
             let _ = p.eq(gains, pre);
+            let _ = p.warp(speed, room);
             let _ = p.look(self.snd.looking);
         }
         if let Some(p) = &self.apple {
             let _ = p.eq(gains, pre);
+            let _ = p.warp(speed, room);
             let _ = p.look(self.snd.looking);
         }
     }

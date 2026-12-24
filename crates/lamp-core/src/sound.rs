@@ -125,6 +125,111 @@ impl Eq {
     }
 }
 
+/// Slowed or sped up like a record, so the voice goes down or up with it, and a room for it to ring in.
+/// For the sound lamp plays itself; the web players do the same with the browser's own tools.
+pub struct Warp {
+    rate: f32,
+    /// speed and room: asked for, and on the way there
+    want: (f32, f32),
+    now: (f32, f32),
+    /// the last samples of what came before, and how far between two of them
+    past: [[f64; 2]; 3],
+    at: f64,
+    room: Room,
+}
+/// Eight echoes that feed each other, each a little duller every time round.
+struct Room {
+    lines: [Vec<f32>; 8],
+    i: [usize; 8],
+    dull: [f32; 8],
+    low: [f32; 2],
+    keep: [f32; 8],
+    /// still ringing
+    tail: f32,
+}
+impl Room {
+    fn new(rate: f32) -> Self {
+        let ms = [41.3, 47.9, 53.7, 61.1, 67.3, 73.9, 83.3, 91.7];
+        // quiet by 60 dB after this many seconds
+        let secs = 3.0;
+        Self { lines: ms.map(|m| vec![0.; (m * rate / 1000.) as usize]), i: [0; 8], dull: [0.; 8], low: [0.; 2], keep: ms.map(|m| 10f32.powf(-3. * m / 1000. / secs)), tail: 0. }
+    }
+    fn run(&mut self, l: f32, r: f32) -> (f32, f32) {
+        // no room for the deepest notes: they'd only turn to mud
+        self.low[0] += (l - self.low[0]) * 0.028;
+        self.low[1] += (r - self.low[1]) * 0.028;
+        let (l, r) = (l - self.low[0], r - self.low[1]);
+        let mut out: [f32; 8] = std::array::from_fn(|k| self.lines[k][self.i[k]]);
+        let (a, b) = ((out[0] + out[2] - out[4] + out[6]) * 0.5, (out[1] - out[3] + out[5] + out[7]) * 0.5);
+        for k in 0..8 {
+            self.dull[k] += (out[k] - self.dull[k]) * 0.42;
+            out[k] = self.dull[k] * self.keep[k];
+        }
+        // every echo goes to all the others
+        let all = out.iter().sum::<f32>() * 0.25;
+        for k in 0..8 {
+            let v = out[k] - all + if k % 2 == 0 { l } else { r } * 0.35;
+            self.lines[k][self.i[k]] = v;
+            self.i[k] = (self.i[k] + 1) % self.lines[k].len();
+        }
+        self.tail = (self.tail * 0.9999).max(a.abs()).max(b.abs());
+        (a, b)
+    }
+}
+impl Warp {
+    pub fn new(rate: f32) -> Self {
+        Self { rate, want: (1., 0.), now: (1., 0.), past: [[0.; 2]; 3], at: 0., room: Room::new(rate) }
+    }
+    pub fn set(&mut self, speed: f32, room: f32) {
+        self.want = (speed.clamp(0.5, 2.), room.clamp(0., 1.));
+    }
+    pub fn run(&mut self, s: Vec<f64>) -> Vec<f64> {
+        let plain = self.want == (1., 0.) && self.now == self.want;
+        if plain && self.at == 0. && self.room.tail < 1e-4 {
+            if s.len() >= 6 {
+                let e = s.len() - 6;
+                self.past = std::array::from_fn(|k| [s[e + k * 2], s[e + k * 2 + 1]]);
+            }
+            return s;
+        }
+        let n = s.len() / 2;
+        let get = |i: isize, past: &[[f64; 2]; 3]| if i < 0 { past[(i + 3) as usize] } else { [s[i as usize * 2], s[i as usize * 2 + 1]] };
+        let mut out = Vec::with_capacity((s.len() as f32 / self.now.0) as usize + 8);
+        let glide = 1. - (-1. / (0.05 * self.rate)).exp();
+        // `at` counts from three samples back, so there's always one on each side to draw a curve through
+        while self.at < n as f64 {
+            self.now.0 += (self.want.0 - self.now.0) * glide;
+            self.now.1 += (self.want.1 - self.now.1) * glide;
+            if (self.now.0 - self.want.0).abs() < 1e-4 && (self.now.1 - self.want.1).abs() < 1e-4 {
+                self.now = self.want;
+            }
+            let (i, f) = (self.at.floor() as isize - 3, self.at.fract());
+            let mut v = if f == 0. {
+                get(i + 1, &self.past)
+            } else {
+                let p: [[f64; 2]; 4] = std::array::from_fn(|k| get(i + k as isize, &self.past));
+                std::array::from_fn(|c| {
+                    let (a, b, d, e) = (p[0][c], p[1][c], p[2][c], p[3][c]);
+                    b + 0.5 * f * (d - a + f * (2. * a - 5. * b + 4. * d - e + f * (3. * (b - d) + e - a)))
+                })
+            };
+            if self.now.1 > 0. || self.room.tail > 1e-4 {
+                let (l, r) = self.room.run(v[0] as f32 * (self.now.1 > 0.) as u8 as f32, v[1] as f32 * (self.now.1 > 0.) as u8 as f32);
+                let (dry, wet) = ((1. - 0.35 * self.now.1) as f64, (self.now.1 * 0.9) as f64);
+                v = [v[0] * dry + l as f64 * wet, v[1] * dry + r as f64 * wet];
+            }
+            out.extend(v.map(|x| x.clamp(-1., 1.)));
+            self.at += self.now.0 as f64;
+        }
+        self.at -= n as f64;
+        if self.now == (1., 0.) && self.want == self.now && self.at < 1. {
+            self.at = 0.; // in step again
+        }
+        self.past = std::array::from_fn(|k| get(n as isize - 3 + k as isize, &self.past));
+        out
+    }
+}
+
 pub const SPEC: usize = 32;
 pub const WAVE: usize = 128;
 
@@ -322,5 +427,48 @@ mod tests {
         let mut n = 0;
         Ear::new(44_100.).listen(&s, 1., |_, h| n += h.beat as i32);
         assert!((3..=5).contains(&n), "{n} beats");
+    }
+
+    #[test]
+    fn slows_down_like_a_record() {
+        let tone = |hz: f32, n: usize| (0..n).flat_map(|i| [(TAU * hz * i as f32 / 44_100.).sin() as f64 * 0.4; 2]).collect::<Vec<f64>>();
+        let crossings = |s: &[f64]| s.chunks(2).collect::<Vec<_>>().windows(2).filter(|w| w[0][0] <= 0. && w[1][0] > 0.).count();
+        let s = tone(440., 44_100 * 2);
+        let run = |speed: f32, room: f32| {
+            let mut w = Warp::new(44_100.);
+            w.set(speed, room);
+            s.chunks(2048).flat_map(|c| w.run(c.to_vec())).collect::<Vec<f64>>()
+        };
+        assert_eq!(run(1., 0.), s, "untouched when it's off");
+        for speed in [0.8f32, 1.25] {
+            let o = run(speed, 0.);
+            let long = o.len() as f32 / s.len() as f32;
+            assert!((long - 1. / speed).abs() < 0.03, "{speed}: {long}");
+            // its second half, once it has got there
+            let half = &o[o.len() / 2 / 2 * 2..];
+            let hz = crossings(half) as f32 / (half.len() as f32 / 2. / 44_100.);
+            assert!((hz - 440. * speed).abs() < 3., "{speed}: {hz}");
+            // no clicks where one packet meets the next
+            assert!(o.chunks(2).collect::<Vec<_>>().windows(2).all(|w| (w[1][0] - w[0][0]).abs() < 0.045));
+        }
+    }
+    #[test]
+    fn a_room_rings_and_dies_away() {
+        let mut w = Warp::new(44_100.);
+        w.set(1., 1.);
+        let loud = |s: &[f64]| (s.iter().map(|x| x * x).sum::<f64>() / s.len() as f64).sqrt();
+        let burst: Vec<f64> = (0..44_100).flat_map(|i| [(TAU * 300. * i as f32 / 44_100.).sin() as f64 * 0.4; 2]).collect();
+        let on = loud(&w.run(burst)[44_100..]);
+        let mut tail: Vec<f64> = (0..8).map(|_| loud(&w.run(vec![0.; 44_100]))).collect();
+        assert!(on > 0.15 && on < 0.6, "{on}");
+        assert!(tail[0] > 0.01 && tail[0] < on, "{tail:?}");
+        assert!(tail[7] < tail[0] * 0.02, "{tail:?}");
+        tail.dedup();
+        w.set(1., 0.);
+        for _ in 0..40 {
+            w.run(vec![0.; 44_100]);
+        }
+        let quiet = vec![0.25; 4096];
+        assert_eq!(w.run(quiet.clone()), quiet, "back to untouched");
     }
 }

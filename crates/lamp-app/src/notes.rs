@@ -11,11 +11,17 @@ pub struct Update {
 pub const NOTES: &[Update] = &[Update {
     version: "0.2.0",
     name: "ft. eggnite",
-    short: "Lyrics that fill as they're sung, visuals on the beat, favourites for every service.",
+    short: "Slowed + reverb, a rave you stand inside of, and lamp opens where you left off.",
     parts: &[
         (
             "just in",
             &[
+                "Slowed, slowed + reverb or sped up, for any song from any service. It's with the equalizer: press E.",
+                "lamp opens where you left off, with your queue.",
+                "Right-click a song, copy as a picture, and paste it anywhere.",
+                "The rave is seen from inside the crowd now, between the heads instead of over them.",
+                "Played lately on Home counts songs from every service.",
+                "Spotify songs are about as loud as the others.",
                 "Tidied up all over: a lighter Home, album pages without the same cover on every row, real logos where you connect, and song names that fit in a small window.",
                 "Covers from music videos lose their black bars.",
                 "The equalizer does exactly what the dots say.",

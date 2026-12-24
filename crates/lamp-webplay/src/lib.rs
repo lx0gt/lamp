@@ -270,8 +270,8 @@ impl YtmWebPlayer {
         Ok(())
     }
     /// Where the video should be by now.
-    pub fn follow(&self, at: f64, playing: bool) -> anyhow::Result<()> {
-        let payload = serde_json::json!({ "cmd": "follow", "value": at, "playing": playing });
+    pub fn follow(&self, at: f64, playing: bool, rate: f64) -> anyhow::Result<()> {
+        let payload = serde_json::json!({ "cmd": "follow", "value": at, "playing": playing, "rate": rate });
         self.webview.evaluate_script(&format!("window.__lamp && window.__lamp({payload});"))?;
         Ok(())
     }
@@ -287,6 +287,11 @@ impl YtmWebPlayer {
     /// The equalizer: gains in dB, and how far to turn everything down first so nothing clips.
     pub fn eq(&self, gains: Option<[f32; 10]>, pre: f32) -> anyhow::Result<()> {
         self.webview.evaluate_script(&eq_script(gains, pre))?;
+        Ok(())
+    }
+    /// How fast it plays (its pitch goes along), and how much of a room it rings in, 0..1.
+    pub fn warp(&self, speed: f32, room: f32) -> anyhow::Result<()> {
+        self.webview.evaluate_script(&warp_script(speed, room))?;
         Ok(())
     }
     /// Send the bands and the wave too: the visuals are on.
@@ -314,6 +319,11 @@ impl YtmWebPlayer {
 
 fn eq_script(gains: Option<[f32; 10]>, pre: f32) -> String {
     let payload = serde_json::json!({ "cmd": "eq", "on": gains.is_some(), "gains": gains.unwrap_or_default(), "pre": pre });
+    format!("window.__lamp && window.__lamp({payload});")
+}
+
+fn warp_script(speed: f32, room: f32) -> String {
+    let payload = serde_json::json!({ "cmd": "warp", "speed": speed, "room": room });
     format!("window.__lamp && window.__lamp({payload});")
 }
 

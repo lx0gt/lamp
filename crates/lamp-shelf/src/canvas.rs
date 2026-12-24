@@ -313,6 +313,29 @@ pub fn polaroid(img: &Picture, caption: &str, sub: &str, tilt_deg: f32, k: f32) 
     (out.bgra(), pw, ph)
 }
 
+/// A song as a picture to share: its cover on its own colours. `far` is the cover, blurred. Returns RGBA and its size.
+pub fn song_card(img: &Picture, far: &Picture, title: &str, artist: &str) -> (Vec<u8>, u32, u32) {
+    let (w, h) = (360., 460.);
+    let mut c = Canvas::new(w, h, 3.);
+    c.image(far, -50., 0., h, h, 0.);
+    c.rect(0., 0., w, h, 0., rgb(0x0d0b0a, 0.52));
+    let (x, y, s) = (40., 40., 280.);
+    for i in 0..9 {
+        let g = i as f32 * 2.2;
+        c.rect(x - g, y - g + 9., s + g * 2., s + g * 2., 16. + g, rgb(0x000000, 0.045));
+    }
+    c.image(img, x, y, s, s, 16.);
+    c.stroke_rect(x, y, s, s, 16., 0.8, rgb(0xffffff, 0.14));
+    // a long name gets smaller letters before it gets cut
+    let size = [25f32, 22., 19.].into_iter().find(|z| Canvas::measure(title, bold(*z)) <= s).unwrap_or(19.);
+    c.text(title, x, 338. + (25. - size) * 0.5, s, bold(size), rgb(0xf8f3ea, 1.), Align::Left, 0.);
+    c.text(artist, x, 371., s, sans(15.), rgb(0xf8f3ea, 0.74), Align::Left, 0.);
+    c.icon(LAMP_MARK, 64., x - 5., 412., 25., 0xf8f3ea, 0.92);
+    c.text("lamp", x + 21., 411., 80., hand(20.), rgb(0xf8f3ea, 0.92), Align::Left, 0.);
+    let (pw, ph) = (c.pm.width(), c.pm.height());
+    (c.rgba(), pw, ph)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

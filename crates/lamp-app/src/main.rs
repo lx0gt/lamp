@@ -7,6 +7,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod art;
+mod card;
 mod clip;
 mod connect;
 mod crash;
@@ -44,6 +45,7 @@ mod ui;
 mod upnext;
 mod update;
 mod view;
+mod warp;
 
 pub(crate) use gpui::{
     canvas, div, img, prelude::*, px, relative, rgb, rgba, size, App, Bounds, Context, Entity, FocusHandle, KeyDownEvent, MouseButton, MouseDownEvent,
@@ -319,6 +321,11 @@ pub(crate) struct Lamp {
     island: Option<WindowHandle<island::Island>>,
     seek_bounds: Rc<Cell<Bounds<Pixels>>>,
     vol_bounds: Rc<Cell<Bounds<Pixels>>>,
+    /// when the queue was last kept for next time
+    kept: Instant,
+    /// how fast songs play and how much of a room they ring in; back to normal when lamp closes
+    warp: (f32, f32),
+    warp_bounds: [Rc<Cell<Bounds<Pixels>>>; 2],
     seek_hover: Option<f64>,
     dragging: Option<view::Knob>,
     opened_at: Instant,
@@ -534,6 +541,9 @@ impl Lamp {
             island: None,
             seek_bounds: Rc::default(),
             vol_bounds: Rc::default(),
+            kept: now,
+            warp: (1., 0.),
+            warp_bounds: Default::default(),
             seek_hover: None,
             dragging: None,
             opened_at: now,
@@ -549,9 +559,7 @@ impl Lamp {
         // your library waits for the page's sign-in, so then it can't start too soon
         let warm = Duration::from_millis(if me.settings.yt_linked { 400 } else { 3000 });
         rt().spawn_blocking(|| store::tidy(400 * 1024 * 1024));
-        if update::just_updated() {
-            me.unpark();
-        }
+        me.unpark();
         me.keep_up_to_date(cx);
         // the hidden player page warms up once the window has settled, so the first song starts quickly
         cx.spawn(async move |this, cx| {
@@ -627,7 +635,7 @@ impl Lamp {
 
     fn restart_updated(&mut self, hidden: bool, cx: &mut Context<Self>) -> bool {
         self.settings.save();
-        store::put("session", "parked", &(self.queue.tracks(), self.queue.current_index(), self.pos, self.dur));
+        self.remember();
         match update::restart(hidden) {
             Ok(()) => {
                 cx.quit();
@@ -640,9 +648,22 @@ impl Lamp {
         }
     }
 
-    /// The queue from before the update, paused where it was.
+    /// Keep the queue for next time: the songs around the one that's on, and where it was.
+    pub(crate) fn remember(&mut self) {
+        self.kept = Instant::now();
+        // a friend's music isn't yours to come back to
+        if self.queue.is_empty() || self.room.as_ref().is_some_and(|r| !r.hosting) {
+            return;
+        }
+        let i = self.queue.current_index().unwrap_or(0);
+        let from = i.saturating_sub(40);
+        let tracks: Vec<&Track> = self.queue.tracks().iter().skip(from).take(340).collect();
+        store::put("session", "parked", &(tracks, Some(i - from), self.clock(), self.dur));
+    }
+
+    /// The queue from last time, paused where it was.
     fn unpark(&mut self) {
-        let Some((tracks, i, pos, dur)) = store::get::<(Vec<Track>, Option<usize>, f64, f64)>("session", "parked", 1) else { return };
+        let Some((tracks, i, pos, dur)) = store::get::<(Vec<Track>, Option<usize>, f64, f64)>("session", "parked", 24 * 60) else { return };
         let Some(i) = i.filter(|i| *i < tracks.len()) else { return };
         let repeat = self.queue.repeat;
         self.queue = Queue::new(tracks);
@@ -964,16 +985,22 @@ impl Lamp {
                 tray::Cmd::Show => cx.activate(true),
                 tray::Cmd::Toggle => self.toggle(cx),
                 tray::Cmd::Next => self.next(false, cx),
-                tray::Cmd::Quit => cx.quit(),
+                tray::Cmd::Quit => {
+                    self.remember();
+                    cx.quit()
+                }
             },
             Msg::Tick => {
                 if let (Some((at, from)), Some(Service::Spotify)) = (self.sp_anchor, voice) {
-                    let p = from + at.elapsed().as_secs_f64();
+                    let p = from + at.elapsed().as_secs_f64() * self.rate();
                     self.hear(if self.dur > 0. { p.min(self.dur) } else { p });
                     cx.notify();
                 }
                 if self.im.on {
                     cx.notify(); // the clock, and hiding the controls
+                }
+                if self.playing && self.kept.elapsed().as_secs() > 20 {
+                    self.remember();
                 }
                 self.look_ahead(cx);
                 self.tell_clip();
@@ -1307,9 +1334,9 @@ fn main() {
                 let shell = cx.new(|cx| Shell::new(window, cx));
                 let lamp = shell.read(cx).lamp.clone();
                 window.on_window_should_close(cx, move |window, cx| {
-                    let l = lamp.read(cx);
+                    lamp.update(cx, |l, _| l.remember());
                     // "keep playing in the tray": hide instead of closing
-                    !(l.settings.tray && tray::hide(window))
+                    !(lamp.read(cx).settings.tray && tray::hide(window))
                 });
                 shell
             },

@@ -82,13 +82,13 @@
   { const q = new URLSearchParams(location.search); if (q.has("lampclip")) { window.__lampQuiet = true; follow = { pos: +q.get("lampclip") || 0, playing: true, at: Date.now() }; document.addEventListener("DOMContentLoaded", () => videoMode(true)); } }
   function keepUp(v) {
     v.muted = true;
-    const f = follow, want = f.pos + (f.playing ? (Date.now() - f.at) / 1000 : 0);
+    const f = follow, rate = f.rate || 1, want = f.pos + (f.playing ? (Date.now() - f.at) / 1000 * rate : 0);
     if (!f.playing || want < 0 || (isFinite(v.duration) && want > v.duration - 0.3)) { if (!v.paused) v.pause(); if (f.playing) return; }
     else if (v.paused && v.readyState >= 2) v.play().catch(() => {});
     const off = v.currentTime - want;
     if (Math.abs(off) > (f.playing ? 0.9 : 0.25)) {
-      if (Date.now() - jumped > 1500) { jumped = Date.now(); v.playbackRate = 1; v.currentTime = Math.max(0, want + (f.playing ? 0.15 : 0)); }
-    } else if (f.playing) v.playbackRate = Math.abs(off) < 0.05 ? 1 : 1 - Math.max(-0.12, Math.min(0.12, off * 0.5));
+      if (Date.now() - jumped > 1500) { jumped = Date.now(); v.playbackRate = rate; v.currentTime = Math.max(0, want + (f.playing ? 0.15 : 0)); }
+    } else if (f.playing) v.playbackRate = Math.abs(off) < 0.05 ? rate : rate * (1 - Math.max(-0.12, Math.min(0.12, off * 0.5)));
   }
 
   setInterval(() => {
@@ -102,6 +102,7 @@
     // "Video paused. Continue watching?"
     click("ytmusic-you-there-renderer button, yt-confirm-dialog-renderer #confirm-button");
     if (follow) return void (ad || keepUp(v), send({ ev: "time", id: mine, pos: v.currentTime || 0, dur: isFinite(v.duration) ? v.duration : 0, playing: !v.paused, ready: v.readyState >= 2, ad }));
+    if (!ad) sound.pace(v);
     if (wantPlaying && v.paused && !v.ended && v.readyState >= 2) v.play().catch(() => click("#play-pause-button"));
     send({ ev: "time", id: mine, pos: v.currentTime || 0, dur: isFinite(v.duration) ? v.duration : 0, playing: !v.paused, ready: v.readyState >= 2, ad,
            ...account(), av: avState() });
@@ -169,7 +170,7 @@
       }
       videoMode(true);
     }
-    else if (c.cmd === "follow") follow = { pos: +c.value || 0, playing: !!c.playing, at: Date.now() };
+    else if (c.cmd === "follow") follow = { pos: +c.value || 0, playing: !!c.playing, at: Date.now(), rate: +c.rate || 1 };
     else if (c.cmd === "unfollow") { follow = null; wantPlaying = false; if (v) { v.playbackRate = 1; v.pause(); } videoMode(false); }
     else if (c.cmd === "snippet") {
       follow = null; if (v) v.playbackRate = 1;
@@ -188,6 +189,7 @@
     else if (c.cmd === "volume") applyVolume(Math.max(0, Math.min(1, +c.value)));
     else if (c.cmd === "video") videoMode(!!c.value);
     else if (c.cmd === "eq") sound.eq(c);
+    else if (c.cmd === "warp") { sound.warp(c); if (!follow && !adNow()) sound.pace(v); }
     else if (c.cmd === "look") sound.look(!!c.value);
     else if (c.cmd === "film") film(String(c.look || ""), c.whole);
     else if (c.cmd === "av") { switched = Date.now(); setAv(!!c.value); }

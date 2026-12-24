@@ -1,14 +1,36 @@
-// Shared by lamp's hidden player pages: hears the song on its way to the speakers and puts the equalizer in between.
+// Shared by lamp's hidden player pages: hears the song on its way to the speakers and puts the equalizer in between,
+// and a room for it to ring in. Slower or faster is the element's own doing.
 // If that ever goes wrong the sound would vanish, so it watches itself; the page decides what to do about it (`onDeaf`).
 const lampSound = (send, onDeaf, patience = 6000) => {
   const BANDS = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
-  let ctx = null, an = null, big = null, bins = null, shape = null, tapped = null, silent = 0, filters = [], post = null, pre = 1, vol = 1, on = false, gains = BANDS.map(() => 0), look = false, sent = 0;
+  let ctx = null, an = null, big = null, bins = null, shape = null, tapped = null, silent = 0, filters = [], post = null, end = null, pre = 1, vol = 1, on = false, gains = BANDS.map(() => 0), look = false, sent = 0, speed = 1, wet = 0, room = null;
   const db = (x) => Math.pow(10, x / 20);
   const ramp = (p, x) => { try { p.setTargetAtTime(x, ctx.currentTime, 0.04); } catch (e) { p.value = x; } };
   function tune() {
     if (!ctx || !post) return;
     filters.forEach((f, i) => ramp(f.gain, on ? gains[i] : 0));
     ramp(post.gain, vol * (on ? pre : 1));
+    if (wet > 0 && !room) build();
+    if (room) { ramp(room.dry.gain, 1 - 0.35 * wet); ramp(room.wet.gain, wet * 0.9); }
+  }
+  // three seconds of noise dying away, duller as it goes: the sound of a big soft room
+  function build() {
+    const rate = ctx.sampleRate, n = Math.floor(rate * 3), ir = ctx.createBuffer(2, n, rate);
+    for (let c = 0; c < 2; c++) {
+      const d = ir.getChannelData(c); let low = 0, sum = 0;
+      for (let i = 0; i < n; i++) { const t = i / n; low += ((Math.random() * 2 - 1) - low) * (0.62 - 0.5 * Math.sqrt(t)); d[i] = low * Math.pow(10, -3 * t) * Math.min(1, i / (rate * 0.012)); sum += d[i] * d[i]; }
+      const k = 1 / Math.sqrt(sum); for (let i = 0; i < n; i++) d[i] *= k;
+    }
+    room = { dry: ctx.createGain(), wet: ctx.createGain(), ring: ctx.createConvolver(), thin: ctx.createBiquadFilter(), late: ctx.createDelay(0.1) };
+    room.ring.normalize = false; room.ring.buffer = ir; room.thin.type = "highpass"; room.thin.frequency.value = 200; room.late.delayTime.value = 0.02;
+    room.dry.gain.value = 1; room.wet.gain.value = 0;
+    end.disconnect(post); end.connect(room.dry); room.dry.connect(post);
+    end.connect(room.thin); room.thin.connect(room.late); room.late.connect(room.ring); room.ring.connect(room.wet); room.wet.connect(post);
+  }
+  // pages set the speed back whenever they load something: called often, does something only then
+  function pace(v) {
+    if (!v || Math.abs(v.playbackRate - speed) < 0.001) return;
+    v.preservesPitch = v.webkitPreservesPitch = false; v.defaultPlaybackRate = speed; v.playbackRate = speed;
   }
   // the element's sound can only be taken over once, and never given back: true if it's lamp's now
   function tap(v) {
@@ -27,7 +49,7 @@ const lampSound = (send, onDeaf, patience = 6000) => {
       level(); v.addEventListener("volumechange", level);
       src.connect(up); up.connect(an); up.connect(big);
       let last = an; for (const f of filters) { last.connect(f); last = f; }
-      last.connect(post); post.connect(ctx.destination);
+      end = last; last.connect(post); post.connect(ctx.destination);
       tune();
       bins = new Uint8Array(an.frequencyBinCount); shape = new Uint8Array(1024);
       const fine = new Uint8Array(big.frequencyBinCount), hz = ctx.sampleRate / big.fftSize;
@@ -54,7 +76,7 @@ const lampSound = (send, onDeaf, patience = 6000) => {
         send(o);
       };
       window.__lampKeep = [sp, hush, kick];
-    } catch (e) { an = null; post = null; filters = []; try { src.disconnect(); src.connect(ctx.destination); } catch (x) {} }
+    } catch (e) { an = null; post = null; room = null; filters = []; try { src.disconnect(); src.connect(ctx.destination); } catch (x) {} }
     return !!an;
   }
   // call it now and then with the element that should be heard
@@ -64,6 +86,7 @@ const lampSound = (send, onDeaf, patience = 6000) => {
     an.getByteFrequencyData(bins); let n = 0; for (let i = 0; i < 192; i++) n += bins[i];
     if (n) silent = 0; else if (!silent) silent = Date.now(); else if (Date.now() - silent > patience) { silent = 0; onDeaf(); }
   }
-  function eq(c) { on = !!c.on; if (Array.isArray(c.gains)) gains = BANDS.map((_, i) => Math.max(-12, Math.min(12, +c.gains[i] || 0))); pre = db(Math.min(0, +c.pre || 0)); tune(); }
-  return { tap, watch, eq, look: (x) => { look = !!x; }, wanted: () => on || look };
+  function eq(c) { on = !!c.on; if (Array.isArray(c.gains)) gains = BANDS.map((_, i) => Math.max(-18, Math.min(18, +c.gains[i] || 0))); pre = db(Math.min(0, +c.pre || 0)); tune(); }
+  function warp(c) { speed = Math.max(0.5, Math.min(2, +c.speed || 1)); wet = Math.max(0, Math.min(1, +c.room || 0)); tune(); }
+  return { tap, watch, eq, warp, pace, speed: () => speed, look: (x) => { look = !!x; }, wanted: () => on || look || wet > 0 };
 };

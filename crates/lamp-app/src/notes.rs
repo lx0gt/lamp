@@ -11,11 +11,15 @@ pub struct Update {
 pub const NOTES: &[Update] = &[Update {
     version: "0.2.0",
     name: "ft. eggnite",
-    short: "Drive a pickup in the drift visual. Studios, speakers around you and tuning for your headphones.",
+    short: "The rave has a new guest on the biggest drop. Drive a pickup in the drift visual, and tune the sound for your headphones.",
     parts: &[
         (
             "just in",
             &[
+                "Rave: people hold back through the build-up and only lose it on the drop.",
+                "Rave, on the biggest moment of a song: something with horns on the big screen, and midnite pyramids turning next to it.",
+                "Rave: a pill dissolving in water on the screens, dust the bass blows past your face, and lamps that blind you when they look at you.",
+                "LX22: whoever walks by is far out of focus.",
                 "lamp no longer starts last time's song by itself when it opens.",
                 "Grab the rows on Home with the mouse and slide them.",
                 "The drift pickup has real materials now: sun and shadow, glossy paint, glass that shows the desert, dusty rubber and steel. The film is as badly compressed as it should be.",

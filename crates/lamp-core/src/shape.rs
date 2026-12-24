@@ -124,7 +124,8 @@ impl Shape {
             drops.push(Drop { at: k as f32 * STEP, power: (0.45 + 0.55 * rise).clamp(0., 1.) });
         }
         drops.sort_by(|a, b| a.at.total_cmp(&b.at));
-        Plan { size, drops }
+        let whole = n > 600 && size.iter().filter(|v| **v < 0.).count() * 12 < n;
+        Plan { size, drops, whole }
     }
 }
 
@@ -139,6 +140,8 @@ pub struct Plan {
     /// per cell, 0..1; below zero: not known
     size: Vec<f32>,
     pub drops: Vec<Drop>,
+    /// all of the song is known, not just what has been heard so far
+    pub whole: bool,
 }
 impl Plan {
     /// How big it is at `at`, if that and the seconds after it are known: without those a drop could still be coming.
@@ -152,6 +155,14 @@ impl Plan {
         }
         let (a, b) = (g(i)?, g(i + 1).or(g(i))?);
         Some(a + (b - a) * x.fract())
+    }
+    /// When the biggest moment of the song starts, as far as it's known: the drop with the most behind it.
+    pub fn peak(&self) -> Option<f32> {
+        if !self.whole {
+            return None;
+        }
+        let after = |d: &Drop| (0..8).filter_map(|k| self.size(d.at + 0.5 + k as f32)).sum::<f32>() / 8.;
+        self.drops.iter().map(|d| (d.power * 0.5 + after(d), d.at)).max_by(|a, b| a.0.total_cmp(&b.0)).map(|d| d.1)
     }
     /// The next drop at or after `at`.
     pub fn next(&self, at: f32) -> Option<Drop> {
@@ -193,6 +204,9 @@ mod tests {
         let at = |t: f32| p.size(t).unwrap();
         assert!(at(10.) < 0.3 && at(28.) < 0.5 && at(50.) > 0.85 && at(85.) < 0.35 && at(120.) > 0.85, "{} {} {} {}", at(10.), at(28.), at(50.), at(85.));
         assert!(at(32.7) > 0.8 && at(74.) > 0.8 && at(76.5) < 0.4);
+        // the biggest moment is one of the drops, and only said once all of it is known
+        assert!(p.whole && p.drops.iter().any(|d| Some(d.at) == p.peak()));
+        assert_eq!(Plan { whole: false, ..p }.peak(), None);
     }
     #[test]
     fn a_steady_song_never_drops() {

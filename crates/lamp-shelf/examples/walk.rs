@@ -29,6 +29,10 @@ fn main() -> anyhow::Result<()> {
         if std::env::var("PLAN").is_ok() { s.plan() } else { Default::default() }
     });
     v.plan(plan);
+    // PEAK: when its biggest moment is
+    if let Some(t) = std::env::var("PEAK").ok().and_then(|s| s.parse().ok()) {
+        v.sho.top = Some(t);
+    }
     // AT: only these seconds of it, "31.7 32"
     let at_: Vec<f32> = std::env::var("AT").map(|s| s.split(' ').filter_map(|a| a.parse().ok()).collect()).unwrap_or_default();
     let give = |v: &mut Viz, k: usize| if let Some(h) = song.get(k) {
@@ -93,6 +97,7 @@ fn main() -> anyhow::Result<()> {
             n += 1;
         }
     }
+    v.plan(Default::default());
     println!("{:?}", v.sho);
     println!("{n} pictures in {:.0?}", t0.elapsed());
     Ok(())

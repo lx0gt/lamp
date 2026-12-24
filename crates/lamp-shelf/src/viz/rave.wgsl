@@ -5,7 +5,9 @@
 // u.show: blackout, beats counted, the drop, the crowd's clock
 // u.cam: the camera's exposure, seconds since the drop, the lamps' slow warm afterglow
 // u.road: how much the bass moves everyone, a drop on its way (0..1), how big the last one was, the lows
+// u.gait: how far the dust has been blown, the biggest moment of the song (0..1), a gust right now, whether it's going off
 @group(0) @binding(6) var folk: texture_2d_array<f32>;
+@group(0) @binding(8) var goat: texture_2d_array<f32>;
 const F: f32 = 0.98;          // the lens
 const EYE: f32 = 1.70;         // how high over the floor you see from: between their heads, not over them
 const UP: f32 = 2.08 - EYE;   // the stage was laid out from 2.08 m
@@ -60,6 +62,13 @@ fn head(i: i32) -> Beam {
     let turn = mix(1.0, 0.10 + 1.25 * step(0.5, fract((fi + n) * 0.5)), smoothstep(0.55, 0.8, e));
     b.i = (0.42 + 1.15 * e) * turn * (1.0 - 0.96 * u.show.x) * select(smoothstep(0.45, 0.65, e), 1.0, up) * (0.25 + 0.75 * u.beat.w) * (0.80 + 0.45 * u.beat.x);
     b.w = mix(0.115, 0.034, hard);
+    // now and then one of them turns and looks right at you
+    let bt = (n + u.rave.y) / 8.0; let j = floor(bt); let f = fract(bt) * 8.0;
+    if (up && i == i32(hash2(vec2<f32>(j, 77.0)) * 7.99) && hash2(vec2<f32>(j, 78.0)) > 0.30) {
+        let you = smoothstep(1.8, 3.2, f) * smoothstep(5.9, 4.6, f) * hard;
+        b.d = normalize(mix(b.d, normalize(vec3<f32>(0.05 * sin(t * 3.0), 0.04 * cos(t * 2.3), 0.0) - normalize(b.o)), you)); b.i = mix(b.i, (0.9 + 1.0 * e) * (1.0 - 0.9 * u.show.x), you);
+    }
+    b.c = mix(b.c, select(vec3<f32>(1.0, 0.03, 0.02), vec3<f32>(1.0, 0.55, 0.38), i % 3 == 0), u.gait.y);
     return b;
 }
 /// Smoke in the air at a point: thick and thin, always on the move.
@@ -87,6 +96,21 @@ fn lamp_(p: vec2<f32>, at: vec2<f32>, size: f32) -> f32 {
     let q = p - at; let r = length(q);
     return smoothstep(size, size * 0.55, r) * 6.0 + 0.10 * glow(r, size * 2.2) + 0.55 * glow(r, size * 0.9) + 0.16 * exp(-abs(q.y) / (size * 0.22)) * exp(-abs(q.x) / (size * 16.0));
 }
+/// What a light that's far too bright does in your eye: x the star, thin rays of all lengths, y the veil over everything.
+fn star(q: vec2<f32>, seed: f32) -> vec2<f32> {
+    let r = length(q); let d = q / max(r, 1e-4); let w = rot(0.05 * sin(u.res.w * 1.7 + seed)) * d;
+    let some = noise(w * 5.0 + seed * 3.1); let many = noise(w * 17.0 + seed * 1.7); let thin = noise(w * 52.0 + seed);
+    let ray = pow(many, 4.0) * 1.8 + pow(thin, 5.0) * 1.1; let reach = 2.0 + 7.0 * (1.0 - some);
+    // the few long ones
+    var main_ = 0.0;
+    for (var i = 0; i < 5; i++) {
+        let a = f32(i) * 0.67 + 0.30 + seed * 0.9; let e = vec2<f32>(cos(a), sin(a)); let x = abs(q.x * e.y - q.y * e.x); let long = 1.3 + 7.0 * hash2(vec2<f32>(f32(i) + seed, 3.0 + step(0.0, dot(q, e))));
+        main_ += exp(-x * (170.0 + 420.0 * r)) * exp(-r * long);
+    }
+    let core = 2.6 * glow(r, 0.020) + 0.9 * glow(r, 0.055);
+    let halo = 0.05 * exp(-pow((r - 0.30) / 0.045, 2.0)) * (0.5 + many);
+    return vec2<f32>(core + ray * exp(-r * reach) * 0.05 / (0.035 + r) + main_ * 1.15 + halo, 0.012 + 0.10 * exp(-r * 1.5) + 0.42 * exp(-r * 4.0));
+}
 fn box_(p: vec2<f32>, c: vec2<f32>, h: vec2<f32>) -> f32 { return sd_rect(p - c, h, 0.0); }
 
 /// How much of the logo is up right now: on every drop, on the last two beats of a phrase, and now and then by itself.
@@ -99,8 +123,77 @@ fn branded() -> f32 {
     // and it stays up while the music is stopped
     return max(max(mix(slow, hit, step(0.5, hard)), step(u.cam.y, 1.9)), 1.0 - u.beat.w);
 }
+/// The goat, turned round his neck by `a` further up: is he here, and how deep inside his outline.
+fn goat_(q: vec2<f32>, a: f32) -> vec2<f32> {
+    let hinge = vec2<f32>(0.0, -0.40); let up = smoothstep(-0.62, -0.05, q.y); let p = rot(-a * up) * (q - hinge) + hinge;
+    let uv = vec2<f32>(p.x / 3.556 + 0.5, 0.5 - p.y * 0.5); if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0) { return vec2<f32>(0.0); }
+    return textureSampleLevel(goat, smp, vec2<f32>(uv.x, min(uv.y, 0.997)), 0, 0.0).rg;
+}
+/// The biggest moment of the song. He stands in front of the light and slowly lifts his head.
+fn beast(q0: vec2<f32>) -> vec3<f32> {
+    let t = u.res.w; let since = u.cam.y; let kick = u.beat.x * u.beat.w; let first = exp(-since * 2.2) * step(since, 8.0);
+    let q = q0 * (0.94 - 0.030 * kick - 0.14 * first) + vec2<f32>(0.02 * sin(t * 0.23) - 0.08, 0.012 * sin(t * 0.8) + 0.05);
+    let a = 0.13 * smoothstep(0.2, 5.0, since) - 0.05 + 0.010 * sin(t * 0.9) + 0.014 * kick;
+    let him = goat_(q, a);
+    // the light behind him: a red sun, a black ring round it, smoke going through
+    let sun = q - vec2<f32>(0.02, 0.24); let r = length(sun); let ang = atan2(sun.y, sun.x) / TAU;
+    let sm = fbm(q * 1.7 + vec2<f32>(-t * 0.16, t * 0.05)); let sm2 = fbm(q * 3.6 + vec2<f32>(t * 0.22 + sm * 1.8, -t * 0.12));
+    let red = vec3<f32>(1.0, 0.030, 0.018); let hot = vec3<f32>(1.0, 0.50, 0.34);
+    let disc = smoothstep(0.86, 0.835, r); let heat = 0.30 + 0.85 * kick + 1.6 * first;
+    var c = mix(red * 0.75, mix(red, hot, 0.65), clamp(heat + 0.25 - 0.95 * r, 0.0, 1.0)) * disc * (0.65 + 0.75 * heat) * (1.35 - 0.7 * r) * (0.45 + 1.0 * sm);
+    // rays, cut out of the dark by him
+    let beam_ = pow(noise(vec2<f32>(cos(ang * TAU), sin(ang * TAU)) * 9.0 + vec2<f32>(t * 0.10, 3.0)), 3.0);
+    c += red * (0.10 + 1.7 * beam_ * (0.35 + kick)) * exp(-max(r - 0.78, 0.0) * 1.5) * (1.0 - disc) * (0.35 + 1.1 * sm2);
+    // two thin rings with notches turn against each other
+    let n1 = smoothstep(0.012, 0.004, abs(r - 0.98)) + smoothstep(0.045, 0.035, abs(r - 1.035)) * step(0.80, fract((ang + t * 0.012) * 72.0));
+    let n2 = smoothstep(0.010, 0.003, abs(r - 1.24)) * step(0.12, fract((ang - t * 0.020) * 3.0));
+    c += mix(red, hot, 0.35) * (n1 + n2 * 0.8) * (0.40 + 0.9 * kick);
+    c += mix(red, hot, 0.25 * kick) * exp(-max(r - 0.80, 0.0) * 0.75) * (1.0 - disc) * (0.13 + 0.30 * kick) * (0.45 + 1.1 * sm);
+    c *= 1.0 - him.r;
+    // his edge: where the light behind gets round him
+    let edge = him.r * smoothstep(0.78, 0.45, him.g); c += mix(red, hot, 0.45) * edge * (0.22 + 0.55 * kick) * smoothstep(1.35, 0.55, r);
+    // smoke in front of his chest
+    c += red * smoothstep(-0.45, -1.0, q.y) * sm2 * sm * (0.30 + 0.5 * kick);
+    return c * 1.25;
+}
+/// A block of the pyramid between two heights, straight on its own axis: how far along the ray, and which side.
+fn block(o: vec3<f32>, d: vec3<f32>, tip: f32, lo: f32, hi: f32) -> vec2<f32> {
+    let b = vec2<f32>(lo - o.y, hi - o.y) / d.y; var a = min(b.x, b.y); var z = max(b.x, b.y); var side = -1.0;
+    for (var i = 0; i < 4; i++) {
+        let g = f32(i) * PI * 0.5; let n = vec3<f32>(cos(g) * 0.866, 0.5, sin(g) * 0.866); let nd = dot(n, d); let h = -dot(n, o - vec3<f32>(0.0, tip, 0.0)) / nd;
+        if (nd < 0.0) { if (h > a) { a = h; side = f32(i); } } else { z = min(z, h); }
+    }
+    return select(vec2<f32>(99.0, -1.0), vec2<f32>(a, side), a < z && a > 0.0);
+}
+/// A pyramid with midnite's logo where the eye would be, going round. `q` in metres on the side screens.
+fn pyramid(q: vec2<f32>, dir: f32) -> vec3<f32> {
+    let t = u.res.w; let kick = u.beat.x * u.beat.w; let red = vec3<f32>(1.0, 0.030, 0.018);
+    let y = rot(dir * (t * 0.75 + 0.12 * kick)); var o = vec3<f32>(0.0, 0.55, 8.4); var d = normalize(vec3<f32>(q * 0.95, -8.0) - vec3<f32>(0.0, 0.42, 0.0));
+    // light from behind it
+    let eye = q - vec2<f32>(0.0, 0.05); let r = length(eye); let ray = pow(noise(eye / max(r, 0.01) * 8.0 + vec2<f32>(0.0, t * 0.2)), 2.5);
+    var c = red * (0.10 + 2.2 * ray * (0.4 + 0.8 * kick)) * exp(-r * 0.62);
+    let ox = y * o.xz; let dx = y * d.xz; o = vec3<f32>(ox.x, o.y, ox.y); d = vec3<f32>(dx.x, d.y, dx.y);
+    let lift = 0.13 + 0.05 * sin(t * 1.1) + 0.10 * kick; let base = -1.85;
+    // the foot, and the top floating over it
+    let foot = block(o, d, 1.72, base, -0.92); let top = block(o - vec3<f32>(0.0, lift, 0.0), d, 1.72, -0.92, 1.80);
+    let up = top.x < foot.x; let h = select(foot, top, up); if (h.x > 90.0) { return c; }
+    var p = o + d * h.x; if (up) { p.y -= lift; }
+    if (h.y < 0.0) { return vec3<f32>(0.02) + red * 0.30 * (0.5 + kick); }
+    let g = h.y * PI * 0.5; let u_ = dot(p, vec3<f32>(-sin(g), 0.0, cos(g))); let wide = (1.72 - p.y) * 0.577; // half the face at this height
+    let edge = smoothstep(0.075, 0.02, wide - abs(u_)) + smoothstep(0.05, 0.02, select(abs(p.y + 0.92), min(abs(p.y + 0.92), abs(p.y - base)), !up));
+    let n = vec3<f32>(cos(g), 0.5, sin(g)); let face = 0.5 + 0.5 * dot(normalize(vec3<f32>(n.x, 0.5, n.z)), -d);
+    // courses of stone
+    let row = p.y / 0.31; let seam = max(smoothstep(0.44, 0.49, abs(fract(row) - 0.5)), smoothstep(0.45, 0.49, abs(fract(u_ / 0.62 + 0.5 * floor(row)) - 0.5)) * 0.8);
+    var s = vec3<f32>(0.030, 0.022, 0.024) * face * (1.0 - 0.7 * seam) + red * seam * 0.05;
+    if (up) {
+        let l = logo(vec2<f32>(u_, p.y + 0.02) / 0.98); let glow_ = exp(min(l, 0.0) * 9.0);
+        s += red * glow_ * (0.30 + 0.75 * kick) * face; s = mix(s, mix(vec3<f32>(1.0, 0.80, 0.74), vec3<f32>(1.0), kick) * (1.15 + 0.7 * kick), smoothstep(-0.012, 0.012, l) * smoothstep(0.02, 0.10, wide - abs(u_)));
+    }
+    return s + mix(red, vec3<f32>(1.0, 0.5, 0.35), 0.4) * clamp(edge, 0.0, 1.0) * (0.35 + 0.8 * kick);
+}
 /// What's on the big screen, `q` with 1 at its top: loops cut to the bars, torn by the beat, and the logo.
 fn screen(q: vec2<f32>) -> vec3<f32> {
+    if (u.gait.y > 0.5) { return min(beast(q), vec3<f32>(3.0)) * 1.6; }
     let n = floor(u.show.y + 0.5); let ph = u.rave.y; let e = u.rave.x; let hard = smoothstep(0.45, 0.75, e);
     let t = u.run.x * (0.5 + 0.4 * hard); let kick = u.beat.x * hard; let k = push(hard);
     let on = branded(); var c = vec3<f32>(0.0);
@@ -111,7 +204,7 @@ fn screen(q: vec2<f32>) -> vec3<f32> {
         // sometimes side by side with itself, sometimes four of it
         if (hard > 0.5 && look > 3.5) { g.x = abs(g.x) - 1.0667; }
         if (hard > 0.5 && look == 1.0) { g = (fract(g * vec2<f32>(0.46875, 1.0) * 0.5 + 0.5 + 0.5) - 0.5) * vec2<f32>(4.267, 2.0); g = vec2<f32>(abs(g.x) - 1.0667, abs(g.y) - 0.5) * 2.0 * vec2<f32>(sign(g.x + 0.0001), sign(g.y + 0.0001)); }
-        c = loop_(g, i32((cut * 4.0) % 9.0), t, k, step(0.5, hash2(vec2<f32>(cut, 8.0))));
+        c = loop_(g, i32((cut * 3.0 + 8.0) % 10.0), t, k, step(0.5, hash2(vec2<f32>(cut, 8.0))));
     }
     if (on > 0.0) {
         let own = pal(0.1 * n + 0.3); let at = vec2<f32>(g.x, q.y) - vec2<f32>(0.0, 0.05); let flat_ = floor(n / 2.0) % 2.0 > 0.5 && hard > 0.5;
@@ -129,6 +222,8 @@ fn screen(q: vec2<f32>) -> vec3<f32> {
 fn draw(uv: vec2<f32>, p0: vec2<f32>) -> vec3<f32> {
     let e = u.rave.x; let n = floor(u.show.y + 0.5); let flash = u.rave.w; let warm = u.cam.z; let clock = u.show.w;
     let ph = u.rave.y;
+    // whoever films this zooms in on the goat
+    let p1 = mix(p0, (p0 - vec2<f32>(0.0, 0.10)) / 1.42 + vec2<f32>(0.0, 0.10), smoothstep(0.0, 1.0, u.gait.y));
     // a hand holding a phone up: never still, and it takes the jumps too
     let stomp = u.road.x; let build = u.road.y; let since = u.cam.y;
     // the drop hits like something heavy landed: hard at first, gone in two seconds. After that every kick is felt a little
@@ -137,22 +232,23 @@ fn draw(uv: vec2<f32>, p0: vec2<f32>) -> vec3<f32> {
     let quake = vec2<f32>(noise(vec2<f32>(u.res.w * 21.0, 1.0)) - 0.5, noise(vec2<f32>(u.res.w * 24.0, 5.0)) - 0.5) * (0.085 * hit + 0.010 * thump) + vec2<f32>(0.0, sin(ph * 34.0) * 0.0085 * thump);
     let bump = 4.0 * ph * (1.0 - ph) - 0.6;
     let hand = vec2<f32>(noise(vec2<f32>(clock * 0.45, 3.0)) - 0.5, noise(vec2<f32>(clock * 0.40, 9.0)) - 0.5) * (0.035 + 0.030 * e) + vec2<f32>(noise(vec2<f32>(clock * 2.3, 13.0)) - 0.5, bump * 0.55) * 0.032 * stomp + quake;
-    let p = rot((noise(vec2<f32>(clock * 0.3, 21.0)) - 0.5) * 0.05 + (noise(vec2<f32>(u.res.w * 13.0, 9.0)) - 0.5) * 0.07 * hit) * p0 * (1.0 - 0.10 * hit - 0.016 * thump + 0.045 * build) + hand + vec2<f32>(0.0, 0.110);
+    let p = rot((noise(vec2<f32>(clock * 0.3, 21.0)) - 0.5) * 0.05 + (noise(vec2<f32>(u.res.w * 13.0, 9.0)) - 0.5) * 0.07 * hit) * p1 * (1.0 - 0.10 * hit - 0.016 * thump + 0.045 * build) + hand + vec2<f32>(0.0, 0.110);
     let eye = EYE + (bump - 0.07) * 0.095 * stomp;      // you jump too, once it's worth it
     let rd = normalize(vec3<f32>(p, F));
     let zoom = F * u.res.y;
 
     // how strongly the big lights at the back of the stage are on: white for the strobes, warm for the blinders
     let boom = 1.0 + 1.5 * hit; let hot = flash * flash * boom;
-    let tint = pal(floor(n / 16.0) * 0.31 + 0.30);
+    let devil = u.gait.y; let blood = vec3<f32>(1.0, 0.030, 0.018);
+    let tint = mix(pal(floor(n / 16.0) * 0.31 + 0.30), blood, devil);
     let strobe = mix(vec3<f32>(0.66, 0.84, 1.05), tint / max(max(tint.r, tint.g), max(tint.b, 0.05)), 0.62) * hot;
     let tung = vec3<f32>(1.0, 0.62, 0.30) * warm + vec3<f32>(1.0, 0.74, 0.46) * hot * 0.25;
     let key = strobe * 2.2 + tung * 1.5;
     // what the light does in the haze: the show's colours, not the lamps' white
     let veil = mix(key, tint / max(max(tint.r, tint.g), max(tint.b, 0.05)) * dot(key, vec3<f32>(0.33)), 0.75);
-    let wash = pal(floor(n / 16.0) * 0.31 + 0.10); let wash2 = pal(floor(n / 16.0) * 0.31 + 0.52);
+    let wash = mix(pal(floor(n / 16.0) * 0.31 + 0.10), blood, devil); let wash2 = mix(pal(floor(n / 16.0) * 0.31 + 0.52), blood * 0.7, devil);
     // while it builds the room gets darker, and brighter than ever when it lands
-    let room = (0.05 + 0.30 * e) * (1.0 - 0.94 * u.show.x) * (0.3 + 0.7 * u.beat.w) * (1.0 - 0.45 * build + 0.9 * hit + 0.35 * thump);
+    let room = (1.0 - 0.45 * u.gait.y) * (0.05 + 0.30 * e) * (1.0 - 0.94 * u.show.x) * (0.3 + 0.7 * u.beat.w) * (1.0 - 0.45 * build + 0.9 * hit + 0.35 * thump);
     let wall_on = (0.25 + 0.65 * e) * (1.0 - 0.40 * u.show.x * (1.0 - branded())) * (0.5 + 0.5 * u.beat.w);
 
     // ------------------------------------------------ the crowd, nearest first
@@ -187,9 +283,11 @@ fn draw(uv: vec2<f32>, p0: vec2<f32>) -> vec3<f32> {
             let b = fract(ph + (h2 - 0.5) * 0.13 + 1.0);
             let a = clamp((b - 0.22) / 0.68, 0.0, 1.0);
             let hop = (0.20 * 4.0 * a * (1.0 - a)) * (0.35 + 0.80 * stomp + 0.35 * hit) * (0.7 + 0.5 * h3) * go;
+            // nobody stands between you and the goat
+            let duck = 0.62 * devil * step(f32(i), 5.5) * smoothstep(0.46, 0.30, abs(((id - x) * gap + w.x) / z * F + 0.02));
             let dip = 0.115 * exp(-pow((fract(b + 0.4) - 0.5) / 0.115, 2.0)) * go;
             let flip = select(1.0, -1.0, h3 > 0.5);
-            let q = vec2<f32>(lx * flip / (1.13 * tall) + 0.5, 1.0 - ((y - hop) / tall - 0.80 + dip * 0.6) / 1.554);
+            let q = vec2<f32>(lx * flip / (1.13 * tall) + 0.5, 1.0 - ((y - hop + duck) / tall - 0.80 + dip * 0.6) / 1.554);
             if (q.x < 0.0 || q.x > 1.0 || q.y < 0.0) { continue; }
             let below = q.y > 0.985;
             let who = floor(h * 97.0) % 8.0; let whoc = floor(h2 * 89.0) % 6.0;
@@ -250,15 +348,17 @@ fn draw(uv: vec2<f32>, p0: vec2<f32>) -> vec3<f32> {
     // big screen, and two at the sides
     let main_ = box_(s, vec2<f32>(0.0, 4.75), vec2<f32>(8.4, 3.94));
     let blast = mix(vec3<f32>(1.0), key * 1.6, clamp(hot * 0.8, 0.0, 1.0));
-    if (main_ < 0.0) { bg = (screen((s - vec2<f32>(0.0, 4.75)) / 3.94) * wall_on + strobe * 0.10) ; bg *= 1.0 - 0.35 * step(0.97, max(fract(s.x / 0.5), fract(s.y / 0.5))) * 0.5; }
+    if (main_ < 0.0) { bg = (screen((s - vec2<f32>(0.0, 4.75)) / 3.94) * wall_on + strobe * 0.10 * (1.0 - devil)) ; bg *= 1.0 - 0.35 * step(0.97, max(fract(s.x / 0.5), fract(s.y / 0.5))) * 0.5; }
     let sidem = s.x - sign(s.x) * 11.2; let sidesc = sd_rect(vec2<f32>(sidem, s.y - 5.6), vec2<f32>(2.0, 2.3), 0.0);
     if (sidesc < 0.0) {
         // the song's own cover on both sides, unless the logo is up
         bg = cover(vec2<f32>(sidem / 4.7 + 0.5, 0.5 - (s.y - 5.6) / 4.7), 0.4) * (0.8 + 1.0 * e);
         let on = branded() * step(0.45, e);
         if (on > 0.0) { bg = mix(bg, vec3<f32>(1.6) * smoothstep(-0.02, 0.02, logo(vec2<f32>(sidem, s.y - 5.6) / 1.7)), on); }
+        if (devil > 0.5) { bg = pyramid(vec2<f32>(sidem, s.y - 5.6), sign(s.x)) * 1.7; }
         bg *= wall_on;
     }
+    let wall = bg;
     // its light in the smoke
     let sm = smoke(rd * 15.0);
     bg += screen_glow(wall_on) * (0.16 * exp(-max(main_, 0.0) * 0.30) * smoothstep(-0.2, 0.3, main_) + 0.03 * exp(-max(main_, 0.0) * 0.08)) * (0.4 + sm);
@@ -305,8 +405,7 @@ fn draw(uv: vec2<f32>, p0: vec2<f32>) -> vec3<f32> {
     }
 
     // ------------------------------------------------ light in the air
-    var air = vec3<f32>(0.0);
-    var sees = through;
+    var air = vec3<f32>(0.0); var lamps = vec3<f32>(0.0); var stars = vec3<f32>(0.0); var blind = 0.0; var veiled = vec3<f32>(0.0);
     for (var i = 0; i < 14; i++) {
         let b = head(i);
         if (b.i < 0.004) { continue; }
@@ -322,12 +421,15 @@ fn draw(uv: vec2<f32>, p0: vec2<f32>) -> vec3<f32> {
         let stare = pow(face, 60.0) * 5.0 + pow(face, 6.0) * 0.5 + 0.10;
         bg += mix(b.c, vec3<f32>(1.0), 0.45) * lamp_(p, at, 0.0062) * b.i * stare * 0.9;
         air += mix(b.c, vec3<f32>(1.0), 0.3) * pow(face, 90.0) * b.i * 0.35 * glow(length(p - at), 0.10) * mix(1.0, through, 0.6);
+        lamps += b.c * b.i * (0.25 + stare) * exp(-length(p - at) * 4.5);
+        let full = smoothstep(0.55, 1.0, pow(face, 160.0)) * min(b.i, 1.6);
+        if (full > 0.01) { let v2 = star(p - at, f32(i)); blind += full * 0.62; stars += mix(b.c, vec3<f32>(1.0), clamp(v2.x * 0.55, 0.25, 1.0)) * v2.x * full; veiled += mix(b.c, vec3<f32>(1.0), 0.35) * full * v2.y; }
     }
 
     // lasers: fans, and now and then a whole sheet of light just over your head, with the smoke rolling through it
     let las = smoothstep(0.56, 0.82, e) * (1.0 - 0.9 * u.show.x);
     if (las > 0.01) {
-        let lc = pal(floor(n / 8.0) * 0.27 + 0.66); let lcol = lc / max(max(lc.r, lc.g), max(lc.b, 0.05));
+        let lc = mix(pal(floor(n / 8.0) * 0.27 + 0.66), blood, devil); let lcol = lc / max(max(lc.r, lc.g), max(lc.b, 0.05));
         let part = floor(n / 8.0) % 2.0;
         let lt = u.rave.z;
         if (part < 0.5) {
@@ -397,7 +499,7 @@ fn draw(uv: vec2<f32>, p0: vec2<f32>) -> vec3<f32> {
             let spin = u.res.w * (3.0 + 5.0 * h) + h * 50.0; let q = rot(spin * 0.4) * c / sc;
             let bit = smoothstep(0.004, 0.0, sd_rect(q, vec2<f32>(0.022, 0.012 * abs(cos(spin)) + 0.0015), 0.0));
             let up_ = smoothstep(4.6, 3.2, w.y);
-            col += select(through, close, z < first) * bit * up_ * (pal(h * 9.0) * (room * 1.5 + 0.12) + key * 1.6) * (0.25 + 1.3 * pow(abs(sin(spin)), 6.0));
+            col += select(through, close, z < first) * bit * up_ * (mix(pal(h * 9.0), vec3<f32>(1.0, 0.16, 0.04) * 1.6, devil) * (room * 1.5 + 0.12) + key * 1.6) * (0.25 + 1.3 * pow(abs(sin(spin)), 6.0));
         }
     }
 
@@ -406,18 +508,37 @@ fn draw(uv: vec2<f32>, p0: vec2<f32>) -> vec3<f32> {
     let bank = smoothstep(0.42, 0.02, abs(p.y - 0.03)) * (0.25 + 1.5 * drift1 * drift1 + 0.7 * drift1 * drift2) + 0.30 * drift1 * drift2;
     let side_ = 0.5 + 0.5 * p.x / max(u.res.z * 0.5, 0.1);
     air += (mix(wash, wash2, side_) * (room * 0.62 + 0.012) + veil * 0.07) * bank * (0.40 + 0.60 * through) * (1.0 + 0.5 * thump);
-    // dust: close and out of focus, further off just specks, only there where light is
-    for (var l = 0; l < 4; l++) {
-        let fl = f32(l); let sc = 3.2 + 3.4 * fl; let q0 = p * sc + vec2<f32>(clock * (0.10 + 0.05 * fl) + 0.5 * sin(clock * 0.31 + fl * 2.0), -clock * (0.045 + 0.02 * fl) - 0.16 * hit * fl); let id = floor(q0 + vec2<f32>(fl * 7.0, 0.0)); let h = hash2(id + fl * 31.0); if (h < 0.42) { continue; }
-        let at = vec2<f32>(hash2(id + 5.0), hash2(id + 11.0)) * 0.7 + 0.15; let d = length(fract(q0) - at); let r = select(0.030 + 0.020 * h, 0.075 * h, l == 0); let edge = select(0.45, 0.10, l == 0);
-        let spark = smoothstep(r, r * (1.0 - edge), d) * select(1.0, 0.16, l == 0) * (0.35 + 0.65 * sin(clock * (1.0 + 2.0 * h) + h * 40.0) * sin(clock * 0.7 + h * 17.0));
-        air += max(spark, 0.0) * (mix(wash, wash2, step(0.7, h)) * (room * 1.1 + 0.02) + veil * 0.35 + vec3<f32>(0.006)) * (0.4 + 1.4 * drift1);
+    // dust. The sharp part of the picture is the stage, so the closer a speck is, the bigger and softer it gets, until one
+    // drifts right past your face. The bass blows it at you
+    let gust = u.gait.z;
+    for (var l = 0; l < 7; l++) {
+        let way = f32(l) / 7.0 + u.gait.x; let d = fract(way); let seed = floor(way) * 13.0 + f32(l) * 5.0;
+        let z = 5.0 * exp(-3.5 * d); let sway = vec2<f32>(noise(vec2<f32>(clock * 0.35 + p.y * 1.5, seed)) - 0.5, noise(vec2<f32>(p.x * 1.5 - clock * 0.30, seed + 4.0)) - 0.5) * (0.10 + 0.16 * gust);
+        let g = (p * z + vec2<f32>(clock * 0.012, -clock * 0.008) + sway * z * 0.5) / 0.21 + vec2<f32>(seed * 3.7, seed * 1.9); let id = floor(g); let h = hash2(id + seed); if (h > 0.20) { continue; }
+        let h2 = hash2(id + seed + 41.0); let h3 = hash2(id + seed + 83.0);
+        let o = (fract(g) - 0.5 - 0.42 * (vec2<f32>(h2, h3) - 0.5));
+        // a gust smears it along the way it flies
+        let away = p / max(length(p), 0.05); let long = 1.0 + min(gust, 1.6) * 0.75 * d; let e2 = vec2<f32>(dot(o, away) / long, dot(o, vec2<f32>(-away.y, away.x)));
+        let size = (0.045 + 0.13 * h2 * h2 * h2) * (1.0 + 2.0 * d * d); let r = length(e2) / size; if (r > 1.0) { continue; }
+        let fall = 1.0 - r * r; let blob = mix(smoothstep(0.0, 0.55, fall), fall * fall, smoothstep(0.0, 0.25, d));
+        let faint = mix(1.0, 0.36, smoothstep(0.0, 0.60, d)) * smoothstep(0.0, 0.12, d) * smoothstep(1.0, 0.80, d) * (0.10 + 1.6 * h3 * h3 * h3 * h3);
+        let lit_ = mix(wash, wash2, step(0.5, h2)) * (room * 0.80 + 0.012) + veil * 0.45 + lamps * 0.55 + vec3<f32>(0.004);
+        let shine = mix(vec3<f32>(dot(lit_, vec3<f32>(0.30, 0.55, 0.15))) * vec3<f32>(1.0, 0.95, 0.90), lit_, 0.45) * blob * faint * (0.45 + 0.55 * sin(clock * (0.8 + 1.6 * h2) + h3 * 40.0)) * (0.55 + 0.9 * drift1) * select(1.0, close, z > 1.6);
+        air += shine * 1.7 / (1.0 + 5.0 * max(shine.r, max(shine.g, shine.b)));
     }
+    // the blinders of a drop hit you too
+    let slam = clamp(hit * 1.25, 0.0, 1.0) * (0.35 + 0.65 * u.gait.w) * step(since, 2.6);
+    if (slam > 0.01) { let v2 = star(p - px(vec3<f32>(0.0, 8.55 + UP, 21.0)), 40.0); blind += slam * 0.9; stars += mix(tint, vec3<f32>(1.0), clamp(v2.x * 0.6, 0.35, 1.0)) * v2.x * slam * 1.5; veiled += mix(tint, vec3<f32>(1.0, 0.86, 0.70), 0.55) * v2.y * slam * 1.3; }
+    // the wall with the goat on it stays clear
+    bg = mix(bg, wall, 0.90 * devil * smoothstep(0.10, -0.25, main_));
+    air *= 1.0 - 0.94 * devil * through * smoothstep(0.25, -0.35, main_);
     var c = col + through * bg + air;
     // on the drop itself the light fills everything for a moment
     c += (tint * 0.30 + strobe * 0.22) * hit * flash * (0.55 + 0.45 * drift1);
     // and all of it more colourful than a camera would dare
     c = max(mix(vec3<f32>(dot(c, vec3<f32>(0.30, 0.55, 0.15))), c, 1.34 + 0.16 * hit), vec3<f32>(0.0));
+    // a light straight in your eyes: a star, and next to nothing else
+    c = c / (1.0 + 4.2 * min(blind, 1.6)) + stars + veiled;
     c *= u.cam.x;
     // a small sensor in the dark: noise that lives in the shadows
     let g = hash2(uv * u.res.xy + vec2<f32>(fract(u.res.w * 7.13) * 91.0, fract(u.res.w * 3.7) * 57.0)) + hash2(uv * u.res.xy * 0.5 + fract(u.res.w * 5.3) * 77.0) - 1.0;
@@ -425,4 +546,4 @@ fn draw(uv: vec2<f32>, p0: vec2<f32>) -> vec3<f32> {
     alpha = through;
     return max(c, vec3<f32>(0.0));
 }
-fn screen_glow(on: f32) -> vec3<f32> { return (textureSampleLevel(cov, smp, vec2<f32>(0.5), 5.0).rgb * 0.6 + pal(0.1 + 0.05 * floor(u.show.y + 0.5)) * 0.5) * on; }
+fn screen_glow(on: f32) -> vec3<f32> { return mix(textureSampleLevel(cov, smp, vec2<f32>(0.5), 5.0).rgb * 0.6 + pal(0.1 + 0.05 * floor(u.show.y + 0.5)) * 0.5, vec3<f32>(0.75, 0.05, 0.03) * (0.5 + 0.9 * u.beat.x), u.gait.y) * on; }

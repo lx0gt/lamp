@@ -8,6 +8,7 @@ use crate::cat::{Cat, Spin};
 use crate::drift::Drift;
 use crate::drive::Keys;
 use crate::dance::Dance;
+use crate::beast::Beast;
 use crate::walker::Walker;
 use bytemuck::{Pod, Zeroable};
 use lamp_core::shape::Plan;
@@ -160,13 +161,23 @@ pub struct Show {
     pub low: f32,
     deep: f32,
     pub stomp: f32,
+    /// it has dropped and is still going: only now everybody loses it
+    pub party: f32,
+    /// what the bass does to the dust: how far it has been blown, and how hard right now
+    wind: f32,
+    gust: f32,
+    /// the biggest moment of the song: when it starts, how much of it is on, and for how long it has been
+    pub top: Option<f32>,
+    pub beast: f32,
+    beast_for: f32,
+    flashes: bool,
     gaps: Vec<f32>,
     since: f32,
     last_flash: f32,
 }
 impl Default for Show {
     fn default() -> Self {
-        Self { energy: 0., phase: 0., bpm: 110., flash: 0., dark: 0., drop: 0., count: 0., iris: 1., since_drop: 99., warm: 0., lights: 0., crowd: 0., size: 0.3, lift: 0., slow: 0., locked: false, double: false, hit: false, plan: Default::default(), at: 0., rate: 1., past: 0., build: 0., power: 1., groove: 0., hits: 0., low: 0., deep: 0., stomp: 0., gaps: vec![], since: 9., last_flash: 9. }
+        Self { energy: 0., phase: 0., bpm: 110., flash: 0., dark: 0., drop: 0., count: 0., iris: 1., since_drop: 99., warm: 0., lights: 0., crowd: 0., size: 0.3, lift: 0., slow: 0., locked: false, double: false, hit: false, plan: Default::default(), at: 0., rate: 1., past: 0., build: 0., power: 1., groove: 0., hits: 0., low: 0., deep: 0., stomp: 0., party: 0., wind: 0., gust: 0., top: None, beast: 0., beast_for: 999., flashes: true, gaps: vec![], since: 9., last_flash: 9. }
     }
 }
 impl Show {
@@ -258,7 +269,7 @@ impl Show {
         }
         want = (want + 0.10 * (bass - 1.).clamp(-1., 1.) * want).clamp(0., 1.);
         if left.is_some_and(|l| l > 0.) {
-            want = want.min(0.62); // the best is kept for the drop
+            want = want.min(0.60 - 0.24 * self.build); // the best is kept for the drop
         }
         self.energy += (want - self.energy) * f(if want > self.energy { 6. } else { 2.6 });
         self.slow += (self.energy - self.slow) * f(0.35);
@@ -290,12 +301,29 @@ impl Show {
             self.drop = 1.;
             self.since_drop = 0.;
             self.build = 0.;
+            self.party = 1.;
+            self.gust = 2.6;
+            // the biggest one. While the song isn't known yet: a big one, and not again for a while
+            if self.beast_for > 45. && self.top.is_some_and(|t| (t - self.past).abs() < 0.3) || known.is_none() && self.beast_for > 100. && self.power > 0.85 && self.at > 45. {
+                (self.beast, self.beast_for) = (1., 0.);
+            }
         }
+        self.flashes = flashes;
+        self.beast_for += dt * on;
+        if self.beast_for > beat * 32. || self.beast_for > beat * 8. && self.energy < 0.6 || coming > 0.1 {
+            self.beast *= (-dt * 4.).exp();
+        }
+        // a song that's just loud, with nothing on its way, gets them going too, only slower
+        if self.energy > 0.64 && self.build < 0.02 && left.is_none_or(|l| l > beat * 16.) {
+            self.party += (0.75 - self.party).max(0.) * f(if known.is_some() { 0.25 } else { 0.05 });
+        }
+        // the party goes on for as long as it stays loud, and it's over once the next build starts
+        self.party *= (-dt * if self.build > 0.03 { 1.6 } else if self.energy < 0.5 { 0.9 } else { 0.012 }).exp();
         // kicks have gaps between them: what counts is how deep they go, for as long as a bar has them
         self.deep = if self.low > self.deep { self.deep + (self.low - self.deep) * f(18.) } else { self.deep * (-dt * 0.55).exp() };
-        let mut stomp = s(0.24, 0.52, self.deep) * s(0.30, 0.55, self.energy) * on;
+        let mut stomp = s(0.24, 0.52, self.deep) * s(0.30, 0.55, self.energy) * on * (0.26 + 0.74 * self.party);
         if left.is_some_and(|l| l > 0.) {
-            stomp *= 1. - 0.75 * self.build; // holding it in
+            stomp *= 1. - 0.95 * self.build; // holding it in
         }
         if self.since_drop < beat * 8. {
             stomp = stomp.max(on);
@@ -310,9 +338,12 @@ impl Show {
         self.phase = p.fract();
         if hit {
             self.count += 1.;
+            self.gust = self.gust.max(1.3 * self.low * (0.25 + 0.75 * self.stomp));
         }
+        self.gust *= (-dt * 3.4).exp();
+        self.wind += dt * (0.018 + on * (0.030 + 0.05 * self.low + 0.42 * self.gust));
         // it takes a moment to be allowed to flash, but not on a drop
-        let hard = if flashes { s(0.58, 0.80, e) } else { 0. };
+        let hard = if flashes { s(0.58, 0.80, e) * if known.is_some() { 1. } else { 0.4 + 0.6 * self.party.min(1.) } } else { 0. };
         // never more than three bursts a second, however fast the song: more can hurt people sensitive to it
         if (hit || burst) && hard > 0.05 && self.last_flash >= 0.334 {
             self.last_flash = 0.;
@@ -414,6 +445,7 @@ pub struct Viz {
     cat: Option<Cat>,
     spin: Spin,
     drift: Option<Drift>,
+    beast: Option<Beast>,
     keys: Keys,
     landed: bool,
     tempo: Tempo,
@@ -578,6 +610,7 @@ impl Viz {
             cat: None,
             spin: Spin::default(),
             drift: None,
+            beast: None,
             keys: Keys::default(),
             landed: false,
             tempo: Default::default(),
@@ -719,6 +752,7 @@ impl Viz {
     }
     /// The song's plan, when there is one or a better one.
     pub fn plan(&mut self, p: std::sync::Arc<Plan>) {
+        self.sho.top = p.peak();
         self.sho.plan = p;
     }
     /// Seconds into the song, and how fast they go by.
@@ -856,7 +890,7 @@ impl Viz {
             d.numbers(self.sho.drop)
         } else if matches!(self.scene.as_str(), "rave" | "bones") {
             let s = &self.sho;
-            [[s.stomp, s.build, s.power, s.low], [0.; 4]]
+            [[s.stomp, s.build, s.power, s.low], [s.wind, s.beast, s.gust, s.party * s.flashes as u8 as f32]]
         } else {
             [[0., self.walk.metres, self.walk.rain, self.walk.secs], [now.first_layer, now.between, now.go[0], now.go[1]]]
         };
@@ -888,6 +922,11 @@ impl Viz {
         let v = self.views.as_ref().unwrap();
         let (from, to) = (self.flip, 1 - self.flip);
         let tv = wgpu::BindingResource::TextureView;
+        if self.scene == "rave" {
+            if self.beast.is_none() {
+                self.beast = Beast::new(g);
+            }
+        }
         let film = match (&mut self.drift, self.scene.as_str()) {
             (Some(d), "drift") => {
                 d.film(g, w as f32 / h as f32);
@@ -898,6 +937,7 @@ impl Viz {
         let [him, fog] = match (&self.walker, &self.cat, self.scene.as_str()) {
             (_, Some(c), "cat") => [c.view(), &self.folk.1],
             (_, _, "drift") => [film.as_ref().unwrap_or(&self.folk.1), &self.folk.1],
+            (_, _, "rave") => [self.beast.as_ref().map_or(&self.folk.1, |b| b.view()), &self.folk.1],
             (Some(w), _, _) => w.views(),
             _ => [&self.folk.1; 2],
         };
@@ -992,6 +1032,18 @@ mod tests {
         assert!(s.lights - calm > calm * 2.);
         play(&mut s, 8., 126., 0.2);
         assert!(s.energy < 0.35, "{s:?}");
+    }
+    #[test]
+    fn only_the_drop_sets_them_off() {
+        let mut s = Show::default();
+        s.low = 0.8;
+        play(&mut s, 12., 126., 0.6);
+        assert!(s.stomp < 0.4, "{}", s.stomp);
+        play(&mut s, 2., 126., 0.98);
+        assert!(s.stomp > 0.9 && s.party > 0.9, "{} {}", s.stomp, s.party);
+        play(&mut s, 12., 126., 0.6);
+        play(&mut s, 12., 126., 0.2);
+        assert!(s.stomp < 0.1 && s.party < 0.2);
     }
     #[test]
     fn he_nods_on_the_beat_without_jerking() {

@@ -13,6 +13,7 @@ pub mod verse;
 pub mod pocket;
 mod scene;
 mod spine;
+mod beast;
 mod walker;
 mod cat;
 mod dance;

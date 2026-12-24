@@ -1,4 +1,4 @@
-// What plays on the wall behind the DJ: nine loops made from the song, and midnite's logo in chrome.
+// What plays on the wall behind the DJ: ten loops made from the song, and midnite's logo in chrome.
 // `q` is the picture with 1 at the top and -1 at the bottom, as wide as it is.
 @group(0) @binding(7) var mark: texture_2d<f32>;
 
@@ -143,6 +143,44 @@ fn v_data(q: vec2<f32>, t: f32, k: f32, seed: f32) -> vec3<f32> {
     let m = step(abs(q.x - 0.7 * sin(floor(n / 4.0) * 2.3)), 0.62) * step(abs(q.y), 0.56);
     let w = wav(clamp(q.x * 0.4 + 0.5, 0.0, 1.0)); return mix(c, neon(0.35) * glow(q.y - w * 0.5, 0.02) * 2.2 + vec3<f32>(0.0, 0.0, 0.0), m);
 }
+/// 10: a pressed pill going under and coming apart, its colours running into the water.
+fn v_pill(q0: vec2<f32>, t: f32, k: f32, seed: f32) -> vec3<f32> {
+    let cyc = t * 0.10 + 0.13 + seed * 0.37; let life = fract(cyc); let lap = floor(cyc) + seed * 7.0;
+    // you look at it through moving water
+    let q = q0 + (vec2<f32>(noise(q0 * 2.6 + vec2<f32>(t * 0.5, 0.0)), noise(q0 * 2.6 + vec2<f32>(5.0, -t * 0.4))) - 0.5) * (0.10 + 0.10 * k);
+    let sink = 1.0 - exp(-life * 26.0); let at = vec2<f32>(0.10 * sin(t * 0.33), mix(2.0, 0.06 - 0.22 * life + 0.03 * sin(t * 0.9), sink));
+    let gone = smoothstep(0.03, 0.95, life); let rad = 0.70 * (1.0 - 0.50 * gone);
+    // the colours: ink that curls away from it, and more of it the longer it lies there
+    var v = q - at; let far0 = length(v);
+    for (var i = 1.0; i < 5.0; i += 1.0) { v += vec2<f32>(sin(v.y * 2.3 * i + t * 0.55 + i * 1.7 + lap), cos(v.x * 2.0 * i - t * 0.45 + i * 2.9)) * (0.16 + 0.34 * smoothstep(0.2, 1.4, far0)) / i; }
+    let d = length(v * vec2<f32>(0.92, 1.0) + vec2<f32>(0.0, -0.10)); let grain = fbm(v * 2.4 + vec2<f32>(0.0, -t * 0.25));
+    let ink = exp(-max(d - rad * 0.55, 0.0) * mix(4.6, 0.75, gone)) * smoothstep(0.0, 0.10, life);
+    let wisp = abs(sin(d * 8.0 - t * 1.5 + grain * 5.0)); let fine = abs(sin(d * 21.0 - t * 2.1 + grain * 11.0));
+    let hue_ = d * 0.55 - t * 0.07 + grain * 0.75;
+    var c = neon(hue_) * ink * (0.10 + 1.25 * pow(wisp, 3.0) + 0.55 * pow(fine, 6.0)) * (0.75 + 0.6 * k) + neon(hue_ + 0.4) * ink * grain * grain * 0.7;
+    // light from above, broken by the surface
+    let ca = abs(sin(q.x * 4.0 + 2.0 * noise(q * 2.0 + t * 0.4) * 3.0) + sin(q.y * 5.0 - t * 0.6 + 3.0 * noise(q * 2.3 - t * 0.3)));
+    c += neon(0.55) * pow(clamp(1.0 - ca, 0.0, 1.0), 5.0) * 0.30 * smoothstep(-1.2, 1.0, q.y) + neon(0.6) * 0.018 * (1.0 + q.y);
+    // the pill: it turns over slowly, stamped, speckled, eaten away from the edge
+    let turn_ = 0.62 + 0.38 * cos(t * 0.45 + lap); var l = rot(t * 0.22 + lap * 1.9) * (q - at); l.y /= turn_;
+    let r = length(l); let eat = fbm(l * 4.2 + lap * 3.0) * 1.0 + 0.35 * noise(l * 15.0); let e = rad * (1.0 - 0.62 * gone * eat) - r;
+    let on = smoothstep(0.0, 0.018, e);
+    // seen from the side it has a rim as well
+    var l2 = rot(t * 0.22 + lap * 1.9) * (q - at + vec2<f32>(0.0, 0.16 * (1.0 - turn_) + 0.05)); l2.y /= turn_; let rim_ = smoothstep(0.0, 0.02, rad * (1.0 - 0.62 * gone * eat) - length(l2)) * (1.0 - on);
+    let own = mix(neon(lap * 0.37 + 0.15), vec3<f32>(1.0), 0.22);
+    let bevel = smoothstep(0.0, 0.16, e); let n = normalize(vec3<f32>(l / max(r, 0.01) * (1.0 - bevel) * 1.3, 1.0)); let lit = 0.25 + 0.95 * max(dot(n, normalize(vec3<f32>(-0.45, 0.65, 0.65))), 0.0);
+    let speck = step(0.80, noise(l * 34.0)) * 0.35; let sz = max(rad, 0.1) * 1.05;
+    let cut = smoothstep(-0.010, 0.012, logo(l / sz)) ; let lip = smoothstep(-0.010, 0.012, logo((l + vec2<f32>(0.016, -0.020)) / sz)) - cut;
+    let face = own * lit * (1.0 - 0.45 * cut - speck * 0.6) + vec3<f32>(0.55) * max(lip, 0.0) - own * 0.35 * max(-lip, 0.0) + vec3<f32>(1.0) * pow(max(dot(n, normalize(vec3<f32>(-0.2, 0.45, 1.0))), 0.0), 40.0) * 0.12;
+    c = mix(c, own * 0.22, rim_); c = mix(c, max(face, vec3<f32>(0.0)) * (0.95 + 0.35 * k), on * (1.0 - smoothstep(0.90, 1.0, life)));
+    // fizz
+    for (var i = 0; i < 3; i++) {
+        let f = 4.0 + 3.5 * f32(i); let g = vec2<f32>(q.x + 0.05 * sin(q.y * 6.0 + t * 1.3 + f), q.y - t * (0.34 + 0.12 * f32(i))) * f; let id = floor(g); let h = hash2(id + f * 3.0);
+        if (h > 0.16 + 0.26 * gone) { continue; } let o = fract(g) - 0.5 - 0.5 * (vec2<f32>(hash2(id + 2.0), hash2(id + 7.0)) - 0.5); let s = 0.06 + 0.16 * h; let b = length(o);
+        c += (vec3<f32>(0.7, 0.85, 1.0) * smoothstep(0.035, 0.0, abs(b - s)) * 0.55 + vec3<f32>(1.0) * smoothstep(0.05, 0.0, length(o - vec2<f32>(-0.35, 0.4) * s)) * 0.8) * smoothstep(1.1, 0.2, abs(q.x - at.x));
+    }
+    return c;
+}
 fn loop_(q: vec2<f32>, which: i32, t: f32, k: f32, seed: f32) -> vec3<f32> {
     switch which {
         case 0: { return v_spikes(q, t, k); }
@@ -153,6 +191,7 @@ fn loop_(q: vec2<f32>, which: i32, t: f32, k: f32, seed: f32) -> vec3<f32> {
         case 5: { return v_moire(q, t, k, seed); }
         case 6: { return v_scope(q, t, k, seed); }
         case 7: { return v_cover(q, t, k, seed); }
+        case 8: { return v_pill(q, t, k, seed); }
         default: { return v_data(q, t, k, seed); }
     }
 }

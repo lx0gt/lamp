@@ -1409,10 +1409,12 @@ impl Lamp {
                     .child(div().pt(px(6.)).flex().justify_between().children(["midnight", "6 am", "noon", "6 pm", "midnight"].map(|l| muted(11.).child(l)))),
             )
             .child(
+                // with a panel open there's only room for one after the other
                 div()
                     .flex()
+                    .when(self.wide < 720., |d| d.flex_col())
                     .gap(px(24.))
-                    .child(div().flex_1().min_w_0().flex().flex_col().child(div().pb(px(8.)).child(section("your songs", accent))).children(songs))
+                    .child(div().when(self.wide >= 720., |d| d.flex_1()).min_w_0().flex().flex_col().child(div().pb(px(8.)).child(section("your songs", accent))).children(songs))
                     .child(div().w(px(300.)).flex_none().flex().flex_col().gap(px(14.)).child(section("your people", self.palette[1])).children(artists)),
             )
             .into_any_element()

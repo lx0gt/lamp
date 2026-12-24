@@ -16,9 +16,10 @@ mod win {
     use std::sync::atomic::{AtomicIsize, Ordering};
     use tray_icon::menu::{Menu, MenuEvent, MenuItem};
     use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
-    use windows_sys::Win32::UI::WindowsAndMessaging::{SetForegroundWindow, ShowWindow, SW_HIDE, SW_SHOW};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{IsIconic, SetForegroundWindow, ShowWindow, SW_HIDE, SW_RESTORE, SW_SHOW};
 
     static HIDDEN: AtomicIsize = AtomicIsize::new(0);
+    static MAIN: AtomicIsize = AtomicIsize::new(0);
     thread_local! { static ICON: RefCell<Option<TrayIcon>> = const { RefCell::new(None) }; }
     static SEND: std::sync::OnceLock<Box<dyn Fn(Cmd) + Send + Sync>> = std::sync::OnceLock::new();
 
@@ -42,6 +43,30 @@ mod win {
                 _ => {}
             }
         }));
+    }
+
+    /// Which window is lamp's own.
+    pub fn know(window: &gpui::Window) {
+        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        if let Ok(RawWindowHandle::Win32(h)) = HasWindowHandle::window_handle(window).map(|h| h.as_raw()) {
+            MAIN.store(h.hwnd.get(), Ordering::SeqCst);
+        }
+    }
+    /// To the front, from wherever it is. Not from lamp's own thread: Windows asks that one.
+    pub fn show() {
+        if hidden() {
+            return back();
+        }
+        let h = MAIN.load(Ordering::SeqCst);
+        if h != 0 {
+            // SAFETY: h is lamp's own main window; Windows ignores the calls if it's gone.
+            unsafe {
+                if IsIconic(h as _) != 0 {
+                    ShowWindow(h as _, SW_RESTORE);
+                }
+                SetForegroundWindow(h as _);
+            }
+        }
     }
 
     fn back() {
@@ -95,8 +120,12 @@ mod win {
 }
 
 #[cfg(windows)]
-pub use win::{hidden, hide, start};
+pub use win::{hidden, hide, know, show, start};
 
+#[cfg(not(windows))]
+pub fn know(_window: &gpui::Window) {}
+#[cfg(not(windows))]
+pub fn show() {}
 #[cfg(not(windows))]
 pub fn hidden() -> bool {
     false

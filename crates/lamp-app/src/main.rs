@@ -38,6 +38,7 @@ mod services;
 mod settings;
 mod sing;
 mod shelf;
+mod solo;
 mod stage;
 mod store;
 mod theme;
@@ -129,6 +130,8 @@ pub(crate) enum Msg {
     Shelf(lamp_shelf::Event),
     Room(Result<together::Msg, String>),
     Say(String),
+    /// lamp was opened again, with these or with nothing
+    Open(Vec<std::path::PathBuf>),
     Tray(tray::Cmd),
     /// a 3D picture is ready
     Frame,
@@ -411,6 +414,17 @@ impl Lamp {
         if settings.hue_on {
             let _ = hue.send(hue::Cmd::Link(settings.hue_ip.clone(), settings.hue_key.clone()));
         }
+        // the next lamp to be opened comes here instead
+        let door = tx.clone();
+        solo::stay(move |l| {
+            tray::show();
+            let _ = door.try_send(Msg::Open(l));
+        });
+        let mine = solo::asked();
+        if !mine.is_empty() {
+            let _ = tx.try_send(Msg::Open(mine));
+        }
+        tray::know(window);
         let tray_tx = tx.clone();
         tray::start(move |c| {
             let _ = tray_tx.try_send(Msg::Tray(c));
@@ -1107,6 +1121,14 @@ impl Lamp {
             Msg::Shelf(ev) => self.on_shelf(ev, cx),
             Msg::Room(m) => self.on_room(m, cx),
             Msg::Say(s) => self.toast(s, cx),
+            Msg::Open(l) => {
+                self.want_front = true;
+                cx.activate(true);
+                if !l.is_empty() {
+                    self.dropped(&l, cx);
+                }
+                cx.notify();
+            }
             Msg::Frame => cx.notify(),
             Msg::Tray(c) => match c {
                 tray::Cmd::Show => cx.activate(true),
@@ -1439,6 +1461,9 @@ impl Render for Shell {
 
 fn main() {
     crash::watch();
+    if !update::just_updated() && solo::hand_over(&solo::asked()) {
+        return;
+    }
     update::settle_in();
     let hidden = update::start_hidden();
     application().with_assets(icons::Assets).run(move |cx: &mut App| {

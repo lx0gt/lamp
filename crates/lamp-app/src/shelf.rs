@@ -173,17 +173,20 @@ impl Lamp {
     /// Albums from your songs, then your playlists; charts and recent songs until you've connected a library.
     fn fill_shelf(&mut self, cx: &mut Context<Self>) {
         let recent = self.home.as_ref().map(|h| h.recent.len()).unwrap_or(usize::MAX);
-        let key = (self.library_key.clone(), self.liked.len(), self.lists.len(), recent, self.home.is_some(), self.own.len());
+        let key = (self.library_key.clone(), self.liked.len(), self.lists.len(), recent, self.home.is_some(), self.own.len() + self.disk.songs.len() * 1000);
         if key == self.sh.key || self.sh.open.is_some() {
             return;
         }
         self.sh.key = key;
         let list = |l: &List| records::Rec { title: l.p.name.clone(), artist: "Playlist".into(), art: l.p.artwork.clone(), tracks: Vec::new(), playlist: Some(l.clone()), failed: false, section: String::new() };
-        let mut albums = records::albums_of(self.liked.iter());
-        let mut lists: Vec<records::Rec> = self.own_as_lists().iter().map(list).chain(self.lists.iter().map(list)).collect();
+        // the ones you have yourself stand in the store too
+        let disk = self.disk.clone();
+        let own = || disk.songs.iter().map(|s| &s.track);
+        let mut albums = records::albums_of(self.liked.iter().chain(own()));
+        let mut lists: Vec<records::Rec> = self.own_as_lists().iter().map(list).chain(self.disk_as_lists().iter().skip(1).map(list)).chain(self.lists.iter().map(list)).collect();
         if albums.len() + lists.len() < 24 {
             if let Some(h) = &self.home {
-                albums = records::albums_of(self.liked.iter().chain(&h.recent).chain(&h.top).chain(&h.trending));
+                albums = records::albums_of(self.liked.iter().chain(own()).chain(&h.recent).chain(&h.top).chain(&h.trending));
                 lists.extend(h.playlists.iter().map(|p| list(&List { p: p.clone(), from: From::On(Service::YouTubeMusic) })));
             }
         }

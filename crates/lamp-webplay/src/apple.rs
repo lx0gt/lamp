@@ -286,8 +286,8 @@ impl ApplePlayer {
         self.webview.evaluate_script(&crate::eq_script(gains, pre))?;
         Ok(())
     }
-    pub fn warp(&self, speed: f32, room: f32) -> anyhow::Result<()> {
-        self.webview.evaluate_script(&crate::warp_script(speed, room))?;
+    pub fn warp(&self, speed: f32, room: f32, voice: f32) -> anyhow::Result<()> {
+        self.webview.evaluate_script(&crate::warp_script(speed, room, voice))?;
         Ok(())
     }
     pub fn space(&self, id: u32, lift: f32) -> anyhow::Result<()> {

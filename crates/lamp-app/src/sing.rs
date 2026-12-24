@@ -30,7 +30,7 @@ pub(crate) struct Singing {
     /// picture pixels for each of the window's
     k: f32,
     on: bool,
-    words: (String, usize, bool),
+    words: (String, usize, bool, usize),
     clock: Option<(f64, Instant, f64)>,
     size: (u32, u32, u32),
     way: Option<Way>,
@@ -99,6 +99,11 @@ fn start(rx: mpsc::Receiver<Cmd>, out: Arc<Mutex<Option<Sung>>>, on_frame: impl 
 }
 
 impl Lamp {
+    /// Nobody has written this one's words down.
+    pub(crate) fn wordless(&self) -> bool {
+        let id = self.queue.current().map(|t| t.id.as_str());
+        self.ad.is_none() && matches!(&self.lyrics, Some((i, lyrics::Lyrics::None)) if Some(i.as_str()) == id)
+    }
     /// Words with times are there, and wanted.
     pub(crate) fn can_sing(&self) -> bool {
         let id = self.queue.current().map(|t| t.id.as_str());
@@ -141,7 +146,7 @@ impl Lamp {
             let _ = tx.send(Cmd::Font(font));
         }
         if let Some((id, lyrics::Lyrics::Synced(l))) = &self.lyrics {
-            let key = (id.clone(), l.len(), l.iter().any(|l| !l.words.is_empty()));
+            let key = (id.clone(), l.len(), l.iter().any(|l| !l.words.is_empty()), l.iter().map(|l| l.under.len()).sum::<usize>());
             if key != self.sing.words {
                 let title = self.queue.current().map(|t| t.title.clone()).unwrap_or_default();
                 let _ = tx.send(Cmd::Words(lyrics::verses(l, &title)));

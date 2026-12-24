@@ -122,9 +122,21 @@ impl Flow {
         !(still(&self.pos, self.at) && still(&self.tilt.0, self.tilt_to.0) && still(&self.tilt.1, self.tilt_to.1) && still(&self.grow, self.playing as u8 as f32)) || self.beat > 0.02 || (self.playing && self.style == Style::Vinyl)
     }
 
+    /// How much of the world fits in the picture's height, and how far up everything sits. Where nothing is mirrored
+    /// under the covers, they can be bigger.
+    fn view(style: Style) -> (f32, f32) {
+        match style {
+            Style::Flow | Style::Case | Style::Vinyl | Style::Billboard => (1.72, 0.10),
+            Style::Spiral => (1.62, 0.02),
+            Style::Fan => (1.46, 0.05),
+            _ => (1.42, 0.015),
+        }
+    }
+
     /// How many songs away the cover under this point is (0..1 across and down).
     pub fn hit(style: Style, x: f32, y: f32, aspect: f32) -> i32 {
-        let (u, v) = ((x - 0.5) * aspect * 1.72, (0.5 - y) * 1.72);
+        let all = Self::view(style).0;
+        let (u, v) = ((x - 0.5) * aspect * all, (0.5 - y) * all);
         let (half, step) = match style {
             Style::Billboard if v < -0.36 => return (u / 0.25).round() as i32,
             Style::Billboard => return 0,
@@ -139,7 +151,7 @@ impl Flow {
 
     /// Which neighbour was clicked: queue index under `x` (0..1 across the picture).
     pub fn pick(&self, x: f32, aspect: f32) -> usize {
-        let u = (x - 0.5) * aspect * 1.72;
+        let u = (x - 0.5) * aspect * Self::view(self.style).0;
         let d = if u.abs() < 0.52 { 0. } else { u.signum() * (1. + ((u.abs() - 0.52) / 0.34).floor()) };
         ((self.at + d).max(0.) as usize).min(self.count.saturating_sub(1))
     }
@@ -150,6 +162,7 @@ impl Flow {
         let (tx, ty) = (self.tilt.0.x, self.tilt.1.x);
         let mut order: Vec<(f32, usize)> = (0..8).filter_map(|l| self.layers[l].map(|(i, _)| (i as f32 - self.pos.x, l))).filter(|(d, _)| d.abs() < SIDE as f32 + 0.6).collect();
         order.sort_by(|a, b| b.0.abs().total_cmp(&a.0.abs()));
+        let (all, up) = Self::view(self.style);
         let grow = 0.92 + 0.08 * self.grow.x + 0.012 * self.beat;
         for &(d, l) in &order {
             let a = d.abs();
@@ -188,7 +201,7 @@ impl Flow {
             };
             let live = if e > 0.5 { 1. } else { 0.5 };
             let base = Cover {
-                pos: [x + tx * 0.03 * live, y + 0.10 - ty * 0.02 * live, z, size * if e > 0.5 { grow } else { 0.95 }],
+                pos: [x + tx * 0.03 * live, y + up - ty * 0.02 * live, z, size * if e > 0.5 { grow } else { 0.95 }],
                 look: [yaw + tx * (0.05 + 0.25 * e), fade, bright, l as f32],
                 kind: [kind, self.spin, roll, corner],
             };
@@ -210,7 +223,7 @@ impl Flow {
         };
         let ring = matches!(self.style, Style::Flow | Style::Solo) as u8 as f32 * (0.35 + 0.65 * self.grow.x);
         let u = U {
-            res: [w as f32, h as f32, 1.72 / h as f32, n as f32],
+            res: [w as f32, h as f32, all / h as f32, n as f32],
             accent: [a(16), a(8), a(0), self.beat],
             extra: [refl, ring, self.grow.x, self.time],
             c,

@@ -303,9 +303,11 @@ impl Lamp {
                 self.jump = Some(names[i]);
             }
             window.request_animation_frame();
+            self.set_at = Some(i);
         }
         let find = self.boxed(&self.f.option.clone(), window, cx).w(px(320.));
-        let here = self.set_scroll.top_item();
+        // the last parts can't get to the top: what you picked stays lit until you scroll
+        let here = self.set_at.unwrap_or_else(|| self.set_scroll.top_item());
         let jump = div().flex().flex_wrap().gap(px(2.)).children(names.iter().enumerate().map(|(i, n)| {
             let (n, on) = (*n, i == here);
             div()
@@ -334,7 +336,7 @@ impl Lamp {
             .child(div().flex_none().child(jump))
             .when(nothing, |d| d.child(div().pt(px(40.)).child(muted(15.).child("No setting by that name."))))
             .child(
-                div().id("set-body").flex_1().min_h_0().overflow_y_scroll().track_scroll(&self.set_scroll).flex().flex_col().gap(px(26.)).pt(px(6.)).pb(px(40.)).children(parts.into_iter().map(|(t, rows)| {
+                div().id("set-body").flex_1().min_h_0().overflow_y_scroll().track_scroll(&self.set_scroll).on_scroll_wheel(cx.listener(|this, _, _, _| this.set_at = None)).flex().flex_col().gap(px(26.)).pt(px(6.)).pb(px(40.)).children(parts.into_iter().map(|(t, rows)| {
                     let n = rows.len();
                     div().flex_none().w_full().max_w(px(900.)).flex().flex_col().gap(px(9.)).child(hand(27.).pl(px(4.)).text_color(rgb(accent)).child(t)).child(
                         glass().px(px(20.)).py(px(6.)).flex().flex_col().children(rows.into_iter().enumerate().map(|(i, r)| div().py(px(13.)).when(i + 1 < n, |d| d.border_b_1().border_color(rgba(theme::LINE))).child(r.1))),
@@ -400,7 +402,7 @@ impl Lamp {
 
         let eq = self.equalizer(860., window, cx);
         let speed = self.speed_panel(cx);
-        let eq = vec![Opt("equalizer eq bass treble presets sound".into(), eq), Opt("speed slowed reverb sped up nightcore slow fast pitch".into(), speed)];
+        let eq = vec![Opt("equalizer eq bass treble presets sound".into(), eq), Opt("speed slowed reverb sped up nightcore slow fast pitch karaoke singer voice vocals instrumental".into(), speed)];
 
         let visual = self.pick_visual(cx);
         let secs = self.settings.visual_secs.to_string();
@@ -411,7 +413,7 @@ impl Lamp {
         ];
 
         let (room, glow, covers, words, film) = (self.pick_room(cx), self.pick_glow(cx), self.pick_covers(cx), self.pick_words(142., cx), self.pick_film(cx));
-        let look = vec![
+        let mut look = vec![
             self.wide("Background", "room colour", room),
             self.wide("Brightness", "background glow", glow),
             self.wide("Covers", "cover style flow vinyl cd case fan orbit", covers),
@@ -419,6 +421,24 @@ impl Lamp {
             self.wide("Music videos", "film noir polaroid look", film),
             self.flip("t-easy", "Performance mode", "Lower frame rate and 3D quality.", |s| s.easy, |l, v, _| l.settings.easy = v, cx),
         ];
+        let tongue = {
+            let (accent, now) = (theme::mix(self.accent, 0xffffff, 0.12), self.settings.under_in.clone());
+            div().flex().flex_wrap().gap(px(7.)).children(under::TONGUES.into_iter().enumerate().map(|(i, (k, name))| {
+                tag(("tongue", i), name, now == k, accent).font_family("Inter").text_size(px(14.)).on_click(cx.listener(move |this, _, _, cx| {
+                    this.settings.under_in = k.into();
+                    if this.settings.under.is_empty() {
+                        this.settings.under = "meaning".into();
+                    }
+                    this.settings.save();
+                    this.load_under(cx);
+                    cx.notify();
+                }))
+            }))
+        };
+        let me = cx.entity();
+        let small = segments("t-under", &[("", "nothing"), ("meaning", "what it means"), ("sound", "how it's said")], &self.settings.under.clone(), move |k, _, cx| me.update(cx, |this, cx| this.set_under(k, cx)));
+        look.insert(4, self.opt("Under the lyrics", "For songs in another language.", small));
+        look.insert(5, self.wide("Meaning in", "translate translation language lyrics english arabic", tongue));
         let immersive = vec![
             self.flip("t-edge", "Light round the edge", "In the cover's colours, with the beat.", |s| s.edge_light, |l, v, _| l.settings.edge_light = v, cx),
             self.flip("t-24", "24-hour clock", "", |s| s.clock24, |l, v, _| l.settings.clock24 = v, cx),
@@ -500,7 +520,7 @@ impl Lamp {
             ("H".into(), "home"),
             ("P".into(), "pocket player"),
             ("F".into(), "immersive mode"),
-            ("1  2  3".into(), "in there: lyrics, music video, visuals"),
+            ("1  2  3  4".into(), "in there: lyrics, music video, visuals, cover"),
             ("B".into(), "the video behind everything"),
             ("V".into(), "visuals"),
             ("E".into(), "equalizer"),

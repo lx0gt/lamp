@@ -2,6 +2,7 @@
 
 use lamp_core::sound::{Ear, Eq, Heard, Warp};
 use lamp_core::space::{Lift, Response, Space};
+use lamp_core::voice::Hush;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -18,6 +19,8 @@ pub struct Sound {
     /// headphones, room and speakers as one, and which one that is; how much the highs are filled in
     pub space: Mutex<(u32, Option<Arc<Response>>)>,
     pub lift: Mutex<f32>,
+    /// how far the singer is turned down, 0..1
+    pub hush: Mutex<f32>,
     /// heard on its way out, and when it reaches the speakers
     coming: Mutex<VecDeque<(Instant, Heard)>>,
 }
@@ -29,6 +32,10 @@ impl Sound {
     /// How fast it plays (its pitch goes along), and how much of a room it rings in, 0..1.
     pub fn set_warp(&self, speed: f32, room: f32) {
         *self.warp.lock().unwrap() = (speed - 1., room);
+    }
+    /// How loud the singer is, 0..1.
+    pub fn set_voice(&self, v: f32) {
+        *self.hush.lock().unwrap() = 1. - v.clamp(0., 1.);
     }
     /// Where it seems to play (made for 44.1 kHz) and which one that is, 0 for none; how much its highs are filled in, 0..1.
     pub fn set_space(&self, id: u32, r: Option<Arc<Response>>, lift: f32) {
@@ -60,6 +67,7 @@ impl Sound {
 pub struct Chain {
     pub sound: Arc<Sound>,
     pub warp: Warp,
+    hush: Hush,
     lift: Lift,
     space: Space,
     space_is: u32,
@@ -68,7 +76,7 @@ pub struct Chain {
 }
 impl Chain {
     pub fn new(sound: Arc<Sound>) -> Self {
-        Self { sound, warp: Warp::new(RATE as f32), lift: Lift::new(RATE as f32), space: Space::default(), space_is: 0, eq: Eq::new(RATE as f32), ear: Ear::new(RATE as f32) }
+        Self { sound, warp: Warp::new(RATE as f32), hush: Hush::new(RATE as f32), lift: Lift::new(RATE as f32), space: Space::default(), space_is: 0, eq: Eq::new(RATE as f32), ear: Ear::new(RATE as f32) }
     }
     /// Speed and room. There may be more of it afterwards, or less.
     pub fn bend(&mut self, s: Vec<f64>) -> Vec<f64> {
@@ -83,6 +91,8 @@ impl Chain {
         out
     }
     pub fn finish(&mut self, s: &mut [f64]) {
+        self.hush.set(*self.sound.hush.lock().unwrap());
+        self.hush.run(s);
         self.lift.set(*self.sound.lift.lock().unwrap());
         self.lift.run(s);
         {

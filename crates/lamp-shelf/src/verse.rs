@@ -28,6 +28,8 @@ pub struct Verse {
     pub back: Vec<Word>,
     /// the other singer
     pub right: bool,
+    /// in small letters under it: what it means, or how it's said
+    pub under: String,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -42,7 +44,9 @@ pub enum Way {
 const RASTER: f32 = 84.;
 /// Room round each for blur and glow.
 const PAD: u32 = 22;
-const SHEET: u32 = 2048;
+const SHEET: u32 = 4096;
+/// How big the letters under a line are, next to the line's own.
+const UNDER: f32 = 0.46;
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -93,6 +97,7 @@ struct Line {
     v: Verse,
     main: Laid,
     back: Laid,
+    under: Laid,
     /// a silence before this one long enough for the dots
     rest: Option<(f32, f32)>,
     y: f32,
@@ -137,6 +142,10 @@ pub struct Choir {
     pub spots: Vec<(f32, f32, f32)>,
 }
 
+/// Words nobody sings: there all along.
+fn said(s: &str) -> Vec<Word> {
+    s.split_whitespace().map(|w| Word { text: w.into(), at: -90., end: -89., ..Default::default() }).collect()
+}
 fn ease(a: f32, b: f32, x: f32) -> f32 {
     let t = ((x - a) / (b - a)).clamp(0., 1.);
     t * t * (3. - 2. * t)
@@ -251,7 +260,7 @@ impl Choir {
             .map(|v| {
                 let rest = (v.at - was > 6.).then_some((was + 0.4, v.at - 0.3));
                 was = v.end.max(was);
-                Line { v, main: Laid::default(), back: Laid::default(), rest, y: 0., vy: 0., on: 0., blur: 0., dots: 0. }
+                Line { v, main: Laid::default(), back: Laid::default(), under: Laid::default(), rest, y: 0., vy: 0., on: 0., blur: 0., dots: 0. }
             })
             .collect();
         self.drag = (0., 0.);
@@ -296,15 +305,22 @@ impl Choir {
         };
         let middle = self.way == Way::Over;
         let mut lines = std::mem::take(&mut self.lines);
+        // a sheet with letters of many songs on it is started over, so the next song's have room
+        if self.pen.1 > SHEET / 2 {
+            self.pen = (1, 1, 0);
+            self.known.clear();
+            self.cells.clear();
+        }
         for l in &mut lines {
             let right = l.v.right && !middle;
-            l.main = self.lay(&l.v.words, wide, right, middle);
-            l.back = if l.v.back.is_empty() || middle { Laid::default() } else { self.lay(&l.v.back, wide / 0.62, right, false) };
+            l.main = self.lay(&l.v.words, wide, right, middle, false);
+            l.under = if l.v.under.is_empty() { Laid::default() } else { self.lay(&said(&l.v.under), wide / UNDER, right, middle, true) };
+            l.back = if l.v.back.is_empty() || middle { Laid::default() } else { self.lay(&l.v.back, wide / 0.62, right, false, false) };
         }
         self.lines = lines;
         self.fresh = true;
     }
-    fn lay(&mut self, words: &[Word], wide: f32, right: bool, middle: bool) -> Laid {
+    fn lay(&mut self, words: &[Word], wide: f32, right: bool, middle: bool, small: bool) -> Laid {
         let mut text = String::new();
         let mut spans: Vec<Range<usize>> = Vec::new();
         for (i, w) in words.iter().enumerate() {
@@ -323,13 +339,13 @@ impl Choir {
             b.set_size(Some(wide), None);
             let bold = !matches!(self.family.as_str(), "Gochi Hand" | "Anton" | "Bebas Neue" | "Special Elite" | "Monoton" | "Rock Salt" | "Saira Stencil One" | "Playfair Display");
             let base = Attrs::new();
-            let mut a = base.clone().family(Family::Name(&self.family)).weight(if bold { Weight::BOLD } else if self.family == "Playfair Display" { Weight::MEDIUM } else { Weight::NORMAL });
-            if self.family == "Playfair Display" {
+            let mut a = base.clone().family(Family::Name(if small { "Inter" } else { &self.family })).weight(if small { Weight::MEDIUM } else if bold { Weight::BOLD } else if self.family == "Playfair Display" { Weight::MEDIUM } else { Weight::NORMAL });
+            if self.family == "Playfair Display" && !small {
                 a = a.style(cosmic_text::Style::Italic);
             }
             // Arabic gets lettering drawn for it, whatever the rest is in
             let arabic = |c: char| matches!(c, '\u{600}'..='\u{6ff}' | '\u{750}'..='\u{77f}' | '\u{8a0}'..='\u{8ff}' | '\u{fb50}'..='\u{fdff}' | '\u{fe70}'..='\u{feff}');
-            let ar = base.family(Family::Name(&self.arabic)).weight(Weight::BOLD);
+            let ar = base.family(Family::Name(if small { "Alexandria" } else { &self.arabic })).weight(if small { Weight::MEDIUM } else { Weight::BOLD });
             let mut parts: Vec<(&str, Attrs)> = vec![];
             let (mut from, mut is) = (0, None);
             for (i, c) in text.char_indices() {
@@ -352,6 +368,8 @@ impl Choir {
                 _ if middle => 0.,
                 _ if right && !run.rtl => wide - run.line_w,
                 _ if right && run.rtl => run.line_w - wide,
+                // small ones stay under the line they belong to, whichever way they're read
+                _ if small && run.rtl => run.line_w - wide,
                 _ => 0.,
             };
             for g in run.glyphs.iter() {
@@ -456,12 +474,12 @@ impl Choir {
             l.on += (on - l.on) * (1. - (-dt * if on > l.on || self.way == Way::Over { 9. } else { 4.5 }).exp());
             moving |= (on - l.on).abs() > 0.01 || (dots - l.dots).abs() > 0.01;
             // behind it, sung lines need more room than waiting ones
-            y += l.main.h * k + if l.back.letters.is_empty() { 0. } else { l.back.h * k * 0.62 * l.on.max(0.0) } + gap;
+            y += l.main.h * k + l.under.h * k * UNDER + if l.back.letters.is_empty() { 0. } else { l.back.h * k * 0.62 * l.on.max(0.0) } + gap;
         }
         let total = y;
         let target = now.unwrap_or(0);
         let resting = self.lines.get(target + 1).is_some_and(|l| l.dots > 0.5) || (now.is_none() && self.lines.first().is_some_and(|l| l.dots > 0.5));
-        let line_y = want.get(target).copied().unwrap_or(0.) + if now.is_none() { -self.em * 0.8 } else if resting { self.lines[target].main.h * k + gap } else { 0. };
+        let line_y = want.get(target).copied().unwrap_or(0.) + if now.is_none() { -self.em * 0.8 } else if resting { (self.lines[target].main.h + self.lines[target].under.h * UNDER) * k + gap } else { 0. };
         let h = self.size.1 as f32;
         let from = h * 0.34;
         self.drag.0 = self.drag.0.clamp(line_y - total, line_y);
@@ -487,8 +505,9 @@ impl Choir {
             let blur = if free { 0. } else { (far.abs() - l.on).clamp(0., 5.) * 1.9 * (1. - l.on) };
             l.blur += (blur - l.blur) * (1. - (-dt * 7.).exp());
             moving |= (blur - l.blur).abs() > 0.05;
-            if l.y < h && l.y + l.main.h * k > 0. {
-                self.spots.push((l.y - gap * 0.4, l.y + l.main.h * k + gap * 0.4, l.v.at));
+            let tall = (l.main.h + l.under.h * UNDER) * k;
+            if l.y < h && l.y + tall > 0. {
+                self.spots.push((l.y - gap * 0.4, l.y + tall + gap * 0.4, l.v.at));
             }
         }
         self.fresh = false;
@@ -566,7 +585,7 @@ impl Choir {
         for l in &self.lines {
             match self.way {
                 Way::Page => {
-                    if l.y > h || l.y + (l.main.h + l.back.h) * k < -self.em {
+                    if l.y > h || l.y + (l.main.h + l.back.h + l.under.h * UNDER) * k < -self.em {
                         continue;
                     }
                     // lines fade out toward the top and bottom of the page
@@ -577,8 +596,11 @@ impl Choir {
                     let side = if l.v.right { self.size.0 as f32 * (1. - s) * 0.93 } else { 0. };
                     let x = self.em * 0.25 + side;
                     self.write(&mut q, &l.main, &l.v.words, x, l.y + l.main.h * k * (1. - s) * 0.5, self.em * s, l.on, l.blur, melt);
+                    if !l.under.letters.is_empty() {
+                        self.write(&mut q, &l.under, &said(&l.v.under), x + self.em * 0.03, l.y + l.main.h * k * (1. + s) * 0.5 - self.em * 0.04, self.em * UNDER * s, l.on, l.blur * 0.8, melt * (0.62 + 0.10 * l.on));
+                    }
                     if !l.back.letters.is_empty() && l.on > 0.02 {
-                        self.write(&mut q, &l.back, &l.v.back, x, l.y + l.main.h * k - self.em * 0.02, self.em * 0.62 * s, l.on, l.blur + (1. - l.on) * 6., melt * l.on * 0.72);
+                        self.write(&mut q, &l.back, &l.v.back, x, l.y + (l.main.h + l.under.h * UNDER) * k - self.em * 0.02, self.em * 0.62 * s, l.on, l.blur + (1. - l.on) * 6., melt * l.on * 0.72);
                     }
                 }
                 Way::Over => {
@@ -588,8 +610,12 @@ impl Choir {
                     // comes up out of a blur, and leaves the same way
                     let gone = self.pos > l.v.end;
                     let off = (1. - l.on) * self.em * if gone { -0.45 } else { 0.45 };
-                    let y = h - l.main.h * k - self.em * 0.30 + off;
                     let x = (self.size.0 as f32 - self.size.0 as f32 * 0.88) * 0.5;
+                    let low = l.under.h * k * UNDER;
+                    if low > 0. {
+                        self.write(&mut q, &l.under, &said(&l.v.under), x, h - low - self.em * 0.22 + off, self.em * UNDER, 1., (1. - l.on) * 9., out(l.on) * 0.85);
+                    }
+                    let y = h - l.main.h * k - low - self.em * if low > 0. { 0.20 } else { 0.30 } + off;
                     self.write(&mut q, &l.main, &l.v.words, x, y, self.em, 1., (1. - l.on) * 9., out(l.on));
                 }
             }

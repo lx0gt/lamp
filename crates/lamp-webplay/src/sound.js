@@ -4,18 +4,28 @@
 const lampSound = (send, onDeaf, patience = 6000) => {
   const LIFT = [5200, 10500, 9500, 110, 420, 0.85, 0.3];
   const BANDS = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
-  let ctx = null, an = null, big = null, bins = null, shape = null, tapped = null, silent = 0, filters = [], post = null, end = null, pre = 1, vol = 1, on = false, gains = BANDS.map(() => 0), look = false, sent = 0, speed = 1, wet = 0, room = null, door = null, hall = null, made = null, place = 0, asked = 0, much = 0;
+  let ctx = null, an = null, big = null, bins = null, shape = null, tapped = null, silent = 0, filters = [], post = null, end = null, pre = 1, vol = 1, on = false, gains = BANDS.map(() => 0), look = false, sent = 0, speed = 1, wet = 0, room = null, door = null, hall = null, made = null, place = 0, asked = 0, much = 0, hush = 0, sing = null, up = null;
   const db = (x) => Math.pow(10, x / 20);
   const ramp = (p, x) => { try { p.setTargetAtTime(x, ctx.currentTime, 0.04); } catch (e) { p.value = x; } };
   function tune() {
     if (!ctx || !post) return;
     filters.forEach((f, i) => ramp(f.gain, on ? gains[i] : 0));
     ramp(post.gain, vol * (on ? pre : 1));
+    if (hush > 0 && !sing) quiet();
+    if (sing) ramp(sing.gain, -hush);
     if (much > 0 && !made) fill();
     if (made) { ramp(made.dry.gain, 1 - 0.1 * much); ramp(made.wet.gain, much * (1 - 0.1 * much)); }
     settle();
     if (wet > 0 && !room) build();
     if (room) { ramp(room.dry.gain, 1 - 0.35 * wet); ramp(room.wet.gain, wet * 0.9); }
+  }
+  // a voice sits in the middle, the same on both sides: take the middle away, but not the bass under it
+  function quiet() {
+    const mid = ctx.createGain(), k = Math.tan(Math.PI * 100 / ctx.sampleRate), b = 1 / (1 + k);
+    mid.channelCount = 1; mid.channelCountMode = "explicit";
+    const hp = ctx.createIIRFilter([b, -b], [1, (k - 1) / (k + 1)]);
+    sing = ctx.createGain(); sing.gain.value = 0;
+    up.connect(mid); mid.connect(hp); hp.connect(sing); sing.connect(an);
   }
   // new overtones above the highs compression left, and over the lowest notes: made from the song (see space.rs)
   function fill() {
@@ -88,7 +98,7 @@ const lampSound = (send, onDeaf, patience = 6000) => {
       an = ctx.createAnalyser(); an.fftSize = 1024; an.smoothingTimeConstant = 0.5;
       big = ctx.createAnalyser(); big.fftSize = 4096; big.smoothingTimeConstant = 0.62;
       // turned back up before measuring and down again after, so it reads the same at any volume
-      const up = ctx.createGain(); post = ctx.createGain();
+      up = ctx.createGain(); post = ctx.createGain(); sing = null;
       const level = () => { vol = Math.max(0.02, Math.min(1, v.volume || 0)); up.gain.value = 1 / vol; post.gain.cancelScheduledValues(0); post.gain.value = vol * (on ? pre : 1); };
       filters = BANDS.map((f) => { const b = ctx.createBiquadFilter(); b.type = "peaking"; b.frequency.value = f; b.Q.value = 1.1; b.gain.value = 0; return b; });
       level(); v.addEventListener("volumechange", level);
@@ -135,7 +145,7 @@ const lampSound = (send, onDeaf, patience = 6000) => {
     if (n) silent = 0; else if (!silent) silent = Date.now(); else if (Date.now() - silent > patience) { silent = 0; onDeaf(); }
   }
   function eq(c) { on = !!c.on; if (Array.isArray(c.gains)) gains = BANDS.map((_, i) => Math.max(-18, Math.min(18, +c.gains[i] || 0))); pre = db(Math.min(0, +c.pre || 0)); tune(); }
-  function warp(c) { speed = Math.max(0.5, Math.min(2, +c.speed || 1)); wet = Math.max(0, Math.min(1, +c.room || 0)); tune(); }
+  function warp(c) { speed = Math.max(0.5, Math.min(2, +c.speed || 1)); wet = Math.max(0, Math.min(1, +c.room || 0)); hush = typeof c.voice === "number" ? 1 - Math.max(0, Math.min(1, c.voice)) : 0; tune(); }
   const hears = () => { if (!an || !tapped || tapped.paused) return false; an.getByteFrequencyData(bins); for (let i = 0; i < 192; i++) if (bins[i]) return true; return false; };
-  return { tap, watch, hears, eq, warp, space, pace, speed: () => speed, look: (x) => { look = !!x; }, wanted: () => on || look || wet > 0 || place > 0 || much > 0 };
+  return { tap, watch, hears, eq, warp, space, pace, speed: () => speed, look: (x) => { look = !!x; }, wanted: () => on || look || wet > 0 || place > 0 || much > 0 || hush > 0 };
 };

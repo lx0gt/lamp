@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 pub(crate) const ALL: &str = "files";
 
 /// What's in your folders, put in order once so nothing has to be counted while drawing.
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub(crate) struct Shelf {
     pub songs: Vec<FileSong>,
     /// name, artist, cover, how many songs, year
@@ -23,7 +23,10 @@ pub(crate) struct Shelf {
     find: Vec<String>,
 }
 impl Shelf {
-    fn new(songs: Vec<FileSong>, lists: Vec<(PathBuf, Vec<PathBuf>)>) -> Self {
+    fn new(mut songs: Vec<FileSong>, lists: Vec<(PathBuf, Vec<PathBuf>)>) -> Self {
+        for s in songs.iter_mut().filter(|s| s.track.artwork.is_none()) {
+            s.track.artwork = store::get("sleeve", &s.track.id, 24 * 365);
+        }
         let (mut at, mut who) = (HashMap::<String, usize>::new(), HashMap::<String, usize>::new());
         let mut s = Self::default();
         for f in &songs {
@@ -136,11 +139,61 @@ impl Lamp {
                 }
                 if std::mem::take(&mut this.disk_again) {
                     this.look_in_folders(cx);
+                } else {
+                    this.dress(cx);
                 }
                 cx.notify();
             });
         })
         .detach();
+    }
+
+    /// Files that came without a cover get the one the song has on YouTube Music, one at a time and not in a hurry.
+    fn dress(&mut self, cx: &mut Context<Self>) {
+        let bare: Vec<Track> = self.disk.songs.iter().map(|s| &s.track).filter(|t| t.artwork.is_none() && !t.artists.is_empty() && !self.undressed.contains(&t.id)).take(400).cloned().collect();
+        if bare.is_empty() || std::mem::replace(&mut self.dressing, true) {
+            return;
+        }
+        let y = self.ytm.clone();
+        cx.spawn(async move |this, cx| {
+            for t in bare {
+                let (y2, t2) = (y.clone(), t.clone());
+                let found = services::job(async move { y2.search_tracks(&format!("{} {}", t2.title, t2.artist_line())).await }).await;
+                let art = found.ok().and_then(|l| matching::best(&t, &l).and_then(|m| m.artwork.clone()));
+                let ok = this.update(cx, |this, cx| {
+                    let Some(a) = art else { return drop(this.undressed.insert(t.id.clone())) };
+                    store::put("sleeve", &t.id, &a);
+                    this.put_on(&t.id, &a);
+                    cx.notify();
+                });
+                if ok.is_err() {
+                    return;
+                }
+                cx.background_executor().timer(Duration::from_millis(900)).await;
+            }
+            let _ = this.update(cx, |this, _| this.dressing = false);
+        })
+        .detach();
+    }
+    /// This song's cover, everywhere it's shown.
+    fn put_on(&mut self, id: &str, art: &str) {
+        let set = |t: &mut Track| {
+            if t.id == id && t.artwork.is_none() {
+                t.artwork = Some(art.into());
+            }
+        };
+        let d = Arc::make_mut(&mut self.disk);
+        d.songs.iter_mut().for_each(|s| set(&mut s.track));
+        if let Some(s) = d.songs.iter().find(|s| s.track.id == id) {
+            let (al, by) = (s.track.album.clone().unwrap_or_default(), s.by.clone());
+            d.albums.iter_mut().filter(|a| a.0 == al && a.1 == by && a.2.is_none()).for_each(|a| a.2 = Some(art.into()));
+            d.artists.iter_mut().filter(|a| a.0 == by && a.1.is_none()).for_each(|a| a.1 = Some(art.into()));
+        }
+        d.lists.iter_mut().flat_map(|l| &mut l.2).for_each(set);
+        self.queue.each_mut().for_each(set);
+        if let Some(o) = self.open.as_mut().filter(|o| o.list.from == From::On(Service::Files)) {
+            o.tracks.iter_mut().for_each(set);
+        }
     }
 
     pub(crate) fn disk_list(&self, id: &str) -> Vec<Track> {

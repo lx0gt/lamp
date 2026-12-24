@@ -8,6 +8,7 @@ pub mod sound;
 pub mod space;
 pub mod shape;
 pub mod tempo;
+pub mod voice;
 
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
@@ -153,6 +154,11 @@ impl Queue {
 
     pub fn tracks(&self) -> &[Track] {
         &self.tracks
+    }
+
+    /// To fill in what wasn't known about a song yet. Its place and its id stay.
+    pub fn each_mut(&mut self) -> impl Iterator<Item = &mut Track> {
+        self.tracks.iter_mut()
     }
 
     pub fn current(&self) -> Option<&Track> {

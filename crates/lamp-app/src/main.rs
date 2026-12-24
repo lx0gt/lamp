@@ -29,6 +29,7 @@ mod lyrics;
 mod matching;
 mod media;
 mod notes;
+mod paste;
 mod player;
 mod records;
 mod room;
@@ -44,6 +45,7 @@ mod tick;
 mod together;
 mod tray;
 mod ui;
+mod under;
 mod upnext;
 mod update;
 mod view;
@@ -196,6 +198,9 @@ pub(crate) struct Lamp {
     disk: Arc<files::Shelf>,
     disk_busy: bool,
     disk_again: bool,
+    /// looking for covers, and songs that have none anywhere
+    dressing: bool,
+    undressed: std::collections::HashSet<String>,
     player: Option<Rc<lamp_webplay::YtmWebPlayer>>,
     _web_ctx: Option<lamp_webplay::WebContextHolder>,
     web_wanted: bool,
@@ -248,6 +253,8 @@ pub(crate) struct Lamp {
     /// a part of the settings page to scroll to
     jump: Option<&'static str>,
     set_scroll: ScrollHandle,
+    /// the part of settings that was picked at the top
+    set_at: Option<usize>,
     /// the library's search box is open
     lib_find: bool,
     pub(crate) snd: hear::Hearing,
@@ -290,6 +297,8 @@ pub(crate) struct Lamp {
     heard_track: Option<Track>,
     sleep: player::Sleep,
     lyrics: Option<(String, lyrics::Lyrics)>,
+    /// what the small letters under the lyrics were last looked up for
+    under_is: String,
     media: Option<media::MediaKeys>,
     room: Option<together::Room>,
     room_seek: Option<f64>,
@@ -334,7 +343,9 @@ pub(crate) struct Lamp {
     kept: Instant,
     /// how fast songs play and how much of a room they ring in; back to normal when lamp closes
     warp: (f32, f32),
-    warp_bounds: [Rc<Cell<Bounds<Pixels>>>; 2],
+    /// how loud the singer is, 0..1
+    singer: f32,
+    warp_bounds: [Rc<Cell<Bounds<Pixels>>>; 3],
     seek_hover: Option<f64>,
     dragging: Option<view::Knob>,
     /// a sideways row in the hand, and the one still rolling
@@ -454,6 +465,8 @@ impl Lamp {
             disk: Default::default(),
             disk_busy: false,
             disk_again: false,
+            dressing: false,
+            undressed: Default::default(),
             apple: None,
             _apple_ctx: None,
             // Apple's page only starts if you're using Apple Music
@@ -505,6 +518,7 @@ impl Lamp {
             stats_year: true,
             plays_dirty: true,
             jump: None,
+            set_at: None,
             set_scroll: ScrollHandle::new(),
             lib_find: false,
             snd: Default::default(),
@@ -537,6 +551,7 @@ impl Lamp {
             heard_track: None,
             sleep: player::Sleep::Off,
             lyrics: None,
+            under_is: String::new(),
             media,
             room: None,
             room_seek: None,
@@ -570,6 +585,7 @@ impl Lamp {
             vol_bounds: Rc::default(),
             kept: now,
             warp: (1., 0.),
+            singer: 1.,
             warp_bounds: Default::default(),
             seek_hover: None,
             dragging: None,

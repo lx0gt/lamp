@@ -33,7 +33,7 @@ fn wav(x: f32) -> f32 {
     return mix(u.wave[i / 4][i % 4], u.wave[j / 4][j % 4], k - f32(i));
 }
 /// The wave as a loop, so its ends meet.
-fn ring_wav(x: f32) -> f32 { let t = fract(x); return mix(wav(t * 0.5), wav(0.5 + t * 0.5), t) ; }
+fn ring_wav(x: f32) -> f32 { let t = fract(x); return mix(wav(0.5 + t * 0.5), wav(t * 0.5), t); }
 fn rot(a: f32) -> mat2x2<f32> { let c = cos(a); let s = sin(a); return mat2x2<f32>(c, s, -s, c); }
 fn noise(p: vec2<f32>) -> f32 {
     let i = floor(p); let f = fract(p); let w = f * f * (3.0 - 2.0 * f);

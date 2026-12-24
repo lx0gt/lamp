@@ -19,7 +19,7 @@ pub(crate) struct Hit {
 #[derive(Default)]
 pub(crate) struct Search {
     pub q: String,
-    turn: usize,
+    pub turn: usize,
     pub asked: bool,
     /// services that haven't answered yet
     pub waiting: Vec<Service>,
@@ -177,6 +177,9 @@ impl Lamp {
         if q.is_empty() || std::mem::replace(&mut self.find.asked, true) {
             return;
         }
+        if let Some(l) = paste::read(&q) {
+            return self.open_link(l, cx);
+        }
         let turn = self.find.turn;
         if self.connected(Service::Files) {
             self.find.found.push((Service::Files, self.disk.search(&q)));
@@ -252,7 +255,7 @@ impl Lamp {
         let q2 = q.to_lowercase();
         let lists: Vec<List> = if q2.is_empty() { vec![] } else { self.own_as_lists().into_iter().chain(self.disk_as_lists()).chain(self.lists.iter().cloned()).filter(|l| l.p.name.to_lowercase().contains(&q2)).take(4).collect() };
         if q.is_empty() {
-            return say("search", "search everything".into(), "Songs, artists, albums and your playlists, from all your services at once.".into()).into_any_element();
+            return say("search", "search everything".into(), "Songs, artists, albums and your playlists, from all your services at once. Or paste a link.".into()).into_any_element();
         }
         let n = self.find.hits.len();
         let busy = !self.find.asked || !self.find.waiting.is_empty();
@@ -262,6 +265,7 @@ impl Lamp {
                     let q = std::mem::take(&mut this.find.q);
                     this.search_for(&q, cx);
                 }))),
+                None if paste::read(&q).is_some() => say("search", "nothing behind that link".into(), String::new()),
                 None => say("search", format!("nothing for \u{201c}{q}\u{201d}"), "Check the spelling, or try fewer words.".into()),
             }
             .into_any_element();

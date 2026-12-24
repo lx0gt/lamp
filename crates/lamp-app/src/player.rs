@@ -282,7 +282,9 @@ impl Lamp {
             return;
         }
         let left = self.dur - self.clock();
-        let next = (self.sleep != Sleep::EndOfSong).then(|| self.queue.upcoming()).flatten().filter(|t| t.service == v).map(|t| t.id.clone());
+        // a song on repeat follows itself
+        let again = (v == Service::Files && self.queue.repeat == Repeat::One && self.sleep != Sleep::EndOfSong).then(|| self.queue.current().map(|t| t.id.clone())).flatten();
+        let next = again.or_else(|| (self.sleep != Sleep::EndOfSong).then(|| self.queue.upcoming()).flatten().filter(|t| t.service == v).map(|t| t.id.clone()));
         match v {
             Service::AppleMusic if self.playing && self.pos > 2. && next != self.ahead => {
                 if let Some(a) = &self.apple {
@@ -701,6 +703,7 @@ impl Lamp {
                 // Apple's, word by word, may have come first
                 if this.queue.current().is_some_and(|c| c.id == id) && this.lyrics.as_ref().is_none_or(|l| l.0 != id) {
                     this.lyrics = Some((id, l));
+                    this.load_under(cx);
                     cx.notify();
                 }
             });
@@ -749,6 +752,8 @@ impl Lamp {
             let _ = this.update(cx, |this, cx| {
                 if this.queue.current().is_some_and(|c| c.id == id) {
                     this.lyrics = Some((id, lyrics::Lyrics::Synced(lines)));
+                    this.under_is.clear();
+                    this.load_under(cx);
                     cx.notify();
                 }
             });

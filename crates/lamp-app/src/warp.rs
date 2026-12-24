@@ -1,4 +1,4 @@
-//! Slowed, sped up, and a room for the song to ring in: whoever plays it.
+//! Slowed, sped up, a room for the song to ring in, and the singer turned down so you can sing: whoever plays it.
 
 use crate::theme::a;
 use crate::ui::*;
@@ -32,7 +32,16 @@ impl Lamp {
         cx.notify();
     }
     pub(crate) fn turn_warp(&mut self, k: Knob, at: gpui::Point<Pixels>, cx: &mut Context<Self>) {
-        let f = along(self.warp_bounds[(k == Knob::Room) as usize].get(), at) as f32;
+        let f = along(self.warp_bounds[match k { Knob::Room => 1, Knob::Voice => 2, _ => 0 }].get(), at) as f32;
+        if k == Knob::Voice {
+            let v = (f * 20.).round() / 20.;
+            if v != self.singer {
+                self.singer = v;
+                self.tell_sound();
+                cx.notify();
+            }
+            return;
+        }
         let mut w = self.warp;
         match k {
             Knob::Room => w.1 = (f * 20.).round() / 20.,
@@ -86,12 +95,13 @@ impl Lamp {
                     .rounded(px(16.))
                     .bg(rgba(0x00000052))
                     .border_1()
-                    .border_color(rgba(if self.warped() { a(accent, 0.4) } else { theme::LINE }))
+                    .border_color(rgba(if self.warped() || self.singer < 1. { a(accent, 0.4) } else { theme::LINE }))
                     .flex()
                     .flex_col()
                     .gap(px(4.))
                     .child(line(Knob::Speed, "speed", (speed - SLOW) / (FAST - SLOW), format!("{speed:.2}\u{d7}"), self.warp_bounds[0].clone(), cx))
-                    .child(line(Knob::Room, "reverb", room, format!("{:.0}%", room * 100.), self.warp_bounds[1].clone(), cx)),
+                    .child(line(Knob::Room, "reverb", room, format!("{:.0}%", room * 100.), self.warp_bounds[1].clone(), cx))
+                    .child(line(Knob::Voice, "singer", self.singer, format!("{:.0}%", self.singer * 100.), self.warp_bounds[2].clone(), cx)),
             )
             .when(together, |d| d.child(muted(12.5).child("Normal speed while you listen together.")))
             .into_any_element()

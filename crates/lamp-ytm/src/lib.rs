@@ -369,6 +369,17 @@ impl YouTubeMusic {
         Ok(pl.tracks.items.into_iter().take(limit).map(to_track).collect())
     }
 
+    /// One song or video by its id.
+    pub async fn track(&self, id: &str) -> anyhow::Result<Track> {
+        Ok(to_track(self.rp.query().music_details(id).await?.track))
+    }
+    /// What a playlist is called, and its picture.
+    pub async fn playlist_name(&self, id: &str) -> anyhow::Result<(String, Option<String>)> {
+        let q = if self.is_signed_in() { self.rp.query().authenticated() } else { self.rp.query() };
+        let p = q.music_playlist(id).await?;
+        Ok((p.name, best_thumb(&p.thumbnail)))
+    }
+
     /// YouTube Music's own lyrics (plain text, no timing).
     pub async fn plain_lyrics(&self, track: &Track) -> anyhow::Result<Option<String>> {
         let q = self.rp.query();

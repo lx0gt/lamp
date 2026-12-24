@@ -530,6 +530,10 @@ impl Spotify {
     pub fn set_warp(&self, speed: f32, room: f32) {
         self.sound.set_warp(speed, room);
     }
+    /// How loud the singer is, 0..1.
+    pub fn set_voice(&self, v: f32) {
+        self.sound.set_voice(v);
+    }
     /// Where it seems to play (made for 44.1 kHz) and which one that is, 0 for none; how much its highs are filled in, 0..1.
     pub fn set_space(&self, id: u32, r: Option<Arc<lamp_core::space::Response>>, lift: f32) {
         self.sound.set_space(id, r, lift);

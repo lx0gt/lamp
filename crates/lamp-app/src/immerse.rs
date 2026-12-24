@@ -468,7 +468,7 @@ impl Lamp {
         match () {
             _ if s.show_vis => "visuals",
             _ if s.show_film => "cinema",
-            _ if s.show_words => "words",
+            _ if s.show_words && !self.wordless() => "words",
             _ if s.cover_style == "dial" => "dial",
             _ => "flow",
         }

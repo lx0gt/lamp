@@ -181,19 +181,21 @@ impl Lamp {
             s.set_eq(gains);
             s.set_space(space, self.snd.space.as_ref().map(|s| s.here.clone()), lift);
             s.set_warp(speed, room);
+            s.set_voice(self.singer);
         }
+        self.files.sound.set_voice(self.singer);
         self.files.sound.set_eq(gains);
         self.files.sound.set_space(space, self.snd.space.as_ref().map(|s| s.here.clone()), lift);
         self.files.sound.set_warp(speed, room);
         if let Some(p) = &self.player {
             let _ = p.eq(gains, pre);
-            let _ = p.warp(speed, room);
+            let _ = p.warp(speed, room, self.singer);
             let _ = p.space(space, lift);
             let _ = p.look(self.snd.looking);
         }
         if let Some(p) = &self.apple {
             let _ = p.eq(gains, pre);
-            let _ = p.warp(speed, room);
+            let _ = p.warp(speed, room, self.singer);
             let _ = p.space(space, lift);
             let _ = p.look(self.snd.looking);
         }

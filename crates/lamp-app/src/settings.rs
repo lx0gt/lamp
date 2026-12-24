@@ -46,6 +46,9 @@ pub struct Settings {
     /// fewer frames, for laptops and while gaming
     pub easy: bool,
     pub lyric_style: String,
+    /// under the lyrics: "", "meaning" (in this language) or "sound"
+    pub under: String,
+    pub under_in: String,
     pub cover_style: String,
     /// what's beside the cover, or over the picture: the words, the music video, the visuals (only full screen)
     pub show_words: bool,
@@ -126,6 +129,8 @@ impl Default for Settings {
             room_glow: 1.0,
             easy: false,
             lyric_style: "rise".into(),
+            under: String::new(),
+            under_in: "en".into(),
             cover_style: "flow".into(),
             show_words: true,
             show_cover: false,

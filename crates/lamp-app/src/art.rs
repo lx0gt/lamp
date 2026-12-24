@@ -36,8 +36,13 @@ pub fn sized(url: &str, px: u32) -> String {
     url.to_string()
 }
 
+/// The sleeve of a song that has no cover.
+pub const BLANK: &str = "lamp:blank";
 /// The picture's bytes, from disk if lamp has seen it before. Runs on a blocking thread.
 pub fn bytes(url: &str) -> anyhow::Result<Vec<u8>> {
+    if url == BLANK {
+        return Ok(include_bytes!("../assets/blank.jpg").to_vec());
+    }
     if let Some(p) = url.strip_prefix("file:") {
         return Ok(std::fs::read(p)?);
     }

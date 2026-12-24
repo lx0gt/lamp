@@ -14,6 +14,8 @@ pub struct Line {
     pub back: Vec<Word>,
     /// the second singer's
     pub right: bool,
+    /// in small letters under it (see under.rs)
+    pub under: String,
 }
 
 #[derive(Debug, Clone)]
@@ -250,7 +252,7 @@ pub fn parse_ttml(s: &str) -> Vec<Line> {
             let text = if w.is_empty() { p.descendants().filter(|d| d.is_text()).filter_map(|d| d.text()).collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ") } else { w.iter().enumerate().fold(String::new(), |t, (i, w)| if i > 0 && !w.glue { t + " " + &w.text } else { t + &w.text }) };
             let who = attr(&p, "agent");
             let right = who != first && who.as_ref().is_some_and(|w| agents.iter().any(|a| a.0 == *w && a.1));
-            Some(Line { at: when(&p, "begin").or_else(|| w.first().map(|w| w.at as f64))?, end: when(&p, "end"), text, words: w, back: b, right })
+            Some(Line { at: when(&p, "begin").or_else(|| w.first().map(|w| w.at as f64))?, end: when(&p, "end"), text, words: w, back: b, right, under: String::new() })
         })
         .collect();
     out.sort_by(|a, b| a.at.total_cmp(&b.at));
@@ -315,7 +317,7 @@ pub fn verses(lines: &[Line], title: &str) -> Vec<Verse> {
             w.key = !p.is_empty() && name.contains(&p) && w.end - w.at > 0.22;
         }
         let end = words.iter().chain(&l.back).map(|w| w.end).fold(l.at as f32 + 0.4, f32::max);
-        out.push(Verse { at: l.at as f32, end, words, back: l.back.clone(), right: l.right });
+        out.push(Verse { at: l.at as f32, end, words, back: l.back.clone(), right: l.right, under: l.under.clone() });
     }
     out
 }

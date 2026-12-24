@@ -32,6 +32,8 @@ pub(crate) enum Knob {
     Volume,
     Speed,
     Room,
+    /// how loud the singer is
+    Voice,
 }
 /// A right-click menu for a song.
 pub(crate) struct Menu {
@@ -564,7 +566,7 @@ impl Lamp {
                             .child(round("visuals", "bars", 34., None, "Visualizer").on_click(cx.listener(|this, _, window, cx| this.show_visuals(window, cx))))
                             .child(round("queue", "queue", 34., Some(if self.side == Some(Side::Queue) { accent } else { theme::FG }), "Up next").on_click(cx.listener(|this, _, _, cx| this.flip_side(Side::Queue, cx))))
                             .child(
-                                div().relative().child(round("eq", "eq", 34., Some(if self.settings.eq_on || self.warped() || self.side == Some(Side::Sound) { accent } else { theme::FG }), "Equalizer, speed and reverb").on_click(cx.listener(|this, _, _, cx| this.flip_side(Side::Sound, cx)))).when(self.rate() != 1., |d| {
+                                div().relative().child(round("eq", "eq", 34., Some(if self.settings.eq_on || self.warped() || self.singer < 1. || self.side == Some(Side::Sound) { accent } else { theme::FG }), "Equalizer, speed and reverb").on_click(cx.listener(|this, _, _, cx| this.flip_side(Side::Sound, cx)))).when(self.rate() != 1., |d| {
                                     d.child(div().absolute().bottom(px(-3.)).w_full().text_center().text_size(px(9.5)).text_color(rgb(accent)).child(format!("{:.2}\u{d7}", self.rate())))
                                 }),
                             )
@@ -1162,7 +1164,8 @@ impl Lamp {
     fn library_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let from = self.sources(cx);
         let shown = self.showing();
-        if !shown.iter().any(|s| self.connected(*s)) {
+        let any = shown.iter().any(|s| self.connected(*s));
+        if !any && self.liked.is_empty() {
             let s = self.source;
             return div()
                 .size_full()
@@ -1187,7 +1190,7 @@ impl Lamp {
         let whole = self.liked.len();
         let top = div().flex().flex_none().items_center().justify_between().gap(px(12.)).px(px(8.)).pb(px(8.)).child(from).child(filter);
         let ms: u64 = tracks.iter().filter_map(|t| t.duration_ms).sum();
-        let (n, loading, err, kind) = (tracks.len(), self.library_loading, self.library_error.clone(), shown.iter().map(|s| s.name()).collect::<Vec<_>>().join(" + "));
+        let (n, loading, err, kind) = (tracks.len(), self.library_loading, self.library_error.clone(), if any { shown.iter().map(|s| s.name()).collect::<Vec<_>>().join(" + ") } else { "in lamp".into() });
         let cover = tracks.first().and_then(|t| t.artwork.clone());
         let t2 = tracks.clone();
         let list = self.song_list(
@@ -1203,7 +1206,7 @@ impl Lamp {
                     (Some(e), _) if n == 0 => e.clone(),
                     (_, true) => "loading\u{2026}".into(),
                     _ if hunting => format!("{n} of {whole} songs match \u{201c}{q}\u{201d}"),
-                    _ => format!("{n} songs · {}{}", long(ms), if loading { " · checking for new ones" } else { "" }),
+                    _ => format!("{n} song{} · {}{}", if n == 1 { "" } else { "s" }, long(ms), if loading { " · checking for new ones" } else { "" }),
                 };
                 let h = this.hero(cover.clone(), 18., kind.clone(), "liked songs".into(), sub, t2.clone(), vec![], cx);
                 if loading && n == 0 { div().child(h).child(ghost_rows("lg", 7)).into_any_element() } else { h }
@@ -1552,7 +1555,7 @@ impl Render for Lamp {
                     this.set_volume(along(this.vol_bounds.get(), e.position));
                     cx.notify();
                 }
-                Some(k @ (Knob::Speed | Knob::Room)) => this.turn_warp(k, e.position, cx),
+                Some(k @ (Knob::Speed | Knob::Room | Knob::Voice)) => this.turn_warp(k, e.position, cx),
                 None => {}
             }}))
             .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, cx| {

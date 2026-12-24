@@ -18,6 +18,7 @@ fn body(name: &str) -> Option<(&'static str, f32, &'static str)> {
         "repeat" => (O, 24., r#"<path d="M17 2l4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14M7 22l-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>"#),
         "repeat1" => (O, 24., r#"<path d="M17 2l4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14M7 22l-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/><path d="M11 10.500l1.500-1v5"/>"#),
         "queue" => (O, 24., r#"<path d="M4 6h12M4 12h12M4 18h8M19 14v6M16 17h6"/>"#),
+        "under" => (O, 24., r#"<path d="M5 14 9.500 4h1L15 14M6.500 10.800h7"/><path d="M4 19.500q2-1.800 4 0t4 0 4 0 4 0" stroke-width="1.800"/>"#),
         "words" => (O, 24., r#"<path d="M4 6h16M4 12h10M4 18h13"/>"#),
         "volume" => (O, 24., r#"<path d="M11 5 6 9H3v6h3l5 4z" fill="black"/><path d="M15.500 8.500a5 5 0 0 1 0 7M18.500 5.500a9 9 0 0 1 0 13"/>"#),
         "volume1" => (O, 24., r#"<path d="M11 5 6 9H3v6h3l5 4z" fill="black"/><path d="M15.500 8.500a5 5 0 0 1 0 7"/>"#),

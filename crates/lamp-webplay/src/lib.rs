@@ -310,9 +310,9 @@ impl YtmWebPlayer {
         self.webview.evaluate_script(&eq_script(gains, pre))?;
         Ok(())
     }
-    /// How fast it plays (its pitch goes along), and how much of a room it rings in, 0..1.
-    pub fn warp(&self, speed: f32, room: f32) -> anyhow::Result<()> {
-        self.webview.evaluate_script(&warp_script(speed, room))?;
+    /// How fast it plays (its pitch goes along), how much of a room it rings in, and how loud the singer is, 0..1.
+    pub fn warp(&self, speed: f32, room: f32, voice: f32) -> anyhow::Result<()> {
+        self.webview.evaluate_script(&warp_script(speed, room, voice))?;
         Ok(())
     }
     /// Where it seems to play, by number (0: nowhere), and how much its highs are filled in, 0..1. The page asks for what it doesn't have.
@@ -362,8 +362,8 @@ fn space_is_script(id: u32, wav: &str, gain: f32) -> String {
     format!("window.__lamp && window.__lamp({payload});")
 }
 
-fn warp_script(speed: f32, room: f32) -> String {
-    let payload = serde_json::json!({ "cmd": "warp", "speed": speed, "room": room });
+fn warp_script(speed: f32, room: f32, voice: f32) -> String {
+    let payload = serde_json::json!({ "cmd": "warp", "speed": speed, "room": room, "voice": voice });
     format!("window.__lamp && window.__lamp({payload});")
 }
 

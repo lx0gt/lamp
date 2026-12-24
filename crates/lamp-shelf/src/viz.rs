@@ -16,9 +16,11 @@ use lamp_core::tempo::{Beat, Size, Tempo};
 use std::collections::HashMap;
 
 /// id, what it is
-pub const SCENES: [(&str, &str); 13] = [
+pub const SCENES: [(&str, &str); 15] = [
     ("rave", "in the crowd"),
     ("embers", "a ring of fire"),
+    ("void", "a black hole"),
+    ("sea", "the cover for a moon"),
     ("glass", "liquid glass"),
     ("silk", "folds of cloth"),
     ("tunnel", "down the cover"),
@@ -35,6 +37,8 @@ fn source(name: &str) -> &'static str {
     match name {
         "rave" => RAVE,
         "glass" => include_str!("viz/glass.wgsl"),
+        "void" => include_str!("viz/void.wgsl"),
+        "sea" => include_str!("viz/sea.wgsl"),
         "silk" => include_str!("viz/silk.wgsl"),
         "tunnel" => include_str!("viz/tunnel.wgsl"),
         "mirror" => include_str!("viz/mirror.wgsl"),
@@ -801,7 +805,8 @@ impl Viz {
             let him = self.asked == "walk" && self.walker.is_none();
             let pet = self.asked == "cat" && self.cat.is_none();
             let road = self.asked == "drift" && self.drift.is_none();
-            let job = std::thread::spawn(move || {
+            // some drivers need a lot of stack to get a big one ready
+            let job = std::thread::Builder::new().name("lamp-visual".into()).stack_size(32 << 20).spawn(move || {
                 let g = gpu().expect("it was there a moment ago");
                 let t = std::time::Instant::now();
                 let src = [include_str!("full.wgsl"), include_str!("viz/common.wgsl"), source(&name)].concat();
@@ -811,7 +816,9 @@ impl Viz {
                 let walker = if him { Walker::new(g) } else { None };
                 (pipe, folk, walker, if pet { Cat::new(g) } else { None }, if road { Drift::new(g) } else { None })
             });
-            self.making = Some((self.asked.clone(), job));
+            if let Ok(job) = job {
+                self.making = Some((self.asked.clone(), job));
+            }
         }
     }
     pub fn scene(&self) -> &str {

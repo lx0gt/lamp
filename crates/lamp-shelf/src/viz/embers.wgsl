@@ -15,8 +15,9 @@ fn draw(uv: vec2<f32>, p: vec2<f32>) -> vec3<f32> {
     let d = abs(length(p) - r);
     let col = pal(a + t * 0.03);
     c += col * (1.0 * glow(d, 0.0036) + 0.055 * glow(d, 0.022)) * (0.35 + 0.65 * u.now.w + u.beat.x) * (0.30 + 0.70 * u.beat.w) * dt; // paused, it still glows
-    // sparks thrown off on the beat
-    let g = floor(p * 46.0 + vec2<f32>(0.0, floor(t * 6.0)));
-    let s = step(0.9975 - 0.004 * u.beat.x, hash2(g)) * smoothstep(0.5, 0.15, length(fract(p * 46.0) - 0.5)) * step(r, length(p)) * smoothstep(r + 0.22, r, length(p));
-    return c + mix(col, vec3<f32>(1.0), 0.5) * s * 2.5 * u.now.z * u.beat.w;
+    // flares: here and there it throws out a thread of light, which the air then carries off
+    let cell = floor(a * 150.0); let when = t * 0.9 + hash2(vec2<f32>(cell, 3.0)) * 9.0; let life = fract(when);
+    let hot = step(0.955 - 0.05 * u.beat.x, hash2(vec2<f32>(cell, floor(when)))) * sin(life * PI) * u.beat.w;
+    let s = hot * glow(length(p) - r - 0.012, 0.0045) * glow((fract(a * 150.0) - 0.5) / 150.0 * TAU * r, 0.0022);
+    return c + mix(col, vec3<f32>(1.0), 0.55) * s * (0.35 + 1.4 * u.now.z) * dt;
 }

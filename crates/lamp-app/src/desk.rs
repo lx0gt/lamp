@@ -561,6 +561,8 @@ fn visual_picture(k: &str) -> Option<Arc<gpui::Image>> {
     let b: &'static [u8] = match k {
         "embers" => include_bytes!("../assets/visuals/embers.jpg"),
         "glass" => include_bytes!("../assets/visuals/glass.jpg"),
+        "void" => include_bytes!("../assets/visuals/void.jpg"),
+        "sea" => include_bytes!("../assets/visuals/sea.jpg"),
         "mirror" => include_bytes!("../assets/visuals/mirror.jpg"),
         "rain" => include_bytes!("../assets/visuals/rain.jpg"),
         "rave" => include_bytes!("../assets/visuals/rave.jpg"),

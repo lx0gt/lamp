@@ -555,7 +555,7 @@ impl Lamp {
                 .hover(|s| s.bg(rgba(theme::HOVER)))
                 .cursor_pointer()
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.settings.visual = k.into();
+                    this.choose_visual(k);
                     this.settings.save();
                     cx.notify();
                 }))
@@ -620,23 +620,19 @@ struct Opt(String, AnyElement);
 /// What a visual looks like, taken from the real thing.
 fn visual_picture(k: &str) -> Option<Arc<gpui::Image>> {
     let b: &'static [u8] = match k {
-        "beams" => include_bytes!("../assets/visuals/beams.jpg"),
-        "bokeh" => include_bytes!("../assets/visuals/bokeh.jpg"),
         "embers" => include_bytes!("../assets/visuals/embers.jpg"),
-        "floor" => include_bytes!("../assets/visuals/floor.jpg"),
         "glass" => include_bytes!("../assets/visuals/glass.jpg"),
         "mirror" => include_bytes!("../assets/visuals/mirror.jpg"),
-        "peaks" => include_bytes!("../assets/visuals/peaks.jpg"),
         "rain" => include_bytes!("../assets/visuals/rain.jpg"),
         "rave" => include_bytes!("../assets/visuals/rave.jpg"),
         "record" => include_bytes!("../assets/visuals/record.jpg"),
         "silk" => include_bytes!("../assets/visuals/silk.jpg"),
-        "strings" => include_bytes!("../assets/visuals/strings.jpg"),
         "acid" => include_bytes!("../assets/visuals/acid.jpg"),
         "tunnel" => include_bytes!("../assets/visuals/tunnel.jpg"),
         "walk" => include_bytes!("../assets/visuals/walk.jpg"),
         "cat" => include_bytes!("../assets/visuals/cat.jpg"),
         "drift" => include_bytes!("../assets/visuals/drift.jpg"),
+        "bones" => include_bytes!("../assets/visuals/bones.jpg"),
         _ => return None,
     };
     static KEPT: std::sync::OnceLock<std::sync::Mutex<HashMap<usize, Arc<gpui::Image>>>> = std::sync::OnceLock::new();

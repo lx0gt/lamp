@@ -4346,6 +4346,7 @@ dependencies = [
  "cosmic-text",
  "glam",
  "image",
+ "lamp-core",
  "pollster",
  "resvg",
  "tracing",

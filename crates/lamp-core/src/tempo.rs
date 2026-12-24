@@ -212,7 +212,7 @@ impl Size {
         let place = ((self.quick - lo) / span.max(0.05)).clamp(0., 1.);
         // while the song has hardly begun, or never changes, it's only how loud it is
         let plain = ((self.quick - 0.30) / 0.34).clamp(0., 1.);
-        let own = ((self.secs - 6.) / 14.).clamp(0., 1.) * ((span - 0.018) / 0.05).clamp(0., 1.);
+        let own = ((self.secs - 4.) / 9.).clamp(0., 1.) * ((span - 0.018) / 0.05).clamp(0., 1.);
         plain * (1. - own) + (0.45 * below + 0.55 * place) * own
     }
 }

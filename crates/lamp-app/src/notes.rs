@@ -13,7 +13,13 @@ pub const NOTES: &[Update] = &[Update {
         (
             "just in",
             &[
-                "Visuals: 17 of them, moving with the real sound. Press V.",
+                "Visuals keep time properly now. lamp works out the tempo, so nods, jumps and flashes land on the beat, and the wild parts wait for the big parts of a song.",
+                "Bones visual: a skeleton who dances. He has eight moves and picks harder ones as the song gets bigger.",
+                "Tunnel and record visuals, rebuilt. Peaks, strings, bokeh, beams and floor are gone.",
+                "Immersive controls are clear glass over the visuals, with a list to pick the look from. The wheel changes the volume.",
+                "Shuffle goes to a new visual every time you press it, and shows them all before repeating one.",
+                "In the record store, one notch of the wheel flips one record.",
+                "Visuals: 13 of them, moving with the real sound. Press V.",
                 "Rave visual, rebuilt: you're in the crowd at a real-looking show. Slow lights when a song is quiet; when it goes hard, everyone jumps and light bursts through them. Visuals made from the song play on the wall, with midnite's logo in chrome.",
                 "Walk visual: LX22 out in the city at night, earphones in, nodding to the beat. The whole street takes the colours of the cover. When it gets loud the rain comes down and his outline starts to trail.",
                 "Drift visual: an old saloon sliding about on a desert road, filmed on a bad phone. Drive it with the arrow keys.",

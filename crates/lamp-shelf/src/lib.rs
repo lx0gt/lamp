@@ -14,6 +14,7 @@ mod scene;
 mod spine;
 mod walker;
 mod cat;
+mod dance;
 pub mod drive;
 mod drift;
 mod skin;

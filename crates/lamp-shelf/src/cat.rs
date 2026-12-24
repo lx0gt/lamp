@@ -75,8 +75,8 @@ impl Spin {
         self.clock += dt * on * sho.bpm / 60. * (1. + (off * 1.8).clamp(-0.6, 0.7));
         if self.clock.floor() > was.floor() {
             self.turns = (self.turns + self.each) % 512.;
-            // more than four turns a second is only a blur
-            let most = (4.2 * 60. / sho.bpm).floor().max(1.);
+            // more than three turns a second is only a blur, and hard on the eyes
+            let most = (3.0 * 60. / sho.bpm).floor().max(1.);
             self.each = if self.wild < 0.35 { 0. } else { (1. + 2.2 * s(0.46, 0.90, e)).floor().min(most) };
         }
         self.speed = self.each * sho.bpm / 60. * (1. - 0.72 * (self.clock.fract() * std::f32::consts::TAU).cos()) * on;
@@ -112,7 +112,8 @@ mod tests {
                 sho.beat();
                 due += 60. / 128.;
             }
-            sho.step(dt, if i < 600 { 0.25 } else { 0.72 }, 1., 1., true);
+            sho.size = if i < 600 { 0.2 } else { 0.9 };
+            sho.step(dt, 1., 1., true);
             c.step(dt, &sho, 0., 1.);
             let [[turns, speed, ..], _] = c.numbers();
             let went = (turns - was).rem_euclid(1.);

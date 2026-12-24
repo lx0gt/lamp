@@ -119,7 +119,7 @@ fn figure(p0: vec2<f32>) -> vec2<f32> {
 fn hue(c: vec3<f32>, a: f32) -> vec3<f32> { let k = vec3<f32>(0.57735); return c * cos(a) + cross(k, c) * sin(a) + k * dot(k, c) * (1.0 - cos(a)); }
 
 fn draw(uv: vec2<f32>, p0: vec2<f32>) -> vec3<f32> {
-    let e = u.rave.x; let trip = smoothstep(0.36, 0.88, e) * u.beat.w; let t = u.show.w; let beat = u.beat.x * u.beat.w; let f60 = u.beat.z * 60.0;
+    let e = u.rave.x; let trip = smoothstep(0.56, 0.84, e) * u.beat.w; let t = u.show.w; let beat = u.beat.x * u.beat.w; let f60 = u.beat.z * 60.0;
     let lift = beat * (0.10 + 0.90 * smoothstep(0.2, 0.7, e)) + 1.2 * u.show.z; let hand = (vec2<f32>(noise(vec2<f32>(t * 0.6, 3.0)), noise(vec2<f32>(t * 0.5, 9.0))) - 0.5) * 0.010; let p = p0 + hand;
     let q = p + (vec2<f32>(fbm(p * 3.0 + vec2<f32>(0.0, t * 0.25)), fbm(p * 3.0 + vec2<f32>(7.0, -t * 0.22))) - 0.47) * 0.060 * trip;
     var c = street(q, lift);

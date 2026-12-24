@@ -43,6 +43,10 @@ struct Now {
     colours: [u32; 3],
     visual: &'static str,
     flashes: bool,
+    /// the song, so the visuals start listening afresh with every new one
+    song: String,
+    /// where the controls and their list are, for the glass behind them
+    panes: [[f32; 6]; 2],
     /// the arrows, for the visual with the car
     keys: Keys,
     hover: Option<usize>,
@@ -98,10 +102,15 @@ fn start(rx: mpsc::Receiver<Cmd>, out: Frames, on_frame: impl Fn() + Send + 'sta
                             v.set_colours(w.colours);
                             v.show(w.visual);
                             v.flashes = w.flashes;
+                            v.panes = w.panes;
+                            if now.as_ref().is_some_and(|o| o.song != w.song) {
+                                v.new_song();
+                            }
                         }
                         m.beat(w.beats);
                         match &now {
                             Some(o) if o.scene == w.scene && o.win == w.win => {
+                                again[VISUAL] |= o.panes != w.panes;
                                 again[SHEET] |= o.hover != w.hover;
                                 again[WHEEL] |= o.hover != w.hover || o.volume != w.volume || (o.progress - w.progress).abs() > 0.0012;
                                 again[WALL] |= o.light != w.light;
@@ -160,6 +169,7 @@ fn start(rx: mpsc::Receiver<Cmd>, out: Frames, on_frame: impl Fn() + Send + 'sta
                             v.set_colours(w.colours);
                             v.show(w.visual);
                             v.flashes = w.flashes;
+                            v.panes = w.panes;
                             if let Some(p) = &pic {
                                 v.set_cover(p.as_raw(), p.width(), p.height());
                             }
@@ -228,6 +238,13 @@ fn panel_size(w: (f32, f32)) -> (f32, f32) {
     let h = (w.1 - 210.).clamp(300., 1100.).min(w.0 * 0.36 / PANEL);
     (h * PANEL, h)
 }
+/// The controls: left, top, width, height.
+fn bar_rect(w: (f32, f32), o: f32) -> [f32; 4] {
+    let wide = (w.0 - 56.).min(1180.);
+    [(w.0 - wide) / 2., w.1 - 20. + 14. * (1. - o) - 72., wide, 72.]
+}
+const LIST: f32 = 184.;
+const ROW: f32 = 34.;
 fn dial_size(w: (f32, f32)) -> (f32, f32) {
     let h = (w.1 - 120.).clamp(300., 1200.).min(w.0 * 0.90 / DIAL);
     (h * DIAL, h)
@@ -258,8 +275,14 @@ pub(crate) struct Immersive {
     bar: lamp_shelf::Spring,
     last: Instant,
     hidden: bool,
-    /// which visual is on, since when, and the song it came with
-    vis: (usize, Instant, String),
+    /// which visual shuffle is on, since when, and the song it came with
+    vis: (&'static str, Instant, String),
+    /// those shuffle has yet to show
+    bag: Vec<&'static str>,
+    /// the list of looks is open, over the controls
+    pub picking: bool,
+    /// the volume was just turned with the wheel
+    turned: Option<Instant>,
     pub keys: Keys,
     /// when somebody last touched them
     drove: Option<Instant>,
@@ -291,7 +314,10 @@ impl Immersive {
             hidden: false,
             keys: Keys::default(),
             drove: None,
-            vis: (0, Instant::now(), String::new()),
+            vis: ("", Instant::now(), String::new()),
+            bag: vec![],
+            picking: false,
+            turned: None,
         }
     }
     /// The visuals hear the music the moment lamp does.
@@ -337,7 +363,7 @@ impl Lamp {
         if std::mem::take(&mut self.im.on) {
             self.want_full |= std::mem::take(&mut self.im.made_full);
             self.im.hide_mouse(false);
-            (self.im.drag, self.im.on_bar) = (None, false);
+            (self.im.drag, self.im.on_bar, self.im.picking) = (None, false, false);
             self.im.keys = Keys::default();
         }
     }
@@ -384,12 +410,42 @@ impl Lamp {
         let song = self.queue.current().map(|t| t.id.clone()).unwrap_or_default();
         let every = self.settings.visual_secs;
         if self.im.vis.2 != song || (self.playing && every > 0 && self.im.vis.1.elapsed() > Duration::from_secs(every as u64)) {
-            let n = viz::SCENES.len();
-            // any but the one that's on
-            let step = 1 + (self.opened_at.elapsed().as_micros() as usize) % (n - 1);
-            self.im.vis = ((self.im.vis.0 + step) % n, Instant::now(), song);
+            self.im.vis = (self.draw_visual(), Instant::now(), song);
         }
-        viz::SCENES[self.im.vis.0].0
+        self.im.vis.0
+    }
+    /// The next one out of the bag. Every visual gets its turn before one comes back.
+    fn draw_visual(&mut self) -> &'static str {
+        let now = self.im.told.as_ref().map(|t| t.visual).unwrap_or(self.im.vis.0);
+        if self.im.bag.iter().all(|s| *s == now) {
+            self.im.bag = viz::SCENES.iter().map(|s| s.0).collect();
+        }
+        self.im.bag.retain(|s| *s != now);
+        let n = self.im.bag.len();
+        self.im.bag.swap_remove(self.opened_at.elapsed().as_micros() as usize / 7 % n)
+    }
+    /// Someone picked one. Shuffle is a new one straight away, every time it's pressed.
+    pub(crate) fn choose_visual(&mut self, k: &str) {
+        self.settings.visual = k.into();
+        self.save_soon = true;
+        if k == "shuffle" {
+            let song = self.queue.current().map(|t| t.id.clone()).unwrap_or_default();
+            self.im.vis = (self.draw_visual(), Instant::now(), song);
+            self.im.drove = None;
+        }
+    }
+    /// The wheel is the volume here, except where there's something to scroll.
+    pub(crate) fn wheel_volume(&mut self, e: &gpui::ScrollEvent, cx: &mut Context<Self>) {
+        let d = f32::from(e.delta.pixel_delta(px(20.)).y);
+        if d != 0. {
+            let step = match e.delta {
+                gpui::ScrollDelta::Lines(_) => d.signum() * 0.04,
+                gpui::ScrollDelta::Pixels(_) => (d / 900.).clamp(-0.04, 0.04),
+            };
+            self.set_volume((self.volume + step as f64).clamp(0., 1.));
+            self.im.turned = Some(Instant::now());
+            cx.notify();
+        }
     }
     pub(crate) fn set_scene(&mut self, s: &str) {
         self.settings.scene = s.into();
@@ -447,6 +503,8 @@ impl Lamp {
             colours: pal,
             visual: self.visual(),
             flashes: self.settings.flashes,
+            song: self.queue.current().map(|t| t.id.clone()).unwrap_or_default(),
+            panes: self.panes((v.width.into(), v.height.into())),
             keys: self.im.keys,
             hover: self.im.hover,
             tilt: self.im.tilt,
@@ -715,13 +773,6 @@ impl Lamp {
                             cx.notify();
                         }
                     }))
-                    .on_scroll(cx.listener(|this, e: &gpui::ScrollEvent, _, cx| {
-                        let d = f32::from(e.delta.pixel_delta(px(20.)).y);
-                        if d != 0. {
-                            this.set_volume(this.volume + d.signum() as f64 * 0.04);
-                            cx.notify();
-                        }
-                    })),
             )
             .child(
                 div()
@@ -810,123 +861,165 @@ impl Lamp {
         let art = self.queue.current().and_then(|t| t.artwork.clone());
         let cover = self.art(art.as_ref(), 74., 12., cx).shadow(vec![shadow(0x000000a0, 8., 26., -4.)]);
         let named = self.named(27., false, cx);
-        let accent = theme::mix(self.accent, 0xffffff, 0.25);
-        let on = self.settings.visual.clone();
-        let now = self.im.told.as_ref().map(|t| t.visual).unwrap_or_default();
-        let pick = |k: &'static str, l: &'static str, lit: bool, cx: &mut Context<Self>| {
-            div()
-                .id(("visual", k.len() * 40 + l.bytes().map(|b| b as usize).sum::<usize>()))
-                .flex_none()
-                .px(px(11.))
-                .py(px(4.))
-                .rounded(px(10.))
-                .cursor_pointer()
-                .text_size(px(13.5))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(if lit { rgb(accent) } else { rgba(0xffffffc8) })
-                .when(lit, |d| d.bg(rgba(theme::a(accent, 0.20))))
-                .hover(|s| s.bg(rgba(0xffffff20)))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.settings.visual = k.into();
-                    this.save_soon = true;
-                    cx.notify();
-                }))
-                .child(l)
-        };
-        let shuffle = !viz::SCENES.iter().any(|s| s.0 == on);
-        let picks = std::iter::once(pick("shuffle", "shuffle", shuffle, cx)).chain(viz::SCENES.iter().map(|s| pick(s.0, s.0, if shuffle { false } else { s.0 == now }, cx))).collect::<Vec<_>>();
         div()
             .absolute()
             .size_full()
             .child(div().absolute().left(px(40.)).top(px(36.)).max_w(relative(0.6)).flex().items_center().gap(px(18.)).opacity(o).child(cover).child(named))
-            .when(bar > 0.02, |d| {
-                d.child(
-                    div().absolute().bottom(px(104.)).w_full().px(px(28.)).flex().justify_center().opacity(bar).child(
-                        div()
-                            .id("visual-picks")
-                            .max_w(px(1180.))
-                            .flex()
-                            .flex_wrap()
-                            .justify_center()
-                            .gap(px(2.))
-                            .p(px(6.))
-                            .rounded(px(16.))
-                            .bg(rgba(0x0d0b0ab8))
-                            .on_hover(cx.listener(|this, over: &bool, _, _| {
-                                this.im.on_bar = *over;
-                                this.im.moved = Instant::now();
-                            }))
-                            .children(picks),
-                    ),
-                )
-            })
     }
 
-    fn immersive_bar(&mut self, w: f32, cx: &mut Context<Self>) -> Div {
+    /// The looks the scene on screen comes in, and which is on.
+    fn looks(&self) -> (Vec<(&'static str, String)>, String) {
+        match self.settings.scene.as_str() {
+            "visuals" => {
+                let known = viz::SCENES.iter().any(|s| s.0 == self.settings.visual);
+                let all = std::iter::once(("shuffle", "shuffle".to_string())).chain(viz::SCENES.iter().map(|s| (s.0, s.0.to_string()))).collect();
+                (all, if known { self.settings.visual.clone() } else { "shuffle".into() })
+            }
+            "words" => (stage::WORDS.iter().map(|w| (w.0, w.0.to_string())).collect(), self.settings.lyric_style.clone()),
+            "flow" => (lamp_shelf::flow::STYLES.iter().map(|s| (s.1, s.1.to_string())).collect(), self.settings.cover_style.clone()),
+            _ => (vec![], String::new()),
+        }
+    }
+    fn list_height(&self) -> f32 {
+        let n = self.looks().0.len();
+        n as f32 * ROW + 16.
+    }
+    /// The glass behind the controls and the list, for the picture to draw: see `Viz::panes`.
+    fn panes(&self, w: (f32, f32)) -> [[f32; 6]; 2] {
+        let o = self.im.bar.x.clamp(0., 1.);
+        if self.settings.scene != "visuals" || o < 0.004 || self.queue.current().is_none() {
+            return Default::default();
+        }
+        let r = bar_rect(w, o);
+        let at = |r: [f32; 4], c: f32| [r[0] / w.0, r[1] / w.1, r[2] / w.0, r[3] / w.1, c / w.1, o];
+        let list = if self.im.picking {
+            let h = self.list_height();
+            at([r[0] + r[2] - LIST, r[1] - 12. - h, LIST, h], 20.)
+        } else {
+            Default::default()
+        };
+        [at(r, 26.), list]
+    }
+
+    fn immersive_bar(&mut self, w: (f32, f32), cx: &mut Context<Self>) -> Div {
         let accent = theme::mix(self.accent, 0xffffff, 0.25);
         let scene = self.settings.scene.clone();
-        let roomy = w > 1000.;
-        let styles = matches!(scene.as_str(), "flow" | "words" | "visuals");
+        let roomy = w.0 > 1000.;
         let scenes = div().flex().items_center().gap(px(2.)).children(SCENES.map(|(k, i, name)| {
-            round(("scene", i.len() * 31 + k.len()), i, 36., Some(if scene == k { accent } else { theme::FG }), name).when(scene == k, |d| d.bg(rgba(theme::a(accent, 0.18)))).on_click(cx.listener(move |this, _, _, cx| {
+            round(("scene", i.len() * 31 + k.len()), i, 36., Some(if scene == k { accent } else { theme::FG }), name).when(scene == k, |d| d.bg(rgba(0xffffff1c))).on_click(cx.listener(move |this, _, _, cx| {
+                this.im.picking = false;
                 this.set_scene(k);
                 cx.notify();
             }))
         }));
         let light = self.settings.edge_light;
         let o = self.im.bar.x.clamp(0., 1.);
-        div().absolute().bottom(px(20. - 14. * (1. - o))).w_full().px(px(28.)).flex().justify_center().opacity(o).child(
-            glass()
-                .id("im-bar")
-                .w_full()
-                .max_w(px(1180.))
-                .h(px(72.))
-                .px(px(18.))
-                .rounded(px(24.))
-                .flex()
-                .items_center()
-                .gap(px(18.))
-                .on_hover(cx.listener(|this, over: &bool, _, _| {
-                    this.im.on_bar = *over;
-                    this.im.moved = Instant::now();
-                }))
-                .child(self.transport(cx).flex_none())
-                .child(self.time_row(cx).flex_1().min_w_0())
-                .when(roomy, |d| d.child(self.loudness(cx).flex_none()))
-                .child(div().w(px(1.)).h(px(26.)).bg(rgba(0xffffff24)))
-                .child(scenes)
-                .child(div().w(px(1.)).h(px(26.)).bg(rgba(0xffffff24)))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(2.))
-                        .when(styles, |d| {
-                            d.child(round("im-style", "style", 36., None, "Change the look").on_click(cx.listener(|this, _, _, cx| {
-                                let after = |all: Vec<&'static str>, now: &str| all[(all.iter().position(|s| *s == now).unwrap_or(0) + 1) % all.len()].to_string();
-                                if this.settings.scene == "visuals" {
-                                    let now = this.im.told.as_ref().map(|t| t.visual).unwrap_or_default();
-                                    this.settings.visual = after(viz::SCENES.iter().map(|s| s.0).collect(), now);
-                                } else if this.settings.scene == "words" {
-                                    this.settings.lyric_style = after(stage::WORDS.iter().map(|w| w.0).collect(), &this.settings.lyric_style);
-                                } else {
-                                    this.settings.cover_style = after(lamp_shelf::flow::STYLES.iter().map(|s| s.1).collect(), &this.settings.cover_style);
-                                }
-                                this.save_soon = true;
-                                cx.notify();
-                            })))
-                        })
-                        .when(scene != "visuals", |d| d.child(round("im-light", "glow", 36., Some(if light { accent } else { theme::FG }), "Light round the edge").on_click(cx.listener(|this, _, _, cx| {
+        let r = bar_rect(w, o);
+        let (looks, on) = self.looks();
+        let open = self.im.picking && !looks.is_empty();
+        let label = looks.iter().find(|l| l.0 == on).map(|l| l.1.clone()).unwrap_or_default();
+        // the visuals draw real glass behind this themselves; elsewhere it's a clear sheet over the soft wall
+        let glassy = |d: Div, c: f32| {
+            let d = d.rounded(px(c)).border_1().border_color(rgba(0xffffff1f));
+            if scene == "visuals" { d } else { d.bg(rgba(0x1d1a1a8f)).shadow(vec![shadow(0x00000066, 18., 44., -14.), inner(0xffffff30, 1., 0.), inner(0xffffff12, 14., 0.)]) }
+        };
+        let hold = |d: gpui::Stateful<Div>, cx: &mut Context<Self>| {
+            d.on_hover(cx.listener(|this, over: &bool, _, _| {
+                this.im.on_bar = *over;
+                this.im.moved = Instant::now();
+            }))
+        };
+        let list = open.then(|| {
+            let h = self.list_height();
+            let rows = looks.iter().enumerate().map(|(i, (k, name))| {
+                let (k, lit) = (*k, *k == on);
+                div()
+                    .id(("look", i))
+                    .h(px(ROW))
+                    .px(px(12.))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .rounded(px(12.))
+                    .cursor_pointer()
+                    .text_size(px(14.))
+                    .font_weight(if lit { FontWeight::SEMIBOLD } else { FontWeight::MEDIUM })
+                    .text_color(rgb(if lit { accent } else { 0xf4f1ee }))
+                    .hover(|s| s.bg(rgba(0xffffff22)))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        match this.settings.scene.as_str() {
+                            "visuals" => this.choose_visual(k),
+                            "words" => this.settings.lyric_style = k.into(),
+                            _ => this.settings.cover_style = k.into(),
+                        }
+                        this.save_soon = true;
+                        cx.notify();
+                    }))
+                    .child(name.clone())
+                    .when(lit, |d| d.child(icon("check", 14.).text_color(rgb(accent))))
+            });
+            let d = glassy(div(), 20.).absolute().left(px(r[0] + r[2] - LIST)).top(px(r[1] - 12. - h)).w(px(LIST)).h(px(h)).p(px(7.)).flex().flex_col().occlude().children(rows);
+            hold(d.id("im-list"), cx)
+        });
+        let bar = glassy(div(), 26.)
+            .absolute()
+            .left(px(r[0]))
+            .top(px(r[1]))
+            .w(px(r[2]))
+            .h(px(r[3]))
+            .px(px(18.))
+            .flex()
+            .items_center()
+            .gap(px(18.))
+            .child(self.transport(cx).flex_none())
+            .child(self.time_row(cx).flex_1().min_w_0())
+            .when(roomy, |d| d.child(self.loudness(cx).flex_none()))
+            .child(div().w(px(1.)).h(px(26.)).bg(rgba(0xffffff24)))
+            .child(scenes)
+            .child(div().w(px(1.)).h(px(26.)).bg(rgba(0xffffff24)))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(2.))
+                    .when(!looks.is_empty(), |d| {
+                        d.child(
+                            div()
+                                .id("im-look")
+                                .h(px(36.))
+                                .w(px(104.))
+                                .px(px(11.))
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .gap(px(6.))
+                                .rounded(px(12.))
+                                .cursor_pointer()
+                                .text_size(px(14.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .when(open, |d| d.bg(rgba(0xffffff22)))
+                                .hover(|s| s.bg(rgba(0xffffff22)))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.im.picking = !this.im.picking;
+                                    cx.notify();
+                                }))
+                                .child(div().min_w_0().truncate().child(label))
+                                .child(icon(if open { "down" } else { "up" }, 13.).flex_none().text_color(rgba(0xffffffb0))),
+                        )
+                    })
+                    .when(scene != "visuals", |d| {
+                        d.child(round("im-light", "glow", 36., Some(if light { accent } else { theme::FG }), "Light round the edge").on_click(cx.listener(|this, _, _, cx| {
                             this.settings.edge_light = !this.settings.edge_light;
                             this.save_soon = true;
                             cx.notify();
-                        }))))
-                        .child(round("im-x", "x", 36., None, "Close").on_click(cx.listener(|this, _, _, cx| {
-                            this.leave_immersive();
-                            cx.notify();
-                        }))),
-                ),
-        )
+                        })))
+                    })
+                    .child(round("im-x", "x", 36., None, "Close").on_click(cx.listener(|this, _, _, cx| {
+                        this.leave_immersive();
+                        cx.notify();
+                    }))),
+            );
+        div().absolute().size_full().opacity(o).child(hold(bar.id("im-bar"), cx)).children(list)
     }
 
     pub(crate) fn immersive_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -944,7 +1037,17 @@ impl Lamp {
                 _ => self.scene_flow(w, h, cx),
             }
         };
-        let bar = self.immersive_bar(w, cx);
+        let bar = self.immersive_bar((w, h), cx);
+        // turned with the wheel while the controls are away: only the volume shows
+        let turned = self.im.turned.map(|t| 1. - ((t.elapsed().as_secs_f32() - 0.9) / 0.3).clamp(0., 1.)).filter(|o| *o > 0.);
+        let turned = turned.map(|o| {
+            let o = o * (1. - self.im.bar.x.clamp(0., 1.));
+            window.request_animation_frame();
+            let v = self.volume as f32;
+            div().absolute().bottom(px(46.)).w_full().flex().justify_center().opacity(o).child(
+                div().flex().items_center().gap(px(12.)).child(icon(if v <= 0.001 { "mute" } else if v < 0.5 { "volume1" } else { "volume" }, 18.)).child(div().w(px(190.)).h(px(4.)).rounded(px(2.)).bg(rgba(0xffffff38)).child(div().h_full().w(relative(v)).rounded(px(2.)).bg(rgb(0xffffff)))),
+            )
+        });
         let menu = self.menu.is_some().then(|| self.menu_view(window, cx));
         let drag = self.im.dial.clone();
         div()
@@ -959,6 +1062,11 @@ impl Lamp {
             .on_key_up(cx.listener(|this, e: &gpui::KeyUpEvent, _, cx| {
                 if this.drive(&e.keystroke.key, false) {
                     cx.notify();
+                }
+            }))
+            .on_scroll(cx.listener(|this, e: &gpui::ScrollEvent, _, cx| {
+                if this.settings.scene != "words" {
+                    this.wheel_volume(e, cx);
                 }
             }))
             .on_mouse_move(cx.listener(move |this, e: &MouseMoveEvent, window, cx| {
@@ -1005,6 +1113,7 @@ impl Lamp {
             .children(self.im.img[VISUAL].clone().filter(|_| SCENES[scene].0 == "visuals").or(self.im.img[WALL].clone()).map(|i| img(i).absolute().size_full().object_fit(gpui::ObjectFit::Fill)))
             .child(arrive(("scene-in", scene), div().absolute().size_full().child(body)))
             .child(bar)
+            .children(turned)
             .child(div().absolute().top(px(40.)).w_full().flex().flex_col().items_center().gap(px(8.)).children(self.toasts.iter().map(|t| div().px(px(18.)).py(px(9.)).max_w(px(620.)).rounded(px(15.)).bg(rgba(theme::GLASS_DEEP)).font_family(theme::HAND).text_size(px(19.)).child(t.0.clone()))))
             .children(menu)
             .into_any_element()

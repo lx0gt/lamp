@@ -47,6 +47,7 @@ fn body(name: &str) -> Option<(&'static str, f32, &'static str)> {
         "max" => (O, 24., r#"<rect x="6" y="6" width="12" height="12" rx="2"/>"#),
         "left" => (O, 24., r#"<path d="M14.500 6l-6 6 6 6"/>"#),
         "right" => (O, 24., r#"<path d="M9.500 6l6 6-6 6"/>"#),
+        "up" => (O, 24., r#"<path d="M6 14.500l6-6 6 6"/>"#),
         "down" => (O, 24., r#"<path d="M6 9.500l6 6 6-6"/>"#),
         "more" => (F, 24., r#"<circle cx="5.500" cy="12" r="1.800"/><circle cx="12" cy="12" r="1.800"/><circle cx="18.500" cy="12" r="1.800"/>"#),
         "radio" => (O, 24., r#"<circle cx="12" cy="12" r="2"/><path d="M7.800 16.200a6 6 0 0 1 0-8.400M16.200 7.800a6 6 0 0 1 0 8.400M5 19a10 10 0 0 1 0-14M19 5a10 10 0 0 1 0 14"/>"#),

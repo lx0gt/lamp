@@ -22,6 +22,8 @@ pub(crate) struct ShelfPage {
     /// what the shelf was last filled from, to know when to refill it
     key: (String, usize, usize, usize, bool, usize),
     art_sent: std::collections::HashSet<usize>,
+    /// how far a trackpad has pushed toward the next record, and when it last did
+    flip: (f32, Instant),
     art_asked: std::collections::HashSet<usize>,
     img: Option<Arc<gpui::RenderImage>>,
     size: (u32, u32),
@@ -44,6 +46,7 @@ impl ShelfPage {
             then: None,
             key: Default::default(),
             art_sent: Default::default(),
+            flip: (0., Instant::now()),
             art_asked: Default::default(),
             img: None,
             size: (1, 1),
@@ -537,7 +540,26 @@ impl Lamp {
             .on_scroll(cx.listener(|this, e: &gpui::ScrollEvent, _, _| {
                 let d = e.delta.pixel_delta(px(40.));
                 let (dx, dy) = (f32::from(d.x) / 40., f32::from(d.y) / 40.);
-                let i = if dx.abs() > dy.abs() { lamp_shelf::Input::Walk(-dx * 0.5) } else if e.modifiers.shift { lamp_shelf::Input::Walk(-dy) } else { lamp_shelf::Input::Flip(-dy) };
+                let i = if dx.abs() > dy.abs() {
+                    lamp_shelf::Input::Walk(-dx * 0.5)
+                } else if e.modifiers.shift {
+                    lamp_shelf::Input::Walk(-dy.clamp(-1., 1.))
+                } else {
+                    // one notch is one record, whatever Windows makes of a notch; a trackpad adds up to one
+                    let (sum, at) = &mut this.sh.flip;
+                    let now = Instant::now();
+                    if now.duration_since(*at) > Duration::from_millis(300) || sum.signum() != dy.signum() {
+                        *sum = 0.;
+                    }
+                    *sum += if matches!(e.delta, gpui::ScrollDelta::Lines(_)) { dy.signum() } else { dy * 0.6 };
+                    *at = now;
+                    if sum.abs() < 0.99 {
+                        return;
+                    }
+                    let way = sum.signum();
+                    *sum = 0.;
+                    lamp_shelf::Input::Flip(-way)
+                };
                 if let Some(s) = &this.sh.thread {
                     s.send(records::Cmd::Input(i));
                 }

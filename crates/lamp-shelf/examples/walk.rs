@@ -12,6 +12,23 @@ fn main() -> anyhow::Result<()> {
     let mut side = |d| a.next().and_then(|a| a.parse().ok()).unwrap_or(d);
     let (w, h, fps, bpm, mut n) = (side(1280), side(720), 30., 104., 0);
     let long = 18.;
+    // SONG: a real one (44.1 kHz stereo floats, raw), from START seconds in; all of it before that is heard, not drawn
+    let song: Vec<lamp_core::sound::Heard> = std::env::var("SONG").map(|f| {
+        let raw = std::fs::read(f).unwrap();
+        let s: Vec<f64> = raw.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]) as f64).collect();
+        let mut all = vec![];
+        lamp_core::sound::Ear::new(44_100.).listen(&s, 1., |_, h| all.push(h));
+        all
+    }).unwrap_or_default();
+    let from: f32 = std::env::var("START").ok().and_then(|s| s.parse().ok()).unwrap_or(0.);
+    let long = std::env::var("LONG").ok().and_then(|s| s.parse().ok()).unwrap_or(long);
+    let give = |v: &mut Viz, k: usize| if let Some(h) = song.get(k) {
+        v.hear(Sound { spec: h.spec, wave: h.wave, bass: h.bass, mid: h.mid, high: h.high, level: h.level }, h.beat);
+    };
+    for k in 0..(from * 60.) as usize {
+        v.step(1. / 60., true);
+        give(&mut v, k);
+    }
     let covers: Vec<_> = a.filter_map(|f| image::open(f).ok()).map(|p| p.into_rgba8()).collect();
     let mut worn = usize::MAX;
     let t0 = std::time::Instant::now();
@@ -29,7 +46,13 @@ fn main() -> anyhow::Result<()> {
         s.level = loud;
         s.bass = 0.6 + kick * loud * 1.6;
         s.spec = std::array::from_fn(|k| (s.spec[k] * loud * 1.5 + kick * loud * (1. - k as f32 / 8.).max(0.)).min(1.));
-        v.hear(s, at.fract() < bpm / 60. / fps);
+        if song.is_empty() {
+            v.hear(s, at.fract() < bpm / 60. / fps);
+        } else {
+            for k in 0..2 {
+                give(&mut v, ((from + t) * 60.) as usize + k);
+            }
+        }
         if std::env::var("DRIVE").is_ok() {
             use lamp_shelf::drive::Keys;
             let k = |up, down, left, right| Keys { up, down, left, right };
@@ -57,6 +80,7 @@ fn main() -> anyhow::Result<()> {
             n += 1;
         }
     }
+    println!("{:?}", v.sho);
     println!("{n} pictures in {:.0?}", t0.elapsed());
     Ok(())
 }

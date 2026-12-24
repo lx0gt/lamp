@@ -7,45 +7,39 @@ use crate::skin::{skin, Skin, STREET};
 use crate::cat::{Cat, Spin};
 use crate::drift::Drift;
 use crate::drive::Keys;
+use crate::dance::Dance;
 use crate::walker::Walker;
 use bytemuck::{Pod, Zeroable};
+use lamp_core::tempo::{Beat, Size, Tempo};
 use std::collections::HashMap;
 
 /// id, what it is
-pub const SCENES: [(&str, &str); 17] = [
+pub const SCENES: [(&str, &str); 13] = [
     ("rave", "in the crowd"),
     ("embers", "a ring of fire"),
     ("glass", "liquid glass"),
-    ("peaks", "the song as mountains"),
     ("silk", "folds of cloth"),
     ("tunnel", "down the cover"),
     ("mirror", "kaleidoscope"),
-    ("strings", "a harp of light"),
     ("record", "the song's record"),
-    ("bokeh", "city lights"),
     ("acid", "loops from the rave"),
     ("rain", "on the window"),
-    ("beams", "stage lights"),
-    ("floor", "a dance floor"),
     ("walk", "LX22 in the city"),
     ("cat", "it spins"),
     ("drift", "arrow keys drive"),
+    ("bones", "he can dance"),
 ];
 fn source(name: &str) -> &'static str {
     match name {
         "rave" => RAVE,
         "glass" => include_str!("viz/glass.wgsl"),
-        "peaks" => include_str!("viz/peaks.wgsl"),
         "silk" => include_str!("viz/silk.wgsl"),
         "tunnel" => include_str!("viz/tunnel.wgsl"),
         "mirror" => include_str!("viz/mirror.wgsl"),
-        "strings" => include_str!("viz/strings.wgsl"),
         "record" => include_str!("viz/record.wgsl"),
-        "bokeh" => include_str!("viz/bokeh.wgsl"),
         "acid" => concat!(include_str!("viz/vj.wgsl"), include_str!("viz/acid.wgsl")),
         "rain" => include_str!("viz/rain.wgsl"),
-        "beams" => include_str!("viz/beams.wgsl"),
-        "floor" => include_str!("viz/floor.wgsl"),
+        "bones" => include_str!("viz/bones.wgsl"),
         "walk" => include_str!("viz/walk/walk.wgsl"),
         "cat" => include_str!("viz/cat/cat.wgsl"),
         "drift" => include_str!("viz/drift/drift.wgsl"),
@@ -137,22 +131,54 @@ pub struct Show {
     warm: f32,
     lights: f32,
     crowd: f32,
-    quick: f32,
-    lo: f32,
-    hi: f32,
+    /// how big this part of the song is, against the rest of it
+    pub size: f32,
     slow: f32,
+    /// the tempo is known, so beats are counted and not waited for
+    pub locked: bool,
+    /// a slow song, counted double: its own beats are the even ones
+    pub double: bool,
+    /// a beat came in this step
+    pub hit: bool,
     gaps: Vec<f32>,
     since: f32,
     last_flash: f32,
 }
 impl Default for Show {
     fn default() -> Self {
-        Self { energy: 0., phase: 0., bpm: 110., flash: 0., dark: 0., drop: 0., count: 0., iris: 1., since_drop: 99., warm: 0., lights: 0., crowd: 0., quick: 0., lo: 0.25, hi: 0.55, slow: 0., gaps: vec![], since: 9., last_flash: 9. }
+        Self { energy: 0., phase: 0., bpm: 110., flash: 0., dark: 0., drop: 0., count: 0., iris: 1., since_drop: 99., warm: 0., lights: 0., crowd: 0., size: 0.3, slow: 0., locked: false, double: false, hit: false, gaps: vec![], since: 9., last_flash: 9. }
     }
 }
 impl Show {
+    /// What the music is doing: its tempo and where in the beat it is, and how big this part of it is.
+    pub fn follow(&mut self, b: Beat, size: f32) {
+        self.size = size;
+        self.locked = b.sure > if self.locked { 0.16 } else { 0.30 };
+        if !self.locked {
+            return;
+        }
+        self.double = b.bpm < if self.double { 92. } else { 86. };
+        let n = if self.double { 2. } else { 1. };
+        let bpm = b.bpm * n;
+        self.bpm = if (bpm / self.bpm).ln().abs() > 0.08 { bpm } else { self.bpm + (bpm - self.bpm) * 0.15 };
+        // where it should be by the time the picture is on the screen
+        let want = (b.phase + SCREEN * b.bpm / 60.) * n;
+        let mut d = (want - self.count - self.phase).rem_euclid(n);
+        if d > n / 2. {
+            d -= n;
+        }
+        self.phase += d * if d.abs() > 0.3 { 0.06 } else { 0.16 };
+        if self.phase < 0. {
+            self.phase += 1.;
+            self.count = (self.count - 1.).max(0.);
+        }
+    }
+    /// A thump was heard. Until the tempo is known, that's all there is to go by.
     pub fn beat(&mut self) {
         let gap = std::mem::replace(&mut self.since, 0.);
+        if self.locked {
+            return;
+        }
         if (0.24..1.6).contains(&gap) {
             self.gaps.push(gap);
             if self.gaps.len() > 12 {
@@ -181,29 +207,18 @@ impl Show {
         // lean toward the beat that was heard, instead of jumping there
         if self.phase < 0.5 { self.phase *= 0.45 } else { self.phase += (1. - self.phase) * 0.55 }
     }
-    /// `level`: how loud, 0..1. `flashes`: false keeps the lights on instead of blacking out and bursting.
-    pub fn step(&mut self, dt: f32, level: f32, bass: f32, on: f32, flashes: bool) {
+    /// `flashes`: false keeps the lights on instead of blacking out and bursting.
+    pub fn step(&mut self, dt: f32, bass: f32, on: f32, flashes: bool) {
         let f = |k: f32| 1. - (-dt * k).exp();
         self.since += dt;
         self.last_flash += dt;
-        self.quick += (level - self.quick) * f(3.);
-        // the song's own quiet and loud, forgotten slowly
-        if on > 0.5 {
-            self.lo += (self.quick - self.lo) * f(if self.quick < self.lo { 1.2 } else { 0.022 });
-            self.hi += (self.quick - self.hi) * f(if self.quick > self.hi { 1.6 } else { 0.022 });
-        }
         let s = |a: f32, b: f32, x: f32| { let t = ((x - a) / (b - a)).clamp(0., 1.); t * t * (3. - 2. * t) };
-        let range = self.hi - self.lo;
-        let here = s(0.12, 0.88, (self.quick - self.lo) / range.max(0.06));
-        let all = s(0.28, 0.62, self.quick);
-        // a song that never changes is judged by how loud it is, one that does by itself
-        let own = s(0.05, 0.20, range) * 0.65;
-        let mut want = (all * (1. - own) + here * own) * on;
-        if self.since > 2.5 {
+        let mut want = self.size * on;
+        if self.since > 2.5 && !self.locked {
             want = want.min(0.42); // no beat, nothing to jump to
         }
         want = (want + 0.10 * (bass - 1.).clamp(-1., 1.) * want).clamp(0., 1.);
-        self.energy += (want - self.energy) * f(if want > self.energy { 3.2 } else { 1.3 });
+        self.energy += (want - self.energy) * f(if want > self.energy { 4.5 } else { 1.6 });
         self.slow += (self.energy - self.slow) * f(0.35);
         self.since_drop = (self.since_drop + dt * (0.2 + 0.8 * on)).min(99.);
         self.drop *= (-dt * 0.75).exp();
@@ -214,6 +229,7 @@ impl Show {
         let e = self.energy;
         let p = self.phase + dt * self.bpm / 60. * on;
         let hit = p >= 1.;
+        self.hit = hit;
         self.phase = p.fract();
         if hit {
             self.count += 1.;
@@ -238,6 +254,18 @@ impl Show {
 
 type Made = (wgpu::RenderPipeline, Option<Sheet>, Option<Walker>, Option<Cat>, Option<Drift>);
 
+/// How long a picture takes to reach the screen.
+const SCREEN: f32 = 0.035;
+
+fn panes(fade: f32, w: u32, h: u32, p: &[[f32; 6]; 2]) -> [[f32; 4]; 5] {
+    let mut u = [[fade, w as f32, h as f32, 0.], [0.; 4], [0.; 4], [0.; 4], [0.; 4]];
+    for (k, p) in p.iter().enumerate() {
+        u[1 + k * 2] = [p[0] * w as f32, p[1] * h as f32, p[2] * w as f32, p[3] * h as f32];
+        u[2 + k * 2] = [p[4] * h as f32, p[5], 0., 0.];
+    }
+    u
+}
+
 /// LX22 on his way through the city.
 #[derive(Clone, Debug, Default)]
 pub struct Walk {
@@ -254,7 +282,7 @@ pub struct Walk {
 }
 impl Walk {
     fn step(&mut self, dt: f32, sho: &Show, on: f32) {
-        self.half = sho.bpm > if self.half { 126. } else { 134. };
+        self.half = sho.double || sho.bpm > if self.half { 126. } else { 134. };
         // his neck follows the beat, it doesn't snap to it: when the count is put right he hurries or takes his time
         let k = if self.half { 0.5 } else { 1. };
         let at = sho.count + sho.phase;
@@ -262,6 +290,9 @@ impl Walk {
             // slow songs are counted double, and only every other count has something to nod to
             self.odd = self.odd * 0.85 + if at.round() as i64 % 2 != 0 { 1. } else { -1. };
             self.late = self.odd > if self.late { -2. } else { 2. };
+        }
+        if sho.double {
+            (self.odd, self.late) = (0., false);
         }
         let off = (at - (self.half && self.late) as u8 as f32) * k - self.nods;
         let off = off - off.round();
@@ -296,6 +327,14 @@ pub struct Viz {
     drift: Option<Drift>,
     keys: Keys,
     landed: bool,
+    tempo: Tempo,
+    size: Size,
+    /// since the last time something was heard
+    quiet: f32,
+    dance: Dance,
+    /// panes of glass over the picture: left, top, width, height, all 0..1 of the window; then the corners in pixels
+    /// of a window 1000 high, and how much of it there is
+    pub panes: [[f32; 6]; 2],
     pub walk: Walk,
     /// the people at the show; a single dot until someone needs them
     folk: Sheet,
@@ -444,7 +483,7 @@ impl Viz {
             up,
             scenes: HashMap::new(),
             uni: buf(std::mem::size_of::<U>()),
-            funi: buf(16),
+            funi: buf(80),
             cover: texture(d, COVER, COVER, 6, wgpu::TextureFormat::Rgba8Unorm, use_),
             walker: None,
             cat: None,
@@ -452,6 +491,11 @@ impl Viz {
             drift: None,
             keys: Keys::default(),
             landed: false,
+            tempo: Default::default(),
+            size: Default::default(),
+            quiet: 0.,
+            dance: Default::default(),
+            panes: Default::default(),
             walk: Walk::default(),
             folk: sheet(g, vec![(1, 1, vec![0; 4]); 2], 1),
             mark: mark(g).ok_or_else(|| anyhow::anyhow!("no logo"))?,
@@ -585,13 +629,25 @@ impl Viz {
         });
     }
     pub fn hear(&mut self, s: Sound, beat: bool) {
+        let dt = std::mem::take(&mut self.quiet);
+        self.sho.follow(self.tempo.hear(&s.spec, dt), self.size.hear(&s.spec, dt));
         self.want = s;
         if beat {
-            self.pulse_to = 1.;
-            self.beats_to += 1.;
             self.sho.beat();
-            self.landed = true;
+            let p = self.sho.phase;
+            if !self.sho.locked {
+                self.pulse_to = 1.;
+                self.beats_to += 1.;
+                self.landed = true;
+            } else if (0.2..0.8).contains(&p) {
+                // a thump between the beats still shows, only less
+                self.pulse_to = self.pulse_to.max(0.5);
+            }
         }
+    }
+    /// Another song: what was normal for the last one means nothing now.
+    pub fn new_song(&mut self) {
+        (self.tempo, self.size) = Default::default();
     }
     /// The arrow keys, for the visual that can be driven.
     pub fn keys(&mut self, k: Keys) {
@@ -603,12 +659,19 @@ impl Viz {
         let dt = dt.clamp(0.001, 0.05);
         let f = |k: f32| 1. - (-dt * k).exp();
         self.on += (playing as u8 as f32 - self.on) * f(2.2);
+        let on = self.on;
         self.time += dt;
+        self.quiet += dt;
+        self.sho.step(dt, self.want.bass, on, self.flashes);
+        if self.sho.locked && self.sho.hit {
+            self.pulse_to = 1.;
+            self.beats_to += 1.;
+            self.landed = true;
+        }
         self.fade = (self.fade + dt / 0.9).min(1.);
         self.pulse_to *= (-dt * 6.).exp();
         self.pulse += (self.pulse_to - self.pulse) * f(28.);
         self.beats += (self.beats_to - self.beats) * f(9.);
-        let on = self.on;
         for k in 0..32 {
             let w = self.want.spec[k] * on;
             let s = &mut self.s.spec[k];
@@ -628,9 +691,9 @@ impl Viz {
         self.run[1] += dt * slow * s.bass;
         self.run[2] += dt * slow * s.mid;
         self.run[3] += dt * slow * s.high;
-        self.sho.step(dt, self.want.level * on, self.want.bass, on, self.flashes);
         self.walk.step(dt, &self.sho, on);
         self.spin.step(dt, &self.sho, self.pulse, on);
+        self.dance.step(dt, &self.sho, on);
         let landed = std::mem::take(&mut self.landed);
         if let (Some(d), "drift") = (&mut self.drift, self.scene.as_str()) {
             d.keys(self.keys);
@@ -704,13 +767,13 @@ impl Viz {
             cam: [self.sho.iris, self.sho.since_drop, self.sho.warm, if self.scene == "walk" { self.walk.nods.fract() } else { (self.sho.bpm > 165.) as u8 as f32 }],
             road,
             gait,
-            hops: HOPS,
+            hops: if self.scene == "bones" { self.dance.joints() } else { HOPS },
             c,
             spec: s.spec,
             wave: s.wave,
         };
         g.queue.write_buffer(&self.uni, 0, bytemuck::bytes_of(&u));
-        g.queue.write_buffer(&self.funi, 0, bytemuck::bytes_of(&[self.fade, w as f32, h as f32, 0f32]));
+        g.queue.write_buffer(&self.funi, 0, bytemuck::cast_slice(&panes(self.fade, w, h, &self.panes)));
         g.queue.write_texture(
             self.past.0.as_image_copy(),
             &self.rows,
@@ -804,7 +867,8 @@ mod tests {
                 s.beat();
                 due += 60. / bpm;
             }
-            s.step(dt, level, 1., 1., true);
+            s.size = level;
+            s.step(dt, 1., 1., true);
             n += (s.last_flash < was) as usize;
             was = s.last_flash;
         }
@@ -813,15 +877,15 @@ mod tests {
     #[test]
     fn the_lights_follow_the_song() {
         let mut s = Show::default();
-        assert_eq!(play(&mut s, 15., 126., 0.30), 0);
+        assert_eq!(play(&mut s, 15., 126., 0.25), 0);
         assert!(s.energy < 0.35 && s.dark < 0.05, "{s:?}");
         let calm = s.lights;
-        play(&mut s, 3., 126., 0.68);
+        play(&mut s, 3., 126., 0.95);
         assert!(s.drop > 0.05 && s.energy > 0.8, "{s:?}");
-        play(&mut s, 12., 126., 0.68);
+        play(&mut s, 12., 126., 0.95);
         assert!((s.bpm - 126.).abs() < 4., "{}", s.bpm);
         assert!(s.lights - calm > calm * 2.);
-        play(&mut s, 8., 126., 0.28);
+        play(&mut s, 8., 126., 0.2);
         assert!(s.energy < 0.35, "{s:?}");
     }
     #[test]
@@ -838,7 +902,8 @@ mod tests {
                     // heard up to 40 ms early or late, like a real song
                     due += 60. / bpm + [0.04, -0.04, 0.02, -0.03, 0.01][n % 5] - [0.04, -0.04, 0.02, -0.03, 0.01][(n + 4) % 5];
                 }
-                s.step(dt, 0.5, 1., 1., true);
+                s.size = 0.5;
+                s.step(dt, 1., 1., true);
                 let was = w.nods;
                 w.step(dt, &s, 1.);
                 let rate = if bpm > 134. { bpm / 2. } else { bpm };
@@ -859,8 +924,8 @@ mod tests {
     fn never_flashes_more_than_three_times_a_second() {
         for bpm in [90., 128., 150., 174., 200., 240.] {
             let mut s = Show::default();
-            play(&mut s, 6., bpm, 0.7);
-            let n = play(&mut s, 10., bpm, 0.7);
+            play(&mut s, 6., bpm, 0.9);
+            let n = play(&mut s, 10., bpm, 0.9);
             assert!((10..=30).contains(&n), "{n} in ten seconds at {bpm}");
         }
     }

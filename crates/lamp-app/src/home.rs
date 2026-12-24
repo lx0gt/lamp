@@ -285,7 +285,7 @@ impl Lamp {
     // ---------- the page ----------
 
     pub(crate) fn home_page(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let any = connect::SERVICES.iter().any(|s| self.connected(*s));
+        let any = connect::SERVICES.iter().any(|s| self.connected(*s)) || self.connected(Service::Files);
         let mut rows = vec![Row::Desk];
         if self.feed.lit.is_some() || !self.feed.chips.is_empty() {
             rows.push(Row::Chips);

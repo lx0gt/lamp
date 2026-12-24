@@ -125,6 +125,9 @@ impl Lamp {
                 rt().spawn(async move { sp.pause().await });
             }
         }
+        if keep != Service::Files {
+            self.files.stop();
+        }
         if keep != Service::YouTubeMusic {
             if let Some(p) = &self.player {
                 let _ = p.pause();
@@ -155,6 +158,12 @@ impl Lamp {
         self.player_error = None;
         let elsewhere = match t.service {
             Service::YouTubeMusic => false,
+            Service::Files if std::path::Path::new(&t.id).is_file() => {
+                self.hush_others(Service::Files);
+                self.files.load(&t.id, 0.);
+                false
+            }
+            Service::Files => true,
             Service::Spotify if self.spotify_plays() && !self.spotify.as_ref().is_some_and(|s| s.refuses()) => {
                 self.hush_others(Service::Spotify);
                 self.spotify_load(t.id.clone());
@@ -213,6 +222,7 @@ impl Lamp {
         match s {
             Service::Spotify if self.sp_account.is_some() => "Spotify needs Premium".into(),
             Service::AppleMusic if self.am_taste => "no Apple Music subscription".into(),
+            Service::Files => "the file isn't here any more".into(),
             s => format!("{} isn't connected", s.name()),
         }
     }
@@ -280,6 +290,10 @@ impl Lamp {
                 }
                 self.ahead = next;
             }
+            Service::Files if self.playing && self.dur > 0. && left < 15. && next != self.ahead => {
+                self.files.ahead(next.as_deref());
+                self.ahead = next;
+            }
             Service::Spotify if self.playing && self.dur > 0. && left < 40. && next.is_some() && next != self.ahead => {
                 if let (Some(sp), Some(id)) = (self.spotify.clone(), next.clone()) {
                     rt().spawn(async move { sp.preload(&id).await });
@@ -293,7 +307,9 @@ impl Lamp {
     /// Everything that follows a new song, whoever plays it.
     fn after_start(&mut self, t: &Track, cx: &mut Context<Self>) {
         if let Some(m) = &mut self.media {
-            m.now_playing(&t.title, &t.artist_line(), t.album.as_deref(), t.artwork.as_deref(), Some(self.dur));
+            // a cover that is a file here is a file for Windows too
+            let art = t.artwork.as_ref().map(|a| a.strip_prefix("file:").map_or(a.clone(), |p| format!("file://{p}")));
+            m.now_playing(&t.title, &t.artist_line(), t.album.as_deref(), art.as_deref(), Some(self.dur));
         }
         self.load_lyrics(t, cx);
         self.tell_discord();
@@ -418,6 +434,10 @@ impl Lamp {
         }
         match self.voice() {
             None => return,
+            Some(Service::Files) => {
+                self.playing = !self.playing;
+                if self.playing { self.files.play() } else { self.files.pause() }
+            }
             Some(Service::AppleMusic) => {
                 let Some(a) = &self.apple else { return };
                 let _ = if self.playing { a.pause() } else { a.resume() };
@@ -455,6 +475,7 @@ impl Lamp {
 
     pub(crate) fn seek(&mut self, secs: f64) {
         match self.voice() {
+            Some(Service::Files) => self.files.seek(secs),
             Some(Service::AppleMusic) => {
                 if let Some(a) = &self.apple {
                     let _ = a.seek(secs);
@@ -514,6 +535,7 @@ impl Lamp {
         if let Some(a) = &self.apple {
             let _ = a.set_volume(v);
         }
+        self.files.set_volume(v);
     }
 
     pub(crate) fn toggle_shuffle(&mut self, cx: &mut Context<Self>) {
@@ -605,7 +627,7 @@ impl Lamp {
                 title: t.title.clone(),
                 artist: t.artist_line(),
                 album: t.album.clone(),
-                art: t.artwork.clone(),
+                art: t.artwork.clone().filter(|a| a.starts_with("http")),
                 // in real seconds, however fast it runs
                 pos: self.pos / self.rate(),
                 dur: self.dur / self.rate(),
@@ -626,6 +648,14 @@ impl Lamp {
         let id = t.id.clone();
         let job = rt().spawn(async move {
             let key = matching::key(&t);
+            if t.service == Service::Files {
+                // the ones that came with it
+                let p = t.id.clone();
+                if let Ok(Some(raw)) = tokio::task::spawn_blocking(move || lamp_audio::shelf::lyrics(p.as_ref())).await {
+                    let lines = lyrics::parse_lrc(&raw);
+                    return if lines.is_empty() { lyrics::Lyrics::Plain(raw) } else { lyrics::Lyrics::Synced(lines) };
+                }
+            }
             // word by word if someone has timed it that way, line by line otherwise
             if let Some((kind, raw)) = store::get::<(String, String)>("words", &key, 24 * 90) {
                 let lines = lyrics::parse(&kind, &raw);

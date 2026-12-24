@@ -13,6 +13,7 @@ mod connect;
 mod crash;
 mod desk;
 mod discord;
+mod files;
 mod find;
 mod ghost;
 mod hear;
@@ -119,6 +120,7 @@ pub(crate) enum Msg {
     SpTrouble(String, String),
     Sp(lamp_spotify::Event),
     Am(lamp_webplay::AppleEvent),
+    File(lamp_audio::player::Event),
     Key(media::Key),
     Shelf(lamp_shelf::Event),
     Room(Result<together::Msg, String>),
@@ -189,6 +191,11 @@ pub(crate) struct Lamp {
     am_left: Option<Instant>,
     /// a song waits for Apple's page
     am_next: bool,
+    /// plays songs that are files here, and what your folders have
+    files: lamp_audio::player::Player,
+    disk: Arc<files::Shelf>,
+    disk_busy: bool,
+    disk_again: bool,
     player: Option<Rc<lamp_webplay::YtmWebPlayer>>,
     _web_ctx: Option<lamp_webplay::WebContextHolder>,
     web_wanted: bool,
@@ -421,6 +428,10 @@ impl Lamp {
         let spotify = Some(Arc::new(lamp_spotify::Spotify::new(&lamp_spotify::Spotify::default_dir(), move |e| {
             let _ = sp_tx.try_send(Msg::Sp(e));
         })));
+        let file_tx = tx.clone();
+        let files = lamp_audio::player::Player::new(move |e| {
+            let _ = file_tx.try_send(Msg::File(e));
+        });
         let now = Instant::now();
         let focus = cx.focus_handle();
         focus.focus(window, cx);
@@ -439,6 +450,10 @@ impl Lamp {
             sp_try: 0,
             sp_error: None,
             sp_anchor: None,
+            files,
+            disk: Default::default(),
+            disk_busy: false,
+            disk_again: false,
             apple: None,
             _apple_ctx: None,
             // Apple's page only starts if you're using Apple Music
@@ -573,6 +588,7 @@ impl Lamp {
         me.load_home(cx);
         me.load_library(cx);
         me.wake_spotify(false, cx);
+        me.wake_files(cx);
         if source == Service::AppleMusic {
             me.apple_pending = true;
         }
@@ -1055,6 +1071,7 @@ impl Lamp {
                     self.spotify_trouble("Spotify didn't answer", cx);
                 }
             }
+            Msg::File(e) => self.on_file(e, cx),
             Msg::Clip(ev) => self.on_clip(ev, cx),
             Msg::Shelf(ev) => self.on_shelf(ev, cx),
             Msg::Room(m) => self.on_room(m, cx),
@@ -1073,6 +1090,10 @@ impl Lamp {
                 if let (Some((at, from)), Some(Service::Spotify)) = (self.sp_anchor, voice) {
                     let p = from + at.elapsed().as_secs_f64() * self.rate();
                     self.hear(if self.dur > 0. { p.min(self.dur) } else { p });
+                    cx.notify();
+                }
+                if voice == Some(Service::Files) && self.playing && !self.loading {
+                    self.hear(self.files.position());
                     cx.notify();
                 }
                 if self.im.on {

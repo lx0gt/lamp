@@ -16,6 +16,8 @@ pub struct Settings {
     /// "youtube" or "spotify": where Search and Library look.
     pub source: String,
     pub apple_linked: bool,
+    /// where your own songs are
+    pub folders: Vec<String>,
     /// The version whose "what's new" card was dismissed.
     pub seen_version: String,
     /// Records page look: "vhs", "digicam" or "clean".
@@ -107,6 +109,7 @@ impl Default for Settings {
             spotify_linked: false,
             source: "youtube".into(),
             apple_linked: false,
+            folders: Vec::new(),
             seen_version: String::new(),
             shelf_list: false,
             pocket_out: true,

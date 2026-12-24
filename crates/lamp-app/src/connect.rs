@@ -59,6 +59,10 @@ impl Lamp {
                 Service::YouTubeMusic => self.connect_youtube(cx),
                 Service::Spotify => self.connect_spotify(cx),
                 Service::AppleMusic => self.connect_apple(cx),
+                Service::Files => {
+                    self.connect = None;
+                    self.pick_folder(cx);
+                }
             }
         }
         cx.notify();
@@ -430,6 +434,11 @@ impl Lamp {
                 self.settings.save();
                 self.refresh_library(cx);
             }
+            Service::Files => {
+                self.settings.folders.clear();
+                self.settings.save();
+                self.look_in_folders(cx);
+            }
         }
         self.toast(format!("{} is disconnected", s.name()), cx);
     }
@@ -462,7 +471,7 @@ impl Lamp {
         let photo = match s {
             Service::YouTubeMusic => self.yt.photo.clone(),
             Service::Spotify => self.sp_account.as_ref().and_then(|a| a.photo.clone()),
-            Service::AppleMusic => None,
+            Service::AppleMusic | Service::Files => None,
         };
         let photo = photo.filter(|_| on);
         let face = match &photo {
@@ -483,6 +492,7 @@ impl Lamp {
             (Service::Spotify, false) => "sign in with your browser".into(),
             (Service::AppleMusic, true) => "library and playback".into(),
             (Service::AppleMusic, false) => "sign in with Apple".into(),
+            (Service::Files, _) => String::new(), // see folder_row
         };
         let id = s.name();
         let act = if on && manage {
@@ -512,7 +522,8 @@ impl Lamp {
     }
 
     pub(crate) fn service_rows(&mut self, manage: bool, cx: &mut Context<Self>) -> gpui::Div {
-        div().flex().flex_col().gap(px(4.)).children(SERVICES.map(|s| self.service_row(s, manage, cx)))
+        let files = self.folder_row(manage, cx);
+        div().flex().flex_col().gap(px(4.)).children(SERVICES.map(|s| self.service_row(s, manage, cx))).child(files)
     }
 
     pub(crate) fn connect_view(&mut self, c: Connect, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -520,7 +531,7 @@ impl Lamp {
         let bad = |e: String| div().text_size(px(13.)).text_center().text_color(rgb(theme::BAD)).child(e);
         let mid = || div().flex().flex_col().items_center().gap(px(10.)).text_center();
         let (key, body, wide): (&'static str, AnyElement, f32) = match c {
-            Connect::Pick => {
+            Connect::Pick | Connect::With(Service::Files) => {
                 let new = !self.settings.welcomed;
                 let name = new.then(|| div().pt(px(6.)).flex().items_center().gap(px(12.)).child(hand(21.).flex_none().child("call me")).child(div().flex_1().min_w_0().child(self.boxed(&self.f.name.clone(), window, cx))));
                 let any = SERVICES.iter().any(|s| self.connected(*s));

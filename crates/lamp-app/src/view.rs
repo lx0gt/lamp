@@ -67,6 +67,7 @@ pub(crate) fn badge(id: impl Into<gpui::ElementId>, s: Service, size: f32) -> gp
         Service::YouTubeMusic => (0xff0000, "youtubemusic", 0xffffff, 0.5),
         Service::Spotify => (0x1ed760, "spotify", 0x000000, 0.5),
         Service::AppleMusic => (0xfa243c, "applemusic", 0xffffff, 0.24),
+        Service::Files => (0x9aa3b2, "thispc", 0x16181d, 0.24),
     };
     div()
         .id(id)
@@ -971,15 +972,16 @@ impl Lamp {
                     cx.notify();
                 })))
                 .child(item("m-pic", "picture", "Copy as a picture".into()).on_click(Self::menu_act(|this, t, cx| this.copy_card(t, cx), &t, cx)))
-                .child(item("m-copy", "copy", "Copy link".into()).on_click(Self::menu_act(
+                .child(item("m-copy", "copy", if t.service == Service::Files { "Copy as path" } else { "Copy link" }.into()).on_click(Self::menu_act(
                     |this, t, cx| {
                         let url = match t.service {
                             Service::YouTubeMusic => format!("https://music.youtube.com/watch?v={}", t.id),
                             Service::Spotify => format!("https://open.spotify.com/track/{}", t.id),
                             Service::AppleMusic => format!("https://music.apple.com/song/{}", t.id),
+                            Service::Files => t.id.clone(),
                         };
                         cx.write_to_clipboard(gpui::ClipboardItem::new_string(url));
-                        this.toast("link copied", cx);
+                        this.toast(if t.service == Service::Files { "path copied" } else { "link copied" }, cx);
                     },
                     &t,
                     cx,
@@ -1049,7 +1051,7 @@ impl Lamp {
             .children([(Service::YouTubeMusic, "s-y", "youtube"), (Service::Spotify, "s-s", "spotify"), (Service::AppleMusic, "s-a", "apple")].map(|(s, id, l)| {
                 let ready = match s {
                     Service::YouTubeMusic => true,
-                    Service::Spotify | Service::AppleMusic => self.connected(s),
+                    _ => self.connected(s),
                 };
                 tag(id, l, self.source == s && !mixed, accent).when(!ready, |d| d.opacity(0.5)).on_click(cx.listener(move |this, _, _, cx| {
                     if ready {
@@ -1526,6 +1528,8 @@ impl Render for Lamp {
             .size_full()
             .relative()
             .track_focus(&self.focus)
+            .group("lamp")
+            .on_drop(cx.listener(|this, p: &gpui::ExternalPaths, _, cx| this.dropped(p.paths(), cx)))
             // a click that lands on lamp means the keyboard is lamp's
             .capture_any_mouse_down(cx.listener(|this, _, window, cx| this.keyboard_back(window, cx)))
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| this.on_key(e, window, cx)))
@@ -1584,6 +1588,8 @@ impl Render for Lamp {
             })))
             .children(join)
             .children(menu)
+            // files held over lamp
+            .child(div().absolute().inset(px(6.)).rounded(px(18.)).group_drag_over::<gpui::ExternalPaths>("lamp", move |s| s.border_2().border_color(rgb(accent)).bg(rgba(a(accent, 0.08)))))
             .when(self.updating, |d| {
                 d.child(div().absolute().top_0().left_0().size_full().occlude().bg(rgba(0x000000e6)).flex().flex_col().items_center().justify_center().gap(px(10.)).child(self.glow(60., true)).child(hand(34.).child("updating\u{2026}")))
             })

@@ -108,6 +108,7 @@ impl AssetSource for Assets {
         let mark = match name {
             "spotify" => include_str!("../assets/services/spotify.svg"),
             "applemusic" => include_str!("../assets/services/applemusic.svg"),
+            "thispc" => include_str!("../assets/services/thispc.svg"),
             "youtubemusic" => include_str!("../assets/services/youtubemusic.svg"),
             _ => "",
         };

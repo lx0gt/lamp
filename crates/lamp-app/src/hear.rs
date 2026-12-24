@@ -96,6 +96,16 @@ impl Lamp {
         }
         self.plan_again();
     }
+    /// The same from a file: `every` seconds, already on lamp's own scale.
+    pub(crate) fn know_ahead(&mut self, at: f32, every: f32, bands: &[[f32; SPEC]]) {
+        self.shape_for_now();
+        for (i, b) in bands.iter().enumerate() {
+            let at = at + i as f32 * every;
+            self.snd.shape.put(at, thirds(b));
+            self.snd.mood.hear(at, b);
+        }
+        self.plan_again();
+    }
     fn plan_again(&mut self) {
         if self.snd.shape.news() {
             self.snd.plan = Arc::new(self.snd.shape.plan().felt(self.snd.mood.tender()));
@@ -136,12 +146,17 @@ impl Lamp {
             let _ = self.hue.send(hue::Cmd::Beat(e));
         }
     }
-    /// Spotify's songs are played by lamp itself: ask what is coming out right now.
+    /// Spotify's songs and your own are played by lamp itself: ask what is coming out right now.
     pub(crate) fn listen(&mut self) {
-        if self.voice() != Some(Service::Spotify) || !self.playing {
+        if !self.playing {
             return;
         }
-        let Some(h) = self.spotify.as_ref().and_then(|s| s.heard()) else { return };
+        let h = match self.voice() {
+            Some(Service::Spotify) => self.spotify.as_ref().and_then(|s| s.heard()),
+            Some(Service::Files) => self.files.sound.now(),
+            _ => None,
+        };
+        let Some(h) = h else { return };
         self.level = Some(h.level);
         self.level_at = Instant::now();
         if h.beat {
@@ -167,6 +182,9 @@ impl Lamp {
             s.set_space(space, self.snd.space.as_ref().map(|s| s.here.clone()), lift);
             s.set_warp(speed, room);
         }
+        self.files.sound.set_eq(gains);
+        self.files.sound.set_space(space, self.snd.space.as_ref().map(|s| s.here.clone()), lift);
+        self.files.sound.set_warp(speed, room);
         if let Some(p) = &self.player {
             let _ = p.eq(gains, pre);
             let _ = p.warp(speed, room);

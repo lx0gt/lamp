@@ -25,6 +25,7 @@ impl Lamp {
             Service::YouTubeMusic => self.signed_in,
             Service::Spotify => self.sp_account.is_some(),
             Service::AppleMusic => self.am_signed_in,
+            Service::Files => !self.settings.folders.is_empty(),
         }
     }
 
@@ -48,6 +49,10 @@ impl Lamp {
                 }
                 None => no("Apple Music isn't set up yet"),
             },
+            Service::Files => {
+                let l = self.disk.search(&q);
+                Box::pin(async move { Ok(l) })
+            }
         }
     }
     pub(crate) fn ask_liked(&self, s: Service) -> Ask<Vec<Track>> {
@@ -67,6 +72,8 @@ impl Lamp {
                 }
                 None => no("Apple Music isn't set up yet"),
             },
+            // your folders have a place of their own in the library
+            Service::Files => Box::pin(async { Ok(vec![]) }),
         }
     }
     pub(crate) fn ask_lists(&self, s: Service) -> Ask<Vec<PlaylistSummary>> {
@@ -86,6 +93,8 @@ impl Lamp {
                 }
                 None => no("Apple Music isn't set up yet"),
             },
+            // your folders have a place of their own in the library
+            Service::Files => Box::pin(async { Ok(vec![]) }),
         }
     }
     pub(crate) fn ask_tracks(&self, l: &List) -> Ask<Vec<Track>> {
@@ -110,6 +119,10 @@ impl Lamp {
                 }
                 None => no("Apple Music isn't set up yet"),
             },
+            From::On(Service::Files) => {
+                let t = self.disk_list(&id);
+                Box::pin(async move { Ok(t) })
+            }
         }
     }
     /// Songs that go well after this one, best first. YouTube Music's radio is the best at this, so every song uses
@@ -294,7 +307,7 @@ impl Lamp {
             self.settings.source = match s {
                 Service::Spotify => "spotify".into(),
                 Service::AppleMusic => "apple".into(),
-                Service::YouTubeMusic => "youtube".into(),
+                Service::YouTubeMusic | Service::Files => "youtube".into(),
             };
             if s == Service::AppleMusic && self.apple.is_none() {
                 self.apple_pending = true; // its page starts the first time it's needed
@@ -312,7 +325,9 @@ impl Lamp {
         self.menu = None;
         self.f.within.clone().update(cx, |i, cx| i.set_text("", cx));
         let mut tracks = Vec::new();
-        if let From::On(s) = l.from {
+        if let From::On(Service::Files) = l.from {
+            self.look_in_folders(cx);
+        } else if let From::On(s) = l.from {
             tracks = store::get("tracks", &format!("{s:?}{}", l.p.id), 24 * 30).unwrap_or_default();
         }
         self.open = Some(Open { list: l.clone(), tracks, loading: true, failed: None });
@@ -324,7 +339,7 @@ impl Lamp {
                 o.loading = false;
                 match res {
                     Ok(t) => {
-                        if let From::On(s) = l.from {
+                        if let From::On(s @ (Service::YouTubeMusic | Service::Spotify | Service::AppleMusic)) = l.from {
                             store::put("tracks", &format!("{s:?}{}", l.p.id), &t);
                         }
                         o.tracks = t;

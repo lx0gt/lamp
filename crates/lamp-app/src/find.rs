@@ -96,6 +96,7 @@ impl Lamp {
             Service::AppleMusic => self.am_signed_in && !self.am_taste,
             Service::Spotify => self.spotify_plays(),
             Service::YouTubeMusic => true,
+            Service::Files => false,
         };
         let mut l: Vec<Service> = ALL.into_iter().filter(|s| can(*s)).collect();
         // the one you use most goes first, but YouTube only stands in when nothing else can
@@ -177,6 +178,9 @@ impl Lamp {
             return;
         }
         let turn = self.find.turn;
+        if self.connected(Service::Files) {
+            self.find.found.push((Service::Files, self.disk.search(&q)));
+        }
         let ask_these: Vec<Service> = ALL.into_iter().filter(|s| *s == Service::YouTubeMusic || self.connected(*s)).collect();
         for s in ask_these {
             let key = format!("{s:?}{}", q.to_lowercase());
@@ -236,7 +240,9 @@ impl Lamp {
     }
 
     fn sort_hits(&mut self) {
-        let hits = fuse(&self.find.q, &self.find.found, &self.liked, &self.players());
+        // a song you have yourself is played from there
+        let order: Vec<Service> = std::iter::once(Service::Files).chain(self.players()).collect();
+        let hits = fuse(&self.find.q, &self.find.found, &self.liked, &order);
         self.find.hits = hits;
     }
 
@@ -244,7 +250,7 @@ impl Lamp {
         let say = |ic: &'static str, big: String, small: String| div().size_full().flex().flex_col().items_center().justify_center().gap(px(8.)).pb(px(60.)).child(icon(ic, 54.).text_color(rgb(theme::DIM))).child(hand(32.).child(big)).child(muted(14.).child(small));
         let q = self.find.q.clone();
         let q2 = q.to_lowercase();
-        let lists: Vec<List> = if q2.is_empty() { vec![] } else { self.own_as_lists().into_iter().chain(self.lists.iter().cloned()).filter(|l| l.p.name.to_lowercase().contains(&q2)).take(4).collect() };
+        let lists: Vec<List> = if q2.is_empty() { vec![] } else { self.own_as_lists().into_iter().chain(self.disk_as_lists()).chain(self.lists.iter().cloned()).filter(|l| l.p.name.to_lowercase().contains(&q2)).take(4).collect() };
         if q.is_empty() {
             return say("search", "search everything".into(), "Songs, artists, albums and your playlists, from all your services at once.".into()).into_any_element();
         }
@@ -364,7 +370,7 @@ impl Lamp {
         let can = self.players();
         let from = match place {
             Place::Mood(_) => Service::YouTubeMusic,
-            _ => from.filter(|s| can.contains(s)).unwrap_or(can[0]),
+            _ => from.filter(|s| *s == Service::Files || can.contains(s)).unwrap_or(can[0]),
         };
         match &place {
             Place::Artist(a) => self.touch(format!("artist {a}").to_lowercase()),
@@ -376,7 +382,7 @@ impl Lamp {
         self.menu = None;
         let key = format!("{from:?} {place:?}").to_lowercase();
         let mut spot = Spot { place: place.clone(), from, art: None, year: None, tracks: Arc::default(), albums: vec![], loading: true, failed: None };
-        if let Some((art, year, tracks, albums)) = store::get::<(Option<String>, Option<u16>, Vec<Track>, Vec<Album>)>("place", &key, 24 * 3) {
+        if let Some((art, year, tracks, albums)) = (from != Service::Files).then(|| store::get::<(Option<String>, Option<u16>, Vec<Track>, Vec<Album>)>("place", &key, 24 * 3)).flatten() {
             (spot.art, spot.year, spot.tracks, spot.albums, spot.loading) = (art, year, Arc::new(tracks), albums, false);
             self.spot = Some(spot);
             return cx.notify();
@@ -398,7 +404,7 @@ impl Lamp {
                 s.loading = false;
                 match res {
                     Ok(r) => {
-                        if by == from && !r.2.is_empty() {
+                        if by == from && !r.2.is_empty() && from != Service::Files {
                             store::put("place", &key, &r);
                         }
                         (s.from, s.art, s.year, s.tracks, s.albums) = (by, r.0, r.1, Arc::new(r.2), r.3);
@@ -447,6 +453,21 @@ impl Lamp {
                     let t = sp.album_songs(&name, &artist).await?;
                     Ok((t.first().and_then(|t| t.artwork.clone()), None, t, vec![]))
                 })
+            }
+            (Place::Artist(n), Service::Files) => {
+                let (mine, disk) = (self.disk.by(&n), self.disk.clone());
+                services::job(async move {
+                    // your songs and albums; the picture, and what else there is, come from YouTube Music, by name
+                    let a = if mine.is_empty() { Artist::default() } else { y.artist(&n).await.unwrap_or_default() };
+                    let mut albums = disk.albums_by(&n);
+                    let more: Vec<Album> = a.albums.into_iter().filter(|x| !albums.iter().any(|m| m.name.eq_ignore_ascii_case(&x.name))).collect();
+                    albums.extend(more);
+                    Ok((a.artwork.or_else(|| mine.iter().find_map(|t| t.artwork.clone())), None, mine, albums))
+                })
+            }
+            (Place::Album { name, artist }, Service::Files) => {
+                let (year, t) = self.disk.album(&name, &artist);
+                Box::pin(async move { Ok((t.iter().find_map(|t| t.artwork.clone()), year, t, vec![])) })
             }
             (Place::Artist(n), _) => services::job(async move { Ok(whole(y.artist(&n).await?)) }),
             (Place::Album { name, artist }, _) => {

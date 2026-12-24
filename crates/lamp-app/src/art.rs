@@ -38,6 +38,9 @@ pub fn sized(url: &str, px: u32) -> String {
 
 /// The picture's bytes, from disk if lamp has seen it before. Runs on a blocking thread.
 pub fn bytes(url: &str) -> anyhow::Result<Vec<u8>> {
+    if let Some(p) = url.strip_prefix("file:") {
+        return Ok(std::fs::read(p)?);
+    }
     if let Some(b) = store::get_bytes("art", url) {
         return Ok(b);
     }

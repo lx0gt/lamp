@@ -18,6 +18,8 @@ pub enum Service {
     YouTubeMusic,
     Spotify,
     AppleMusic,
+    /// songs that are files on this computer
+    Files,
 }
 
 impl Service {
@@ -26,6 +28,7 @@ impl Service {
             Service::YouTubeMusic => "YouTube Music",
             Service::Spotify => "Spotify",
             Service::AppleMusic => "Apple Music",
+            Service::Files => "This PC",
         }
     }
 }

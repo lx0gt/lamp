@@ -65,9 +65,20 @@ impl Lamp {
                     let songs = format!("{n} liked song{}", if n == 1 { "" } else { "s" });
                     i.sub = if show == "albums" { format!("{} \u{b7} {songs}", i.sub) } else { songs };
                 }
+                // and everything in your folders
+                let count = |n: usize| format!("{n} song{}", if n == 1 { "" } else { "s" });
+                if show == "albums" {
+                    out.extend(self.disk.albums.iter().map(|(name, by, art, n, _)| {
+                        let place = find::Place::Album { name: name.clone(), artist: by.clone() };
+                        Item { key: format!("album {name} {by}").to_lowercase(), name: name.clone(), sub: if by.is_empty() { count(*n) } else { format!("{by} \u{b7} {}", count(*n)) }, art: art.clone(), to: To::Place(place, Service::Files) }
+                    }).filter(|i| !at.contains_key(&i.key)).collect::<Vec<_>>());
+                } else {
+                    out.extend(self.disk.artists.iter().map(|(name, art, n)| Item { key: format!("artist {name}").to_lowercase(), name: name.clone(), sub: count(*n), art: art.clone(), to: To::Place(find::Place::Artist(name.clone()), Service::Files) }).filter(|i| !at.contains_key(&i.key)).collect::<Vec<_>>());
+                }
             }
             _ => {
                 let mut l = self.own_as_lists();
+                l.extend(self.disk_as_lists());
                 l.extend(self.lists.iter().cloned());
                 out.extend(l.into_iter().map(|l| {
                     let from = match l.from {

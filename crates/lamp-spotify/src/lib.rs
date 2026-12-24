@@ -19,7 +19,7 @@ use librespot_core::session::Session;
 use librespot_core::spotify_id::SpotifyId;
 use librespot_core::SpotifyUri;
 use librespot_playback::audio_backend;
-use librespot_playback::config::{AudioFormat, Bitrate, PlayerConfig};
+use librespot_playback::config::{Bitrate, PlayerConfig};
 use librespot_playback::mixer::softmixer::SoftMixer;
 use librespot_playback::mixer::{Mixer, MixerConfig};
 use librespot_playback::player::{Player, PlayerEvent};
@@ -524,16 +524,15 @@ impl Spotify {
     }
     /// Gains in dB for each band; None leaves the sound alone.
     pub fn set_eq(&self, gains: Option<[f32; 10]>) {
-        *self.sound.eq.lock().unwrap() = gains;
+        self.sound.set_eq(gains);
     }
     /// How fast it plays (its pitch goes along), and how much of a room it rings in, 0..1.
     pub fn set_warp(&self, speed: f32, room: f32) {
-        *self.sound.warp.lock().unwrap() = (speed - 1., room);
+        self.sound.set_warp(speed, room);
     }
     /// Where it seems to play (made for 44.1 kHz) and which one that is, 0 for none; how much its highs are filled in, 0..1.
     pub fn set_space(&self, id: u32, r: Option<Arc<lamp_core::space::Response>>, lift: f32) {
-        *self.sound.space.lock().unwrap() = (id, r);
-        *self.sound.lift.lock().unwrap() = lift;
+        self.sound.set_space(id, r, lift);
     }
     /// What is coming out of the speakers right now. A beat since the last look isn't lost.
     pub fn heard(&self) -> Option<lamp_core::sound::Heard> {

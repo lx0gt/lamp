@@ -47,7 +47,7 @@ pub(crate) fn rank(t: &Track, found: Vec<Track>) -> Vec<Track> {
 }
 
 /// Only the first letters of a hash go out, so nobody learns which video it is.
-fn not_music(id: &str) -> anyhow::Result<Vec<(f64, f64)>> {
+pub(crate) fn not_music(id: &str) -> anyhow::Result<Vec<(f64, f64)>> {
     use sha2::Digest;
     let h: String = sha2::Sha256::digest(id.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
     let mut r = ureq::get(format!("https://sponsor.ajay.app/api/skipSegments/{}?category=music_offtopic", &h[..4])).config().timeout_global(Some(Duration::from_secs(8))).build().call()?;
@@ -74,7 +74,26 @@ fn not_music(id: &str) -> anyhow::Result<Vec<(f64, f64)>> {
     Ok(out)
 }
 
+/// If this moment is in a part to leave out: where the music goes on. Not worth it for a second or two.
+pub(crate) fn past_talk(pos: f64, cuts: &[(f64, f64)]) -> Option<f64> {
+    cuts.iter().find(|(a, b)| b - a > 2.5 && pos >= *a && pos < b - 1.).map(|c| c.1)
+}
+
 impl Lamp {
+    /// A music video as the song itself: which parts of it aren't music?
+    pub(crate) fn find_talk(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.talk = Default::default();
+        if !self.settings.skip_talk || self.room.is_some() {
+            return;
+        }
+        let (id, id2) = (id.to_string(), id.to_string());
+        let look = rt().spawn_blocking(move || not_music(&id2).unwrap_or_default());
+        cx.spawn(async move |this, cx| {
+            let l = look.await.unwrap_or_default();
+            let _ = this.update(cx, |this, _| this.talk = (id, l));
+        })
+        .detach();
+    }
     /// YouTube Music's own Song/Video switch does it best, when it plays the song and has one.
     fn own_video(&self) -> bool {
         self.voice() == Some(Service::YouTubeMusic) && self.av != "none"
@@ -338,6 +357,15 @@ impl Lamp {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn talking_is_left_out_but_not_a_second_of_it() {
+        let cuts = [(0., 14.), (90., 91.5), (200., 230.)];
+        assert_eq!(super::past_talk(0.4, &cuts), Some(14.));
+        assert_eq!(super::past_talk(13.5, &cuts), None); // nearly over anyway
+        assert_eq!(super::past_talk(90.5, &cuts), None);
+        assert_eq!(super::past_talk(150., &cuts), None);
+        assert_eq!(super::past_talk(205., &cuts), Some(230.));
+    }
     #[test]
     fn the_video_waits_for_its_intro() {
         let s = [(0., 20.), (100., 130.)];

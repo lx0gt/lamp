@@ -11,6 +11,7 @@ lamp-audio.workspace = true
 anyhow.workspace = true
 async-trait.workspace = true
 serde_json.workspace = true
+http = "1"
 tokio = { workspace = true, features = ["net", "io-util", "process", "rt", "time", "macros", "sync"] }
 tracing.workspace = true
 librespot-core = "0.8"

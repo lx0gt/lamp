@@ -500,6 +500,13 @@ impl Spotify {
         l.player.load(SpotifyUri::Track { id }, true, 0);
         Ok(())
     }
+    /// How loud a song is all along, before it's played: Spotify has measured every song. One number 0..1 for each
+    /// tenth of a second, on about the scale lamp's own ear uses.
+    pub async fn loudness(&self, track_id: &str) -> anyhow::Result<Vec<f32>> {
+        let s = self.session().await?;
+        let b = s.spclient().request_as_json(&http::Method::GET, &format!("/audio-attributes/v1/audio-analysis/{track_id}?format=json"), None, None).await.map_err(|e| anyhow!("{e}"))?;
+        loudness(&serde_json::from_slice(&b)?).ok_or_else(|| anyhow!("no measurements in it"))
+    }
     /// Fetch the song after this one early, so it starts without a wait.
     pub async fn preload(&self, track_id: &str) {
         if let (Some(l), Ok(id)) = (self.live.lock().await.as_ref(), SpotifyId::from_base62(track_id)) {
@@ -583,8 +590,37 @@ impl Source for Spotify {
     }
 }
 
+fn loudness(v: &Value) -> Option<Vec<f32>> {
+    let mut out: Vec<f32> = vec![];
+    for g in v["segments"].as_array()? {
+        let (at, long) = (g["start"].as_f64()?, g["duration"].as_f64()?);
+        // it starts this loud and gets that loud: most of it is nearer the second
+        let db = 0.35 * g["loudness_start"].as_f64()? + 0.65 * g["loudness_max"].as_f64()?;
+        let l = (0.55 + (db as f32 + 6.) * 0.0275).clamp(0., 1.);
+        let (a, b) = ((at * 10.) as usize, ((at + long) * 10.).ceil() as usize);
+        if b > 60 * 60 * 10 {
+            return None;
+        }
+        out.resize(out.len().max(b), 0.);
+        out[a..b].iter_mut().for_each(|c| *c = c.max(l));
+    }
+    (out.len() > 100).then_some(out)
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_drop_can_be_seen_in_spotifys_numbers() {
+        // quiet verse, a build that gets a little louder, a breath, and the drop at 40 seconds
+        let db = |t: f64| match t { t if t < 25. => -17., t if t < 39.5 => -15.5 + (t - 25.) * 0.15, t if t < 40. => -30., t if t < 80. => -6., _ => -16. };
+        let segments: Vec<_> = (0..480).map(|i| { let t = i as f64 * 0.25; serde_json::json!({ "start": t, "duration": 0.25, "loudness_start": db(t) - 4., "loudness_max": db(t) + (i % 3) as f64 }) }).collect();
+        let l = super::loudness(&serde_json::json!({ "segments": segments })).unwrap();
+        let mut s = lamp_core::shape::Shape::default();
+        l.iter().enumerate().for_each(|(i, v)| s.put((i as f32 + 0.5) * lamp_core::shape::STEP, [*v; 3]));
+        let p = s.plan();
+        assert!(p.whole && p.drops.len() == 1 && (p.drops[0].at - 40.).abs() < 0.3, "{:?}", p.drops);
+        assert!(super::loudness(&serde_json::json!({ "error": 404 })).is_none());
+    }
     use super::*;
     use proto::playlist4_external::{Item, ListAttributes, ListItems, MetaItem, SelectedListContent};
 

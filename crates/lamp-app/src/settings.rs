@@ -40,6 +40,8 @@ pub struct Settings {
     /// Library shows every connected service together.
     pub mixed: bool,
     pub endless: bool,
+    /// leave out talking and intros when a music video plays as the song
+    pub skip_talk: bool,
     /// what lights the room: "warm" (the cover, kept warm), "cover" (its true colours) or "plain"
     pub room: String,
     pub room_glow: f32,
@@ -127,6 +129,7 @@ impl Default for Settings {
             pocket_hide_full: true,
             mixed: false,
             endless: true,
+            skip_talk: true,
             room: "warm".into(),
             room_glow: 1.0,
             easy: false,

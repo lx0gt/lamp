@@ -396,7 +396,7 @@ impl Lamp {
         let account = vec![Opt("your music services account connect disconnect sign in out youtube spotify apple".into(), services.into_any_element()), self.opt("Your name", "", name)];
 
         #[allow(unused_mut)]
-        let mut playback = vec![self.flip("t-end", "Endless mix", "Adds similar songs when the queue runs out.", |s| s.endless, |l, v, _| l.settings.endless = v, cx), self.flip("t-hist", "Remember what I play", "For your stats. Stays on this PC.", |s| s.history, |l, v, _| l.settings.history = v, cx)];
+        let mut playback = vec![self.flip("t-end", "Endless mix", "Adds similar songs when the queue runs out.", |s| s.endless, |l, v, _| l.settings.endless = v, cx), self.flip("t-talk", "Skip talking in music videos", "", |s| s.skip_talk, |l, v, _| { l.settings.skip_talk = v; l.talk = Default::default() }, cx), self.flip("t-hist", "Remember what I play", "For your stats. Stays on this PC.", |s| s.history, |l, v, _| l.settings.history = v, cx)];
         #[cfg(windows)]
         playback.push(self.flip("t-tray", "Keep playing in the tray", "Closing the window hides lamp instead.", |s| s.tray, |l, v, _| l.settings.tray = v, cx));
 

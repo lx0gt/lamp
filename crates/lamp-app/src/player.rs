@@ -195,7 +195,7 @@ impl Lamp {
             },
         };
         if t.service == Service::YouTubeMusic {
-            self.play_on_web(&t.id.clone());
+            self.play_on_web(&t.id.clone(), cx);
         } else if elsewhere {
             let why = self.why_not(t.service);
             self.play_elsewhere(&t, &why, cx);
@@ -325,7 +325,8 @@ impl Lamp {
     }
 
     /// The hidden YouTube Music page, started when it's first needed.
-    fn play_on_web(&mut self, id: &str) {
+    fn play_on_web(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.find_talk(id, cx);
         self.hush_others(Service::YouTubeMusic);
         match &self.player {
             Some(p) => {
@@ -347,7 +348,7 @@ impl Lamp {
         self.sp_anchor = None;
         if let Some(id) = self.found.get(&t.id).cloned() {
             self.alt = Some(id.clone());
-            self.play_on_web(&id);
+            self.play_on_web(&id, cx);
             return;
         }
         let ask = self.ask_search(Service::YouTubeMusic, &format!("{} {}", t.title, t.artist_line()));
@@ -362,7 +363,7 @@ impl Lamp {
                     Some(m) => {
                         this.found.insert(t.id.clone(), m.id.clone());
                         this.alt = Some(m.id.clone());
-                        this.play_on_web(&m.id);
+                        this.play_on_web(&m.id, cx);
                     }
                     None => {
                         this.loading = false;

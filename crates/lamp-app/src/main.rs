@@ -121,6 +121,8 @@ pub(crate) enum Msg {
     /// Spotify couldn't start this song: its id and why
     SpTrouble(String, String),
     Sp(lamp_spotify::Event),
+    /// how a song goes, before it's heard
+    Told(String, lamp_core::shape::Plan),
     Am(lamp_webplay::AppleEvent),
     File(lamp_audio::player::Event),
     Key(media::Key),
@@ -244,6 +246,8 @@ pub(crate) struct Lamp {
     pub(crate) find: find::Search,
     pub(crate) clip: clip::Clip,
     clip_out: bool,
+    /// parts without music in the video that's playing as a song: which one, from and to
+    talk: (String, Vec<(f64, f64)>),
     /// take the keyboard away from the text box on the next redraw
     pub(crate) blur: bool,
     lists_state: RefCell<HashMap<&'static str, (gpui::ListState, usize)>>,
@@ -512,6 +516,7 @@ impl Lamp {
             find: Default::default(),
             clip: Default::default(),
             clip_out: false,
+            talk: Default::default(),
             blur: false,
             lists_state: Default::default(),
             stats: None,
@@ -909,6 +914,15 @@ impl Lamp {
                 if dur > 0. {
                     self.dur = dur;
                 }
+                if let Some(to) = clip::past_talk(pos, &self.talk.1).filter(|_| playing && self.talk.0 == id.as_deref().unwrap_or_default()) {
+                    tracing::info!("no music from {pos:.0}s to {to:.0}s");
+                    if dur > 0. && to > dur - 2. {
+                        return self.next(true, cx);
+                    }
+                    self.seek(to);
+                    self.hear(to);
+                    return cx.notify();
+                }
                 self.report(pos, playing, cx);
             }
             Msg::Web(lamp_webplay::Event::Ended { id }) => {
@@ -1080,6 +1094,7 @@ impl Lamp {
                 }
                 cx.notify();
             }
+            Msg::Told(id, p) => self.told(id, p),
             Msg::SpTrouble(id, e) => {
                 let cur = self.queue.current().map(|t| t.id.clone());
                 if voice == Some(Service::Spotify) && cur.as_ref() == Some(&id) {

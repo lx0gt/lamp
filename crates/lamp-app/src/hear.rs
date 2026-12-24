@@ -22,6 +22,8 @@ pub(crate) struct Hearing {
     /// how much of it was known when it was last put away
     kept: f32,
     plan: Arc<Plan>,
+    /// what Spotify says about a song lamp hasn't heard all of: which one, and the plan from it
+    told: Option<(String, Plan)>,
     /// Apple's songs can't be heard, or equalized, on this PC
     pub apple_deaf: bool,
     /// the visuals are on, so the pages send bands too
@@ -120,7 +122,12 @@ impl Lamp {
     }
     fn plan_again(&mut self) {
         if self.snd.shape.news() {
-            self.snd.plan = Arc::new(self.snd.shape.plan().felt(self.feels()));
+            let own = self.snd.shape.plan();
+            let p = match &self.snd.told {
+                Some((id, p)) if *id == self.snd.shape_of && !own.whole => p.clone(),
+                _ => own,
+            };
+            self.snd.plan = Arc::new(p.felt(self.feels()));
         }
     }
     /// Another song: put away what was learned about the last one, and look for what's known of this one.
@@ -139,7 +146,28 @@ impl Lamp {
         self.snd.mood_kept = self.snd.mood.seconds();
         let plan = if self.snd.kept > 0. { self.snd.shape.plan() } else { Plan::default() };
         self.snd.plan = Arc::new(plan.felt(self.feels()));
-        self.snd.shape_of = is;
+        self.snd.shape_of = is.clone();
+        // the first time around, somebody else has to say where it drops
+        if let (Some(Service::Spotify), Some(sp), true, Some(t)) = (self.voice(), self.spotify.clone(), self.snd.kept < 60., self.queue.current()) {
+            let (id, tx) = (t.id.clone(), self.msg_tx.clone());
+            rt().spawn(async move {
+                match sp.loudness(&id).await {
+                    Ok(l) => {
+                        let mut s = Shape::default();
+                        l.iter().enumerate().for_each(|(i, v)| s.put((i as f32 + 0.5) * STEP, [*v; 3]));
+                        let _ = tx.try_send(Msg::Told(is, s.plan()));
+                    }
+                    Err(e) => tracing::info!("Spotify doesn't say how {id} goes: {e:#}"),
+                }
+            });
+        }
+    }
+    pub(crate) fn told(&mut self, id: String, p: Plan) {
+        if id == self.snd.shape_of && p.whole && !self.snd.plan.whole {
+            tracing::info!("Spotify says where it drops: {:?}", p.drops.iter().map(|d| d.at).collect::<Vec<_>>());
+            self.snd.plan = Arc::new(p.clone().felt(self.feels()));
+            self.snd.told = Some((id, p));
+        }
     }
     fn keep_shape(&mut self) {
         let s = &self.snd;

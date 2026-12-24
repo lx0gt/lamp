@@ -4364,6 +4364,7 @@ dependencies = [
  "anyhow",
  "async-trait",
  "base64 0.22.1",
+ "http",
  "lamp-audio",
  "lamp-core",
  "librespot-core",

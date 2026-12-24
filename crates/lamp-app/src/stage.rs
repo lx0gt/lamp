@@ -208,13 +208,16 @@ impl Lamp {
                 .into_any_element();
         };
         let accent = theme::mix(self.accent, 0xffffff, 0.12);
+        // little room, as with a panel open: icons only, and the words get the page to themselves
+        let tight = self.wide < 520.;
         let switch = |k: &'static str, ic: &'static str, l: &'static str, on: bool, cx: &mut Context<Self>| {
-            button(k, l).child(icon(ic, 15.).text_color(rgb(if on { accent } else { theme::FG }))).when(on, |d| d.text_color(rgb(accent)).bg(rgba(theme::a(accent, 0.18)))).on_click(cx.listener(move |this, _, _, cx| {
+            button(k, if tight { "" } else { l }).when(tight, |d| d.gap(px(0.)).px(px(11.))).tooltip(tip(l)).child(icon(ic, 15.).text_color(rgb(if on { accent } else { theme::FG }))).when(on, |d| d.text_color(rgb(accent)).bg(rgba(theme::a(accent, 0.18)))).on_click(cx.listener(move |this, _, _, cx| {
                 this.flip_look(if k == "sw-words" { "words" } else { "film" });
                 cx.notify();
             }))
         };
         let (words, film) = (self.settings.show_words, self.settings.show_film);
+        let none = words && self.ad.is_none() && matches!(&self.lyrics, Some((i, lyrics::Lyrics::None)) if *i == t.id);
         let tools = div()
             .absolute()
             .top(px(2.))
@@ -223,8 +226,8 @@ impl Lamp {
             .gap(px(8.))
             .child(switch("sw-words", "words", "lyrics", words, cx))
             .child(switch("sw-film", "video", "music video", film, cx))
-            .child(button("immersive", "immersive").child(icon("full", 15.)).tooltip(tip("F")).on_click(cx.listener(|this, _, window, cx| this.immerse(window, cx))))
-            .child(button("styles", "looks").child(icon("style", 15.)).on_click(cx.listener(|this, _, _, cx| {
+            .child(button("immersive", if tight { "" } else { "immersive" }).when(tight, |d| d.gap(px(0.)).px(px(11.))).child(icon("full", 15.)).tooltip(tip(if tight { "Immersive (F)" } else { "F" })).on_click(cx.listener(|this, _, window, cx| this.immerse(window, cx))))
+            .child(button("styles", if tight { "" } else { "looks" }).when(tight, |d| d.gap(px(0.)).px(px(11.))).tooltip(tip("Looks")).child(icon("style", 15.)).on_click(cx.listener(|this, _, _, cx| {
                 this.side = if this.side == Some(view::Side::Styles) { None } else { Some(view::Side::Styles) };
                 cx.notify();
             })));
@@ -234,8 +237,9 @@ impl Lamp {
                 let line = (words && self.can_sing()).then(|| self.sung_words(cx));
                 page.flex().flex_col().gap(px(6.)).child(div().w_full().flex_1().min_h_0().child(self.video(cx))).when_some(line, |d, l| d.child(div().flex_none().h(px(104.)).w_full().child(l)))
             }
-            (false, false) => page.child(self.covers(&t, cx)),
-            _ => page.flex().gap(px(20.)).child(div().h_full().flex_1().min_w_0().child(self.covers(&t, cx))).child(div().h_full().flex_1().min_w_0().child(self.words(false, cx))),
+            (false, w) if !w || none => page.child(self.covers(&t, none, cx)),
+            _ if tight => page.child(self.words(false, cx)),
+            _ => page.flex().gap(px(20.)).child(div().h_full().flex_1().min_w_0().child(self.covers(&t, false, cx))).child(div().h_full().flex_1().min_w_0().child(self.words(false, cx))),
         };
         page.child(tools).into_any_element()
     }
@@ -280,7 +284,7 @@ impl Lamp {
             }))
     }
 
-    fn covers(&mut self, t: &Track, cx: &mut Context<Self>) -> gpui::AnyElement {
+    fn covers(&mut self, t: &Track, wordless: bool, cx: &mut Context<Self>) -> gpui::AnyElement {
         let next = self.queue.tracks().get(self.queue.current_index().unwrap_or(0) + 1).cloned();
         let s = self.voice().unwrap_or(t.service);
         let from = format!("Playing from {}", s.name());
@@ -306,7 +310,8 @@ impl Lamp {
                     .child(div().max_w_full().truncate().text_size(px(29.)).font_weight(FontWeight::BOLD).line_height(relative(1.15)).when(ad.is_some(), |d| d.text_color(rgb(0xffc861))).child(ad.map(|l| format!("Advert · {} left", view::clock(l))).unwrap_or(t.title.clone())))
                     .child(div().text_size(px(16.)).text_color(rgb(theme::MUTED)).max_w_full().flex().justify_center().gap(px(8.)).min_w_0().child(artists).when_some(album, |d, a| d.child(div().flex_none().child("·")).child(a)))
                     .child(div().pt(px(7.)).max_w_full().flex().items_center().gap(px(7.)).text_size(px(13.5)).text_color(rgb(theme::FG)).child(view::badge("now-badge", s, 17.)).child(div().min_w_0().truncate().child(from)))
-                    .children(next.map(|n| div().pt(px(2.)).max_w_full().truncate().text_size(px(13.)).text_color(rgb(theme::MUTED)).child(format!("Next: {} · {}", n.title, n.artist_line())))),
+                    .children(next.map(|n| div().pt(px(2.)).max_w_full().truncate().text_size(px(13.)).text_color(rgb(theme::MUTED)).child(format!("Next: {} · {}", n.title, n.artist_line()))))
+                    .when(wordless, |d| d.child(hand(19.).pt(px(8.)).text_color(rgb(theme::MUTED)).child("no lyrics for this one"))),
             )
             .into_any_element()
     }

@@ -318,8 +318,9 @@ impl Lamp {
         }
         div()
             .size_full()
+            .pt(px(6.))
             .flex()
-            .gap(px(26.))
+            .gap(px(if self.wide > 860. { 26. } else { 14. }))
             .child(
                 div()
                     .flex_1()
@@ -331,7 +332,7 @@ impl Lamp {
                     .child(div().flex().flex_none().items_end().justify_between().px(px(10.)).child(section("songs", accent)).child(muted(13.).child(state)))
                     .child(div().flex_1().min_h_0().child(songs)),
             )
-            .child(div().id("s-side").w(px(290.)).flex_none().h_full().overflow_y_scroll().flex().flex_col().gap(px(3.)).children(side))
+            .child(div().id("s-side").w(px(if self.wide > 860. { 290. } else { 236. })).flex_none().h_full().overflow_y_scroll().flex().flex_col().gap(px(3.)).children(side))
             .into_any_element()
     }
 
@@ -576,8 +577,9 @@ impl Lamp {
         let n = t.artists.len().min(4);
         div().flex().min_w_0().max_w_full().overflow_hidden().children(t.artists.iter().take(n).enumerate().map(|(i, a)| {
             let more = i + 1 < n;
-            // one name shortens to fit; of several, the last ones run off the edge instead of all of them shrinking to dots
-            div().flex().map(|d| if n == 1 { d.min_w_0() } else { d.flex_none() }).child(self.link((id, i), a.clone(), Place::Artist(a.clone()), Some(t.service), cx)).when(more, |d| d.child(div().flex_none().child(",\u{a0}")))
+            // too long: the last names give way first, before the ones ahead of them
+            let name = if more { format!("{a},\u{a0}") } else { a.clone() };
+            div().flex().min_w_0().flex_shrink(40f32.powi(i as i32)).child(self.link((id, i), name, Place::Artist(a.clone()), Some(t.service), cx))
         }))
     }
 

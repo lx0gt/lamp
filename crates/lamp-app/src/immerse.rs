@@ -522,7 +522,7 @@ impl Lamp {
         }
         // here the song's colours are its own, not warmed for the room
         let pal = self.now_art().map(|a| a.1).unwrap_or(self.palette);
-        self.accent = pal[0];
+        self.accent = theme::lit(pal[0]);
         let tx = self.im.tx.clone().unwrap();
         let v = window.viewport_size();
         let scene = self.scene();
@@ -1031,7 +1031,7 @@ impl Lamp {
         // the visuals draw real glass behind this themselves; elsewhere it's a clear sheet over the soft wall
         let glassy = |d: Div, c: f32, over: bool| {
             let d = d.rounded(px(c)).border_1().border_color(rgba(0xffffff1f));
-            if scene == "visuals" { d } else { d.bg(rgba(if over { 0x1b1818f0 } else { 0x1d1a1a8f })).shadow(vec![shadow(0x00000066, 18., 44., -14.), inner(0xffffff30, 1., 0.), inner(0xffffff12, 14., 0.)]) }
+            if scene == "visuals" { d } else { d.bg(rgba(if over { 0x1b1818f0 } else { 0x1d1a1a8f })).shadow(vec![shadow(0x00000066, 18., 44., -14.), inner(0xffffff30, 1., 0.)]) }
         };
         let hold = |d: gpui::Stateful<Div>, cx: &mut Context<Self>| {
             d.on_hover(cx.listener(|this, over: &bool, _, _| {

@@ -28,7 +28,7 @@ impl Lamp {
         let last = self.queue.current().cloned().or_else(|| h.as_ref().and_then(|h| h.recent.first().or(h.top.first())).cloned());
         let playing_now = self.queue.current().is_some();
         let spot = last.map(|t| {
-            let cover = self.art(t.artwork.as_ref(), 116., 14., cx);
+            let cover = self.art(t.artwork.as_ref(), 84., 12., cx);
             let t2 = t.clone();
             div()
                 .id("spot")
@@ -36,8 +36,9 @@ impl Lamp {
                 .flex_none()
                 .items_center()
                 .gap(px(18.))
-                .max_w(px(420.))
+                .max_w(px(self.wide * 0.46).min(px(420.)))
                 .p(px(10.))
+                .pr(px(20.))
                 .rounded(px(20.))
                 .cursor_pointer()
                 .hover(|s| s.bg(rgba(theme::HOVER)))
@@ -54,22 +55,18 @@ impl Lamp {
                         .child(muted(13.).truncate().child(t.artist_line())),
                 )
         });
+        let narrow = self.wide < 780.;
         let desk = div()
             .w_full()
             .flex_none()
-            .p(px(24.))
-            .rounded(px(26.))
-            .border_1()
-            .border_color(rgba(theme::LINE))
-            .bg(gpui::linear_gradient(120., gpui::linear_color_stop(rgba(a(accent, 0.20)), 0.), gpui::linear_color_stop(rgba(0xffffff08), 0.85)))
-            .shadow(vec![inner(0xffffff1c, 1., 0.)])
+            .pt(px(8.))
+            .pl(px(6.))
+            .min_h(px(100.))
             .flex()
             .items_center()
             .justify_between()
             .gap(px(24.))
-            .child(
-                div().flex_1().min_w(px(240.)).flex().flex_col().gap(px(8.)).child(hand(58.).child(hi)),
-            )
+            .child(hand(if narrow { 46. } else { 58. }).flex_1().min_w(px(200.)).child(hi))
             .children(spot);
 
         let moods = div().id("moods").flex_none().overflow_x_scroll().restrict_scroll_to_axis().flex().gap(px(9.)).py(px(4.)).children(MOODS.map(|m| tag(m, m, false, accent).tooltip(tip("Opens a page of songs. Nothing changes until you press play")).on_click(cx.listener(move |this, _, _, cx| this.open_place(find::Place::Mood(m.into()), None, cx)))));
@@ -77,23 +74,27 @@ impl Lamp {
         let mut page = div().id("home").size_full().overflow_y_scroll().pr(px(4.)).pb(px(30.)).flex().flex_col().gap(px(26.)).child(desk).child(moods);
 
         if self.settings.seen_version != update::CURRENT {
-            let n = &notes::NOTES[0];
             page = page.child(
                 glass()
                     .flex_none()
-                    .p(px(22.))
+                    .rounded(px(18.))
+                    .pl(px(20.))
+                    .pr(px(12.))
+                    .h(px(58.))
                     .flex()
-                    .flex_col()
-                    .gap(px(12.))
-                    .child(div().flex().items_center().justify_between().child(div().flex().items_baseline().gap(px(12.)).child(hand(36.).child(n.name)).child(muted(13.).child(format!("version {}", n.version)))).child(div().flex().gap(px(8.)).child(button("notes", "read all of it").on_click(cx.listener(|this, _, _, cx| {
+                    .items_center()
+                    .gap(px(16.))
+                    .child(hand(24.).flex_none().text_color(rgb(accent)).child("new in lamp"))
+                    .child(muted(13.5).flex_1().min_w_0().truncate().child(notes::NOTES[0].short))
+                    .child(button("notes", "read").on_click(cx.listener(|this, _, _, cx| {
                         this.jump = Some("what's new");
                         this.go(Page::Settings, cx);
-                    }))).child(button("seen", "got it").on_click(cx.listener(|this, _, _, cx| {
+                    })))
+                    .child(round("seen", "x", 30., Some(theme::MUTED), "Got it").on_click(cx.listener(|this, _, _, cx| {
                         this.settings.seen_version = update::CURRENT.to_string();
                         this.settings.save();
                         cx.notify();
-                    })))))
-                    .child(div().flex().flex_wrap().gap(px(18.)).children(n.parts.iter().take(4).map(|(t, l)| div().flex_1().min_w(px(210.)).child(hand(20.).text_color(rgb(accent)).child(*t)).child(muted(13.).pt(px(4.)).line_clamp(4).child(l[0]))))),
+                    }))),
             );
         }
 
@@ -408,7 +409,7 @@ impl Lamp {
             .flex()
             .flex_col()
             .gap(px(8.))
-            .child(div().flex_none().flex().items_center().justify_between().gap(px(20.)).pt(px(2.)).child(hand(46.).child("settings")).child(find))
+            .child(div().flex_none().w_full().max_w(px(900.)).flex().items_center().justify_between().gap(px(20.)).pt(px(2.)).child(hand(46.).child("settings")).child(find))
             .child(div().flex_none().child(jump))
             .when(nothing, |d| d.child(div().pt(px(40.)).child(muted(15.).child("No setting by that name."))))
             .child(

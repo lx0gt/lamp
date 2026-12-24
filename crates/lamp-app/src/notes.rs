@@ -3,16 +3,23 @@
 pub struct Update {
     pub version: &'static str,
     pub name: &'static str,
+    /// one line for Home
+    pub short: &'static str,
     pub parts: &'static [(&'static str, &'static [&'static str])],
 }
 
 pub const NOTES: &[Update] = &[Update {
     version: "0.2.0",
     name: "ft. eggnite",
+    short: "Lyrics that fill as they're sung, visuals on the beat, favourites for every service.",
     parts: &[
         (
             "just in",
             &[
+                "Tidied up all over: a lighter Home, album pages without the same cover on every row, real logos where you connect, and song names that fit in a small window.",
+                "Covers from music videos lose their black bars.",
+                "The equalizer does exactly what the dots say.",
+                "Songs without lyrics keep the cover in the middle.",
                 "New lyrics. Words fill as they're sung, held ones swell and glow letter by letter, the rest wait out of focus. With Apple Music signed in, every word is on time, whoever plays the song. Arabic has its own lettering.",
                 "Lyrics, music video and visuals are switches: press one again to turn it off. Lyrics go over the video and the visuals too.",
                 "Make a music video fill the screen, with lyrics and controls on top of it.",

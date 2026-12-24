@@ -53,6 +53,18 @@ impl Biquad {
     }
 }
 
+/// Neighbouring bands add up. These are the filters that make each band come out at exactly what was asked for.
+pub fn settle(want: &[f32; 10]) -> [f32; 10] {
+    let mut g = *want;
+    for _ in 0..12 {
+        let got = BANDS.map(|f| response(&g, f));
+        for k in 0..10 {
+            g[k] = (g[k] + (want[k] - got[k]) * 0.7).clamp(-REACH - 6., REACH + 6.);
+        }
+    }
+    g
+}
+
 /// How much louder or quieter `hz` gets, in dB: what the curve on screen shows.
 pub fn response(gains: &[f32; 10], hz: f32) -> f32 {
     BANDS.iter().zip(gains).map(|(f, g)| Biquad::peak(*f, *g, 48_000.).db(hz, 48_000.)).sum()
@@ -78,7 +90,7 @@ impl Eq {
     }
     /// None: leave the sound alone.
     pub fn set(&mut self, gains: Option<[f32; 10]>) {
-        self.want = gains.map(|g| g.map(|v| v.clamp(-REACH, REACH)));
+        self.want = gains.map(|g| g.map(|v| v.clamp(-REACH - 6., REACH + 6.)));
     }
     pub fn run(&mut self, s: &mut [f64]) {
         let to = self.want.unwrap_or_default();

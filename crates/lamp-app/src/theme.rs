@@ -45,7 +45,33 @@ pub fn mix(a: u32, b: u32, k: f32) -> u32 {
     };
     f(16) | f(8) | f(0)
 }
+/// The song's colour, bright enough to read as words on the dark wall: full strength first, white only if that's not enough.
+pub fn lit(c: u32) -> u32 {
+    let lum = |c: u32| {
+        let f = |s: u32| (((c >> s) & 0xff) as f32 / 255.).powf(2.2);
+        0.2126 * f(16) + 0.7152 * f(8) + 0.0722 * f(0)
+    };
+    let top = (c >> 16 & 0xff).max(c >> 8 & 0xff).max(c & 0xff).max(1) as f32;
+    let up = |s: u32| ((((c >> s) & 0xff) as f32 * 255. / top).round() as u32) << s;
+    let full = up(16) | up(8) | up(0);
+    let toward = |a: u32, b: u32| (0..=20).map(|k| mix(a, b, k as f32 * 0.05)).find(|c| lum(*c) >= 0.34);
+    toward(c, full).or_else(|| toward(full, 0xffffff)).unwrap_or(0xffffff)
+}
 /// 0xRRGGBB with an opacity, as GPUI's 0xRRGGBBAA.
 pub fn a(c: u32, alpha: f32) -> u32 {
     (c << 8) | (alpha.clamp(0., 1.) * 255.) as u32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn every_colour_can_be_read() {
+        for c in [0xc23850u32, 0x2030c0, 0x7020a0, 0x104020, 0x400000, 0xffb86b, 0xf8f3ea] {
+            let l = lit(c);
+            let f = |s: u32| (((l >> s) & 0xff) as f32 / 255.).powf(2.2);
+            assert!(0.2126 * f(16) + 0.7152 * f(8) + 0.0722 * f(0) > 0.32, "{c:06x} became {l:06x}");
+        }
+        assert_eq!(lit(0xffb86b), 0xffb86b);
+    }
 }

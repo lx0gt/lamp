@@ -14,7 +14,7 @@ fn draw(uv: vec2<f32>, p: vec2<f32>) -> vec3<f32> {
     let r = 0.205 + 0.035 * u.now.x + 0.075 * w + 0.02 * u.beat.x;
     let d = abs(length(p) - r);
     let col = pal(a + t * 0.03);
-    c += col * (1.0 * glow(d, 0.0036) + 0.055 * glow(d, 0.022)) * (0.35 + 0.65 * u.now.w + u.beat.x) * u.beat.w * dt;
+    c += col * (1.0 * glow(d, 0.0036) + 0.055 * glow(d, 0.022)) * (0.35 + 0.65 * u.now.w + u.beat.x) * (0.30 + 0.70 * u.beat.w) * dt; // paused, it still glows
     // sparks thrown off on the beat
     let g = floor(p * 46.0 + vec2<f32>(0.0, floor(t * 6.0)));
     let s = step(0.9975 - 0.004 * u.beat.x, hash2(g)) * smoothstep(0.5, 0.15, length(fract(p * 46.0) - 0.5)) * step(r, length(p)) * smoothstep(r + 0.22, r, length(p));

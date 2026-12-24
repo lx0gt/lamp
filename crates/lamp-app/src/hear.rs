@@ -69,7 +69,7 @@ impl Lamp {
 
     /// Everyone who makes sound hears how it should sound.
     pub(crate) fn tell_sound(&self) {
-        let gains = self.settings.eq_on.then_some(self.settings.eq);
+        let gains = self.settings.eq_on.then(|| sound::settle(&self.settings.eq));
         let pre = gains.map(|g| sound::headroom(&g)).unwrap_or(0.);
         if let Some(s) = &self.spotify {
             s.set_eq(gains);
@@ -111,6 +111,7 @@ impl Lamp {
         let h = if w > 500. { 210. } else { 168. };
         let held = self.snd.held;
         let bounds = self.snd.graph.clone();
+        let real = sound::settle(&g);
         let y_of = move |db: f32, h: f32| h * (0.5 - db / (REACH * 2.) * 0.84);
         let graph = div()
             .id("eq-graph")
@@ -145,7 +146,7 @@ impl Lamp {
                             .map(|i| {
                                 let x = i as f32 / n as f32;
                                 let hz = BANDS[0] * (BANDS[9] / BANDS[0]).powf(((x - 0.05) / 0.9).min(1.));
-                                (x * w, y_of(sound::response(&g, hz).clamp(-14., 14.), h))
+                                (x * w, y_of(sound::response(&real, hz).clamp(-14., 14.), h))
                             })
                             .collect();
                         let mut fill = gpui::PathBuilder::fill();

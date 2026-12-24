@@ -44,9 +44,29 @@ pub fn bytes(url: &str) -> anyhow::Result<Vec<u8>> {
     Ok(b)
 }
 
+/// Video thumbnails often come with black above and below the picture: just the picture, then.
+fn unboxed(img: image::DynamicImage) -> image::DynamicImage {
+    use image::GenericImageView;
+    let (w, h) = img.dimensions();
+    if w * 5 < h * 6 || h < 60 {
+        return img; // a cover, not a video
+    }
+    let bright = |y: u32| (0..32).map(|i| img.get_pixel((i * 2 + 1) * w / 64, y).0[..3].iter().copied().max().unwrap_or(0)).filter(|v| *v > 24).count();
+    let run = |from_top: bool| (0..h / 5).take_while(|k| bright(if from_top { *k } else { h - 1 - k }) == 0).count() as u32;
+    let (top, low) = (run(true), run(false));
+    let bar = top.min(low);
+    // two bars alike, and the picture starts right after them: a dark film wouldn't line up like that
+    if bar * 50 >= h && top.abs_diff(low) * 40 <= h && bright(bar + h / 40 + 1) > 5 && bright(h - 2 - bar - h / 40) > 5 {
+        let cut = top.max(low) + 2;
+        img.crop_imm(0, cut, w, h - 2 * cut)
+    } else {
+        img
+    }
+}
+
 /// The middle square of a cover (video thumbnails are wide), at `px` pixels, RGBA.
 pub fn square(b: &[u8], px: u32) -> anyhow::Result<image::RgbaImage> {
-    let img = image::load_from_memory(b)?;
+    let img = unboxed(image::load_from_memory(b)?);
     let s = img.width().min(img.height());
     let sq = img.crop_imm((img.width() - s) / 2, (img.height() - s) / 2, s, s);
     Ok(if s == px { sq.to_rgba8() } else { sq.resize_exact(px, px, image::imageops::FilterType::Triangle).to_rgba8() })
@@ -190,6 +210,18 @@ mod tests {
         assert_eq!(sized("https://lh3.googleusercontent.com/abc=w544-h544-l90-rj", 120), "https://lh3.googleusercontent.com/abc=w120-h120-l90-rj");
         assert_eq!(sized("https://i.scdn.co/image/ab67", 120), "https://i.scdn.co/image/ab67");
         assert_eq!(sized("https://is1-ssl.mzstatic.com/image/thumb/x/600x600bb.jpg", 226), "https://is1-ssl.mzstatic.com/image/thumb/x/226x226bb.jpg");
+    }
+    #[test]
+    fn black_bars_go() {
+        let boxed = image::RgbImage::from_fn(480, 360, |_, y| if (45..315).contains(&y) { image::Rgb([200, 40, 90]) } else { image::Rgb([0, 0, 0]) });
+        assert_eq!(unboxed(boxed.into()).height(), 266);
+        let film = image::RgbImage::from_fn(400, 225, |_, y| if (15..210).contains(&y) { image::Rgb([90, 140, 40]) } else { image::Rgb([4, 4, 4]) });
+        assert_eq!(unboxed(film.into()).height(), 191);
+        // covers are left as they are
+        let cover = image::RgbImage::from_fn(320, 320, |_, y| if (40..280).contains(&y) { image::Rgb([90, 140, 40]) } else { image::Rgb([4, 4, 4]) });
+        assert_eq!(unboxed(cover.into()).height(), 320);
+        let night = image::RgbImage::from_fn(480, 360, |x, y| if x < 200 && y < 20 { image::Rgb([90, 90, 90]) } else { image::Rgb([0, 0, 0]) });
+        assert_eq!(unboxed(night.into()).height(), 360);
     }
     #[test]
     fn grey_covers_get_lamplight() {

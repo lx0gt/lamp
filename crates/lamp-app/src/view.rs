@@ -109,6 +109,11 @@ impl Lamp {
         let accent = self.accent;
         let playing = self.playing;
         let cover = self.art(t.artwork.as_ref(), 42., 8., cx);
+        // on a record's own page the cover is right there above, and so is the name
+        let bare = self.page == Page::Place && matches!(&self.spot, Some(s) if matches!(&s.place, Place::Album { artist, .. } if t.artists.len() <= 1 && t.artist_line().eq_ignore_ascii_case(artist)));
+        let record = self.page == Page::Place && matches!(&self.spot, Some(s) if matches!(s.place, Place::Album { .. }));
+        // a small window: the song's name before the record's
+        let album = album && self.wide > if self.page == Page::Search { 960. } else { 640. };
         let mixed = self.settings.mixed || !also.is_empty() || self.page == Page::Search;
         let from: Vec<Service> = std::iter::once(t.service).chain(also.iter().map(|t| t.service)).collect();
         let heart = self.page == Page::Search && self.likes(t);
@@ -119,7 +124,7 @@ impl Lamp {
         div()
             .id(id)
             .group("row")
-            .h(px(56.))
+            .h(px(if record { 50. } else { 56. }))
             .w_full()
             .flex()
             .items_center()
@@ -137,7 +142,7 @@ impl Lamp {
                     div().child(format!("{}", n + 1)).into_any_element()
                 }))
             })
-            .child(cover)
+            .when(!record, |d| d.child(cover))
             .child(
                 div()
                     .flex_1()
@@ -146,7 +151,7 @@ impl Lamp {
                     .flex_col()
                     .gap(px(1.))
                     .child(div().truncate().text_size(px(14.)).font_weight(FontWeight::MEDIUM).text_color(rgb(if on { accent } else { theme::FG })).child(t.title.clone()))
-                    .child(
+                    .when(!bare, |d| d.child(
                         div()
                             .flex()
                             .items_center()
@@ -154,7 +159,7 @@ impl Lamp {
                             .min_w_0()
                             .when(mixed, |d| d.children(from.iter().enumerate().map(|(i, s)| badge(("sb", i), *s, 15.))))
                             .child(muted(13.).min_w_0().child(artists)),
-                    ),
+                    )),
             )
             .when(heart, |d| d.child(icon("heart", 15.).text_color(rgb(accent))))
             .when(album, |d| d.child(muted(13.).w(relative(0.22)).flex_none().flex().min_w_0().children(album_link)))
@@ -460,13 +465,13 @@ impl Lamp {
         let line: AnyElement = match (&t, self.ad) {
             (Some(t), Some(_)) => div().truncate().child(format!("then {} · {}", t.title, t.artist_line())).into_any_element(),
             (Some(t), _) => match &self.player_error {
-                Some(e) => div().truncate().child(e.clone()).into_any_element(),
+                Some(e) => div().id("dock-bad").line_clamp(2).text_ellipsis().line_height(relative(1.3)).tooltip(tip(e.clone())).child(e.clone()).into_any_element(),
                 None => self.artist_links("da", t, cx).into_any_element(),
             },
             _ => div().into_any_element(),
         };
         // who is really making the sound, 
-        let source = self.voice().filter(|_| t.is_some()).map(|s| {
+        let source = self.voice().filter(|_| t.is_some() && self.player_error.is_none()).map(|s| {
             let say = if self.loading { format!("{} · loading\u{2026}", s.name()) } else { s.name().to_string() };
             div().id("dock-from").flex().items_center().gap(px(6.)).min_w_0().text_size(px(12.5)).text_color(rgb(theme::FG)).tooltip(tip(say.clone())).child(badge("dock-badge", s, 14.)).child(div().min_w_0().truncate().child(say))
         });
@@ -483,7 +488,7 @@ impl Lamp {
             .child(
                 glass()
                     .w_full()
-                    .max_w(px(1240.))
+                    .max_w(px(1720.))
                     .h(px(88.))
                     .px(px(18.))
                     .flex()

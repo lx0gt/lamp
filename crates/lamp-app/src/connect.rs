@@ -449,15 +449,16 @@ impl Lamp {
     fn service_row(&mut self, s: Service, manage: bool, cx: &mut Context<Self>) -> AnyElement {
         let accent = self.accent;
         let on = self.connected(s);
-        let (mark, photo) = match s {
-            Service::YouTubeMusic => ("play", self.yt.photo.clone()),
-            Service::Spotify => ("waves", self.sp_account.as_ref().and_then(|a| a.photo.clone())),
-            Service::AppleMusic => ("note", None),
+        let photo = match s {
+            Service::YouTubeMusic => self.yt.photo.clone(),
+            Service::Spotify => self.sp_account.as_ref().and_then(|a| a.photo.clone()),
+            Service::AppleMusic => None,
         };
         let photo = photo.filter(|_| on);
         let face = match &photo {
-            Some(_) => self.art(photo.as_ref(), 42., 21., cx).into_any_element(),
-            None => div().size(px(42.)).flex_none().flex().items_center().justify_center().rounded(px(13.)).bg(rgba(0xffffff14)).child(icon(mark, 20.).text_color(rgb(if on { accent } else { theme::MUTED }))).into_any_element(),
+            // you, with the service's mark in the corner
+            Some(_) => div().relative().child(self.art(photo.as_ref(), 42., 21., cx)).child(div().absolute().right(px(-4.)).bottom(px(-3.)).child(view::badge((gpui::ElementId::from("svc-mark"), s.name()), s, 19.))).into_any_element(),
+            None => div().size(px(42.)).flex_none().flex().items_center().justify_center().child(view::badge((gpui::ElementId::from("svc-mark"), s.name()), s, 36.)).into_any_element(),
         };
         let back = s == Service::Spotify && self.settings.spotify_linked && !on;
         let line: String = match (s, on) {

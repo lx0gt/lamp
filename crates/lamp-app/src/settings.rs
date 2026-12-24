@@ -154,7 +154,24 @@ fn path() -> std::path::PathBuf {
 
 impl Settings {
     pub fn load() -> Self {
-        std::fs::read_to_string(path()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+        std::fs::read_to_string(path()).ok().map(|s| Self::read(&s)).unwrap_or_default()
+    }
+    /// One setting that can't be read goes back to normal. The rest stay as they were.
+    fn read(s: &str) -> Self {
+        if let Ok(all) = serde_json::from_str(s) {
+            return all;
+        }
+        let mut good = serde_json::Map::new();
+        if let Ok(serde_json::Value::Object(m)) = serde_json::from_str(s) {
+            for (k, v) in m {
+                let one = serde_json::Map::from_iter([(k.clone(), v.clone())]);
+                match serde_json::from_value::<Self>(one.into()) {
+                    Ok(_) => drop(good.insert(k, v)),
+                    Err(e) => tracing::warn!("setting {k} couldn't be read: {e}"),
+                }
+            }
+        }
+        serde_json::from_value(good.into()).unwrap_or_default()
     }
     pub fn save(&self) {
         if let Ok(s) = serde_json::to_string_pretty(self) {
@@ -164,5 +181,18 @@ impl Settings {
                 let _ = std::fs::rename(tmp, path());
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn one_bad_setting_costs_only_itself() {
+        let s = Settings::read(r#"{"name":"sultan","volume":"loud","visual_secs":25.5,"spotify_linked":true}"#);
+        assert_eq!(s.name, "sultan");
+        assert!(s.spotify_linked);
+        assert_eq!(s.volume, Settings::default().volume);
+        assert_eq!(s.visual_secs, Settings::default().visual_secs);
     }
 }

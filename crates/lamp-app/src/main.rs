@@ -287,6 +287,8 @@ pub(crate) struct Lamp {
     art: HashMap<String, ArtSlot>,
     polaroids: HashMap<String, Option<(Arc<gpui::RenderImage>, f32, f32)>>,
     accent: u32,
+    /// how much room a page has, sideways
+    wide: f32,
     palette: [u32; 3],
     hue_sent: [u32; 3],
     level: Option<f32>,
@@ -507,6 +509,7 @@ impl Lamp {
             art: HashMap::new(),
             polaroids: HashMap::new(),
             accent: theme::ACCENT,
+            wide: 1000.,
             palette: [0xffb86b, 0xff7a5c, 0x9b6bff],
             hue_sent: [0; 3],
             level: None,
@@ -1010,7 +1013,8 @@ impl Lamp {
 
     /// Things that need the window, once per redraw.
     fn before_draw(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.accent = self.palette[0];
+        self.accent = theme::lit(self.palette[0]);
+        self.wide = f32::from(window.viewport_size().width) - if self.settings.rail_small { 122. } else { 318. } - if self.side.is_some() { 346. } else { 0. };
         self.listen();
         if self.apple_pending {
             self.make_apple(window, cx);
@@ -1260,7 +1264,7 @@ impl Render for Shell {
             .when(!clear, |d| d.bg(rgb(theme::INK)))
             .font_family(theme::SANS)
             .text_color(rgb(theme::FG))
-            .when_some(self.wall.clone().filter(|_| !clear), |d, w| d.child(img(w).absolute().size_full().object_fit(gpui::ObjectFit::Fill)))
+            .when_some(self.wall.clone().filter(|_| !clear), |d, w| d.child(img(w).absolute().left(gpui::relative(-0.02)).top(gpui::relative(-0.02)).w(gpui::relative(1.04)).h(gpui::relative(1.04)).object_fit(gpui::ObjectFit::Fill)))
             .child(gpui::AnyView::from(self.lamp.clone()).cached(gpui::StyleRefinement::default().absolute().top_0().left_0().size_full()))
     }
 }

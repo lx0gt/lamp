@@ -442,7 +442,10 @@ impl Lamp {
         let q = self.f.shop.read(cx).text().trim().to_lowercase();
         let bounds = self.sh.bounds.clone();
         let hits: Arc<Vec<usize>> = Arc::new(self.sh.all.iter().enumerate().filter(|(_, r)| q.is_empty() || r.title.to_lowercase().contains(&q) || r.artist.to_lowercase().contains(&q)).map(|x| x.0).collect());
-        let per = ((f32::from(self.sh.bounds.get().size.width) - 8.) / 176.).floor().clamp(3., 12.) as usize;
+        const GAP: f32 = 16.;
+        let room = self.wide - 8.;
+        let per = ((room + GAP) / (164. + GAP)).floor().clamp(2., 14.) as usize;
+        let side = (room - GAP * (per as f32 - 1.)) / per as f32;
         let n = hits.len();
         let find = self.rec_finder(window, cx);
         let view = self.rec_view(cx);
@@ -465,13 +468,13 @@ impl Lamp {
                     cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
                         range
                             .map(|row| {
-                                div().flex().gap(px(16.)).h(px(222.)).children((row * per..((row + 1) * per).min(n)).map(|k| {
+                                div().flex().gap(px(GAP)).h(px(side + 62.)).children((row * per..((row + 1) * per).min(n)).map(|k| {
                                     let i = hits[k];
                                     let r = this.sh.all[i].clone();
-                                    let c = this.art(r.art.as_ref(), 160., 6., cx);
+                                    let c = this.art(r.art.as_ref(), side, 6., cx);
                                     div()
                                         .id(("rw", i))
-                                        .w(px(160.))
+                                        .w(px(side))
                                         .flex_none()
                                         .cursor_pointer()
                                         .hover(|s| s.opacity(0.84))

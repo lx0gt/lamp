@@ -626,17 +626,36 @@ impl Lamp {
         let id = t.id.clone();
         let job = rt().spawn(async move {
             let key = matching::key(&t);
-            if let Some(l) = store::get::<String>("lrc", &key, 24 * 90) {
-                let lines = lyrics::parse_lrc(&l);
+            // word by word if someone has timed it that way, line by line otherwise
+            if let Some((kind, raw)) = store::get::<(String, String)>("words", &key, 24 * 90) {
+                let lines = lyrics::parse(&kind, &raw);
                 if !lines.is_empty() {
                     return lyrics::Lyrics::Synced(lines);
                 }
             }
             let (title, artist, album, secs) = (t.title.clone(), t.artists.first().cloned().unwrap_or_default(), t.album.clone(), t.duration_ms.map(|m| m as f64 / 1000.));
-            let synced = tokio::task::spawn_blocking(move || lyrics::lrclib(&title, &artist, album.as_deref(), secs)).await.ok().flatten();
+            let (t2, a2) = (title.clone(), artist.clone());
+            let words = tokio::task::spawn_blocking(move || lyrics::by_word(&t2, &a2, secs));
+            let kept = store::get::<String>("lrc", &key, 24 * 90);
+            let had = kept.is_some();
+            let lines = tokio::task::spawn_blocking(move || match kept {
+                Some(l) => Some((lyrics::Lyrics::Synced(lyrics::parse_lrc(&l)), l)),
+                None => lyrics::lrclib(&title, &artist, album.as_deref(), secs),
+            });
+            let words = words.await.ok().flatten();
+            if let Some((kind, raw)) = words.as_ref().filter(|w| w.0 != "lrc") {
+                store::put("words", &key, &(kind, raw));
+                return lyrics::Lyrics::Synced(lyrics::parse(kind, raw));
+            }
+            let synced = lines.await.ok().flatten();
             if let Some((l @ lyrics::Lyrics::Synced(_), raw)) = synced {
-                store::put("lrc", &key, &raw);
+                if !had {
+                    store::put("lrc", &key, &raw);
+                }
                 return l;
+            }
+            if let Some((kind, raw)) = words {
+                return lyrics::Lyrics::Synced(lyrics::parse(&kind, &raw));
             }
             if t.service == Service::YouTubeMusic {
                 if let Ok(Some(p)) = ytm.plain_lyrics(&t).await {
@@ -710,17 +729,6 @@ impl Lamp {
     pub(crate) fn lyric_clock(&self) -> f64 {
         let n = self.queue.current().and_then(|t| self.settings.nudge.get(&matching::key(t))).copied().unwrap_or(0.);
         self.clock() + n
-    }
-    pub(crate) fn nudge_lyrics(&mut self, by: f64, cx: &mut Context<Self>) {
-        let Some(k) = self.queue.current().map(matching::key) else { return };
-        let n = self.settings.nudge.entry(k.clone()).or_default();
-        *n = ((*n + by) * 10.).round() / 10.;
-        let v = *n;
-        if v == 0. {
-            self.settings.nudge.remove(&k);
-        }
-        self.settings.save();
-        self.toast(if v == 0. { "lyrics back on their own time".to_string() } else { format!("lyrics {:.1}s {}", v.abs(), if v > 0. { "earlier" } else { "later" }) }, cx);
     }
 
     // ---------- listening together ----------

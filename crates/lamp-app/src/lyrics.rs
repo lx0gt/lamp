@@ -1,5 +1,6 @@
-//! Lyrics. Best are Apple Music's, timed word by word, when you're signed in there (whoever plays the song); then
-//! lrclib.net's (free, no key), timed line by line, where lamp works out the words itself; then YouTube Music's plain ones.
+//! Lyrics. Best are Apple Music's, timed word by word, when you're signed in there (whoever plays the song); then the
+//! ones people time by hand for the AMLL database, and NetEase's, word by word too; then lrclib.net's, timed line by
+//! line, where lamp works out the words itself; then YouTube Music's plain ones. None of these need a key.
 
 use lamp_shelf::verse::{Verse, Word};
 
@@ -67,6 +68,99 @@ pub fn lrclib(title: &str, artist: &str, album: Option<&str>, secs: Option<f64>)
         }
     }
     v["plainLyrics"].as_str().filter(|s| !s.trim().is_empty()).map(|s| (Lyrics::Plain(s.to_string()), String::new()))
+}
+
+fn get(url: &str) -> Option<String> {
+    ureq::get(url)
+        .config()
+        .timeout_global(Some(std::time::Duration::from_secs(5)))
+        .build()
+        .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
+        .header("Referer", "https://music.163.com/")
+        .call()
+        .ok()?
+        .into_body()
+        .read_to_string()
+        .ok()
+}
+/// Lyrics that know when each word is sung, for songs Apple Music's aren't there for: what they're written in ("ttml",
+/// "yrc" or "lrc") and the text. Runs on a blocking thread.
+pub fn by_word(title: &str, artist: &str, secs: Option<f64>) -> Option<(String, String)> {
+    let v: serde_json::Value = serde_json::from_str(&get(&format!("https://music.163.com/api/search/get?s={}&type=1&limit=12", enc(&format!("{title} {artist}"))))?).ok()?;
+    let plain = |s: &str| s.to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect::<String>();
+    // the same recording by the same people, or the words would drift
+    let id = v["result"]["songs"].as_array()?.iter().find(|s| {
+        let near = secs.is_none_or(|d| (s["duration"].as_f64().unwrap_or(0.) / 1000. - d).abs() < 3.);
+        let by = s["artists"].as_array().is_some_and(|a| a.iter().any(|a| { let n = plain(a["name"].as_str().unwrap_or("")); !n.is_empty() && (plain(artist).contains(&n) || n.contains(&plain(artist))) }));
+        near && by && crate::matching::same_title(title, s["name"].as_str().unwrap_or(""))
+    })?["id"].as_u64()?;
+    if let Some(t) = get(&format!("https://raw.githubusercontent.com/amll-dev/amll-ttml-db/main/ncm-lyrics/{id}.ttml")).filter(|t| parse_ttml(t).len() > 3) {
+        return Some(("ttml".into(), t));
+    }
+    let v: serde_json::Value = serde_json::from_str(&get(&format!("https://music.163.com/api/song/lyric/v1?id={id}&cp=false&lv=0&kv=0&tv=0&rv=0&yv=0&ytv=0&yrv=0"))?).ok()?;
+    let of = |k: &str| v[k]["lyric"].as_str().filter(|t| !t.contains("***")).map(|t| t.to_string());
+    if let Some(y) = of("yrc").filter(|y| parse_yrc(y).len() > 3) {
+        return Some(("yrc".into(), y));
+    }
+    of("lrc").filter(|l| parse_lrc(l).len() > 3).map(|l| ("lrc".into(), l))
+}
+pub fn parse(kind: &str, s: &str) -> Vec<Line> {
+    match kind {
+        "ttml" => parse_ttml(s),
+        "yrc" => parse_yrc(s),
+        _ => parse_lrc(s).into_iter().filter(|l| !credit(&l.text)).collect(),
+    }
+}
+/// "Lyrics by: someone" isn't sung.
+fn credit(s: &str) -> bool {
+    let s = s.trim();
+    s.contains([':', '\u{ff1a}']) && ["\u{4f5c}", "\u{7f16}", "\u{5236}", "\u{6f14}", "\u{6df7}", "\u{6bcd}\u{5e26}", "\u{5f55}", "Lyrics by", "Composed by", "Produced by", "Written by"].iter().any(|w| s.starts_with(w))
+}
+/// NetEase's: "[line start,how long](word start,how long,0)word (...)word", in thousandths.
+fn parse_yrc(s: &str) -> Vec<Line> {
+    let two = |s: &str| { let mut p = s.split(','); Some((p.next()?.trim().parse::<f64>().ok()? / 1000., p.next()?.trim().parse::<f64>().ok()? / 1000.)) };
+    let mut out = vec![];
+    for raw in s.lines() {
+        let Some((head, mut rest)) = raw.trim().strip_prefix('[').and_then(|r| r.split_once(']')) else { continue };
+        let Some((at, long)) = two(head) else { continue };
+        let (mut words, mut text, mut space) = (Vec::<Word>::new(), String::new(), true);
+        while let Some(i) = rest.find('(') {
+            let Some(j) = rest[i..].find(')').map(|j| i + j) else { break };
+            let Some((a, d)) = two(&rest[i + 1..j]) else {
+                // a bracket that's sung
+                rest = &rest[i + 1..];
+                continue;
+            };
+            // up to the next time mark; a sung "(" isn't one
+            let tail = &rest[j + 1..];
+            let mut end = tail.len();
+            let mut from = 0;
+            while let Some(k) = tail[from..].find('(').map(|k| from + k) {
+                if tail[k + 1..].starts_with(|c: char| c.is_ascii_digit()) && tail[k..].find(')').is_some_and(|e| tail[k + 1..k + e].split(',').count() == 3) {
+                    end = k;
+                    break;
+                }
+                from = k + 1;
+            }
+            let w = &tail[..end];
+            text.push_str(w);
+            if !w.trim().is_empty() {
+                if w.trim().chars().any(|c| c.is_alphanumeric()) || words.is_empty() {
+                    words.push(Word { text: w.trim().into(), at: a as f32, end: (a + d.max(0.08)) as f32, glue: !space && !w.starts_with(' '), key: false });
+                } else if let Some(l) = words.last_mut() {
+                    l.text.push_str(w.trim()); // a comma belongs to the word before it
+                }
+            }
+            space = w.ends_with(' ') || (w.is_empty() && space);
+            rest = &tail[end..];
+        }
+        let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        if !text.is_empty() && !credit(&text) {
+            out.push(Line { at, end: Some(at + long), text, words, ..Default::default() });
+        }
+    }
+    out.sort_by(|a, b| a.at.total_cmp(&b.at));
+    out
 }
 
 /// "[01:23.45] words" lines.
@@ -236,6 +330,23 @@ mod tests {
         assert!(l[1].right && !l[0].right && (l[1].at - 65.2).abs() < 1e-6);
         let v = verses(&l, "Upward");
         assert_eq!(v[0].back[0].text, "(oh)");
+    }
+    /// Asks the real services: cargo test -p lamp-app --bins words_of_real_songs -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn words_of_real_songs() {
+        for (t, a, d) in [("Blinding Lights", "The Weeknd", 200.), ("Instant Crush (feat. Julian Casablancas)", "Daft Punk", 338.), ("DADDY AF", "Slayyyter", 152.), ("Washing Machine Heart", "Mitski", 128.), ("Not a real song at all xq", "Nobody", 100.)] {
+            let got = by_word(t, a, Some(d));
+            println!("{t}: {:?}", got.as_ref().map(|(k, r)| { let l = parse(k, r); (k.clone(), l.len(), l.iter().filter(|l| !l.words.is_empty()).count(), l.iter().take(3).map(|l| (l.at, l.text.clone())).collect::<Vec<_>>()) }));
+        }
+    }
+    #[test]
+    fn netease_words() {
+        let l = parse_yrc("{\"t\":0,\"c\":[{\"tx\":\"by\"}]}\n[0,900](0,900,0)Lyrics by: Someone\n[13280,3240](13280,540,0)Baby(13820,0,0), (13820,420,0)bang (14240,300,0)it (14540,200,0)up(14740,300,0)side (15100,300,0)(hey)");
+        assert_eq!((l.len(), l[0].text.as_str()), (1, "Baby, bang it upside (hey)"));
+        let w: Vec<(&str, bool)> = l[0].words.iter().map(|w| (w.text.as_str(), w.glue)).collect();
+        assert_eq!(w, [("Baby,", false), ("bang", false), ("it", false), ("up", false), ("side", true), ("(hey)", false)]);
+        assert!((l[0].words[1].at - 13.82).abs() < 1e-3 && l[0].end == Some(16.52));
     }
     #[test]
     fn words_fit_their_line() {

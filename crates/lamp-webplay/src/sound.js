@@ -66,10 +66,11 @@ const lampSound = (send, onDeaf, patience = 6000) => {
         if (!beat && now - sent < (look ? 15 : 40)) return; sent = now;
         an.getByteFrequencyData(bins);
         let sum = 0; for (let i = 1; i < 160; i++) sum += bins[i];
-        const o = { ev: "levels", e: Math.min(1, sum / 159 / 255 * 2.4), b: beat };
+        const o = { ev: "levels", e: Math.min(1, sum / 159 / 255 * 2.4), b: beat, p: v.currentTime };
+        big.getByteFrequencyData(fine);
+        o.s = []; for (let k = 0; k < 32; k++) { const a = Math.max(1, Math.floor(edge(k) / hz)), b = Math.max(a + 1, Math.ceil(edge(k + 1) / hz)); let m = 0; for (let i = a; i < b && i < fine.length; i++) m = Math.max(m, fine[i]); o.s.push(m); }
         if (look) {
-          big.getByteFrequencyData(fine); an.getByteTimeDomainData(shape);
-          o.s = []; for (let k = 0; k < 32; k++) { const a = Math.max(1, Math.floor(edge(k) / hz)), b = Math.max(a + 1, Math.ceil(edge(k + 1) / hz)); let m = 0; for (let i = a; i < b && i < fine.length; i++) m = Math.max(m, fine[i]); o.s.push(m); }
+          an.getByteTimeDomainData(shape);
           let z = 0; while (z < 380 && !(shape[z] <= 128 && shape[z + 1] > 128)) z++; if (z >= 380) z = 0;
           o.w = []; for (let k = 0; k < 128; k++) o.w.push(shape[z + k * 5]);
         }
@@ -88,5 +89,6 @@ const lampSound = (send, onDeaf, patience = 6000) => {
   }
   function eq(c) { on = !!c.on; if (Array.isArray(c.gains)) gains = BANDS.map((_, i) => Math.max(-18, Math.min(18, +c.gains[i] || 0))); pre = db(Math.min(0, +c.pre || 0)); tune(); }
   function warp(c) { speed = Math.max(0.5, Math.min(2, +c.speed || 1)); wet = Math.max(0, Math.min(1, +c.room || 0)); tune(); }
-  return { tap, watch, eq, warp, pace, speed: () => speed, look: (x) => { look = !!x; }, wanted: () => on || look || wet > 0 };
+  const hears = () => { if (!an || !tapped || tapped.paused) return false; an.getByteFrequencyData(bins); for (let i = 0; i < 192; i++) if (bins[i]) return true; return false; };
+  return { tap, watch, hears, eq, warp, pace, speed: () => speed, look: (x) => { look = !!x; }, wanted: () => on || look || wet > 0 };
 };

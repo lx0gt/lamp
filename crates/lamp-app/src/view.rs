@@ -20,6 +20,8 @@ pub(crate) const SMALL: u32 = 128;
 pub(crate) enum Side {
     Queue,
     Sleep,
+    /// put away for now: nothing opens it
+    #[allow(dead_code)]
     Together,
     Styles,
     Sound,
@@ -299,19 +301,10 @@ impl Lamp {
                     .child(hand(14.).text_color(rgb(theme::MUTED)).pt(px(9.)).child("by midnite")),
             )
             .child(div().w(px(24.)).h_full().window_control_area(WindowControlArea::Drag))
-            .child(round("back", "left", 32., Some(if can_back { theme::FG } else { 0x6b635a }), "Back").on_click(cx.listener(|this, _, _, cx| this.go_back(cx))))
+            .child(round("back", "left", 32., Some(if can_back { theme::FG } else { 0x5e5e66 }), "Back").on_click(cx.listener(|this, _, _, cx| this.go_back(cx))))
             .child(search)
             .child(div().flex_1().h_full().window_control_area(WindowControlArea::Drag))
-            .child(
-                button("room", match &self.room {
-                    Some(r) if r.people.is_empty() => "room open".to_string(),
-                    Some(r) => format!("with {}", r.people.join(", ")),
-                    None => "together".into(),
-                })
-                .when(self.room.is_some(), |d| d.border_color(rgb(accent)))
-                .on_click(cx.listener(|this, _, _, cx| this.flip_side(Side::Together, cx))),
-            )
-            .child(round("visuals", "bars", 36., None, "Visuals").on_click(cx.listener(|this, _, window, cx| this.show_visuals(window, cx))))
+            .child(round("styles", "style", 36., (self.side == Some(Side::Styles)).then_some(accent), "Looks").on_click(cx.listener(|this, _, _, cx| this.flip_side(Side::Styles, cx))))
             .child(round("pocket", "pocket", 36., self.island.is_some().then_some(accent), "Pocket player").on_click(cx.listener(|this, _, _, cx| this.toggle_island(cx))))
             .child(round("set", "settings", 36., (self.page == Page::Settings).then_some(accent), "Settings").on_click(cx.listener(|this, _, _, cx| this.go(Page::Settings, cx))))
             .child(div().flex().flex_none().child(win("min", "min", WindowControlArea::Min, theme::HOVER)).child(win("max", "max", WindowControlArea::Max, theme::HOVER)).child(win("close", "x", WindowControlArea::Close, 0xe8112399)))
@@ -403,7 +396,7 @@ impl Lamp {
             )
     }
     /// The speaker and its line.
-    pub(crate) fn loudness(&mut self, cx: &mut Context<Self>) -> gpui::Div {
+    pub(crate) fn loudness(&mut self, roomy: bool, cx: &mut Context<Self>) -> gpui::Div {
         let vol_b = self.vol_bounds.clone();
         let vicon = if self.volume <= 0.001 { "mute" } else if self.volume < 0.5 { "volume1" } else { "volume" };
         let vol = div()
@@ -422,7 +415,7 @@ impl Lamp {
                 this.set_volume(along(this.vol_bounds.get(), e.position));
                 cx.notify();
             }));
-        div().flex().items_center().gap(px(2.)).child(round("mute", vicon, 34., None, "Mute").on_click(cx.listener(|this, _, _, cx| this.toggle_mute(cx)))).child(vol)
+        div().flex().items_center().gap(px(2.)).child(round("mute", vicon, 34., None, "Mute").on_click(cx.listener(|this, _, _, cx| this.toggle_mute(cx)))).when(roomy, |d| d.child(vol))
     }
 
     /// Keep the song that's on: in your favourites, or in a playlist.
@@ -450,7 +443,7 @@ impl Lamp {
             })))
     }
 
-    fn dock(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    fn dock(&mut self, wide: f32, cx: &mut Context<Self>) -> AnyElement {
         let accent = self.accent;
         let t = self.queue.current().cloned();
         let cover = self.art(t.as_ref().and_then(|t| t.artwork.as_ref()), 58., 11., cx);
@@ -528,7 +521,7 @@ impl Lamp {
                     .child(self.keepers(34., accent, cx).flex_none())
                     .child(
                         div()
-                            .w(relative(0.40))
+                            .w(relative(if wide < 1020. { 0.30 } else if wide < 1400. { 0.36 } else { 0.40 }))
                             .flex_none()
                             .flex()
                             .flex_col()
@@ -558,18 +551,27 @@ impl Lamp {
                                 }
                                 cx.notify();
                             })))
+                            .child(round("film", "video", 34., Some(if self.page == Page::Now && self.settings.show_film { accent } else { theme::FG }), "Music video").on_click(cx.listener(|this, _, _, cx| {
+                                if this.page == Page::Now {
+                                    this.flip_look("film");
+                                } else {
+                                    (this.settings.show_film, this.settings.show_vis) = (true, false);
+                                    this.go(Page::Now, cx)
+                                }
+                                cx.notify();
+                            })))
+                            .child(round("visuals", "bars", 34., None, "Visualizer").on_click(cx.listener(|this, _, window, cx| this.show_visuals(window, cx))))
                             .child(round("queue", "queue", 34., Some(if self.side == Some(Side::Queue) { accent } else { theme::FG }), "Up next").on_click(cx.listener(|this, _, _, cx| this.flip_side(Side::Queue, cx))))
                             .child(
                                 div().relative().child(round("eq", "eq", 34., Some(if self.settings.eq_on || self.warped() || self.side == Some(Side::Sound) { accent } else { theme::FG }), "Equalizer, speed and reverb").on_click(cx.listener(|this, _, _, cx| this.flip_side(Side::Sound, cx)))).when(self.rate() != 1., |d| {
                                     d.child(div().absolute().bottom(px(-3.)).w_full().text_center().text_size(px(9.5)).text_color(rgb(accent)).child(format!("{:.2}\u{d7}", self.rate())))
                                 }),
                             )
-                            .child(
-                                div().relative().child(round("sleep", "moon", 34., Some(if sleep.is_some() { accent } else { theme::FG }), "Sleep timer").on_click(cx.listener(|this, _, _, cx| this.flip_side(Side::Sleep, cx)))).when_some(sleep, |d, s| {
-                                    d.child(div().absolute().bottom(px(-3.)).w_full().text_center().text_size(px(9.5)).text_color(rgb(accent)).child(s))
-                                }),
-                            )
-                            .child(self.loudness(cx)),
+                            // only while it's counting
+                            .children(sleep.map(|s| {
+                                div().relative().child(round("sleep", "moon", 34., Some(accent), "Sleep timer").on_click(cx.listener(|this, _, _, cx| this.flip_side(Side::Sleep, cx)))).child(div().absolute().bottom(px(-3.)).w_full().text_center().text_size(px(9.5)).text_color(rgb(accent)).child(s))
+                            }))
+                            .child(self.loudness(wide > 1240., cx)),
                     ),
             )
             .into_any_element()
@@ -652,6 +654,7 @@ impl Lamp {
             }
             Side::Styles => {
                 let (covers, words) = (self.pick_covers(cx), self.pick_words(142., cx));
+                let with = self.settings.show_cover;
                 panel.child(
                     div()
                         .id("wstyles")
@@ -663,13 +666,14 @@ impl Lamp {
                         .gap(px(12.))
                         .child(hand(20.).child("covers"))
                         .child(covers)
-                        .child(hand(20.).pt(px(6.)).child("lyrics"))
-                        .child(words)
                         .child(
-                            div().pt(px(4.)).flex().items_center().justify_between().child(muted(13.5).child("Words early or late?")).child(
-                                div().flex().gap(px(6.)).child(button("nudge-", "later").on_click(cx.listener(|this, _, _, cx| this.nudge_lyrics(-0.2, cx)))).child(button("nudge+", "sooner").on_click(cx.listener(|this, _, _, cx| this.nudge_lyrics(0.2, cx)))),
-                            ),
-                        ),
+                            div().flex().items_center().justify_between().gap(px(12.)).child(muted(13.5).child("Cover with videos and visuals")).child(switch("with-cover", with, accent).on_click(cx.listener(|this, _, _, cx| {
+                                this.flip_look("cover");
+                                cx.notify();
+                            }))),
+                        )
+                        .child(hand(20.).pt(px(6.)).child("lyrics"))
+                        .child(words),
                 )
             }
         };
@@ -699,7 +703,8 @@ impl Lamp {
                         }
                         cx.notify();
                     })))
-                    .child(muted(12.5).flex_1().min_w_0().child("play similar songs after"))
+                    .child(muted(12.5).flex_1().min_w_0().child("similar songs after"))
+                    .child(round("q-sleep", "moon", 28., Some(if self.sleep == Sleep::Off { theme::MUTED } else { accent }), "Sleep timer").on_click(cx.listener(|this, _, _, cx| this.flip_side(Side::Sleep, cx))))
                     .child(button("clear-q", "clear").h(px(28.)).on_click(cx.listener(|this, _, _, cx| {
                         this.queue.clear_upcoming();
                         cx.notify();
@@ -902,7 +907,7 @@ impl Lamp {
         let item = |id: &'static str, ic: &'static str, label: String| {
             div().id(id).h(px(36.)).px(px(10.)).flex().flex_none().items_center().gap(px(11.)).rounded(px(10.)).text_size(px(13.5)).cursor_pointer().hover(|s| s.bg(rgba(0xffffff1c))).child(icon(ic, 16.).text_color(rgb(theme::MUTED))).child(div().min_w_0().truncate().child(label))
         };
-        let mut b = sheet().bg(rgb(0x211d1b)).p(px(6.)).w(px(238.)).flex().flex_col();
+        let mut b = sheet().bg(rgb(0x151517)).p(px(6.)).w(px(238.)).flex().flex_col();
         if lists {
             let t0 = t.clone();
             b = b
@@ -1505,7 +1510,7 @@ impl Render for Lamp {
         };
         let accent = self.accent;
         let rail = self.rail(window, cx);
-        let dock = self.dock(cx);
+        let dock = self.dock(f32::from(window.viewport_size().width), cx);
         let side = self.side.map(|s| self.drawer(s, window, cx));
         let menu = self.menu.is_some().then(|| self.menu_view(window, cx));
         let join = self.connect.map(|c| self.connect_view(c, window, cx));
@@ -1570,7 +1575,7 @@ impl Render for Lamp {
             .children(join)
             .children(menu)
             .when(self.updating, |d| {
-                d.child(div().absolute().top_0().left_0().size_full().occlude().bg(rgba(0x0d0b0ae6)).flex().flex_col().items_center().justify_center().gap(px(10.)).child(self.glow(60., true)).child(hand(34.).child("updating\u{2026}")))
+                d.child(div().absolute().top_0().left_0().size_full().occlude().bg(rgba(0x000000e6)).flex().flex_col().items_center().justify_center().gap(px(10.)).child(self.glow(60., true)).child(hand(34.).child("updating\u{2026}")))
             })
             .into_any_element()
     }

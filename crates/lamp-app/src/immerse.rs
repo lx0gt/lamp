@@ -12,7 +12,7 @@ use std::sync::{mpsc, Mutex};
 
 const SCENES: [&str; 5] = ["flow", "dial", "words", "cinema", "visuals"];
 /// What can be put on top of the cover, each one a switch: id, icon, name.
-pub(crate) const LOOKS: [(&str, &str, &str); 3] = [("words", "words", "Lyrics"), ("film", "video", "Music video"), ("visuals", "bars", "Visuals")];
+pub(crate) const LOOKS: [(&str, &str, &str); 4] = [("words", "words", "Lyrics"), ("cover", "sleeve", "Cover"), ("film", "video", "Music video"), ("visuals", "bars", "Visualizer")];
 const REST: Duration = Duration::from_millis(2800);
 /// Width over height of the two pictures that aren't the wall.
 const PANEL: f32 = 0.70;
@@ -28,8 +28,8 @@ enum Cmd {
     Cover(u64, image::RgbaImage),
     Lines(u64, Vec<Line>, u32, bool),
     Now(Now),
-    /// how the music sounds right now
-    Heard(Box<lamp_core::sound::Heard>),
+    /// how the music sounds right now, how far into the song that is, how fast it goes, and what's known of the song
+    Heard(Box<lamp_core::sound::Heard>, f32, f32, Arc<lamp_core::shape::Plan>),
     Active(bool),
 }
 #[derive(Clone, PartialEq)]
@@ -121,9 +121,11 @@ fn start(rx: mpsc::Receiver<Cmd>, out: Frames, on_frame: impl Fn() + Send + 'sta
                         now = Some(w);
                         Ok(())
                     }
-                    Cmd::Heard(h) => {
+                    Cmd::Heard(h, at, rate, plan) => {
                         heard = Instant::now();
                         if let Some(v) = &mut viz {
+                            v.plan(plan);
+                            v.place(at, rate);
                             v.hear(Sound { spec: h.spec, wave: h.wave, bass: h.bass, mid: h.mid, high: h.high, level: h.level }, h.beat);
                         }
                         Ok(())
@@ -331,9 +333,9 @@ impl Immersive {
         }
     }
     /// The visuals hear the music the moment lamp does.
-    pub(crate) fn hear(&self, h: lamp_core::sound::Heard) {
+    pub(crate) fn hear(&self, h: lamp_core::sound::Heard, at: f32, rate: f32, plan: Arc<lamp_core::shape::Plan>) {
         if let (Some(tx), true) = (&self.tx, self.told.as_ref().is_some_and(|t| t.scene == "visuals")) {
-            let _ = tx.send(Cmd::Heard(Box::new(h)));
+            let _ = tx.send(Cmd::Heard(Box::new(h), at, rate, plan));
         }
     }
     fn hide_mouse(&mut self, hide: bool) {
@@ -394,15 +396,15 @@ impl Lamp {
         }
         cx.notify();
     }
-    /// An arrow key went down or came up. True if it steers the car, so it does nothing else.
+    /// An arrow key, or one of WASD, went down or came up. True if it steers the car, so it does nothing else.
     pub(crate) fn drive(&mut self, key: &str, down: bool) -> bool {
         let there = self.im.on && self.settings.show_vis && self.im.told.as_ref().is_some_and(|t| t.visual == "drift");
         let k = &mut self.im.keys;
         let which = match key {
-            "up" => &mut k.up,
-            "down" => &mut k.down,
-            "left" => &mut k.left,
-            "right" => &mut k.right,
+            "up" | "w" => &mut k.up,
+            "down" | "s" => &mut k.down,
+            "left" | "a" => &mut k.left,
+            "right" | "d" => &mut k.right,
             _ => return false,
         };
         *which = down && there;
@@ -474,16 +476,19 @@ impl Lamp {
     pub(crate) fn has_look(&self, k: &str) -> bool {
         match k {
             "words" => self.settings.show_words,
+            // on its own it's always there
+            "cover" => self.settings.show_cover || !self.settings.show_film && !self.settings.show_vis,
             "film" => self.settings.show_film,
             _ => self.settings.show_vis,
         }
     }
     /// Pressing one that's on turns it off. The words go with anything; the video and the visuals take turns.
     pub(crate) fn flip_look(&mut self, k: &str) {
-        let on = !self.has_look(k);
+        let on = if k == "cover" { !self.settings.show_cover } else { !self.has_look(k) };
         let s = &mut self.settings;
         match k {
             "words" => s.show_words = on,
+            "cover" => s.show_cover = on,
             "film" => (s.show_film, s.show_vis) = (on, s.show_vis && !on),
             _ => (s.show_vis, s.show_film) = (on, s.show_film && !on),
         }
@@ -817,6 +822,24 @@ impl Lamp {
         div().absolute().size_full().child(left).child(div().absolute().left(px(half + w * 0.02)).right(px(w * 0.035)).top(px(24.)).bottom(px(104.)).child(self.words(false, cx)))
     }
 
+    /// The cover, standing there the whole time: on the left, clear of the words and the controls.
+    fn cover_card(&mut self, w: f32, h: f32, cx: &mut Context<Self>) -> Div {
+        let s = (h * 0.38).min(w * 0.26).clamp(150., 460.);
+        let art = self.queue.current().and_then(|t| t.artwork.clone());
+        let pic = self.art(art.as_ref(), s, 18., cx).shadow(vec![shadow(0x000000b0, 24., 60., -10.), shadow(theme::a(self.accent, 0.30), 0., 70., -14.)]);
+        let named = self.named((s * 0.085).clamp(17., 32.), false, cx);
+        div()
+            .absolute()
+            .left(px((w * 0.045).max(36.)))
+            .top(px((h - s) * 0.44 - 20.))
+            .w(px(s))
+            .flex()
+            .flex_col()
+            .gap(px(16.))
+            .child(div().id("card").cursor_pointer().on_click(cx.listener(|this, _, _, cx| this.toggle(cx))).child(pic))
+            .child(named)
+    }
+
     /// The video behind everything: dark at the top and bottom, so what's on it can be read.
     fn scene_film(&mut self, w: f32, h: f32, cx: &mut Context<Self>) -> Div {
         let b = self.video_bounds.clone();
@@ -827,6 +850,7 @@ impl Lamp {
         let named = self.named(27., false, cx);
         // elsewhere than on Windows nothing can be drawn over a video, so it leaves room for the rest
         let below = if cfg!(windows) { 0. } else { 230. };
+        let card = self.settings.show_cover.then(|| self.cover_card(w, h, cx));
         let shade = |deg: f32, k: u32| gpui::linear_gradient(deg, gpui::linear_color_stop(rgba(k), 0.), gpui::linear_color_stop(rgba(0x00000000), 1.));
         let line = self.film_line();
         div()
@@ -836,7 +860,9 @@ impl Lamp {
             .when(!live, |d| d.child(div().absolute().size_full().flex().items_center().justify_center().child(div().text_size(px(16.)).text_color(rgba(0xffffffb0)).child(line))))
             .child(div().absolute().top_0().w_full().h(px(h * 0.30)).bg(shade(180., 0x000000b8)))
             .child(div().absolute().bottom_0().w_full().h(px(h * 0.46)).bg(shade(0., 0x000000d8)))
-            .child(div().absolute().left(px(40.)).top(px(36.)).max_w(px(w * 0.6)).flex().items_center().gap(px(18.)).opacity(bar).child(cover).child(named))
+            .when(card.is_none(), |d| d.child(div().absolute().left(px(40.)).top(px(36.)).max_w(px(w * 0.6)).flex().items_center().gap(px(18.)).opacity(bar).child(cover).child(named)))
+            .when(card.is_some(), |d| d.child(div().absolute().left_0().top_0().h_full().w(px(w * 0.42)).bg(shade(90., 0x000000a8))))
+            .children(card)
             .child(div().absolute().right(px(34.)).top(px(34.)).opacity(bar).child(round("film-small", "shrink", 42., None, "Put it back in its frame").on_click(cx.listener(|this, _, window, cx| this.size_film(false, window, cx)))))
             .when(self.can_sing(), |d| d.child(div().absolute().bottom(px(118.)).w_full().h(px((h * 0.17).clamp(84., 190.))).child(self.sung_words(cx))))
     }
@@ -880,17 +906,19 @@ impl Lamp {
     }
 
     /// Nothing but the picture. The song says its name when it starts, and whenever the controls are out.
-    fn scene_visuals(&mut self, h: f32, cx: &mut Context<Self>) -> Div {
+    fn scene_visuals(&mut self, w: f32, h: f32, cx: &mut Context<Self>) -> Div {
         let bar = self.im.bar.x.clamp(0., 1.);
         let age = self.started.elapsed().as_secs_f32();
         let o = bar.max((1. - (age - 5.) / 1.5).clamp(0., 1.));
+        let card = self.settings.show_cover.then(|| self.cover_card(w, h, cx));
         let art = self.queue.current().and_then(|t| t.artwork.clone());
         let cover = self.art(art.as_ref(), 74., 12., cx).shadow(vec![shadow(0x000000a0, 8., 26., -4.)]);
         let named = self.named(27., false, cx);
         div()
             .absolute()
             .size_full()
-            .child(div().absolute().left(px(40.)).top(px(36.)).max_w(relative(0.6)).flex().items_center().gap(px(18.)).opacity(o).child(cover).child(named))
+            .when(card.is_none(), |d| d.child(div().absolute().left(px(40.)).top(px(36.)).max_w(relative(0.6)).flex().items_center().gap(px(18.)).opacity(o).child(cover).child(named)))
+            .children(card)
             .when(self.can_sing(), |d| d.child(div().absolute().bottom(px(118.)).w_full().h(px((h * 0.17).clamp(84., 190.))).child(self.sung_words(cx))))
     }
 
@@ -1031,7 +1059,7 @@ impl Lamp {
         // the visuals draw real glass behind this themselves; elsewhere it's a clear sheet over the soft wall
         let glassy = |d: Div, c: f32, over: bool| {
             let d = d.rounded(px(c)).border_1().border_color(rgba(0xffffff1f));
-            if scene == "visuals" { d } else { d.bg(rgba(if over { 0x1b1818f0 } else { 0x1d1a1a8f })).shadow(vec![shadow(0x00000066, 18., 44., -14.), inner(0xffffff30, 1., 0.)]) }
+            if scene == "visuals" { d } else { d.bg(rgba(if over { 0x121214f0 } else { 0x1616188f })).shadow(vec![shadow(0x00000066, 18., 44., -14.), inner(0xffffff30, 1., 0.)]) }
         };
         let hold = |d: gpui::Stateful<Div>, cx: &mut Context<Self>| {
             d.on_hover(cx.listener(|this, over: &bool, _, _| {
@@ -1085,7 +1113,7 @@ impl Lamp {
             .child(self.transport(cx).flex_none())
             .child(self.keepers(36., accent, cx).flex_none().child(round("im-find", "search", 36., Some(if self.im.finding { accent } else { theme::FG }), "Find something to play next").on_click(cx.listener(|this, _, window, cx| this.explore(!this.im.finding, window, cx)))))
             .child(self.time_row(cx).flex_1().min_w_0())
-            .when(roomy, |d| d.child(self.loudness(cx).flex_none()))
+            .when(roomy, |d| d.child(self.loudness(true, cx).flex_none()))
             .child(div().w(px(1.)).h(px(26.)).bg(rgba(0xffffff24)))
             .child(scenes)
             .child(div().w(px(1.)).h(px(26.)).bg(rgba(0xffffff24)))
@@ -1151,7 +1179,7 @@ impl Lamp {
                 "dial" => self.scene_dial(w, h, cx),
                 "words" => self.scene_words(w, h, cx),
                 "cinema" => self.scene_cinema(w, h, cx),
-                "visuals" => self.scene_visuals(h, cx),
+                "visuals" => self.scene_visuals(w, h, cx),
                 _ => self.scene_flow(w, h, cx),
             }
         };
@@ -1173,7 +1201,7 @@ impl Lamp {
             .size_full()
             .relative()
             .overflow_hidden()
-            .when(!self.film_top, |d| d.bg(rgb(0x080605)))
+            .when(!self.film_top, |d| d.bg(rgb(0x000000)))
             .track_focus(&self.focus)
             .capture_any_mouse_down(cx.listener(|this, _, window, cx| this.keyboard_back(window, cx)))
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| this.on_key(e, window, cx)))

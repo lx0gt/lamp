@@ -47,6 +47,8 @@ pub struct Settings {
     pub cover_style: String,
     /// what's beside the cover, or over the picture: the words, the music video, the visuals (only full screen)
     pub show_words: bool,
+    /// the cover stays on screen next to a video or a visual
+    pub show_cover: bool,
     pub show_film: bool,
     pub show_vis: bool,
     /// the music video fills everything behind the rest
@@ -118,6 +120,7 @@ impl Default for Settings {
             lyric_style: "rise".into(),
             cover_style: "flow".into(),
             show_words: true,
+            show_cover: false,
             show_film: false,
             show_vis: false,
             film_big: false,

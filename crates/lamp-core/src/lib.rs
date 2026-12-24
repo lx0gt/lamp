@@ -4,6 +4,7 @@
 //! `Source`, `Track` and `Queue`, so it never needs to know which service a song came from.
 
 pub mod sound;
+pub mod shape;
 pub mod tempo;
 
 use async_trait::async_trait;

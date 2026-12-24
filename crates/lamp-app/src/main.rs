@@ -331,6 +331,8 @@ pub(crate) struct Lamp {
     dragging: Option<view::Knob>,
     opened_at: Instant,
     want_full: bool,
+    /// the button on the video was pressed
+    grow: bool,
     /// how far each sideways row has been scrolled
     strips: RefCell<HashMap<SharedString, ScrollHandle>>,
     /// what each service puts on Home for you
@@ -553,6 +555,7 @@ impl Lamp {
             dragging: None,
             opened_at: now,
             want_full: false,
+            grow: false,
             strips: Default::default(),
             feed: Default::default(),
             art_seen: HashMap::new(),
@@ -813,8 +816,14 @@ impl Lamp {
         let voice = self.voice();
         match msg {
             // no redraw here: the light picks this up on its own beat
-            Msg::Web(lamp_webplay::Event::Levels { e, b, s, w }) if voice == Some(Service::YouTubeMusic) => self.on_levels(e, b, &s, &w),
+            Msg::Web(lamp_webplay::Event::Levels { e, b, s, w, p }) if voice == Some(Service::YouTubeMusic) => self.on_levels(e, b, &s, &w, p),
             Msg::Web(lamp_webplay::Event::Levels { .. }) => {}
+            Msg::Web(lamp_webplay::Event::Ahead { id, at, s }) => {
+                if voice == Some(Service::YouTubeMusic) && id.is_some() && id.as_deref() == self.alt.as_deref().or(self.queue.current().map(|t| t.id.as_str())) {
+                    self.hear_ahead(at, &s);
+                }
+            }
+            Msg::Web(lamp_webplay::Event::Grow) | Msg::Clip(lamp_webplay::Event::Grow) => self.grow = true,
             Msg::Web(lamp_webplay::Event::At(at)) => self.page_at(at, cx),
             Msg::Web(lamp_webplay::Event::Time { signed_in, photo, gl, .. }) if voice != Some(Service::YouTubeMusic) => {
                 self.page_country(gl, cx);
@@ -887,9 +896,9 @@ impl Lamp {
                 tracing::info!("the audio page is ready ({id:?})");
                 self.tell_sound(); // every page starts out knowing nothing
             }
-            Msg::Am(lamp_webplay::AppleEvent::Levels { e, b, s, w }) => {
+            Msg::Am(lamp_webplay::AppleEvent::Levels { e, b, s, w, p }) => {
                 if voice == Some(Service::AppleMusic) {
-                    self.on_levels(e, b, &s, &w);
+                    self.on_levels(e, b, &s, &w, p);
                 }
             }
             Msg::Am(ev) => {
@@ -939,6 +948,15 @@ impl Lamp {
                                 // the same song, from where it was, once the page is back
                                 (self.am_next, self.loading, self.room_seek) = (true, true, Some(self.pos));
                             }
+                        }
+                    }
+                    lamp_webplay::AppleEvent::Heard { way, why } => {
+                        // a warning only so it's in the log: there's no other way to know how a PC does this
+                        if why.is_empty() {
+                            tracing::warn!("Apple's songs can be heard here, through {way}");
+                            self.snd.apple_deaf = false;
+                        } else {
+                            tracing::warn!("Apple's songs go through {way} now: {why}");
                         }
                     }
                     lamp_webplay::AppleEvent::Note(n) => tracing::info!("Apple Music {n}"),
@@ -1086,6 +1104,9 @@ impl Lamp {
         self.accent = theme::lit(self.palette[0]);
         self.wide = f32::from(window.viewport_size().width) - if self.settings.rail_small { 122. } else { 318. } - if self.side.is_some() { 346. } else { 0. };
         self.listen();
+        if std::mem::take(&mut self.grow) {
+            self.size_film(true, window, cx);
+        }
         if self.apple_pending {
             self.make_apple(window, cx);
         }

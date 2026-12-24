@@ -28,7 +28,7 @@ pub(crate) fn choice(id: impl Into<gpui::ElementId>, on: bool, accent: u32, w: f
                 .border_2()
                 .border_color(if on { rgb(accent) } else { rgba(theme::LINE) })
                 .when(!on, |d| d.group_hover("choice", |s| s.border_color(rgba(theme::STROKE))))
-                .bg(rgb(0x14110f))
+                .bg(rgb(0x0c0c0e))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -57,7 +57,7 @@ impl Lamp {
     fn sample(&mut self, s: f32, r: f32, cx: &mut Context<Self>) -> Div {
         match self.queue.current().and_then(|t| t.artwork.clone()) {
             Some(u) => self.art(Some(&u), s, r, cx),
-            None => div().size(px(s)).flex_none().rounded(px(r)).bg(linear_gradient(150., linear_color_stop(rgb(self.accent), 0.), linear_color_stop(rgb(theme::mix(self.accent, 0x2a1510, 0.7)), 1.))),
+            None => div().size(px(s)).flex_none().rounded(px(r)).bg(linear_gradient(150., linear_color_stop(rgb(self.accent), 0.), linear_color_stop(rgb(theme::mix(self.accent, 0x0e0e12, 0.7)), 1.))),
         }
     }
 
@@ -65,7 +65,7 @@ impl Lamp {
     pub(crate) fn pick_covers(&mut self, cx: &mut Context<Self>) -> Div {
         let (accent, on) = (self.accent, self.settings.cover_style.clone());
         div().flex().flex_wrap().gap(px(10.)).children(lamp_shelf::flow::STYLES.map(|(_, k)| {
-            let dim = rgba(0xfff4e438);
+            let dim = rgba(0xffffff34);
             let pic: Div = match k {
                 "flow" => {
                     let c = self.sample(42., 4., cx);
@@ -79,7 +79,7 @@ impl Lamp {
                 "stack" => {
                     let c = self.sample(38., 4., cx);
                     let sheet = |x: f32, c: u32| div().absolute().left(px(x)).top(px(6. - x * 0.5)).size(px(38.)).rounded(px(4.)).bg(rgb(c)).border_1().border_color(rgba(0xffffff28));
-                    div().relative().w(px(54.)).h(px(50.)).child(sheet(12., 0x3a2f28)).child(sheet(6., 0x584638)).child(c.absolute().left_0().top(px(8.)))
+                    div().relative().w(px(54.)).h(px(50.)).child(sheet(12., 0x2a2a2e)).child(sheet(6., 0x48484e)).child(c.absolute().left_0().top(px(8.)))
                 }
                 "polaroid" => {
                     let c = self.sample(34., 1., cx);
@@ -91,7 +91,7 @@ impl Lamp {
                 }
                 "fan" | "orbit" | "spiral" | "billboard" | "wall" | "scatter" => {
                     let big = self.sample(if k == "billboard" { 34. } else { 32. }, 4., cx);
-                    let card = |x: f32, y: f32, s: f32| div().absolute().left(px(x)).top(px(y)).size(px(s)).rounded(px(3.)).bg(rgb(0x5a4a3d)).border_1().border_color(rgba(0xffffff38));
+                    let card = |x: f32, y: f32, s: f32| div().absolute().left(px(x)).top(px(y)).size(px(s)).rounded(px(3.)).bg(rgb(0x4a4a50)).border_1().border_color(rgba(0xffffff38));
                     let d = div().relative().w(px(84.)).h(px(56.));
                     match k {
                         "fan" => d.child(card(6., 18., 26.)).child(card(16., 13., 28.)).child(card(52., 18., 26.)).child(card(41., 13., 28.)).child(big.absolute().left(px(26.)).top(px(9.))),
@@ -107,7 +107,7 @@ impl Lamp {
                     row(0.).child(c)
                 }
             };
-            choice(k, on == k, accent, 92., 66., pic, k).on_click(cx.listener(move |this, _, _, cx| this.set_look_of(|s| s.cover_style = k.into(), cx)))
+            choice(k, on == k, accent, 88., 64., pic, k).on_click(cx.listener(move |this, _, _, cx| this.set_look_of(|s| s.cover_style = k.into(), cx)))
         }))
     }
 
@@ -154,7 +154,7 @@ impl Lamp {
             div().size_full().relative().bg(linear_gradient(125., linear_color_stop(f(p[0]), 0.), linear_color_stop(f(p[1]), 1.))).child(div().absolute().left(px(9.)).top(px(9.)).w(px(20.)).bottom(px(9.)).rounded(px(5.)).bg(rgba(theme::GLASS))).child(div().absolute().left(px(35.)).right(px(9.)).top(px(9.)).h(px(17.)).rounded(px(5.)).bg(rgba(theme::GLASS)))
         };
         let warm = real.map(room::warm_hex);
-        div().flex().flex_wrap().gap(px(10.)).children([("warm", "warm", room(warm, 0.42)), ("cover", "cover colours", room(real, 0.42)), ("plain", "plain dark", room([0x2a2522; 3], 0.5))].map(|(k, l, pic)| {
+        div().flex().flex_wrap().gap(px(10.)).children([("warm", "warm", room(warm, 0.42)), ("cover", "cover colours", room(real, 0.42)), ("plain", "black", room([0x000000; 3], 0.5))].map(|(k, l, pic)| {
             choice(k, on == k, accent, 112., 66., pic, l).on_click(cx.listener(move |this, _, _, cx| this.set_look_of(|s| s.room = k.into(), cx)))
         }))
     }

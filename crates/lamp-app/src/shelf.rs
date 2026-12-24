@@ -403,7 +403,7 @@ impl Lamp {
     /// The box that finds a record, and what it found.
     fn rec_finder(&mut self, window: &Window, cx: &mut Context<Self>) -> gpui::Div {
         let q = self.f.shop.read(cx).text().trim().to_lowercase();
-        let field = self.boxed(&self.f.shop.clone(), window, cx).bg(rgba(0x171412f0)).child(div().flex_1());
+        let field = self.boxed(&self.f.shop.clone(), window, cx).bg(rgba(0x101012f0)).child(div().flex_1());
         let mut out = div().flex().flex_col().gap(px(6.)).w(px(300.)).child(field);
         if !q.is_empty() && !self.settings.shelf_list {
             let found: Vec<(usize, String, String, Option<String>)> =
@@ -498,7 +498,7 @@ impl Lamp {
     }
     fn rec_view(&self, cx: &mut Context<Self>) -> gpui::Div {
         let me = cx.entity();
-        div().rounded(px(13.)).bg(rgba(0x171412f0)).child(segments("rec-view", &[("store", "store"), ("list", "all covers")], if self.settings.shelf_list { "list" } else { "store" }, move |k, _, cx| {
+        div().rounded(px(13.)).bg(rgba(0x101012f0)).child(segments("rec-view", &[("store", "store"), ("list", "all covers")], if self.settings.shelf_list { "list" } else { "store" }, move |k, _, cx| {
             me.update(cx, |this, cx| {
                 this.settings.shelf_list = k == "list";
                 this.save_soon = true;
@@ -588,7 +588,7 @@ impl Lamp {
             let k = have as f32 / all.max(1) as f32;
             page = page.child(
                 div().absolute().top(px(18.)).w_full().flex().justify_center().child(
-                    div().w(px(190.)).px(px(14.)).py(px(8.)).rounded(px(12.)).bg(rgba(0x171412f0)).flex().flex_col().gap(px(6.)).child(div().text_size(px(12.5)).text_center().child(format!("covers: {have} of {all}"))).child(
+                    div().w(px(190.)).px(px(14.)).py(px(8.)).rounded(px(12.)).bg(rgba(0x101012f0)).flex().flex_col().gap(px(6.)).child(div().text_size(px(12.5)).text_center().child(format!("covers: {have} of {all}"))).child(
                         div().h(px(3.)).w_full().rounded(px(2.)).bg(rgba(0xffffff2b)).child(div().h_full().w(relative(k)).rounded(px(2.)).bg(rgb(accent))),
                     ),
                 ),
@@ -675,11 +675,11 @@ impl Lamp {
         let jump = |id: gpui::ElementId, l: String, on: bool| div().id(id).h(px(32.)).px(px(12.)).flex().items_center().rounded(px(10.)).cursor_pointer().font_family(theme::HAND).text_size(px(18.)).when(on, |d| d.bg(rgba(a(accent, 0.3)))).hover(|s| s.bg(rgba(theme::HOVER))).child(l);
         let looking = !self.f.shop.read(cx).text().is_empty();
         page = page
-            .when(!looking, |d| d.child(over(div().absolute().left(px(14.)).top(relative(0.55)).rounded_full().bg(rgba(0x171412e0)).child(round("rec-left", "left", 42., None, "Walk left").on_click(cx.listener(|this, _, _, _| this.walk(-3.)))))))
-            .child(over(div().absolute().right(px(14.)).top(relative(0.55)).rounded_full().bg(rgba(0x171412e0)).child(round("rec-right", "right", 42., None, "Walk right").on_click(cx.listener(|this, _, _, _| this.walk(3.))))))
+            .when(!looking, |d| d.child(over(div().absolute().left(px(14.)).top(relative(0.55)).rounded_full().bg(rgba(0x101012e0)).child(round("rec-left", "left", 42., None, "Walk left").on_click(cx.listener(|this, _, _, _| this.walk(-3.)))))))
+            .child(over(div().absolute().right(px(14.)).top(relative(0.55)).rounded_full().bg(rgba(0x101012e0)).child(round("rec-right", "right", 42., None, "Walk right").on_click(cx.listener(|this, _, _, _| this.walk(3.))))))
             .child(
                 div().absolute().bottom(px(16.)).w_full().flex().justify_center().child(
-                    over(div().p(px(4.)).rounded(px(14.)).bg(rgba(0x171412f0)).border_1().border_color(rgba(theme::LINE)).flex().items_center().gap(px(2.)))
+                    over(div().p(px(4.)).rounded(px(14.)).bg(rgba(0x101012f0)).border_1().border_color(rgba(theme::LINE)).flex().items_center().gap(px(2.)))
                         .when(aisles > 1, |d| {
                             d.children((0..aisles).map(|k| {
                                 jump(("aisle", k).into(), format!("aisle {}", k + 1), k == aisle).on_click(cx.listener(move |this, _, _, cx| {
@@ -699,7 +699,7 @@ impl Lamp {
                 ),
             );
         if self.sh.hover.is_none() && self.sh.img.is_some() {
-            page = page.child(div().absolute().bottom(px(66.)).w_full().flex().justify_center().child(div().px(px(14.)).py(px(7.)).rounded(px(12.)).bg(rgba(0x171412d0)).text_size(px(13.)).child("Scroll to flip  ·  drag to walk  ·  click to pick up")));
+            page = page.child(div().absolute().bottom(px(66.)).w_full().flex().justify_center().child(div().px(px(14.)).py(px(7.)).rounded(px(12.)).bg(rgba(0x101012d0)).text_size(px(13.)).child("Scroll to flip  ·  drag to walk  ·  click to pick up")));
         }
         if let Some(r) = self.sh.hover.and_then(|i| self.sh.recs.get(i)) {
             page = page.child(
@@ -709,7 +709,7 @@ impl Lamp {
                         .py(px(9.))
                         .max_w(px(620.))
                         .rounded(px(14.))
-                        .bg(rgba(0x171412e8))
+                        .bg(rgba(0x101012e8))
                         .border_1()
                         .border_color(rgba(a(accent, 0.35)))
                         .flex()

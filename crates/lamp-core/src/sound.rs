@@ -127,6 +127,7 @@ impl Eq {
 
 /// Slowed or sped up like a record, so the voice goes down or up with it, and a room for it to ring in.
 /// For the sound lamp plays itself; the web players do the same with the browser's own tools.
+#[derive(Clone)]
 pub struct Warp {
     rate: f32,
     /// speed and room: asked for, and on the way there
@@ -138,6 +139,7 @@ pub struct Warp {
     room: Room,
 }
 /// Eight echoes that feed each other, each a little duller every time round.
+#[derive(Clone)]
 struct Room {
     lines: [Vec<f32>; 8],
     i: [usize; 8],
@@ -177,6 +179,10 @@ impl Room {
     }
 }
 impl Warp {
+    /// There's a room, and something in it.
+    pub fn rings(&self) -> bool {
+        self.now.1 > 0. && self.room.tail > 1e-4
+    }
     pub fn new(rate: f32) -> Self {
         Self { rate, want: (1., 0.), now: (1., 0.), past: [[0.; 2]; 3], at: 0., room: Room::new(rate) }
     }

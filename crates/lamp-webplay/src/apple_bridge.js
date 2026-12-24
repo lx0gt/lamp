@@ -6,11 +6,34 @@
   const send = (o) => { try { window.ipc.postMessage(JSON.stringify(o)); } catch (e) {} };
   let music = null;
 
-  // Apple's songs are locked; most PCs still let the page hear them, some don't. So lamp only listens when the equalizer
-  // or the visuals want it, and a PC where that made silence is remembered.
-  const DEAF = "lamp.deaf";
+  // Apple's songs are locked, and on Windows two kinds of lock fit them. With Microsoft's, which the page takes when the
+  // browser is called Edge, the sound goes to the speakers by a way of its own and nothing on the page can hear or change
+  // it. With Google's it comes through the page, like in Chrome. So the page gets Google's, unless this PC can't do that.
+  const LOCK = "lamp.lock", stored = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) {} return null; };
+  const KEYS = [{ initDataTypes: ["cenc", "keyids"], audioCapabilities: [{ contentType: 'audio/mp4; codecs="mp4a.40.2"' }] }];
+  const ask = navigator.requestMediaKeySystemAccess ? navigator.requestMediaKeySystemAccess.bind(navigator) : () => Promise.reject(new Error("no locks here"));
+  let google = / Edg\//.test(navigator.userAgent) && stored(LOCK) !== "any";
+  if (google) {
+    const name = navigator.userAgent.replace(/ Edg\/\S+/, ""), put = (o, k, get) => { try { Object.defineProperty(o, k, { get, configurable: true }); } catch (e) {} };
+    put(Navigator.prototype, "userAgent", () => name); put(Navigator.prototype, "appVersion", () => name.replace(/^Mozilla\//, ""));
+    if (window.NavigatorUAData) { const was = Object.getOwnPropertyDescriptor(NavigatorUAData.prototype, "brands"); if (was) put(NavigatorUAData.prototype, "brands", function () { return was.get.call(this).filter((b) => !/edge/i.test(b.brand)); }); }
+    navigator.requestMediaKeySystemAccess = (k, c) => (/playready/i.test(k) ? Promise.reject(new DOMException("Unsupported keySystem or supportedConfigurations.", "NotSupportedError")) : ask(k, c));
+    ask("com.widevine.alpha", KEYS).catch(() => giveUp("not on this PC"));
+  }
+  // songs didn't start that way: back to how the page would do it by itself. Once one has played, it's not the lock's fault
+  function giveUp(why) {
+    if (!google || stored(LOCK) === "google") return false;
+    google = false; stored(LOCK, "any");
+    send({ ev: "heard", way: "microsoft's lock", why }); send({ ev: "deaf", restarting: true });
+    setTimeout(() => location.reload(), 150);
+    return true;
+  }
+
+  // Lamp only listens when the equalizer or the visuals want it, and a PC where that made silence is remembered.
+  const DEAF = "lamp.deaf2";
   let deaf = false; try { deaf = Date.now() - (+localStorage.getItem(DEAF) || 0) < 30 * 86400000; } catch (e) {}
   const sound = lampSound(send, () => { try { localStorage.setItem(DEAF, String(Date.now())); } catch (e) {} send({ ev: "deaf", restarting: true }); setTimeout(() => location.reload(), 150); }, 3500);
+  let told = false;
   setInterval(() => {
     const v = [...document.querySelectorAll("audio,video")].find((m) => !m.paused && m.readyState >= 3);
     sound.pace(v);
@@ -18,6 +41,7 @@
     if (deaf || !v || /^https?:/.test(v.currentSrc || "")) return;
     if (sound.wanted()) sound.tap(v);
     sound.watch(v);
+    if (!told && sound.hears()) { told = true; send({ ev: "heard", way: google ? "google's lock" : "microsoft's lock", why: "" }); }
   }, 400);
 
   // lamp draws everything itself, so the page doesn't have to. Only Apple's sign-in is ever seen.
@@ -136,7 +160,7 @@
   const systems = async () => {
     const got = [];
     for (const [n, k] of [["widevine", "com.widevine.alpha"], ["playready", "com.microsoft.playready"], ["fairplay", "com.apple.fps"]]) {
-      try { await navigator.requestMediaKeySystemAccess(k, [{ initDataTypes: ["cenc", "skd"], audioCapabilities: [{ contentType: 'audio/mp4; codecs="mp4a.40.2"' }] }]); got.push(n); } catch (e) {}
+      try { await ask(k, [{ initDataTypes: ["cenc", "skd"], audioCapabilities: [{ contentType: 'audio/mp4; codecs="mp4a.40.2"' }] }]); got.push(n); } catch (e) {}
     }
     return got;
   };
@@ -248,7 +272,7 @@
     } catch (e) {
       const error = String((e && (e.message || e.errorCode || e.name)) || e);
       if (c.req) answer({ ok: false, error });
-      else if (c.cmd === "play" && c.id === want) send({ ev: "trouble", id: c.id, error });
+      else if (c.cmd === "play" && c.id === want) { if (!/restrict|unavail|not.?found|network|authori/i.test(error) && giveUp(error)) return; send({ ev: "trouble", id: c.id, error }); }
       else if (c.cmd === "signIn") { signing = 0; send({ ev: "refused", error }); }
     }
   };
@@ -271,6 +295,10 @@
       // Apple's player moving on by itself is the end of lamp's song
       if (music.isPlaying) moved(it);
       const mine = first !== null && !!it && it.id === first;
+      if (google && mine && music.isPlaying && active) {
+        if (it.playbackType === 1) { if (giveUp("only a preview")) return; }
+        else if ((music.currentPlaybackTime || 0) > 4 && stored(LOCK) !== "google") stored(LOCK, "google");
+      }
       send({
         ev: "time", id: want, pos: mine ? music.currentPlaybackTime || 0 : 0, dur: mine ? dur : 0, playing: mine && !!music.isPlaying, authorized: !!music.isAuthorized && settled, asking,
         // what the player itself says it got: 1 is a preview, 2 and 3 are the whole song

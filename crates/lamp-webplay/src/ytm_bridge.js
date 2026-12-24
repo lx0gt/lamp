@@ -70,6 +70,7 @@
   const NO_TAP = "lamp.noTap"; let noTap = false;
   try { noTap = Date.now() - (+localStorage.getItem(NO_TAP) || 0) < 600000; } catch (e) {}
   const sound = lampSound(send, () => { try { localStorage.setItem(NO_TAP, String(Date.now())); } catch (e) {} noTap = true; const v = video(), t = v ? Math.floor(v.currentTime) : 0, i = id(); if (i) location.assign("https://music.youtube.com/watch?v=" + encodeURIComponent(i) + "&t=" + t + "s"); });
+  const ahead = lampAhead(send), smooth = lampSmooth();
   setInterval(() => {
     const v = video(); if (v && !v.paused && !noTap && !window.__lampQuiet) sound.tap(v);
     sound.watch(v);
@@ -95,6 +96,7 @@
     const v = video();
     if (!v) { send({ ev: "time", id: id(), pos: 0, dur: 0, playing: false, ready: false, ...account() }); return; }
     const ad = adNow(); // an advert has a video of its own: it says nothing about lamp's song
+    smooth.watch(!ad && !v.paused && (follow ? follow.rate || 1 : sound.speed()) < 0.97 && document.documentElement.classList.contains("lamp-video") ? v : null);
     if (!ad && ranAhead(v)) { if (!v.paused) v.pause(); return; }
     // ads: skip when YouTube allows, and keep them silent either way
     if (ad) { v.muted = true; click(".ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-skip-ad-button"); }
@@ -102,7 +104,7 @@
     // "Video paused. Continue watching?"
     click("ytmusic-you-there-renderer button, yt-confirm-dialog-renderer #confirm-button");
     if (follow) return void (ad || keepUp(v), send({ ev: "time", id: mine, pos: v.currentTime || 0, dur: isFinite(v.duration) ? v.duration : 0, playing: !v.paused, ready: v.readyState >= 2, ad }));
-    if (!ad) sound.pace(v);
+    if (!ad) { sound.pace(v); ahead(v, mine); }
     if (wantPlaying && v.paused && !v.ended && v.readyState >= 2) v.play().catch(() => click("#play-pause-button"));
     send({ ev: "time", id: mine, pos: v.currentTime || 0, dur: isFinite(v.duration) ? v.duration : 0, playing: !v.paused, ready: v.readyState >= 2, ad,
            ...account(), av: avState() });
@@ -119,11 +121,20 @@
     html.lamp-video ytmusic-player { position:fixed !important; inset:0 !important; width:100vw !important; height:100vh !important; max-width:none !important; max-height:none !important; margin:0 !important; z-index:2147483647 !important; }
     html.lamp-video #movie_player, html.lamp-video .html5-video-container { width:100vw !important; height:100vh !important; }
     html.lamp-video #movie_player video { width:100vw !important; height:100vh !important; left:0 !important; top:0 !important; object-fit:contain !important; }
-    html.lamp-video.lamp-whole #movie_player video { object-fit:cover !important; }
+    html.lamp-video canvas.lamp-smooth { position:absolute; left:0; top:0; width:100vw; height:100vh; object-fit:contain; pointer-events:none; }
+    html.lamp-video.lamp-whole #movie_player video, html.lamp-video.lamp-whole canvas.lamp-smooth { object-fit:cover !important; }
+    #lamp-grow { display:none; position:fixed; right:12px; top:12px; width:38px; height:38px; padding:9px; box-sizing:border-box; border:0; border-radius:50%; background:rgba(0,0,0,.62); color:#fff; cursor:pointer; opacity:0; transition:opacity .16s; z-index:2147483647; }
+    html.lamp-video:not(.lamp-whole) #lamp-grow { display:block; } html.lamp-video:hover #lamp-grow { opacity:.85; } #lamp-grow:hover { opacity:1 !important; background:rgba(0,0,0,.85); }
     html.lamp-video #song-image, html.lamp-video #thumbnail { display:none !important; }`;
   function videoMode(on) {
     let st = document.getElementById("lamp-video-css");
     if (!st) { st = document.createElement("style"); st.id = "lamp-video-css"; st.textContent = VIDEO_CSS; (document.head || document.documentElement).appendChild(st); }
+    if (on && !document.getElementById("lamp-grow") && document.body) {
+      const b = document.createElement("button"), n = "http://www.w3.org/2000/svg", g = document.createElementNS(n, "svg"), p = document.createElementNS(n, "path");
+      b.id = "lamp-grow"; b.title = "Full screen"; g.setAttribute("viewBox", "0 0 24 24"); p.setAttribute("d", "M14 4.5h5.5V10M19 5l-6 6M10 19.500H4.500V14M5 19l6-6");
+      for (const [k, x] of [["fill", "none"], ["stroke", "currentColor"], ["stroke-width", "2"], ["stroke-linecap", "round"], ["stroke-linejoin", "round"]]) p.setAttribute(k, x);
+      g.appendChild(p); b.appendChild(g); b.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); send({ ev: "grow" }); }); document.body.appendChild(b);
+    }
     document.documentElement.classList.toggle("lamp-video", !!on);
     window.dispatchEvent(new Event("resize")); // the player re-fits itself
   }
@@ -136,7 +147,7 @@
     document.documentElement.classList.toggle("lamp-whole", !!whole);
     const [name, hue] = look.split(":"), f = FILMS[name];
     let st = document.getElementById("lamp-film"); if (!st) { st = document.createElement("style"); st.id = "lamp-film"; (document.head || document.documentElement).appendChild(st); }
-    st.textContent = f ? `html.lamp-video #movie_player video { filter: ${f.replace("VAR", String(+hue || 0))} !important; }` +
+    st.textContent = f ? `html.lamp-video #movie_player video, html.lamp-video canvas.lamp-smooth { filter: ${f.replace("VAR", String(+hue || 0))} !important; }` +
       (name === "film" || name === "vhs" ? `html.lamp-video #movie_player::after { content:""; position:absolute; inset:0; z-index:50; pointer-events:none; background:${name === "vhs" ? "repeating-linear-gradient(0deg,rgba(0,0,0,.20) 0 1px,transparent 1px 3px)" : "radial-gradient(120% 100% at 50% 50%,transparent 55%,rgba(0,0,0,.55)),linear-gradient(#000 0 9%,transparent 9% 91%,#000 91%)"}; }` : "") : "";
   }
   // YouTube Music's own Song / Video switch, when a song has a music video

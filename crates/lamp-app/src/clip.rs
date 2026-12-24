@@ -292,11 +292,9 @@ impl Lamp {
     pub(crate) fn video(&mut self, cx: &mut Context<Self>) -> gpui::AnyElement {
         let b = self.video_bounds.clone();
         let own = self.own_video();
-        let to_video = self.av != "video";
         let now = (!own).then(|| self.clip.found.clone()).flatten();
         let pick = now.as_ref().and_then(|f| f.get(self.clip.at)).cloned();
         let line = self.film_line();
-        let many = now.as_ref().is_some_and(|f| f.len() > 1);
         let waits = !own && (now.is_none() || (pick.is_some() && !self.clip.live));
         let art = self.queue.current().and_then(|t| t.artwork.clone());
         let still = self.art(art.as_ref(), 220., 16., cx);
@@ -305,27 +303,6 @@ impl Lamp {
             .flex()
             .flex_col()
             .gap(px(10.))
-            .child(
-                div()
-                    .h(px(38.))
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .gap(px(10.))
-                    .child(muted(13.5).min_w_0().max_w(px(420.)).truncate().child(line))
-                    .when(own, |d| {
-                        d.child(button("av", if to_video { "music video" } else { "back to the song" }).on_click(cx.listener(move |this, _, _, cx| {
-                            if let Some(p) = &this.player {
-                                let _ = p.switch_to_video(to_video);
-                                this.av_switched = true;
-                            }
-                            cx.notify();
-                        })))
-                    })
-                    .child(div().flex_1())
-                    .when(many, |d| d.child(button("clip-other", "another video").on_click(cx.listener(|this, _, _, cx| this.other_clip(cx)))))
-                    .when(own || pick.is_some(), |d| d.child(round("film-big", "grow", 34., None, "Fill the screen").on_click(cx.listener(|this, _, window, cx| this.size_film(true, window, cx))))),
-            )
             .child(
                 div()
                     .flex_1()
@@ -341,14 +318,17 @@ impl Lamp {
                     .relative()
                     .size_full()
                     .rounded(px(if self.settings.film == "polaroid" { 2. } else { 18. }))
-                    .bg(rgb(0x080605))
+                    .bg(rgb(0x000000))
                     .flex()
                     .flex_col()
                     .items_center()
                     .justify_center()
                     .gap(px(14.))
                     .child(canvas(move |r, _, _| b.set(r), |_, _, _, _| {}).absolute().size_full())
-                    .when(!self.im.on, |d| d.child(still)) // immersive mode has the cover beside it
+                    .when(!self.im.on && !self.settings.show_cover, |d| d.child(still)) // otherwise the cover is beside it
+                    .child(muted(13.5).max_w(relative(0.8)).truncate().child(line))
+                    // the page has one just like it, for when the picture is there
+                    .child(div().absolute().right(px(10.)).top(px(10.)).child(round("film-big", "grow", 36., None, "Full screen").bg(rgba(0x000000a0)).on_click(cx.listener(|this, _, window, cx| this.size_film(true, window, cx)))))
                     .when(waits, |d| d.child(ghost("clip-wait", Some(120.), 6., 3.)))),
             )
             .into_any_element()

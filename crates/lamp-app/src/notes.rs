@@ -11,11 +11,23 @@ pub struct Update {
 pub const NOTES: &[Update] = &[Update {
     version: "0.2.0",
     name: "ft. eggnite",
-    short: "Home has every row YouTube Music makes for you, and your Liked Music loads again.",
+    short: "Drops land on the drop. Black look, fewer buttons, smooth slowed videos.",
     parts: &[
         (
             "just in",
             &[
+                "Visuals know the song before it gets there: on YouTube Music from the first play, on the others from the second. The drop lands on the drop, and quiet parts stay quiet.",
+                "Rave: the bass moves the crowd. They wait through the build-up and go off when it drops. More people, haze and dust, stronger colours, and the ground shakes.",
+                "The skeleton winds up before a drop and jumps into it.",
+                "LX22 walks down a full sidewalk now, and only nods when there's something to nod to.",
+                "Apple Music opens its songs another way, so the equalizer, reverb and visuals can reach them on more PCs.",
+                "More songs have lyrics that light up word by word, also without Apple Music.",
+                "Slowed music videos are smooth: lamp makes the pictures in between.",
+                "With reverb on, a pause lets it ring out.",
+                "Black instead of brown.",
+                "Looks sits next to the mp3 player on top, the visualizer and music video next to the lyrics below. Full screen is a button on the video itself.",
+                "Keep the cover on screen with a video or a visual: in looks, or the cover button in full screen.",
+                "The mp3 player rests with only its screen out. Point at it for the rest.",
                 "Home has all of YouTube Music's rows for you: from the community, daily discover, forgotten favourites, mixes, music videos, live performances and the rest. They keep loading as you go down.",
                 "Podcasts, energize, relax and the other buttons on Home swap its rows. Press again to go back.",
                 "Apple Music's picks for you are on Home too, when it's connected.",
@@ -49,7 +61,7 @@ pub const NOTES: &[Update] = &[Update {
                 "Visuals: 13 of them, moving with the real sound. Press V.",
                 "Rave visual, rebuilt: you're in the crowd at a real-looking show. Slow lights when a song is quiet; when it goes hard, everyone jumps and light bursts through them. Visuals made from the song play on the wall, with midnite's logo in chrome.",
                 "Walk visual: LX22 out in the city at night, earphones in, nodding to the beat. The whole street takes the colours of the cover. When it gets loud the rain comes down and his outline starts to trail.",
-                "Drift visual: an old saloon sliding about on a desert road, filmed on a bad phone. Drive it with the arrow keys.",
+                "Drift visual: an old saloon sliding about on a desert road, filmed on a bad phone. Drive it with the arrows or WASD.",
                 "Cat visual: it spins.",
                 "Acid visual: the loops from the rave's wall, full screen. It takes sunset's place.",
                 "Equalizer: drag the curve or pick from 20 sounds, and save your own. Press E.",

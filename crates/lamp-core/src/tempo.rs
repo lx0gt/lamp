@@ -1,6 +1,8 @@
 //! Taps its foot to the music: works out how fast a song goes and where its beats fall, from everything that starts
 //! in it over the last seconds, not from single thumps. And knows which parts of a song are its big ones.
 
+use crate::shape::{plain, thirds, weight};
+
 /// Steps a second everything is counted in.
 const HZ: f32 = 100.;
 const LONG: usize = 900;
@@ -14,6 +16,8 @@ pub struct Beat {
     pub phase: f32,
     /// how sure that is, 0..1
     pub sure: f32,
+    /// how much is being hit right now, against the busiest this song has been: near 0, nobody is drumming
+    pub hits: f32,
 }
 
 #[derive(Clone)]
@@ -35,10 +39,13 @@ pub struct Tempo {
     rival: (f32, u32),
     /// how much has spoken for the off-beat being the beat
     doubt: f32,
+    /// how much starts, over the last second and a half, and the most that has been
+    busy: f32,
+    most: f32,
 }
 impl Default for Tempo {
     fn default() -> Self {
-        Self { was: vec![], all: vec![0.; LONG], low: vec![0.; LONG], at: 0, seen: 0, owe: 0., held: [0.; 2], mean: [0.; 2], since: 0., period: 50., phase: 0., sure: 0., rival: (0., 0), doubt: 0. }
+        Self { was: vec![], all: vec![0.; LONG], low: vec![0.; LONG], at: 0, seen: 0, owe: 0., held: [0.; 2], mean: [0.; 2], since: 0., period: 50., phase: 0., sure: 0., rival: (0., 0), doubt: 0., busy: 0., most: 0. }
     }
 }
 fn back(r: &[f32], at: usize, k: f32) -> f32 {
@@ -69,6 +76,8 @@ impl Tempo {
             self.held[k] += new[k];
         }
         let dt = dt.clamp(0.0005, 0.25);
+        self.busy += (new[0] / dt - self.busy) * (1. - (-dt / 0.7).exp());
+        self.most = (self.most * (-dt / 90.).exp()).max(self.busy);
         self.owe += dt * HZ;
         let steps = self.owe as usize;
         if steps > 0 {
@@ -92,7 +101,7 @@ impl Tempo {
             self.look();
         }
         self.phase = self.phase.rem_euclid(1.);
-        Beat { bpm: 60. * HZ / self.period, phase: (self.phase + LATE * HZ / self.period).fract(), sure: self.sure }
+        Beat { bpm: 60. * HZ / self.period, phase: (self.phase + LATE * HZ / self.period).fract(), sure: self.sure, hits: (self.busy / self.most.max(6.)).min(1.) }
     }
     fn look(&mut self) {
         let n = self.seen.min(LONG - 4);
@@ -196,12 +205,9 @@ impl Default for Size {
 }
 impl Size {
     pub fn hear(&mut self, bands: &[f32], dt: f32) -> f32 {
-        let n = bands.len().max(1);
-        let part = |a: usize, b: usize| bands[a..b].iter().sum::<f32>() / (b - a).max(1) as f32;
-        // a chorus is full at both ends, so the ends count more than the voice in the middle
-        let now = if n < 10 { 0. } else { 0.40 * part(0, n / 4) + 0.28 * part(n / 4, n * 5 / 8) + 0.32 * part(n * 5 / 8, n) };
+        let now = if bands.len() < 10 { 0. } else { weight(thirds(bands)) };
         let f = |k: f32| 1. - (-dt * k).exp();
-        self.quick += (now - self.quick) * f(if self.secs < 1. { 6. } else { 1.6 });
+        self.quick += (now - self.quick) * f(if self.secs < 1. { 6. } else { 2.2 });
         self.now += (now - self.now) * f(4.);
         self.lift = if self.secs > 6. { (self.now - self.top).max(0.) } else { 0. };
         self.top += (self.now - self.top) * f(if self.now > self.top { 0.6 } else { 0.05 });
@@ -214,19 +220,17 @@ impl Size {
             *p *= (-dt / 150.).exp();
         }
         self.past[at as usize] += dt;
-        // how much of the song so far was quieter than this
         let all: f32 = self.past.iter().sum::<f32>().max(1e-3);
-        let i = at as usize;
-        let below = (self.past[..i].iter().sum::<f32>() + self.past[i] * at.fract()) / all;
         // the loudness it has been at, without the odd ends
         let edge = |q: f32| { let mut s = 0.; self.past.iter().position(|p| { s += p; s >= all * q }).unwrap_or(63) as f32 / 64. };
         let (lo, hi) = (edge(0.06), edge(0.94));
         let span = (hi - lo).max(1e-3);
         let place = ((self.quick - lo) / span.max(0.05)).clamp(0., 1.);
-        // while the song has hardly begun, or never changes, it's only how loud it is
-        let plain = ((self.quick - 0.30) / 0.34).clamp(0., 1.);
-        let own = ((self.secs - 4.) / 9.).clamp(0., 1.) * ((span - 0.018) / 0.05).clamp(0., 1.);
-        plain * (1. - own) + (0.45 * below + 0.55 * place) * own
+        // while the song has hardly begun, or never changes, it's only how loud it is; and what's thin on its own is
+        // never huge, even if it's the most this song has had so far
+        let p = plain(self.quick);
+        let own = ((self.secs - 6.) / 14.).clamp(0., 1.) * ((span - 0.03) / 0.09).clamp(0., 1.);
+        (p * (1. - 0.6 * own) + place * 0.6 * own).min(p + 0.20)
     }
 }
 
@@ -272,8 +276,8 @@ mod tests {
         let mut got = [0f32; 3];
         for i in 0..60 * 90 {
             let t = i as f32 / 60.;
-            // verse, chorus, verse: hardly louder, like records are
-            let v = if (40.0..60.).contains(&t) { 0.58 } else { 0.50 } + 0.02 * (t * 9.).sin();
+            // verse, chorus, verse
+            let v = if (40.0..60.).contains(&t) { 0.55 } else { 0.27 } + 0.02 * (t * 9.).sin();
             let s = z.hear(&[v; 32], 1. / 60.);
             for (k, at) in [35., 55., 80.].into_iter().enumerate() {
                 if (t - at).abs() < 0.01 {
@@ -281,7 +285,7 @@ mod tests {
                 }
             }
         }
-        assert!(got[1] > 0.75 && got[0] < 0.6 && got[2] < 0.5, "{got:?}");
+        assert!(got[1] > 0.75 && got[0] < 0.6 && got[2] < 0.4, "{got:?}");
     }
     #[test]
     fn a_drop_is_felt_once_and_at_once() {

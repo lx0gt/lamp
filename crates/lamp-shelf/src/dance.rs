@@ -206,12 +206,13 @@ impl Dance {
         let off = off - off.round();
         self.was = self.clock;
         self.clock += dt * on * sho.bpm / 60. * k * (1. + (off * 1.8).clamp(-0.6, 0.7));
-        self.energy = sho.energy;
-        self.into += (on * ease(0.02, 0.15, sho.energy) - self.into) * f(3.);
-        let e = sho.energy;
+        // the bass is what makes him dance; without it he only sways, and in a break he stands and waits
+        let e = sho.stomp.max(0.45 * sho.groove);
+        self.energy = e;
+        self.into += (on * (0.12 + 0.88 * ease(0.05, 0.40, e)) - self.into) * f(if e > self.into { 9. } else { 2.4 });
         if self.clock.floor() > self.was.floor() {
             self.since += 1.;
-            let kind = if e < 0.42 { 0 } else if e < 0.70 { 1 } else { 2 };
+            let kind = if e < 0.30 { 0 } else if e < 0.72 { 1 } else { 2 };
             let sets: [&[usize]; 3] = [&[0, 7, 1], &[1, 2, 5, 4, 7], &[3, 6, 2, 5, 4]];
             // eight beats of each, or at once when the song changes how it feels
             if self.since >= 8. || (self.since >= 2. && !sets[kind].contains(&self.mv)) {
@@ -224,9 +225,10 @@ impl Dance {
         }
         self.new += dt;
         let quick = 5. + 12. * ease(0., 0.4, self.new);
-        // the drop sends him round once
-        if sho.since_drop < dt * 2. {
-            self.spin = 1.;
+        // the drop: up in the air, round once, and straight into the biggest move there is
+        if sho.since_drop < dt * 0.5 {
+            (self.spin, self.mv, self.since, self.new) = (1., 3, 0., 0.);
+            self.into = 1.;
         }
         self.spin = (self.spin - dt * sho.bpm / 60. * k * 0.5).max(0.);
         // his arms and legs arrive a moment after they're sent, so they're sent early
@@ -236,6 +238,19 @@ impl Dance {
         let into = self.into;
         to.each(&still, |a, b| b + (a - b) * into);
         to.hips.y += breath * (1. - into);
+        // while it builds he winds up: lower and lower, head down, fists in
+        let b = sho.build * sho.build;
+        to.hips.y -= 0.20 * b;
+        to.tilt[1].z += 0.34 * b;
+        to.tilt[2].z += 0.30 * b;
+        for (k, s) in [(0, -1f32), (1, 1.)] {
+            to.hand[k] += (v(s * 0.10, -0.16, 0.26) - to.hand[k]) * 0.85 * b;
+        }
+        // and lets go
+        let up = 0.34 * (std::f32::consts::PI * (sho.since_drop / 0.46).clamp(0., 1.)).sin() * (0.5 + 0.5 * sho.power) * on;
+        to.hips.y += up;
+        to.foot[0].y += up;
+        to.foot[1].y += up;
         to.turn = 0.32 * (self.clock * 0.13).sin();
         match &mut self.now {
             None => self.now = Some(to),
@@ -305,7 +320,7 @@ mod tests {
         for i in 0..60 * 60 {
             let e = 0.5 + 0.5 * (i as f32 / 600.).sin();
             s.energy = e;
-            s.follow(lamp_core::tempo::Beat { bpm: 118., phase: (i as f32 / 60. * 118. / 60.).fract(), sure: 1. }, e);
+            s.follow(lamp_core::tempo::Beat { bpm: 118., phase: (i as f32 / 60. * 118. / 60.).fract(), sure: 1., hits: 1. }, e);
             s.step(1. / 60., 1., 1., true);
             d.step(1. / 60., &s, 1.);
             let j = d.joints();

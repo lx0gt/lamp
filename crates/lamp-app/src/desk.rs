@@ -296,7 +296,7 @@ impl Lamp {
                 })
             })
         };
-        let (name, relay, ip) = (self.boxed(&self.f.name.clone(), window, cx).w(px(260.)), self.boxed(&self.f.relay.clone(), window, cx).w(px(260.)), self.boxed(&self.f.hue_ip.clone(), window, cx).w(px(170.)));
+        let (name, ip) = (self.boxed(&self.f.name.clone(), window, cx).w(px(260.)), self.boxed(&self.f.hue_ip.clone(), window, cx).w(px(170.)));
         let services = self.service_rows(true, cx);
         let account = vec![Opt("your music services account connect disconnect sign in out youtube spotify apple".into(), services.into_any_element()), self.opt("Your name", "", name)];
 
@@ -334,9 +334,9 @@ impl Lamp {
         let finish = self.pick_finish(cx);
         let out = self.island.is_some();
         let pocket = vec![
-            self.opt("Pocket player", "A small player at the edge of your screen. Push it into the edge to hide it, pull it out again.", button("t-pocket", if out { "put it away" } else { "take it out" }).on_click(cx.listener(|this, _, _, cx| this.toggle_island(cx)))),
+            self.opt("Pocket player", "A small player at the edge of your screen. Only its screen stays out; point at it for the rest. Push it into the edge to put it away.", button("t-pocket", if out { "put it away" } else { "take it out" }).on_click(cx.listener(|this, _, _, cx| this.toggle_island(cx)))),
             self.wide("Finish", "pocket player colour", finish),
-            self.flip("t-side", "Sideways, screen only", "", |s| s.pocket_side, |l, v, _| l.settings.pocket_side = v, cx),
+            self.flip("t-side", "Always screen only", "", |s| s.pocket_side, |l, v, _| l.settings.pocket_side = v, cx),
             self.flip("t-cable", "Earphone cable", "", |s| s.pocket_cable, |l, v, _| l.settings.pocket_cable = v, cx),
             self.flip("t-click", "Wheel clicks", "", |s| s.pocket_click, |l, v, _| l.settings.pocket_click = v, cx),
             self.flip("t-full", "Hide during full-screen games", "", |s| s.pocket_hide_full, |l, v, _| l.settings.pocket_hide_full = v, cx),
@@ -358,7 +358,6 @@ impl Lamp {
                 let _ = l.hue.send(if v { hue::Cmd::Link(l.settings.hue_ip.clone(), l.settings.hue_key.clone()) } else { hue::Cmd::Off });
             }, cx));
         }
-        links.push(self.opt("Listen together server", "Encrypted. Empty uses ntfy.sh.", relay));
 
         vec![("account", account), ("playback", playback), ("equalizer", eq), ("visuals", visuals), ("look", look), ("immersive", immersive), ("pocket player", pocket), ("connections", links), ("shortcuts", vec![self.key_list()]), ("what's new", vec![self.news()])]
     }

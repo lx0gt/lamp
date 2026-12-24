@@ -679,14 +679,14 @@ impl Lamp {
             .left_0()
             .size_full()
             .occlude()
-            .bg(rgba(0x0d0b0ac4))
+            .bg(rgba(0x000000c4))
             .flex()
             .items_center()
             .justify_center()
             .child(
                 arrive(
                     key,
-                    sheet().relative().bg(rgb(0x1e1a18)).w(px(wide)).max_w(relative(0.94)).p(px(24.)).rounded(px(28.)).child(body).child(
+                    sheet().relative().bg(rgb(0x121214)).w(px(wide)).max_w(relative(0.94)).p(px(24.)).rounded(px(28.)).child(body).child(
                         div().absolute().top(px(14.)).right(px(14.)).child(round("c-x", "x", 32., None, "Close").on_click(cx.listener(|this, _, _, cx| this.close_connect(cx)))),
                     ),
                 ),

@@ -1,7 +1,8 @@
 //! The last stop before the speakers: the equalizer, and an ear for the lights and visuals.
 
 use lamp_core::sound::{Ear, Eq, Heard, Warp};
-use librespot_playback::audio_backend::{Sink, SinkResult};
+use librespot_playback::audio_backend::{Sink, SinkBuilder, SinkResult};
+use librespot_playback::config::AudioFormat;
 use librespot_playback::convert::Converter;
 use librespot_playback::decoder::AudioPacket;
 use librespot_playback::mixer::VolumeGetter;
@@ -40,19 +41,44 @@ pub struct Tap {
     ear: Ear,
     /// when the sound handed over so far will have been played
     end: Instant,
+    /// opens another way to the speakers, for what still rings after a pause
+    more: SinkBuilder,
+    playing: bool,
 }
 impl Tap {
-    pub fn new(inner: Box<dyn Sink>, sound: Arc<Sound>, volume: Box<dyn VolumeGetter + Send>) -> Self {
-        Self { inner, sound, volume, warp: Warp::new(RATE as f32), eq: Eq::new(RATE as f32), ear: Ear::new(RATE as f32), end: Instant::now() }
+    pub fn new(more: SinkBuilder, sound: Arc<Sound>, volume: Box<dyn VolumeGetter + Send>) -> Self {
+        Self { inner: more(None, AudioFormat::default()), more, playing: false, sound, volume, warp: Warp::new(RATE as f32), eq: Eq::new(RATE as f32), ear: Ear::new(RATE as f32), end: Instant::now() }
     }
 }
 impl Sink for Tap {
     fn start(&mut self) -> SinkResult<()> {
         self.end = Instant::now();
+        self.playing = true;
         self.sound.coming.lock().unwrap().clear();
         self.inner.start()
     }
     fn stop(&mut self) -> SinkResult<()> {
+        // the song stops, the room it was in rings on
+        if std::mem::take(&mut self.playing) && self.warp.rings() {
+            let (mut warp, mut eq, more) = (self.warp.clone(), Eq::new(RATE as f32), self.more);
+            eq.set(*self.sound.eq.lock().unwrap());
+            let _ = std::thread::Builder::new().name("lamp-ring".into()).spawn(move || {
+                let mut out = more(None, AudioFormat::default());
+                let mut conv = Converter::new(None);
+                if out.start().is_err() {
+                    return;
+                }
+                for _ in 0..(RATE as usize * 4 / 2048) {
+                    let mut s = warp.run(vec![0.; 4096]);
+                    eq.run(&mut s);
+                    let loud = s.iter().fold(0f64, |m, v| m.max(v.abs()));
+                    if loud < 2e-5 || out.write(AudioPacket::Samples(s), &mut conv).is_err() {
+                        break;
+                    }
+                }
+                let _ = out.stop();
+            });
+        }
         self.inner.stop()
     }
     fn write(&mut self, packet: AudioPacket, converter: &mut Converter) -> SinkResult<()> {

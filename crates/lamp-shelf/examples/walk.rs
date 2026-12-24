@@ -22,7 +22,17 @@ fn main() -> anyhow::Result<()> {
     }).unwrap_or_default();
     let from: f32 = std::env::var("START").ok().and_then(|s| s.parse().ok()).unwrap_or(0.);
     let long = std::env::var("LONG").ok().and_then(|s| s.parse().ok()).unwrap_or(long);
+    // PLAN: the song is known beforehand
+    let plan = std::sync::Arc::new({
+        let mut s = lamp_core::shape::Shape::default();
+        song.iter().enumerate().for_each(|(i, h)| s.put(i as f32 / 60., lamp_core::shape::thirds(&h.spec)));
+        if std::env::var("PLAN").is_ok() { s.plan() } else { Default::default() }
+    });
+    v.plan(plan);
+    // AT: only these seconds of it, "31.7 32"
+    let at_: Vec<f32> = std::env::var("AT").map(|s| s.split(' ').filter_map(|a| a.parse().ok()).collect()).unwrap_or_default();
     let give = |v: &mut Viz, k: usize| if let Some(h) = song.get(k) {
+        v.place(k as f32 / 60., 1.);
         v.hear(Sound { spec: h.spec, wave: h.wave, bass: h.bass, mid: h.mid, high: h.high, level: h.level }, h.beat);
     };
     for k in 0..(from * 60.) as usize {
@@ -70,11 +80,14 @@ fn main() -> anyhow::Result<()> {
             });
         }
         v.step(1. / fps, true);
-        if !all && !(i % 60 >= 50 && i % 60 <= 54) {
+        if !at_.is_empty() && !at_.iter().any(|a| (0. ..0.17).contains(&(a - from - t))) {
+            continue;
+        }
+        if at_.is_empty() && !all && !(i % 60 >= 50 && i % 60 <= 54) {
             continue;
         }
         let mut px = v.draw(w, h, 1. / fps)?;
-        if all || i % 60 == 54 {
+        if if at_.is_empty() { all || i % 60 == 54 } else { at_.iter().any(|a| (0. ..1. / fps).contains(&(a - from - t))) } {
             px.chunks_mut(4).for_each(|p| p.swap(0, 2));
             image::save_buffer(format!("{out}/{n:04}.png"), &px, w, h, image::ColorType::Rgba8)?;
             n += 1;

@@ -12,7 +12,7 @@ use wry::{WebView, WebViewBuilder};
 pub mod apple;
 pub use apple::{AmAlbum, AmArtist, AmPick, AmPlaylist, AmRow, AmTrack, AppleEvent, ApplePlayer};
 
-const YTM_BRIDGE: &str = concat!("(() => {\n", include_str!("sound.js"), include_str!("ytm_bridge.js"), "\n})();");
+const YTM_BRIDGE: &str = concat!("(() => {\n", include_str!("sound.js"), include_str!("ahead.js"), include_str!("smooth.js"), include_str!("ytm_bridge.js"), "\n})();");
 /// Google refuses sign-in from browsers it doesn't recognise, so the page introduces itself as Chrome.
 const CHROME_UA: &str =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
@@ -56,6 +56,10 @@ pub enum Event {
     /// The page went somewhere: host and path only (sign-in addresses carry secrets after that).
     #[serde(skip)]
     At(String),
+    /// How the song sounds further on, before it's played: from `at` seconds, 32 bands for every tenth of a second.
+    Ahead { id: Option<String>, at: f32, s: Vec<u8> },
+    /// The button on the video that makes it fill the screen.
+    Grow,
     /// The song finished by itself.
     Ended { id: Option<String> },
     /// How loud the music is right now (0..1), whether a beat just hit, and, while someone is
@@ -65,6 +69,9 @@ pub enum Event {
         b: bool,
         #[serde(default)]
         s: Vec<u8>,
+        /// seconds into the song
+        #[serde(default)]
+        p: Option<f32>,
         #[serde(default)]
         w: Vec<u8>,
     },
@@ -98,6 +105,8 @@ impl HasWindowHandle for Parent {
 
 pub struct YtmWebPlayer {
     webview: WebView,
+    /// Where it was put last, and when.
+    put: std::cell::Cell<Option<([f64; 4], std::time::Instant)>>,
 }
 
 pub struct Options {
@@ -167,7 +176,7 @@ impl YtmWebPlayer {
             size: wry::dpi::LogicalSize::new(1.0, 1.0).into(),
         });
         let webview = if child { builder.build_as_child(window)? } else { builder.build(window)? };
-        Ok((Self { webview }, context))
+        Ok((Self { webview, put: Default::default() }, context))
     }
 
     /// Start a song by its YouTube video id.
@@ -184,12 +193,19 @@ impl YtmWebPlayer {
         if cfg!(windows) {
             return self.show_at(-3000.0, -3000.0, 480.0, 320.0);
         }
+        self.put.set(None);
         self.webview.set_visible(false)?;
         Ok(())
     }
 
     /// Show the page over this part of the parent window (logical pixels), e.g. to sign in to YouTube Music.
     pub fn show_at(&self, x: f64, y: f64, w: f64, h: f64) -> anyhow::Result<()> {
+        // lamp asks on every frame it draws; moving the page each time makes the video stutter
+        // (still once a second, for a screen with another scale)
+        if self.put.get().is_some_and(|(b, t)| b == [x, y, w, h] && t.elapsed().as_secs_f32() < 1.) {
+            return Ok(());
+        }
+        self.put.set(Some(([x, y, w, h], std::time::Instant::now())));
         self.webview.set_bounds(wry::Rect {
             position: wry::dpi::LogicalPosition::new(x, y).into(),
             size: wry::dpi::LogicalSize::new(w, h).into(),

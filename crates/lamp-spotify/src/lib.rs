@@ -282,7 +282,7 @@ impl Spotify {
         let backend = audio_backend::find(None).ok_or_else(|| anyhow!("no audio output"))?;
         let player = Player::new(PlayerConfig { bitrate: Bitrate::Bitrate320, normalisation: true, ..Default::default() }, session.clone(), mixer.get_soft_volume(), {
             let (sound, volume) = (self.sound.clone(), mixer.get_soft_volume());
-            move || Box::new(out::Tap::new(backend(None, AudioFormat::default()), sound, volume))
+            move || Box::new(out::Tap::new(backend, sound, volume))
         });
 
         let mut events = player.get_player_event_channel();

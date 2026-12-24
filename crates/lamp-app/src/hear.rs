@@ -4,12 +4,19 @@ use crate::theme::a;
 use crate::ui::*;
 use crate::*;
 use gpui::{AnyElement, FontWeight};
+use lamp_core::shape::{thirds, Plan, Shape, STEP};
 use lamp_core::sound::{self, Heard, Normal, BANDS, PRESETS, REACH, SPEC, WAVE};
 
 #[derive(Default)]
 pub(crate) struct Hearing {
     normal: Normal,
     last: Option<Instant>,
+    /// how loud this song is all along, as far as it's known, and which one that is
+    shape: Shape,
+    shape_of: String,
+    /// how much of it was known when it was last put away
+    kept: f32,
+    plan: Arc<Plan>,
     /// Apple's songs can't be heard, or equalized, on this PC
     pub apple_deaf: bool,
     /// the visuals are on, so the pages send bands too
@@ -31,17 +38,65 @@ fn spec_of(bytes: &[u8]) -> [f32; SPEC] {
 
 impl Lamp {
     /// A page said how the music sounds.
-    pub(crate) fn on_levels(&mut self, e: f32, beat: bool, spec: &[u8], wave: &[u8]) {
+    pub(crate) fn on_levels(&mut self, e: f32, beat: bool, spec: &[u8], wave: &[u8], at: Option<f32>) {
         self.level = Some(e);
         self.level_at = Instant::now();
         if beat {
             self.on_beat(e);
         }
-        if spec.len() == SPEC && wave.len() == WAVE {
+        if spec.len() != SPEC {
+            return;
+        }
+        let bands = spec_of(spec);
+        self.remember_sound(at, &bands);
+        if wave.len() == WAVE {
             let dt = self.snd.last.replace(Instant::now()).map(|t| t.elapsed().as_secs_f32().min(0.1)).unwrap_or(0.016);
             let w = std::array::from_fn(|k| (wave[k] as f32 / 128. - 1.) * 1.5);
-            let h = self.snd.normal.read(spec_of(spec), w, dt, Some(beat));
-            self.show_sound(h);
+            let h = self.snd.normal.read(bands, w, dt, Some(beat));
+            self.show_sound(h, at);
+        }
+    }
+    /// The song's shape: this much of it is known now.
+    fn remember_sound(&mut self, at: Option<f32>, bands: &[f32; SPEC]) {
+        self.shape_for_now();
+        // whatever still comes from the song before says so with its place
+        let Some(at) = at.filter(|p| !self.loading && self.ad.is_none() && (*p as f64 - self.clock()).abs() < 2.5) else { return };
+        self.snd.shape.put(at, thirds(bands));
+        self.plan_again();
+    }
+    /// The page has more of the song than it has played.
+    pub(crate) fn hear_ahead(&mut self, at: f32, bands: &[u8]) {
+        self.shape_for_now();
+        for (i, b) in bands.chunks_exact(SPEC).enumerate() {
+            self.snd.shape.put(at + (i as f32 + 0.5) * STEP, thirds(&spec_of(b)));
+        }
+        self.plan_again();
+    }
+    fn plan_again(&mut self) {
+        if self.snd.shape.news() {
+            self.snd.plan = Arc::new(self.snd.shape.plan());
+        }
+    }
+    /// Another song: put away what was learned about the last one, and look for what's known of this one.
+    fn shape_for_now(&mut self) {
+        let is = match (self.voice(), self.alt.as_ref().or(self.queue.current().map(|t| &t.id))) {
+            (Some(s), Some(id)) => format!("{} {id}", s.name()),
+            _ => return,
+        };
+        if is == self.snd.shape_of {
+            return;
+        }
+        self.keep_shape();
+        self.snd.shape = store::get_bytes("shape", &is).map(|b| Shape::from_bytes(&b)).unwrap_or_default();
+        self.snd.kept = self.snd.shape.seconds();
+        self.snd.plan = Arc::new(if self.snd.kept > 0. { self.snd.shape.plan() } else { Plan::default() });
+        self.snd.shape_of = is;
+    }
+    fn keep_shape(&mut self) {
+        let s = &self.snd;
+        if s.shape.seconds() > (s.kept + 15.).max(40.) {
+            let (k, b) = (s.shape_of.clone(), s.shape.bytes());
+            rt().spawn_blocking(move || store::put_bytes("shape", &k, &b));
         }
     }
     fn on_beat(&mut self, e: f32) {
@@ -61,10 +116,13 @@ impl Lamp {
         if h.beat {
             self.on_beat(h.level);
         }
-        self.show_sound(h);
+        let at = Some(self.clock() as f32);
+        self.remember_sound(at, &h.spec);
+        self.show_sound(h, at);
     }
-    fn show_sound(&mut self, h: Heard) {
-        self.im.hear(h);
+    fn show_sound(&mut self, h: Heard, at: Option<f32>) {
+        let at = at.unwrap_or(self.clock() as f32);
+        self.im.hear(h, at, self.rate() as f32, self.snd.plan.clone());
     }
 
     /// Everyone who makes sound hears how it should sound.

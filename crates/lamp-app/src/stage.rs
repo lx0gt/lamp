@@ -207,41 +207,37 @@ impl Lamp {
                 .child(solid("now-home", None, "find something").on_click(cx.listener(|this, _, _, cx| this.go(Page::Home, cx))))
                 .into_any_element();
         };
-        let accent = theme::mix(self.accent, 0xffffff, 0.12);
-        // little room, as with a panel open: icons only, and the words get the page to themselves
+        // little room, as with a panel open: the words get the page to themselves
         let tight = self.wide < 520.;
-        let switch = |k: &'static str, ic: &'static str, l: &'static str, on: bool, cx: &mut Context<Self>| {
-            button(k, if tight { "" } else { l }).when(tight, |d| d.gap(px(0.)).px(px(11.))).tooltip(tip(l)).child(icon(ic, 15.).text_color(rgb(if on { accent } else { theme::FG }))).when(on, |d| d.text_color(rgb(accent)).bg(rgba(theme::a(accent, 0.18)))).on_click(cx.listener(move |this, _, _, cx| {
-                this.flip_look(if k == "sw-words" { "words" } else { "film" });
-                cx.notify();
-            }))
-        };
         let (words, film) = (self.settings.show_words, self.settings.show_film);
         let none = words && self.ad.is_none() && matches!(&self.lyrics, Some((i, lyrics::Lyrics::None)) if *i == t.id);
-        let tools = div()
-            .absolute()
-            .top(px(2.))
-            .right(px(4.))
-            .flex()
-            .gap(px(8.))
-            .child(switch("sw-words", "words", "lyrics", words, cx))
-            .child(switch("sw-film", "video", "music video", film, cx))
-            .child(button("immersive", if tight { "" } else { "immersive" }).when(tight, |d| d.gap(px(0.)).px(px(11.))).child(icon("full", 15.)).tooltip(tip(if tight { "Immersive (F)" } else { "F" })).on_click(cx.listener(|this, _, window, cx| this.immerse(window, cx))))
-            .child(button("styles", if tight { "" } else { "looks" }).when(tight, |d| d.gap(px(0.)).px(px(11.))).tooltip(tip("Looks")).child(icon("style", 15.)).on_click(cx.listener(|this, _, _, cx| {
-                this.side = if this.side == Some(view::Side::Styles) { None } else { Some(view::Side::Styles) };
-                cx.notify();
-            })));
-        let page = div().relative().size_full().pt(px(46.));
+        // over a video it's on the video
+        let grow = (!film).then(|| div().absolute().top(px(6.)).right(px(6.)).child(round("immersive", "grow", 38., None, "Full screen (F)").on_click(cx.listener(|this, _, window, cx| this.immerse(window, cx)))));
+        let page = div().relative().size_full().pt(px(8.));
         let page = match (film, words) {
             (true, _) => {
                 let line = (words && self.can_sing()).then(|| self.sung_words(cx));
-                page.flex().flex_col().gap(px(6.)).child(div().w_full().flex_1().min_h_0().child(self.video(cx))).when_some(line, |d, l| d.child(div().flex_none().h(px(104.)).w_full().child(l)))
+                let beside = (self.settings.show_cover && self.wide > 640.).then(|| {
+                    let s = (self.wide * 0.27).clamp(170., 380.);
+                    let pic = self.art(t.artwork.as_ref(), s, 18., cx).shadow(vec![shadow(0x000000a0, 18., 46., -10.)]);
+                    div()
+                        .w(px(s))
+                        .flex_none()
+                        .flex()
+                        .flex_col()
+                        .justify_center()
+                        .gap(px(5.))
+                        .child(pic)
+                        .child(div().pt(px(12.)).text_size(px(20.)).line_height(relative(1.2)).font_weight(FontWeight::BOLD).line_clamp(2).text_ellipsis().child(t.title.clone()))
+                        .child(muted(14.).min_w_0().child(self.artist_links("nc", &t, cx)))
+                });
+                page.flex().flex_col().gap(px(6.)).child(div().w_full().flex_1().min_h_0().flex().gap(px(22.)).children(beside).child(div().flex_1().min_w_0().h_full().child(self.video(cx)))).when_some(line, |d, l| d.child(div().flex_none().h(px(104.)).w_full().child(l)))
             }
             (false, w) if !w || none => page.child(self.covers(&t, none, cx)),
             _ if tight => page.child(self.words(false, cx)),
             _ => page.flex().gap(px(20.)).child(div().h_full().flex_1().min_w_0().child(self.covers(&t, false, cx))).child(div().h_full().flex_1().min_w_0().child(self.words(false, cx))),
         };
-        page.child(tools).into_any_element()
+        page.children(grow).into_any_element()
     }
 
     /// The covers themselves: turn toward the mouse, click one to play it.

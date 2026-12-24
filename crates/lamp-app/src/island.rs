@@ -51,6 +51,9 @@ const COLORS: [(&str, u32, f32, u32); 11] = [
 ];
 
 const SHOWING: f32 = 17.; // how much stays on screen when tucked
+/// The mouse has to be on the resting screen this long before all of it comes out, and gone this long before it rests.
+const COME: f32 = 0.28;
+const LEAVE: f32 = 1.6;
 const AWAY: f32 = -1.4; // how far it's turned while tucked in: nearly edge-on
 
 /// What the mouse button went down on.
@@ -192,6 +195,10 @@ pub struct Island {
     art: Option<(usize, Arc<Picture>)>,
     out: bool,
     hover: bool,
+    /// out, but nobody is using it: it lies down and only its screen stays
+    rest: bool,
+    /// since when the mouse has been here, or away
+    since: Instant,
     /// where its left side is, from the right edge of the screen
     left: Spring,
     rope: Option<Rope>,
@@ -279,6 +286,8 @@ pub fn open(lamp: Entity<Lamp>, y: f32, out: bool, cx: &mut App) -> Task<anyhow:
                     art: None,
                     out,
                     hover: false,
+                    rest: out,
+                    since: Instant::now(),
                     left: Spring { x: 40., v: 0. },
                     rope: None,
                     tail: None,
@@ -419,6 +428,14 @@ impl Island {
         let over = at.is_some_and(|m| self.over(m));
         if over != self.hover {
             self.hover = over;
+            self.since = Instant::now();
+            // look again once it's clear the mouse means it
+            let wait = Duration::from_secs_f32(if over { COME } else { LEAVE } + 0.03);
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(wait).await;
+                let _ = this.update(cx, |_, cx| cx.notify());
+            })
+            .detach();
             if !over && self.grip.is_none() {
                 if let Some(p) = &mut self.pocket {
                     p.look(None);
@@ -579,7 +596,7 @@ impl Island {
                 }
                 match way {
                     Some(true) => {
-                        let far = self.far_out(self.lamp.read(cx).settings.pocket_side);
+                        let far = self.far_out(self.side(cx));
                         let want = *left0 + from.0 - mx;
                         self.pull = Some(want.clamp(SHOWING, far));
                         // it doesn't come out any further: now you're turning it
@@ -631,7 +648,7 @@ impl Island {
                     if let Some(p) = self.pocket.as_mut().filter(|_| spun) {
                         p.let_go();
                     }
-                    let far = self.far_out(self.lamp.read(cx).settings.pocket_side);
+                    let far = self.far_out(self.side(cx));
                     // where it was heading counts, so a flick is enough
                     let to = self.pull.take().unwrap_or(self.left.x) + (self.left.v * 0.10).clamp(-far, far) * 0.5;
                     let out = spun || to > SHOWING + (far - SHOWING) * if self.out { 0.72 } else { 0.28 };
@@ -665,7 +682,7 @@ impl Island {
     fn tap_screen(&mut self, x: f32, y: f32, clicks: usize, cx: &mut Context<Self>) {
         let (screen, side) = {
             let l = self.lamp.read(cx);
-            (screen_of(l), l.settings.pocket_side)
+            (screen_of(l), l.settings.pocket_side || self.rest)
         };
         let (_, h) = glass(side);
         // as you see it, when it's lying down
@@ -705,6 +722,10 @@ impl Island {
 
     // ---------- where it is ----------
 
+    /// Lying down with only the screen showing: always, if that's how you like it, or just while it rests.
+    fn side(&self, cx: &App) -> bool {
+        self.rest || self.lamp.read(cx).settings.pocket_side
+    }
     /// How far its left side can be from the edge of the screen.
     fn far_out(&self, side: bool) -> f32 {
         if side { screen_only() } else { BODY.shape().w + MARGIN }
@@ -998,10 +1019,17 @@ impl Render for Island {
         self.pace = if gap > 0.12 { 1. / 60. } else { self.pace + (gap.min(0.05) - self.pace) * 0.35 };
         let dt = self.pace;
         let high = f32::from(window.viewport_size().height);
-        let (side, cable) = {
-            let s = &self.lamp.read(cx).settings;
-            (s.pocket_side, s.pocket_cable)
-        };
+        let gone = self.since.elapsed().as_secs_f32();
+        if !self.out {
+            self.rest = false;
+        } else if self.grip.is_some() {
+            // in your hand it stays the way you took it
+        } else if self.rest {
+            self.rest = !(self.hover && gone > COME);
+        } else {
+            self.rest = !self.hover && gone > LEAVE;
+        }
+        let (side, cable) = (self.side(cx), self.lamp.read(cx).settings.pocket_cable);
         // it turns first and is placed after, so its picture and its place always belong together
         if let Some(p) = &mut self.pocket {
             p.set_glow(self.lamp.read(cx).playing);

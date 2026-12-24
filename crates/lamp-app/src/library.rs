@@ -141,11 +141,11 @@ impl Lamp {
                         .absolute()
                         .right(px(6.))
                         .top(px(17.))
-                        .bg(rgba(0x2b2622f0))
+                        .bg(rgba(0x1c1c1ff0))
                         .p(px(5.))
                         .rounded(px(8.))
                         .when(!pinned, |d| d.opacity(0.).group_hover("lib-row", |s| s.opacity(1.)))
-                        .hover(|s| s.bg(rgb(0x3d3631)))
+                        .hover(|s| s.bg(rgb(0x2e2e33)))
                         .tooltip(tip(if pinned { "Unpin" } else { "Keep at the top" }))
                         .child(icon("pin", 14.).text_color(rgb(if pinned { accent } else { theme::MUTED })))
                         .on_click(cx.listener(move |this, _, _, cx| {

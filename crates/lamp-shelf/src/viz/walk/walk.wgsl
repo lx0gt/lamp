@@ -1,12 +1,14 @@
 // LX22 on his way through the city at night, music in his ears: a black shape against fog and lights that are far out of
 // focus. He and the fog are filmed; every light in it is made here, so it can follow the song. The louder it gets, the more
 // his outline comes off him and streams away. All of it wears the cover's colours (c0, c1, c2; see skin.rs).
-// u.road: -, metres walked, rain, seconds walked. u.gait: which layer is first, how far to the other, his move.
+// u.road: how far the people passing are to their next picture (see folk), metres walked, rain, seconds walked. u.gait: which layer is first, how far to the other, his move.
 @group(0) @binding(8) var him: texture_2d_array<f32>;
 @group(0) @binding(9) var fog: texture_2d_array<f32>;
 const LENS: f32 = 3.1;
 const EYE: f32 = 1.60;
 const HZ: f32 = -0.022;
+/// How much of what's here is people passing: see street.
+var<private> bodies: f32 = 0.0;
 fn grey(c: vec3<f32>) -> f32 { return dot(c, vec3<f32>(0.35, 0.50, 0.15)); }
 /// How bright a colour looks here: blue isn't as dark as it measures.
 fn looks(c: vec3<f32>) -> f32 { return 0.5 * grey(c) + 0.5 * max(c.r, max(c.g, c.b)); }
@@ -32,20 +34,28 @@ fn disc(p: vec2<f32>, at: vec2<f32>, r: f32) -> f32 {
 }
 /// The filmed fog at one of its four moments.
 fn plate(uv: vec2<f32>, k: f32) -> vec3<f32> {
-    let v = textureSampleLevel(fog, smp, uv, i32(k) & 3, 0.0).rgb; let l = pow(v * v, vec3<f32>(2.2)); return -log(max(1.0 - l, vec3<f32>(0.05))) / 1.25;
+    // a few taps wide: the film's colours come in blocks that would show
+    var v = vec3<f32>(0.0); for (var i = 0; i < 9; i++) { let w = f32(i) * 2.4; v += textureSampleLevel(fog, smp, uv + vec2<f32>(cos(w), sin(w) * 1.7) * 0.011 * sqrt(f32(i) / 9.0), i32(k) & 3, 0.0).rgb / 9.0; } let l = pow(v * v, vec3<f32>(2.2)); return -log(max(1.0 - l, vec3<f32>(0.05))) / 1.25;
 }
-fn limb(q: vec2<f32>, a: vec2<f32>, b: vec2<f32>, ra: f32, rb: f32) -> f32 { let v = b - a; let t = clamp(dot(q - a, v) / dot(v, v), 0.0, 1.0); return length(q - a - v * t) - mix(ra, rb, t); }
-fn meld(a: f32, b: f32, k: f32) -> f32 { let h = max(k - abs(a - b), 0.0) / k; return min(a, b) - h * h * k * 0.25; }
-/// Someone on foot, as a distance to their outline. f: which way they go.
-fn stroller(q0: vec2<f32>, g: f32, f: f32, h: f32) -> f32 {
-    let s = sin(g * PI); let q = vec2<f32>(q0.x * f, q0.y - 0.022 * abs(cos(g * PI))); var d = length((q - vec2<f32>(0.035, 1.63)) * vec2<f32>(1.0, 0.86)) - 0.098;
-    d = meld(d, limb(q, vec2<f32>(0.02, 1.52), vec2<f32>(0.0, 1.40), 0.055, 0.09), 0.05); d = meld(d, limb(q, vec2<f32>(0.0, 1.36), vec2<f32>(0.0, 0.98), 0.150, 0.145), 0.10); if (h > 0.55) { d = meld(d, limb(q, vec2<f32>(0.0, 1.05), vec2<f32>(-0.02, 0.70), 0.15, 0.19), 0.08); }
-    for (var k = -1.0; k < 2.0; k += 2.0) {
-        let w = k * s; let knee = vec2<f32>(0.16 * w + 0.05, 0.50); let foot = vec2<f32>(0.27 * w - 0.10 * max(k * cos(g * PI), 0.0), 0.06 + 0.10 * max(k * cos(g * PI), 0.0));
-        d = meld(d, limb(q, vec2<f32>(0.0, 0.92), knee, 0.120, 0.088), 0.06); d = meld(d, limb(q, knee, foot, 0.086, 0.066), 0.05); d = min(d, limb(q, foot, foot + vec2<f32>(0.13, -0.02), 0.045, 0.035));
-        let el = vec2<f32>(-0.15 * w - 0.04, 1.10); d = meld(d, limb(q, vec2<f32>(0.0, 1.38), el, 0.075, 0.055), 0.04); d = min(d, limb(q, el, el + vec2<f32>(-0.10 * w + 0.07, -0.24), 0.052, 0.038));
+/// The people on the sidewalk, filmed: how much of them is here. k 0: right behind him, 1: further off. `top`: how high the
+/// tallest of them reach, `size`: how many screens high the film is laid out.
+fn folk(p: vec2<f32>, k: i32, top: f32, size: f32, r: f32) -> f32 {
+    let t = select(floor(u.road.x * 0.5) / 1000.0, u.road.x - 2.0 * floor(u.road.x * 0.5), k == 0); let all = vec2<f32>(textureDimensions(him)); var a = 0.0;
+    for (var i = 0; i < 7; i++) {
+        let w = f32(i) * 2.4; let q = p + vec2<f32>(cos(w), sin(w)) * r * sqrt(f32(i) / 7.0);
+        // in the film's own picture, 854 by 480, of which the upper 304 rows are here
+        let at = vec2<f32>((q.x / (size * 1.779) + 0.5) * 854.0, (0.03 + (top - q.y) / size) * 480.0);
+        if (at.y < 1.0) { continue; }
+        let s = textureSampleLevel(him, smp, clamp(at, vec2<f32>(1.0), vec2<f32>(852.0, 302.0)) / all, 2 + k, 0.0).rg; a += mix(s.x, s.y, smoothstep(0.38, 0.62, t));
     }
-    return d;
+    return smoothstep(0.12, 0.88, a / 7.0);
+}
+/// Someone brushing past between you and him, so close that they're only a dark blur.
+fn brush_by(p: vec2<f32>) -> f32 {
+    let lap = u.road.w / 9.0; let n = floor(lap); let h = hash2(vec2<f32>(n, 3.0)); let t = (fract(lap + 0.06) - 0.06) * 9.0; // while the film behind starts over
+    let x = -1.75 + (t + 0.45) * (3.6 + 0.8 * h); if (abs(p.x - x) > 1.3) { return 0.0; }
+    let q = vec2<f32>(p.x - x, p.y + 0.03 * cos(t * 9.0) - 0.10 * h); let head = length((q - vec2<f32>(0.04, 0.16)) * vec2<f32>(1.0, 0.82)) - 0.20; let body = length(max(abs(q - vec2<f32>(-0.02, -0.62)) - vec2<f32>(0.16, 0.34), vec2<f32>(0.0))) - 0.28;
+    return smoothstep(0.16, -0.16, min(head, body)) * 0.94;
 }
 /// Everything behind him slides to the right as he goes; the further, the slower.
 fn street(p: vec2<f32>, lift: f32) -> vec3<f32> {
@@ -64,13 +74,6 @@ fn street(p: vec2<f32>, lift: f32) -> vec3<f32> {
     c.g *= 1.0 - 0.30 * gold * smoothstep(0.55, 0.05, l0); c *= 1.0 + 0.60 * gold * smoothstep(0.4, 0.9, c.g / max(c.r, 0.001)); // dark yellow is olive, dark gold isn't
     c = mix(c, vec3<f32>(looks(c)), 0.24 * smoothstep(0.10, 0.42, l0) * (1.0 - 0.5 * hot) * (1.0 - 0.7 * gold)); c *= (1.0 - 0.45 * hot) * mix(1.0, clamp(l0 / 0.20, 0.2, 1.5), 0.65 * hot) * (1.0 + 1.0 * lift);
     let ground = smoothstep(HZ + 0.02, HZ - 0.10, p.y); let dim = mix(1.0, 0.45, smoothstep(0.35, 0.95, p.x / wide * 1.78));
-    // people in the fog between him and the lights, as far out of focus as everything else
-    var folk = 0.0;
-    for (var i = 0; i < 5; i++) {
-        let fi = f32(i); let z = 12.5 - 1.75 * fi; let dir = select(-1.0, 1.0, i % 2 == 0); let pace = 1.05 + 0.25 * hash2(vec2<f32>(fi, 7.0)); let span = 8.0 + 1.4 * fi; let rel = dir * pace * t + s * 0.72 + fi * 3.9; let lap = floor(rel / span); let h = hash2(vec2<f32>(lap, fi + 90.0)); if (h < 0.22) { continue; }
-        let x = (fract(rel / span) - 0.5) * span; let q = vec2<f32>(p.x * z / LENS - x, (p.y - HZ) * z / LENS + EYE) / (0.93 + 0.13 * h); if (abs(q.x) > 0.9) { continue; }
-        folk = max(folk, edge(stroller(q, t * pace * 1.35 + h * 5.0, dir, h), 0.052 * z / LENS) * (0.42 + 0.52 * exp(-(z - 5.0) * 0.16)));
-    }
     // lights along the road
     var l = vec3<f32>(0.0);
     for (var ly = 0; ly < 2; ly++) {
@@ -91,7 +94,12 @@ fn street(p: vec2<f32>, lift: f32) -> vec3<f32> {
         c *= 1.0 - 0.45 * smoothstep(1.2, 0.5, body);
         for (var k = -1.0; k < 2.0; k += 2.0) { let at = vec2<f32>(x + k * gap * 0.5, y); l += col * disc(p, at, r); l += col * exp(-pow((p.x - at.x) / (r * 1.4), 2.0)) * smoothstep(0.24, 0.0, y - p.y) * step(p.y, y) * ground * (0.035 + 0.13 * wet); }
     }
-    return c * (1.0 - 0.80 * folk) + l * (1.0 - 0.93 * folk);
+    // the sidewalk is full: some further off with the haze between, and some right behind him
+    let big = max(2.75, u.res.z * 0.575); let far = folk(p, 1, 0.200, max(1.45, u.res.z * 0.575), 0.0050); let near = folk(p, 0, 0.345, big, 0.0095);
+    let past_ = folk(p + vec2<f32>(0.012, -0.008), 0, 0.345, big, 0.014); // light creeping round their shoulders
+    bodies = max(near, far * 0.75);
+    var o = c + l; o = mix(o, c * 0.17 + l * 0.02 + own * 0.0035, far * 0.97); let rim = max(near - past_, 0.0);
+    return mix(o, c * 0.022 + own * 0.0014, near * 0.992) + (c * 0.40 + l * 0.18 + own * 0.006) * rim * (0.5 + 1.6 * lift);
 }
 fn rain(p: vec2<f32>) -> f32 {
     if (u.road.z < 0.02) { return 0.0; }
@@ -106,7 +114,7 @@ fn rain(p: vec2<f32>) -> f32 {
 fn figure(p0: vec2<f32>) -> vec2<f32> {
     let hard = smoothstep(0.35, 0.85, u.rave.x);
     // in loud parts he means it: a little more nod, turned round the neck
-    let low = 0.5 + 0.5 * cos(TAU * u.cam.w); let pivot = vec2<f32>(0.24, -0.44); var p = rot(-(low - 0.45) * 0.055 * hard) * (p0 - pivot) + pivot; p.y += (low - 0.5) * 0.010 * hard;
+    let low = 0.5 + 0.5 * cos(TAU * u.cam.w); let pivot = vec2<f32>(0.24, -0.44); let step_ = u.road.y * 0.72 * TAU; var p = rot(-(low - 0.45) * 0.055 * hard + 0.0045 * sin(step_ * 0.5)) * (p0 + vec2<f32>(0.0022 * sin(step_ * 0.5 + 1.0), 0.0048 * abs(sin(step_ * 0.5)) - 0.0024) - pivot) + pivot; p.y += (low - 0.5) * 0.010 * hard;
     // the film's frame is 16 by 9; a wider window shows more street, a taller one keeps his face
     let k = 0.965; let shift = min((u.res.z - 1.7778) * 0.10, 0.10); let q = vec2<f32>((p.x - shift) * k / 1.7778 + 0.5, 0.5 - (p.y + 0.012) * k);
     let uv = vec2<f32>((q.x * 1920.0 - 600.0) / 1260.0, q.y); if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0) { return vec2<f32>(0.0); }
@@ -125,7 +133,7 @@ fn draw(uv: vec2<f32>, p0: vec2<f32>) -> vec3<f32> {
     var c = street(q, lift);
     // light in the fog right behind his face: it breathes with the bass and opens on a drop
     let d = length((p - vec2<f32>(-0.24, 0.05)) * vec2<f32>(0.85, 1.0)); let haze = 0.45 + 1.1 * fbm(p * 2.6 + vec2<f32>(t * 0.10, -t * 0.06));
-    c += tone(vec3<f32>(1.0, 0.40, 0.11), 0.04) * exp(-d * 3.6) * haze * (0.012 + 0.07 * max(u.now.x - 0.6, 0.0) * u.beat.w + 0.26 * lift);
+    c += tone(vec3<f32>(1.0, 0.40, 0.11), 0.04) * exp(-d * 3.6) * haze * (0.012 + 0.07 * max(u.now.x - 0.6, 0.0) * u.beat.w + 0.26 * lift) * (1.0 - 0.82 * bodies);
     c += (c * 0.85 + vec3<f32>(0.0085)) * rain(p) * 1.25;
     let w = figure(p); var tr = vec3<f32>(0.0); var halo = 0.0; if (trip > 0.003) { for (var i = 0; i < 5; i++) { let a = f32(i) * 1.2566 + 0.4; let v = vec2<f32>(cos(a), sin(a)); halo += 0.6 * figure(p + v * 0.0055).x + 0.4 * figure(p + v.yx * 0.0125).x; } halo = smoothstep(0.02, 0.75, halo / 5.0); }
 
@@ -141,7 +149,10 @@ fn draw(uv: vec2<f32>, p0: vec2<f32>) -> vec3<f32> {
     }
     // him: next to nothing, what the film has of him, and the light behind him creeping round the edge
     let v = w.y / 4.5 + 0.018; let own = pow(vec3<f32>(v), vec3<f32>(2.2)) * mix(vec3<f32>(1.0), u.c0.rgb / looks(u.c0.rgb), 0.18) * (0.80 + 0.5 * lift); let ov = vec2<f32>(-0.0022, 0.0011); let rim = max(w.x - (figure(p + ov).x + figure(p + ov * 2.2).x + figure(p + ov * 4.0).x) / 3.0, 0.0) * smoothstep(0.10, -0.12, p.x);
+    // people are between the trails and you
+    tr *= 1.0 - 0.90 * bodies;
     c = mix(c + tr, own + tone(vec3<f32>(1.0, 0.50, 0.20), 0.06) * rim * (0.012 + 0.34 * lift), w.x);
+    c *= 1.0 - brush_by(p);
     // the lens: a thin flare across, corners falling off, film
     c += tone(vec3<f32>(1.0, 0.40, 0.12), 0.0) * exp(-abs(p.y - 0.03) * 70.0) * exp(-abs(p.x + 0.55) * 1.8) * 0.030 * lift * (1.0 - w.x);
     let corner = 1.0 - 0.22 * dot(p0 * vec2<f32>(0.8, 1.0), p0); c *= corner; let l = grey(c); c += (hash2(uv * u.res.xy + fract(u.res.w * 7.1) * 91.0) + hash2(floor(uv * u.res.xy * 0.5) + fract(u.res.w * 3.3) * 57.0) - 1.0) * (0.0010 + 0.055 * l / (1.0 + 2.0 * l));

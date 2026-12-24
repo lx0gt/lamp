@@ -77,7 +77,7 @@ pub fn round(id: impl Into<ElementId>, name: &str, size: f32, on: Option<u32>, h
         .active(|s| s.bg(rgba(theme::PRESSED)).opacity(0.75))
         .tooltip(tip(hint))
         // lit in the song's colour also means a lit ground, so "on" shows without knowing the colour
-        .when(on.is_some_and(|c| !matches!(c, theme::FG | theme::MUTED | theme::DIM | 0x6b635a)), |d| d.bg(rgba(a(on.unwrap_or(0), 0.2))))
+        .when(on.is_some_and(|c| !matches!(c, theme::FG | theme::MUTED | theme::DIM | 0x5e5e66)), |d| d.bg(rgba(a(on.unwrap_or(0), 0.2))))
         .child(icon(name, size * 0.52).text_color(rgb(on.unwrap_or(theme::FG))))
 }
 
@@ -227,7 +227,7 @@ pub fn section(title: impl Into<SharedString>, accent: u32) -> Div {
 
 /// Dark at the bottom, so words over a picture can be read.
 pub fn scrim() -> Div {
-    div().absolute().left_0().bottom_0().w_full().h(relative(0.65)).bg(linear_gradient(180., linear_color_stop(rgba(0x0d0b0a00), 0.), linear_color_stop(rgba(0x0d0b0ae6), 1.)))
+    div().absolute().left_0().bottom_0().w_full().h(relative(0.65)).bg(linear_gradient(180., linear_color_stop(rgba(0x00000000), 0.), linear_color_stop(rgba(0x000000e6), 1.)))
 }
 
 /// Swallow clicks so they don't fall through to what's behind.

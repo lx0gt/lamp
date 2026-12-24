@@ -131,7 +131,9 @@ fn glide(win: &tauri::WebviewWindow, to_pos: tauri::PhysicalPosition<i32>, to_si
 /// Island mode: turn lamp's window into a small borderless bar at the top of the screen, or back into the normal window.
 /// The window glides between the two shapes.
 #[tauri::command]
-async fn island(app: tauri::AppHandle, on: bool, top: bool, w: f64, h: f64) {
+async fn island(app: tauri::AppHandle, on: bool, top: bool, w: f64, h: f64) -> String {
+    // what happened to the window, in words, for lamp's status line
+    let mut note = String::from("no window");
     if let Some(win) = app.get_webview_window("main") {
         let (bar_w, bar_h) = (w.clamp(240.0, 1600.0), h.clamp(90.0, 600.0));
         if on {
@@ -149,6 +151,7 @@ async fn island(app: tauri::AppHandle, on: bool, top: bool, w: f64, h: f64) {
                     }
                     if let (Ok(p), Ok(s)) = (win.outer_position(), win.inner_size()) {
                         *before = Some((p, s, was_max));
+                        note = format!("left from {},{} {}x{} max:{}", p.x, p.y, s.width, s.height, was_max);
                     }
                 }
             }
@@ -214,19 +217,46 @@ async fn island(app: tauri::AppHandle, on: bool, top: bool, w: f64, h: f64) {
                             let _ = win.set_position(p);
                             let _ = win.set_size(s);
                         }
+                        // Another program that arranges windows (a tiling manager, say) can move lamp a moment after
+                        // it comes back. Look again a few times over the next second and a half, and put it back.
+                        let later = win.clone();
+                        std::thread::spawn(move || {
+                            for ms in [250u64, 450, 800] {
+                                std::thread::sleep(std::time::Duration::from_millis(ms));
+                                // back in the island already, or made full size by hand: leave it alone
+                                if BEFORE_ISLAND.lock().map(|b| b.is_some()).unwrap_or(true) {
+                                    return;
+                                }
+                                if later.is_maximized().unwrap_or(false) {
+                                    return;
+                                }
+                                if let (Ok(p1), Ok(s1)) = (later.outer_position(), later.inner_size()) {
+                                    if p1.x != p.x || p1.y != p.y || s1.width != s.width || s1.height != s.height {
+                                        let _ = later.set_position(p);
+                                        let _ = later.set_size(s);
+                                    }
+                                }
+                            }
+                        });
                     }
+                    note = format!("wanted {},{} {}x{} max:{}", p.x, p.y, s.width, s.height, was_max);
                 }
                 None => {
                     let _ = win.set_size(tauri::LogicalSize::new(1360.0_f64, 820.0_f64));
                     let _ = win.center();
+                    note = String::from("nothing remembered, centred");
                 }
             }
             let _ = win.set_shadow(true);
             let _ = win.set_resizable(true);
             let _ = win.set_min_size(Some(tauri::LogicalSize::new(900.0_f64, 600.0_f64)));
+            if let (Ok(p1), Ok(s1)) = (win.outer_position(), win.inner_size()) {
+                note = format!("{} | got {},{} {}x{}", note, p1.x, p1.y, s1.width, s1.height);
+            }
         }
         let _ = win.set_focus();
     }
+    note
 }
 
 /// Change the island bar's size (its look or its options changed).

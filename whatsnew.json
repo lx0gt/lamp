@@ -1,9 +1,9 @@
 {
-  "update": 79,
+  "update": 90,
   "notes": [
-    "The looks panel is easier to get around: buttons at its top jump to words, covers, background, video and size.",
-    "Surprise me picks a random lyric style, cover style and background in one press.",
-    "Coming back from the island, the window returns to exactly where it was.",
-    "One what's new button in the library instead of two, and a softer glow on the gold island."
+    "Themes: at the top of the looks panel, one pick restyles the whole app.",
+    "Buttons, panels, scroll bars, sliders and the player bar all change with the theme, along with its lettering.",
+    "Each theme also sets matching lyrics, covers, background and colours, which you can still change one by one.",
+    "Ten themes: lamp, aero, cyber, sakura, candy, lofi, horror, retro, vapor and noir."
   ]
 }

@@ -35,3 +35,6 @@ the workflows, and new dependencies.
 - Idle must stay idle: nothing may redraw when nothing moves.
 
 Playing Spotify: librespot; if it can't, YouTube Music. All of it is silent: never name these parts or explain a switch in the UI. The small badge with the service that's really playing stays.
+
+- `vendor/gpui_renderer_d3d11` is GPUI's Windows renderer with one change (see its LAMP.md): a window whose background is `Transparent` draws over its child windows. That's how lyrics and controls sit on a full-screen music video. Only `Lamp::run_film` switches it.
+- Lyrics are drawn by `lamp-shelf/src/verse.rs` on their own thread (`lamp-app/src/sing.rs`). The pocket player's pictures are drawn on a thread too (`draw_apart` in `island.rs`): keep slow work out of `render`.

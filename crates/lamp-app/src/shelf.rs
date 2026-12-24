@@ -63,17 +63,7 @@ impl ShelfPage {
 
 impl Lamp {
     fn look(&self) -> Look {
-        match self.settings.shelf_look.as_str() {
-            "clean" => Look::Clean,
-            "digicam" => Look::Digicam,
-            _ => Look::Vhs,
-        }
-    }
-
-    pub(crate) fn tell_look(&self) {
-        if let Some(s) = &self.sh.thread {
-            s.send(records::Cmd::Look(self.look()));
-        }
+        Look::Vhs
     }
 
     pub(crate) fn on_shelf(&mut self, ev: lamp_shelf::Event, cx: &mut Context<Self>) {
@@ -379,7 +369,7 @@ impl Lamp {
                 Ok((p, c)) => {
                     this.preview_making = false;
                     let _ = p.set_volume(0.);
-                    this.preview = Some(p);
+                    this.preview = Some(Rc::new(p));
                     this._preview_ctx = Some(lamp_webplay::WebContextHolder(c));
                     cx.notify();
                 }
@@ -520,7 +510,6 @@ impl Lamp {
         }
         let bounds = self.sh.bounds.clone();
         let accent = self.accent;
-        let look = self.look();
         let mono = if cfg!(windows) { "Consolas" } else if cfg!(target_os = "macos") { "Menlo" } else { "DejaVu Sans Mono" };
         let now = chrono::Local::now();
         let stamp = |s: String, c: u32| div().absolute().font_family(mono).text_color(rgb(c)).child(s);
@@ -578,31 +567,16 @@ impl Lamp {
         }
         // the camera's own lettering
         if self.sh.img.is_some() {
-            match look {
-                Look::Vhs => {
-                    page = page
-                        .child(stamp(if self.playing { "PLAY \u{25b6}".into() } else { "PAUSE \u{275a}\u{275a}".into() }, 0xf2f2ee).top(px(76.)).left(px(32.)).text_size(px(22.)))
-                        .child(stamp(format!("SP  {}", hms(self.pos)), 0xf2f2ee).bottom(px(50.)).left(px(32.)).text_size(px(18.)))
-                        .child(stamp(now.format("%b.%d %Y  %I:%M %p").to_string().to_uppercase(), 0xf2f2ee).bottom(px(24.)).left(px(32.)).text_size(px(18.)));
-                }
-                Look::Digicam => page = page.child(stamp(now.format("'%y %m %d  %H:%M").to_string(), 0xff9a2e).bottom(px(24.)).right(px(32.)).text_size(px(19.))),
-                Look::Clean => {}
-            }
+            page = page
+                .child(stamp(if self.playing { "PLAY \u{25b6}".into() } else { "PAUSE \u{275a}\u{275a}".into() }, 0xf2f2ee).top(px(76.)).left(px(32.)).text_size(px(22.)))
+                .child(stamp(format!("SP  {}", hms(self.pos)), 0xf2f2ee).bottom(px(50.)).left(px(32.)).text_size(px(18.)))
+                .child(stamp(now.format("%b.%d %Y  %I:%M %p").to_string().to_uppercase(), 0xf2f2ee).bottom(px(24.)).left(px(32.)).text_size(px(18.)));
         }
-        let me = cx.entity();
         let finder = self.rec_finder(window, cx);
-        let looks = div().rounded(px(13.)).bg(rgba(0x171412f0)).child(segments("look", &[("clean", "Clean"), ("vhs", "VHS"), ("digicam", "Digicam")], &self.settings.shelf_look, move |k, _, cx| {
-            me.update(cx, |this, cx| {
-                this.settings.shelf_look = k.into();
-                this.settings.save();
-                this.tell_look();
-                cx.notify();
-            })
-        }));
         let view = self.rec_view(cx);
         // clicks on these aren't clicks in the store
         let over = |d: gpui::Div| catch(d.occlude());
-        page = page.child(over(div().absolute().top(px(18.)).right(px(18.)).flex().gap(px(8.)).child(looks).child(view)));
+        page = page.child(over(div().absolute().top(px(18.)).right(px(18.)).child(view)));
         if self.sh.open.is_none() {
             page = page.child(over(div().absolute().top(px(18.)).left(px(18.)).child(finder)));
         }

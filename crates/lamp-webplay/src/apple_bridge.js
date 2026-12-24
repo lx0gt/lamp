@@ -83,6 +83,13 @@
       return { ...card(d), tracks: (((d.relationships || {}).tracks || {}).data || []).filter((t) => t.type !== "music-videos").map(track) };
     },
     search: (c) => songs(c.value),
+    // the words of a song, timed one by one where Apple has that; only for people with a subscription
+    lyrics: async (c) => {
+      for (const kind of ["syllable-lyrics", "lyrics"]) {
+        try { const d = (await api(`/v1/catalog/{{storefrontId}}/songs/${encodeURIComponent(c.id)}/${kind}`)).data; const t = d && d[0] && d[0].attributes && d[0].attributes.ttml; if (t) return t; } catch (e) {}
+      }
+      return "";
+    },
     // more by the same artist
     mix: async (c) => (await songs(c.value)).filter((t) => t.id !== c.id),
     liked: async () => (await allPages("/v1/me/library/songs", 500)).map(track),

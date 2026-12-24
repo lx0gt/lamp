@@ -169,7 +169,12 @@ impl Source for YouTubeMusic {
     }
 
     async fn mix(&self, track: &Track) -> anyhow::Result<Vec<Track>> {
-        let radio = self.rp.query().music_radio_track(&track.id).await?;
+        // signed in, YouTube Music already leans it toward what you listen to
+        let mine = if self.is_signed_in() { self.rp.query().authenticated().music_radio_track(&track.id).await.ok().filter(|r| r.items.len() > 3) } else { None };
+        let radio = match mine {
+            Some(r) => r,
+            None => self.rp.query().music_radio_track(&track.id).await?,
+        };
         Ok(radio.items.into_iter().map(to_track).collect())
     }
 }

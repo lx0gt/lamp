@@ -89,21 +89,20 @@ impl Lamp {
             }
             k => k.to_string(),
         };
-        for p in self.player.as_deref().into_iter().chain(self.preview.as_ref()) {
-            let _ = p.film(&look);
+        for p in self.player.as_deref().into_iter().chain(self.preview.as_deref()) {
+            let _ = p.film(&look, self.im.on && self.settings.film_big);
         }
     }
 
     /// A video is what's being looked at.
     pub(crate) fn watching(&self) -> bool {
-        if self.im.on { self.settings.scene == "cinema" } else { self.page == Page::Now && self.settings.stage == "video" }
+        self.settings.show_film && (self.im.on || self.page == Page::Now)
     }
     pub(crate) fn wants_clip(&self) -> bool {
         self.watching() && self.queue.current().is_some() && self.parked.is_none() && !self.own_video() && self.ad.is_none() && !self.loading
     }
     fn clip_at(&self) -> f64 {
-        let n = self.clip.shown.as_ref().and_then(|v| self.settings.clip_nudge.get(v)).copied().unwrap_or(0.);
-        on_video(self.clock(), &self.clip.skip) + n
+        on_video(self.clock(), &self.clip.skip)
     }
 
     /// Once per redraw: find the video, show it, put it away.
@@ -116,7 +115,7 @@ impl Lamp {
             }
         }
         let want = self.wants_clip();
-        let film = (self.watching(), self.accent, self.settings.film.clone(), self.clip.shown.clone());
+        let film = (self.watching(), self.accent, format!("{}{}", self.settings.film, self.im.on && self.settings.film_big), self.clip.shown.clone());
         if film.0 && film != self.snd.film {
             self.snd.film = film;
             self.tell_film();
@@ -144,7 +143,7 @@ impl Lamp {
                 self.clip.shown = id.clone();
                 (self.clip.live, self.clip.ad) = (false, false);
             }
-            out = id.is_some() && self.clip.live && self.menu.is_none() && self.connect.is_none();
+            out = id.is_some() && self.clip.live && (self.menu.is_none() || self.film_top) && self.connect.is_none();
             let b = self.video_bounds.get();
             if out && b.size.width > px(10.) {
                 let _ = p.show_at(f32::from(b.origin.x) as f64, f32::from(b.origin.y) as f64, f32::from(b.size.width) as f64, f32::from(b.size.height) as f64);
@@ -154,6 +153,39 @@ impl Lamp {
             }
         }
         self.clip_out = out;
+    }
+
+    /// The picture is on the screen.
+    pub(crate) fn film_live(&self) -> bool {
+        self.clip_out || (self.web_out && self.video_shown)
+    }
+    /// The build machine can't play a video: there the page itself stands in for one, whatever is on it.
+    pub(crate) fn trying_film(&self) -> bool {
+        static TRY: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *TRY.get_or_init(|| std::env::var_os("LAMP_TRY_FILM").is_some()) && self.watching()
+    }
+    /// With the video behind everything, lamp draws over it and not beside it, and gets the clicks.
+    pub(crate) fn run_film(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let on = cfg!(windows) && self.im.on && self.scene() == "cinema" && self.settings.film_big && self.film_live();
+        if on == self.film_top {
+            return;
+        }
+        self.film_top = on;
+        window.on_next_frame(move |window, _| {
+            window.set_background_appearance(if on { gpui::WindowBackgroundAppearance::Transparent } else { gpui::WindowBackgroundAppearance::Opaque });
+        });
+        let pages: Vec<_> = self.player.iter().chain(&self.preview).cloned().collect();
+        cx.spawn(async move |_, _| pages.iter().for_each(|p| p.let_through(on))).detach();
+        window.request_animation_frame();
+    }
+    /// Bigger, behind everything; or back in its frame.
+    pub(crate) fn size_film(&mut self, big: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.settings.film_big = big;
+        self.settings.save();
+        if big && !self.im.on {
+            self.immerse(window, cx);
+        }
+        cx.notify();
     }
 
     fn find_clip(&mut self, t: Track, cx: &mut Context<Self>) {
@@ -235,13 +267,23 @@ impl Lamp {
         }
         cx.notify();
     }
-    fn nudge_clip(&mut self, by: f64, cx: &mut Context<Self>) {
-        let Some(v) = self.clip.shown.clone() else { return };
-        let n = self.settings.clip_nudge.entry(v).or_default();
-        *n = ((*n + by) * 4.).round() / 4.;
-        self.save_soon = true;
-        self.tell_clip();
-        cx.notify();
+    /// What there is to say about the video.
+    pub(crate) fn film_line(&self) -> String {
+        let own = self.own_video();
+        let now = (!own).then_some(self.clip.found.as_ref()).flatten();
+        let pick = now.and_then(|f| f.get(self.clip.at));
+        if self.ad.is_some() {
+            "Advert first".to_string()
+        } else if own {
+            String::new()
+        } else {
+            match (now, pick) {
+                (None, _) => "Looking for the video\u{2026}".into(),
+                (_, None) => "No music video for this song.".into(),
+                (_, Some(_)) if self.clip.ad => "Advert before the video. Your song keeps playing.".into(),
+                (_, Some(v)) => format!("{} \u{b7} {}", v.title, v.artist_line()),
+            }
+        }
     }
 
     pub(crate) fn video(&mut self, cx: &mut Context<Self>) -> gpui::AnyElement {
@@ -250,19 +292,7 @@ impl Lamp {
         let to_video = self.av != "video";
         let now = (!own).then(|| self.clip.found.clone()).flatten();
         let pick = now.as_ref().and_then(|f| f.get(self.clip.at)).cloned();
-        let line = if self.ad.is_some() {
-            "Advert first".to_string()
-        } else if own {
-            if to_video { "Song".into() } else { "Music video".into() }
-        } else {
-            match (&now, &pick) {
-                (None, _) => "Looking for the video\u{2026}".into(),
-                (_, None) => "No music video for this song.".into(),
-                (_, Some(_)) if self.clip.ad => "Advert before the video. Your song keeps playing.".into(),
-                (_, Some(v)) => format!("{} · {}", v.title, v.artist_line()),
-            }
-        };
-        let n = self.clip.shown.as_ref().and_then(|v| self.settings.clip_nudge.get(v)).copied().unwrap_or(0.);
+        let line = self.film_line();
         let many = now.as_ref().is_some_and(|f| f.len() > 1);
         let waits = !own && (now.is_none() || (pick.is_some() && !self.clip.live));
         let art = self.queue.current().and_then(|t| t.artwork.clone());
@@ -289,17 +319,9 @@ impl Lamp {
                             cx.notify();
                         })))
                     })
+                    .child(div().flex_1())
                     .when(many, |d| d.child(button("clip-other", "another video").on_click(cx.listener(|this, _, _, cx| this.other_clip(cx)))))
-                    .when(pick.is_some(), |d| {
-                        d.child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .child(round("clip-", "left", 30., None, "Show the video later").on_click(cx.listener(|this, _, _, cx| this.nudge_clip(-0.25, cx))))
-                                .child(muted(12.5).child(if n == 0. { "in sync".to_string() } else { format!("{n:+.2} s") }))
-                                .child(round("clip+", "right", 30., None, "Show the video sooner").on_click(cx.listener(|this, _, _, cx| this.nudge_clip(0.25, cx)))),
-                        )
-                    }),
+                    .when(own || pick.is_some(), |d| d.child(round("film-big", "grow", 34., None, "Fill the screen").on_click(cx.listener(|this, _, window, cx| this.size_film(true, window, cx))))),
             )
             .child(
                 div()

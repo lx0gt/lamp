@@ -97,7 +97,8 @@ pub struct Painter {
     bg: wgpu::BindGroup,
     layer: (u32, u32, u32),
     mips: u32,
-    out: Option<(wgpu::Texture, wgpu::TextureView, Readback)>,
+    /// one for each size asked for lately: making them takes long enough to be seen as a hitch
+    out: Vec<(wgpu::Texture, wgpu::TextureView, Readback)>,
 }
 
 impl Painter {
@@ -140,7 +141,7 @@ impl Painter {
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
         let view = tex.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() });
@@ -160,7 +161,7 @@ impl Painter {
                 wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&smp) },
             ],
         });
-        Ok(Self { pipe, uni, tex, bg, layer, mips, out: None })
+        Ok(Self { pipe, uni, tex, bg, layer, mips, out: vec![] })
     }
 
     /// Replace picture `i` (RGBA, exactly the layer size).
@@ -185,9 +186,23 @@ impl Painter {
         }
     }
 
+    /// Keep what picture `from` shows now as picture `to`.
+    pub fn copy_layer(&self, from: u32, to: u32) {
+        let Ok(g) = gpu() else { return };
+        let mut enc = g.device.create_command_encoder(&Default::default());
+        let at = |mip, z| wgpu::TexelCopyTextureInfo { texture: &self.tex, mip_level: mip, origin: wgpu::Origin3d { x: 0, y: 0, z }, aspect: wgpu::TextureAspect::All };
+        for m in 0..self.mips {
+            enc.copy_texture_to_texture(at(m, from), at(m, to), wgpu::Extent3d { width: (self.layer.0 >> m).max(1), height: (self.layer.1 >> m).max(1), depth_or_array_layers: 1 });
+        }
+        g.queue.submit(Some(enc.finish()));
+    }
+
     pub fn draw(&mut self, uniforms: &[u8], w: u32, h: u32) -> anyhow::Result<Vec<u8>> {
         let g = gpu()?;
-        if self.out.as_ref().is_none_or(|(_, _, r)| (r.w, r.h) != (w, h)) {
+        if !self.out.iter().any(|(_, _, r)| (r.w, r.h) == (w, h)) {
+            if self.out.len() > 4 {
+                self.out.remove(0);
+            }
             let t = g.device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("painted"),
                 size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
@@ -199,9 +214,9 @@ impl Painter {
                 view_formats: &[],
             });
             let v = t.create_view(&Default::default());
-            self.out = Some((t, v, Readback::new(g, w, h)));
+            self.out.push((t, v, Readback::new(g, w, h)));
         }
-        let (tex, view, rb) = self.out.as_ref().unwrap();
+        let (tex, view, rb) = self.out.iter().find(|(_, _, r)| (r.w, r.h) == (w, h)).unwrap();
         g.queue.write_buffer(&self.uni, 0, uniforms);
         let mut enc = g.device.create_command_encoder(&Default::default());
         {

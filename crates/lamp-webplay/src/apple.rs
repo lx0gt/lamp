@@ -202,6 +202,10 @@ impl ApplePlayer {
     pub fn search(&self, term: &str) -> impl std::future::Future<Output = Result<Vec<AmTrack>, String>> {
         decode(self.request("search", None, term.into()))
     }
+    /// A song's lyrics as Apple keeps them (TTML), or nothing.
+    pub fn lyrics(&self, id: &str) -> impl std::future::Future<Output = Result<String, String>> {
+        decode(self.request("lyrics", Some(id), serde_json::Value::Null))
+    }
     pub fn artist(&self, name: &str) -> impl std::future::Future<Output = Result<AmArtist, String>> {
         decode(self.request("artist", None, name.into()))
     }

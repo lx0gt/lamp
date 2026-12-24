@@ -246,7 +246,7 @@ impl Lamp {
                     .rounded(px(16.))
                     .hover(|s| s.bg(rgba(a(c, 0.13))))
                     .active(|s| s.opacity(0.8))
-                    .on_click(cx.listener(move |this, _, _, cx| this.play_list(list.clone(), i, cx)))
+                    .on_click(cx.listener(move |this, _, _, cx| this.play_one(list[i].clone(), cx)))
                     .on_mouse_down(MouseButton::Right, {
                         let t = t.clone();
                         cx.listener(move |this, e: &MouseDownEvent, _, cx| {
@@ -313,7 +313,7 @@ impl Lamp {
                     .cursor_pointer()
                     .hover(|s| s.bg(rgba(theme::HOVER)))
                     .active(|s| s.bg(rgba(theme::PRESSED)))
-                    .on_click(cx.listener(move |this, _, _, cx| this.play_list(list.clone(), i, cx)))
+                    .on_click(cx.listener(move |this, _, _, cx| this.play_one(list[i].clone(), cx)))
                     .on_mouse_down(MouseButton::Right, {
                         let t = t.clone();
                         cx.listener(move |this, e: &MouseDownEvent, _, cx| {
@@ -487,29 +487,24 @@ impl Lamp {
             self.flip("v-flash", "Flashing lights", "For the rave, when a song goes hard. Turn it off if flashing bothers you.", |s| s.flashes, |l, v, _| l.settings.flashes = v, cx),
         ];
 
-        let (room, glow, show, covers, words, film) = (self.pick_room(cx), self.pick_glow(cx), self.pick_stage(cx), self.pick_covers(cx), self.pick_words(142., cx), self.pick_film(cx));
+        let (room, glow, covers, words, film) = (self.pick_room(cx), self.pick_glow(cx), self.pick_covers(cx), self.pick_words(142., cx), self.pick_film(cx));
         let look = vec![
             self.wide("Background", "room colour", room),
             self.wide("Brightness", "background glow", glow),
-            self.wide("Now playing shows", "lyrics cover video both", show),
             self.wide("Covers", "cover style flow vinyl cd case fan orbit", covers),
-            self.wide("Lyrics", "words font style", words),
+            self.wide("Lyrics", "words font style lettering", words),
             self.wide("Music videos", "film noir polaroid look", film),
             self.flip("t-easy", "Performance mode", "Lower frame rate and 3D quality.", |s| s.easy, |l, v, _| l.settings.easy = v, cx),
         ];
         let immersive = vec![
-            self.opt("Opens with", "Press F, or 1 to 5 once it's open.", pick("im-scene", &[("flow", "covers"), ("dial", "dial"), ("words", "lyrics"), ("cinema", "video"), ("visuals", "visuals")], &self.settings.scene, |s, k| s.scene = k.into())),
             self.flip("t-edge", "Light round the edge", "In the cover's colours, with the beat.", |s| s.edge_light, |l, v, _| l.settings.edge_light = v, cx),
             self.flip("t-24", "24-hour clock", "", |s| s.clock24, |l, v, _| l.settings.clock24 = v, cx),
         ];
-        let camera = self.pick_camera(132., cx);
-        let store = vec![self.wide("Camera", "record store vhs digicam", camera)];
 
-        let (body, finish) = (self.pick_body(cx), self.pick_finish(cx));
+        let finish = self.pick_finish(cx);
         let out = self.island.is_some();
         let pocket = vec![
-            self.opt("Pocket player", "A small player at the edge of your screen.", button("t-pocket", if out { "put it away" } else { "take it out" }).on_click(cx.listener(|this, _, _, cx| this.toggle_island(cx)))),
-            self.wide("Shape", "pocket player body", body),
+            self.opt("Pocket player", "A small player at the edge of your screen. Push it into the edge to hide it, pull it out again.", button("t-pocket", if out { "put it away" } else { "take it out" }).on_click(cx.listener(|this, _, _, cx| this.toggle_island(cx)))),
             self.wide("Finish", "pocket player colour", finish),
             self.flip("t-side", "Sideways, screen only", "", |s| s.pocket_side, |l, v, _| l.settings.pocket_side = v, cx),
             self.flip("t-cable", "Earphone cable", "", |s| s.pocket_cable, |l, v, _| l.settings.pocket_cable = v, cx),
@@ -535,7 +530,7 @@ impl Lamp {
         }
         links.push(self.opt("Listen together server", "Encrypted. Empty uses ntfy.sh.", relay));
 
-        vec![("account", account), ("playback", playback), ("equalizer", eq), ("visuals", visuals), ("look", look), ("immersive", immersive), ("record store", store), ("pocket player", pocket), ("connections", links), ("shortcuts", vec![self.key_list()]), ("what's new", vec![self.news()])]
+        vec![("account", account), ("playback", playback), ("equalizer", eq), ("visuals", visuals), ("look", look), ("immersive", immersive), ("pocket player", pocket), ("connections", links), ("shortcuts", vec![self.key_list()]), ("what's new", vec![self.news()])]
     }
 
     /// The visuals, each with its name and what it is.
@@ -569,7 +564,7 @@ impl Lamp {
 
     fn key_list(&self) -> Opt {
         let c = if cfg!(target_os = "macos") { "\u{2318}" } else { "Ctrl" };
-        let k: [(String, &str); 17] = [
+        let k: [(String, &str); 19] = [
             (format!("{c} K"), "search"),
             ("Space".into(), "play or pause"),
             ("\u{2190}  \u{2192}".into(), "back or forward 5 seconds"),
@@ -583,6 +578,8 @@ impl Lamp {
             ("H".into(), "home"),
             ("P".into(), "pocket player"),
             ("F".into(), "immersive mode"),
+            ("1  2  3".into(), "in there: lyrics, music video, visuals"),
+            ("B".into(), "the video behind everything"),
             ("V".into(), "visuals"),
             ("E".into(), "equalizer"),
             ("Esc".into(), "close what's open"),

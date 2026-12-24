@@ -58,12 +58,20 @@ pub(crate) fn long(ms: u64) -> String {
 }
 /// Which service something comes from: its colour and a sign of its own.
 pub(crate) fn badge(id: impl Into<gpui::ElementId>, s: Service, size: f32) -> gpui::Stateful<gpui::Div> {
-    let (c, ic) = match s {
-        Service::YouTubeMusic => (0xff5a4d, "play"),
-        Service::Spotify => (0x45c97a, "waves"),
-        Service::AppleMusic => (0xff7590, "note"),
+    // their own marks in their own colours; what's cut out of them shows what is behind
+    let (c, ic, behind, round) = match s {
+        Service::YouTubeMusic => (0xff0000, "youtubemusic", 0xffffff, 0.5),
+        Service::Spotify => (0x1ed760, "spotify", 0x000000, 0.5),
+        Service::AppleMusic => (0xfa243c, "applemusic", 0xffffff, 0.24),
     };
-    div().id(id).size(px(size)).flex_none().rounded_full().bg(rgb(c)).flex().items_center().justify_center().tooltip(tip(s.name())).child(icon(ic, size * 0.72).text_color(rgb(theme::INK)))
+    div()
+        .id(id)
+        .relative()
+        .size(px(size))
+        .flex_none()
+        .tooltip(tip(s.name()))
+        .child(div().absolute().left(px(size * 0.06)).top(px(size * 0.06)).size(px(size * 0.88)).rounded(px(size * round)).bg(rgb(behind)))
+        .child(gpui::svg().path(SharedString::from(format!("i/{ic}.svg"))).absolute().size(px(size)).text_color(rgb(c)))
 }
 
 impl Lamp {
@@ -182,6 +190,9 @@ impl Lamp {
     // ---------- the frame ----------
 
     pub(crate) fn focus_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.im.on {
+            return self.explore(true, window, cx);
+        }
         self.menu = None;
         self.f.search.clone().update(cx, |i, cx| {
             i.select_all_text(cx);
@@ -407,6 +418,31 @@ impl Lamp {
         div().flex().items_center().gap(px(2.)).child(round("mute", vicon, 34., None, "Mute").on_click(cx.listener(|this, _, _, cx| this.toggle_mute(cx)))).child(vol)
     }
 
+    /// Keep the song that's on: in your favourites, or in a playlist.
+    pub(crate) fn keepers(&mut self, size: f32, accent: u32, cx: &mut Context<Self>) -> gpui::Div {
+        let Some(t) = self.queue.current().cloned() else { return div() };
+        let on = self.likes(&t);
+        let t2 = t.clone();
+        div()
+            .flex()
+            .items_center()
+            .gap(px(2.))
+            .child(
+                div().id("fav").size(px(size)).flex_none().flex().items_center().justify_center().rounded_full().cursor_pointer().hover(|s| s.bg(rgba(theme::HOVER))).active(|s| s.opacity(0.6)).tooltip(tip(if on { "Remove from favourites" } else { "Add to favourites" }))
+                    .child(icon(if on { "heart-full" } else { "heart" }, size * 0.56).text_color(rgb(if on { accent } else { theme::FG })))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.fav(&t, cx)
+                    })),
+            )
+            .child(round("to-list", "list-add", size, None, "Add to a playlist").on_click(cx.listener(move |this, e: &gpui::ClickEvent, _, cx| {
+                cx.stop_propagation();
+                // the same button puts it away again
+                this.menu = if this.menu.as_ref().is_some_and(|m| m.lists) { None } else { Some(Menu { at: e.position(), track: t2.clone(), queued: None, own: None, lists: true }) };
+                cx.notify();
+            })))
+    }
+
     fn dock(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let accent = self.accent;
         let t = self.queue.current().cloned();
@@ -482,6 +518,7 @@ impl Lamp {
                                 div().min_w_0().flex_1().flex().flex_col().gap(px(1.)).child(div().truncate().text_size(px(14.5)).font_weight(FontWeight::SEMIBOLD).when(ad, |d| d.text_color(rgb(0xffc861))).child(title)).child(muted(13.).min_w_0().when(bad, |d| d.text_color(rgb(theme::BAD))).child(line)).children(source),
                             ),
                     )
+                    .child(self.keepers(34., accent, cx).flex_none())
                     .child(
                         div()
                             .w(relative(0.40))
@@ -505,12 +542,14 @@ impl Lamp {
                             .items_center()
                             .justify_end()
                             .gap(px(2.))
-                            .child(round("words", "words", 34., Some(if self.page == Page::Now { accent } else { theme::FG }), "Lyrics").on_click(cx.listener(|this, _, _, cx| {
+                            .child(round("words", "words", 34., Some(if self.page == Page::Now && self.settings.show_words { accent } else { theme::FG }), "Lyrics").on_click(cx.listener(|this, _, _, cx| {
                                 if this.page == Page::Now {
-                                    this.go_back(cx)
+                                    this.flip_look("words");
                                 } else {
+                                    this.settings.show_words = true;
                                     this.go(Page::Now, cx)
                                 }
+                                cx.notify();
                             })))
                             .child(round("queue", "queue", 34., Some(if self.side == Some(Side::Queue) { accent } else { theme::FG }), "Up next").on_click(cx.listener(|this, _, _, cx| this.flip_side(Side::Queue, cx))))
                             .child(round("eq", "eq", 34., Some(if self.settings.eq_on || self.side == Some(Side::Sound) { accent } else { theme::FG }), "Equalizer").on_click(cx.listener(|this, _, _, cx| this.flip_side(Side::Sound, cx))))
@@ -600,7 +639,7 @@ impl Lamp {
                 panel.child(div().id("eq-side").flex_1().min_h_0().overflow_y_scroll().child(eq))
             }
             Side::Styles => {
-                let (show, covers, words) = (self.pick_stage(cx), self.pick_covers(cx), self.pick_words(142., cx));
+                let (covers, words) = (self.pick_covers(cx), self.pick_words(142., cx));
                 panel.child(
                     div()
                         .id("wstyles")
@@ -610,12 +649,15 @@ impl Lamp {
                         .flex()
                         .flex_col()
                         .gap(px(12.))
-                        .child(hand(20.).child("show"))
-                        .child(show)
-                        .child(hand(20.).pt(px(6.)).child("covers"))
+                        .child(hand(20.).child("covers"))
                         .child(covers)
                         .child(hand(20.).pt(px(6.)).child("lyrics"))
-                        .child(words),
+                        .child(words)
+                        .child(
+                            div().pt(px(4.)).flex().items_center().justify_between().child(muted(13.5).child("Words early or late?")).child(
+                                div().flex().gap(px(6.)).child(button("nudge-", "later").on_click(cx.listener(|this, _, _, cx| this.nudge_lyrics(-0.2, cx)))).child(button("nudge+", "sooner").on_click(cx.listener(|this, _, _, cx| this.nudge_lyrics(0.2, cx)))),
+                            ),
+                        ),
                 )
             }
         };
@@ -744,6 +786,7 @@ impl Lamp {
                 E::Up | E::Down => this.search_pick(matches!(e, E::Down), cx),
                 E::Cancel => {
                     this.menu = None;
+                    this.im.finding = false;
                     this.blur = true;
                     this.find.sel = None;
                     cx.notify();
@@ -891,6 +934,14 @@ impl Lamp {
                     let (from, artist) = (t.service, t.artists.first().cloned().unwrap_or_default());
                     item("m-album", "records", "Go to the album".into()).on_click(cx.listener(move |this, _, _, cx| this.open_place(Place::Album { name: n.clone(), artist: artist.clone() }, Some(from), cx)))
                 }))
+                .child({
+                    let on = self.likes(&t);
+                    let t = t.clone();
+                    item("m-fav", if on { "heart-full" } else { "heart" }, if on { "Remove from favourites" } else { "Add to favourites" }.into()).on_click(cx.listener(move |this, _, _, cx| {
+                        this.menu = None;
+                        this.fav(&t, cx);
+                    }))
+                })
                 .child(item("m-list", "plus", "Add to a playlist".into()).on_click(cx.listener(|this, _, _, cx| {
                     if let Some(m) = &mut this.menu {
                         m.lists = true;
@@ -1266,7 +1317,7 @@ impl Lamp {
             .enumerate()
             .map(|(i, (t, n))| {
                 let all = all.clone();
-                div().flex().items_center().child(self.row(("st", i), Some(i), t, false, None, &[], cx).flex_1().min_w_0().on_click(cx.listener(move |this, _, _, cx| this.play_list(all.clone(), i, cx)))).child(muted(12.5).w(px(64.)).flex_none().text_right().child(format!("{n} play{}", if *n == 1 { "" } else { "s" }))).into_any_element()
+                div().flex().items_center().child(self.row(("st", i), Some(i), t, false, None, &[], cx).flex_1().min_w_0().on_click(cx.listener(move |this, _, _, cx| this.play_one(all[i].clone(), cx)))).child(muted(12.5).w(px(64.)).flex_none().text_right().child(format!("{n} play{}", if *n == 1 { "" } else { "s" }))).into_any_element()
             })
             .collect();
         let artists: Vec<AnyElement> = s
@@ -1350,6 +1401,8 @@ impl Lamp {
                     self.close_connect(cx);
                 } else if self.side.is_some() {
                     self.side = None;
+                } else if self.im.finding {
+                    self.explore(false, window, cx);
                 } else if self.im.on {
                     self.leave_immersive();
                 } else if window.is_fullscreen() {
@@ -1376,7 +1429,8 @@ impl Lamp {
             (false, "m") => self.toggle_mute(cx),
             (false, "s") => self.toggle_shuffle(cx),
             (false, "f") => self.immerse(window, cx),
-            (false, k @ ("1" | "2" | "3" | "4" | "5")) if self.im.on => self.set_scene(immerse::SCENES[k.parse::<usize>().unwrap() - 1].0),
+            (false, "b") if self.settings.show_film => self.size_film(!(self.settings.film_big && self.im.on), window, cx),
+            (false, k @ ("1" | "2" | "3")) if self.im.on => self.flip_look(immerse::LOOKS[k.parse::<usize>().unwrap() - 1].0),
             (false, "up") if self.im.on => self.set_volume(self.volume + 0.05),
             (false, "down") if self.im.on => self.set_volume(self.volume - 0.05),
             (false, "?") => {
@@ -1432,7 +1486,7 @@ impl Render for Lamp {
             Page::Records => self.records_page(window, cx),
             Page::Playlist => self.playlist_page(window, cx),
             Page::Place => self.place_page(cx),
-            Page::Now => self.now_page(window, cx),
+            Page::Now => self.now_page(cx),
             Page::Stats => self.stats_page(cx),
             Page::Settings => self.settings_page(window, cx),
         };

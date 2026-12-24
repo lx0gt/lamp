@@ -118,6 +118,7 @@
     html.lamp-video ytmusic-player { position:fixed !important; inset:0 !important; width:100vw !important; height:100vh !important; max-width:none !important; max-height:none !important; margin:0 !important; z-index:2147483647 !important; }
     html.lamp-video #movie_player, html.lamp-video .html5-video-container { width:100vw !important; height:100vh !important; }
     html.lamp-video #movie_player video { width:100vw !important; height:100vh !important; left:0 !important; top:0 !important; object-fit:contain !important; }
+    html.lamp-video.lamp-whole #movie_player video { object-fit:cover !important; }
     html.lamp-video #song-image, html.lamp-video #thumbnail { display:none !important; }`;
   function videoMode(on) {
     let st = document.getElementById("lamp-video-css");
@@ -129,7 +130,9 @@
   const FILMS = {
     noir: "grayscale(1) contrast(1.25) brightness(.92)", tint: "grayscale(1) sepia(1) hue-rotate(VARdeg) saturate(2.2) brightness(.9)",
     film: "sepia(.28) contrast(1.12) saturate(.86) brightness(.96)", vhs: "saturate(1.5) contrast(1.08) blur(.6px) hue-rotate(-6deg)" };
-  function film(look) {
+  // `whole`: it fills its window, cropped if it has to be
+  function film(look, whole) {
+    document.documentElement.classList.toggle("lamp-whole", !!whole);
     const [name, hue] = look.split(":"), f = FILMS[name];
     let st = document.getElementById("lamp-film"); if (!st) { st = document.createElement("style"); st.id = "lamp-film"; (document.head || document.documentElement).appendChild(st); }
     st.textContent = f ? `html.lamp-video #movie_player video { filter: ${f.replace("VAR", String(+hue || 0))} !important; }` +
@@ -186,7 +189,7 @@
     else if (c.cmd === "video") videoMode(!!c.value);
     else if (c.cmd === "eq") sound.eq(c);
     else if (c.cmd === "look") sound.look(!!c.value);
-    else if (c.cmd === "film") film(String(c.look || ""));
+    else if (c.cmd === "film") film(String(c.look || ""), c.whole);
     else if (c.cmd === "av") { switched = Date.now(); setAv(!!c.value); }
   };
   // A song that never starts: say what the page says, so lamp can tell you instead of "loading" forever.

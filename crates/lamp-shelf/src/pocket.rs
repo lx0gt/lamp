@@ -56,6 +56,59 @@ struct U {
     accent: [f32; 4],
     press: [f32; 4],
     tone: [f32; 4],
+    turn: [f32; 4],
+}
+
+/// One picture to be drawn: everything about how it stands right now.
+pub struct Shot {
+    u: U,
+    pub size: (u32, u32),
+}
+/// How the screen goes from what it showed to what it shows now: the new one comes in from this side (in screens, as
+/// the case stands), over this many seconds. `over`: they melt together on the way, instead of pushing.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Change {
+    pub from: (f32, f32),
+    pub over: bool,
+    pub secs: f32,
+}
+/// Draws the player. It can live on another thread than the player itself.
+pub struct Brush {
+    painter: Painter,
+    change: Option<(Change, std::time::Instant)>,
+}
+impl Brush {
+    fn new(body: Body) -> anyhow::Result<Self> {
+        let s = body.shape();
+        let px = |v: f32| (v * PRINT).round() as u32;
+        let painter = Painter::new("pocket player", concat!(include_str!("full.wgsl"), include_str!("pocket.wgsl")), std::mem::size_of::<U>() as u64, (px(s.w), px(s.h), 3))?;
+        Ok(Self { painter, change: None })
+    }
+    pub fn set_front(&mut self, rgba: &[u8], change: Option<Change>) {
+        if let Some(c) = change {
+            self.painter.copy_layer(0, 2);
+            self.change = Some((c, std::time::Instant::now()));
+        }
+        self.painter.set_layer(0, rgba);
+    }
+    pub fn set_back(&self, rgba: &[u8]) {
+        self.painter.set_layer(1, rgba);
+    }
+    /// Straight-alpha BGRA.
+    pub fn draw(&mut self, shot: &Shot) -> anyhow::Result<(Vec<u8>, u32, u32)> {
+        let mut u = shot.u;
+        if let Some((c, at)) = self.change {
+            let k = (at.elapsed().as_secs_f32() / c.secs).min(1.);
+            if k >= 1. {
+                self.change = None;
+            } else {
+                // off at once, and gently into place
+                let e = 1. - (1. - k).powi(4);
+                u.turn = [c.from.0, c.from.1, e, 1. + c.over as u8 as f32];
+            }
+        }
+        Ok((self.painter.draw(bytemuck::bytes_of(&u), shot.size.0, shot.size.1)?, shot.size.0, shot.size.1))
+    }
 }
 
 /// What the mouse is on.
@@ -78,7 +131,7 @@ pub struct Paint {
 
 pub struct Pocket {
     pub body: Body,
-    painter: Painter,
+    brush: Option<Brush>,
     /// turned by hand (radians), and what it settles to
     pub yaw: Spring,
     rest: f32,
@@ -119,12 +172,9 @@ fn bounce(s: &mut Spring, to: f32, omega: f32, zeta: f32, dt: f32) {
 
 impl Pocket {
     pub fn new(body: Body) -> anyhow::Result<Self> {
-        let s = body.shape();
-        let px = |v: f32| (v * PRINT).round() as u32;
-        let painter = Painter::new("pocket player", concat!(include_str!("full.wgsl"), include_str!("pocket.wgsl")), std::mem::size_of::<U>() as u64, (px(s.w), px(s.h), 2))?;
         Ok(Self {
             body,
-            painter,
+            brush: Some(Brush::new(body)?),
             yaw: Spring { x: -0.9, v: 0. },
             rest: 0.,
             pitch: Spring::default(),
@@ -195,11 +245,19 @@ impl Pocket {
         ((p.x, -p.y), (d.x, -d.y))
     }
 
-    pub fn set_front(&self, rgba: &[u8]) {
-        self.painter.set_layer(0, rgba);
+    /// To draw it on another thread, with [`shot`](Self::shot)s.
+    pub fn take_brush(&mut self) -> Option<Brush> {
+        self.brush.take()
+    }
+    pub fn set_front(&mut self, rgba: &[u8]) {
+        if let Some(b) = &mut self.brush {
+            b.set_front(rgba, None);
+        }
     }
     pub fn set_back(&self, rgba: &[u8]) {
-        self.painter.set_layer(1, rgba);
+        if let Some(b) = &self.brush {
+            b.set_back(rgba);
+        }
     }
 
     /// Lean toward the mouse: -1..1 each way, or None when it's gone.
@@ -299,6 +357,11 @@ impl Pocket {
 
     /// Straight-alpha BGRA at `scale` pixels per window pixel.
     pub fn render(&mut self, scale: f32) -> anyhow::Result<(Vec<u8>, u32, u32)> {
+        let shot = self.shot(scale);
+        self.brush.as_mut().ok_or_else(|| anyhow::anyhow!("someone else has the brush"))?.draw(&shot)
+    }
+    /// How it stands right now, to be drawn at `scale` pixels per window pixel.
+    pub fn shot(&self, scale: f32) -> Shot {
         let (w, h) = self.window();
         let (pw, ph) = ((w * scale).round() as u32, (h * scale).round() as u32);
         let s = self.body.shape();
@@ -324,8 +387,9 @@ impl Pocket {
             accent: [a[0], a[1], a[2], self.glow.x.clamp(0., 1.)],
             press: [self.press.0, self.press.1, self.press.2.x, self.hub.x],
             tone: [t[0], t[1], t[2], 0.],
+            turn: [0.; 4],
         };
-        Ok((self.painter.draw(bytemuck::bytes_of(&u), pw, ph)?, pw, ph))
+        Shot { u, size: (pw, ph) }
     }
 }
 

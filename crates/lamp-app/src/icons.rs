@@ -26,6 +26,8 @@ fn body(name: &str) -> Option<(&'static str, f32, &'static str)> {
         "search" => (O, 24., r#"<circle cx="11" cy="11" r="6.500"/><path d="M16 16l4.500 4.500"/>"#),
         "records" => (O, 24., r#"<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/><path d="M12 6.200a5.800 5.800 0 0 1 5.800 5.800" stroke-width="1.500"/>"#),
         "library" => (O, 24., r#"<path d="M5 4v16M10 4v16M14.500 4.800l4.800 15"/>"#),
+        "heart-full" => (F, 24., r#"<path d="M12 21s-8-4.900-8-10.700A4.800 4.800 0 0 1 12 7a4.800 4.800 0 0 1 8 3.300C20 16.100 12 21 12 21z"/>"#),
+        "list-add" => (O, 24., r#"<path d="M4 6.500h16M4 12h9M4 17.500h9M17.500 11.500v8M13.500 15.500h8"/>"#),
         "heart" => (O, 24., r#"<path d="M12 20.500s-7.500-4.600-7.500-10.200A4.300 4.300 0 0 1 12 7.600a4.300 4.300 0 0 1 7.500 2.700c0 5.600-7.500 10.200-7.500 10.200z"/>"#),
         "settings" => (O, 24., r#"<circle cx="12" cy="12" r="6.200"/><circle cx="12" cy="12" r="2.200"/><path d="M12 5.800V2.800M12 21.200v-3M5.800 12h-3M21.200 12h-3M7.600 7.600L5.500 5.500M18.500 18.500l-2.100-2.100M7.600 16.400l-2.100 2.100M18.500 5.500l-2.100 2.100" stroke-width="2.600"/>"#),
         "pocket" => (O, 24., r#"<rect x="6.500" y="2.500" width="11" height="19" rx="2.500"/><path d="M9 5.500h6v4.500H9z"/><circle cx="12" cy="15.800" r="2.700"/>"#),
@@ -47,6 +49,8 @@ fn body(name: &str) -> Option<(&'static str, f32, &'static str)> {
         "max" => (O, 24., r#"<rect x="6" y="6" width="12" height="12" rx="2"/>"#),
         "left" => (O, 24., r#"<path d="M14.500 6l-6 6 6 6"/>"#),
         "right" => (O, 24., r#"<path d="M9.500 6l6 6-6 6"/>"#),
+        "grow" => (O, 24., r#"<path d="M14 4.500h5.500V10M19 5l-6 6M10 19.500H4.500V14M5 19l6-6"/>"#),
+        "shrink" => (O, 24., r#"<path d="M19.500 10H14V4.500M14.500 9.500l5-5M4.500 14H10v5.500M9.500 14.500l-5 5"/>"#),
         "up" => (O, 24., r#"<path d="M6 14.500l6-6 6 6"/>"#),
         "down" => (O, 24., r#"<path d="M6 9.500l6 6 6-6"/>"#),
         "more" => (F, 24., r#"<circle cx="5.500" cy="12" r="1.800"/><circle cx="12" cy="12" r="1.800"/><circle cx="18.500" cy="12" r="1.800"/>"#),
@@ -98,6 +102,16 @@ pub struct Assets;
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> gpui::Result<Option<Cow<'static, [u8]>>> {
         let Some(name) = path.strip_prefix("i/").and_then(|p| p.strip_suffix(".svg")) else { return Ok(None) };
+        // the services' own marks
+        let mark = match name {
+            "spotify" => include_str!("../assets/services/spotify.svg"),
+            "applemusic" => include_str!("../assets/services/applemusic.svg"),
+            "youtubemusic" => include_str!("../assets/services/youtubemusic.svg"),
+            _ => "",
+        };
+        if !mark.is_empty() {
+            return Ok(Some(Cow::Borrowed(mark.as_bytes())));
+        }
         if let Some(d) = name.strip_prefix("digit-").and_then(|n| n.chars().next()).and_then(digit) {
             let s = format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 120" width="44" height="120"><g fill="none" stroke="black" stroke-width="9" stroke-linecap="round" stroke-linejoin="round">{d}</g></svg>"#);
             return Ok(Some(Cow::Owned(s.into_bytes())));

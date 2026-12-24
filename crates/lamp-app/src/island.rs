@@ -1,9 +1,9 @@
 //! The pocket player: lamp's mini player as a little 3D music player that lives at the edge of your screen.
 //!
-//! It tucks away with just its side showing; point at it and it peeks, click and it slides out. Turn the wheel for
-//! volume (or to move through a list), press its edges for screens / back / skip / play, press the lamp to select.
-//! Grab the case and push it sideways to spin it around; drag it up or down to move it along the edge. The button in
-//! the corner of its screen lays it on its side, with only the screen showing.
+//! Push it into the edge and it tucks away with just its side showing; pull it back out, or click it. Turn the wheel
+//! for volume (or to move through a list), press its edges for screens / back / skip / play, press the lamp to select.
+//! Drag it up or down to move it along the edge; pull it further out than it goes and it spins. How it looks is chosen
+//! in Settings. Its pictures are drawn on a thread of their own, so it never waits for the rest of lamp.
 //!
 //! It lives on a see-through layer (see `ghost`) that covers a strip of the screen, so it can turn and its cable can
 //! swing without anything being cut off by a window's edge.
@@ -13,10 +13,9 @@ use crate::rope::Rope;
 use crate::*;
 use gpui::{MouseUpEvent, Subscription, Task, WindowKind};
 use lamp_shelf::canvas::{self, bold, hand, sans, Align, Canvas, Picture};
-use lamp_shelf::pocket::{Body, Paint, Pocket, MARGIN, PRINT};
+use lamp_shelf::pocket::{Body, Brush, Change, Paint, Pocket, Shot, MARGIN, PRINT};
+use std::sync::{mpsc, Mutex};
 use lamp_shelf::Spring;
-
-const BODIES: [(Body, &str, &str); 4] = [(Body::Tall, "tall", "tall"), (Body::Wide, "wide", "wide"), (Body::Stick, "stick", "stick"), (Body::Tile, "tile", "tile")];
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Screen {
@@ -24,9 +23,8 @@ enum Screen {
     Cover,
     Lyrics,
     Queue,
-    Style,
 }
-const SCREENS: [(Screen, &str); 5] = [(Screen::Now, "now"), (Screen::Cover, "cover"), (Screen::Lyrics, "lyrics"), (Screen::Queue, "queue"), (Screen::Style, "style")];
+const SCREENS: [(Screen, &str); 4] = [(Screen::Now, "now"), (Screen::Cover, "cover"), (Screen::Lyrics, "lyrics"), (Screen::Queue, "queue")];
 
 /// A finish by name: its metal and its wheel, as 0xRRGGBB.
 pub(crate) fn finish(name: &str, accent: u32) -> (u32, u32) {
@@ -54,7 +52,6 @@ const COLORS: [(&str, u32, f32, u32); 11] = [
 
 const SHOWING: f32 = 17.; // how much stays on screen when tucked
 const AWAY: f32 = -1.4; // how far it's turned while tucked in: nearly edge-on
-const CHIP: f32 = 25.; // the lay-it-down button
 
 /// What the mouse button went down on.
 #[derive(Clone, Copy)]
@@ -62,15 +59,14 @@ enum Grip {
     Wheel { last: f32, total: f32, carry: f32, start: (f32, f32) },
     Hub,
     Screen { x: f32, y: f32 },
-    Case { from: (f32, f32), last: (f32, f32), at: Instant, moved: f32, way: Option<bool>, y0: f32 },
+    /// `left0`: how far out it was. `spun`: it was pulled further than it goes
+    Case { from: (f32, f32), last: (f32, f32), at: Instant, moved: f32, way: Option<bool>, y0: f32, left0: f32, spun: bool },
 }
 
 /// Everything the front shows. When this is the same, the picture is the same.
 #[derive(PartialEq, Clone, Default)]
 struct Face {
-    body: usize,
     screen: usize,
-    color: String,
     accent: u32,
     ink: u32,
     title: String,
@@ -85,17 +81,115 @@ struct Face {
     click: bool,
     slide: (i32, i32),
     side: bool,
-    chip: bool,
+    /// the first line or row shown
+    top: usize,
+}
+impl Face {
+    /// How the screen gets from this to `to`. None: at once.
+    fn change(&self, to: &Face) -> Option<Change> {
+        // which way is right and which is down, as the case lies
+        let way = |x: f32, y: f32| if to.side { (-y, x) } else { (x, y) };
+        let melt = |secs| Some(Change { from: (0., 0.), over: true, secs });
+        if self.title.is_empty() {
+            return None;
+        }
+        if self.side != to.side {
+            return melt(0.30);
+        }
+        if self.screen != to.screen {
+            return Some(Change { from: way(if to.screen > self.screen { 1. } else { -1. }, 0.), over: false, secs: 0.42 });
+        }
+        if self.title != to.title {
+            return Some(Change { from: way(0., 1.), over: false, secs: 0.50 });
+        }
+        if self.lines != to.lines && to.screen == Screen::Lyrics as usize {
+            // the words move up by the line that went
+            let (_, h) = glass(to.side);
+            let step = if to.top == self.top + 1 { 21. / h } else { 0. };
+            return Some(Change { from: way(0., step), over: true, secs: 0.38 });
+        }
+        if self.lines != to.lines || self.art != to.art {
+            return melt(0.35);
+        }
+        if self.rows != to.rows || self.vol.is_some() != to.vol.is_some() || self.playing != to.playing {
+            return melt(0.16);
+        }
+        None
+    }
+}
+
+/// What the drawing thread is asked for.
+struct Job {
+    shot: Shot,
+    face: Option<(Face, Option<Arc<Picture>>, Option<Change>)>,
+    /// where this picture belongs: the middle, the size, and the cable that goes with it
+    at: (f32, f32),
+    dims: (f32, f32),
+    line: Option<Vec<(f32, f32)>>,
+}
+struct Drawn {
+    img: Arc<gpui::RenderImage>,
+    at: (f32, f32),
+    dims: (f32, f32),
+    line: Option<Vec<(f32, f32)>>,
+}
+/// The newest picture, how many were asked for and how many were done.
+#[derive(Default)]
+struct Desk {
+    ready: Option<Drawn>,
+    done: u64,
+}
+fn draw_apart(mut brush: Brush) -> (mpsc::Sender<Job>, Arc<Mutex<Desk>>) {
+    let (tx, rx) = mpsc::channel::<Job>();
+    let desk: Arc<Mutex<Desk>> = Default::default();
+    let out = desk.clone();
+    let _ = std::thread::Builder::new().name("lamp-pocket".into()).spawn(move || {
+        while let Ok(mut job) = rx.recv() {
+            let mut n = 1;
+            let mut face = job.face.take();
+            // only the newest matters, but a change on the way there still has to be seen
+            while let Ok(j) = rx.try_recv() {
+                n += 1;
+                let mut f = j.face;
+                if let (Some(new), Some(old)) = (&mut f, &face) {
+                    new.2 = new.2.or(old.2);
+                }
+                job = Job { face: None, ..j_with(j.shot, j.at, j.dims, j.line) };
+                face = f.or(face);
+            }
+            if let Some((f, art, change)) = face {
+                brush.set_front(&paint_face(&f, art.as_deref()), change);
+            }
+            let img = brush.draw(&job.shot).ok().and_then(|(px, w, h)| art::from_bgra(px, w, h));
+            let mut d = out.lock().unwrap();
+            d.done += n;
+            if let Some(img) = img {
+                d.ready = Some(Drawn { img, at: job.at, dims: job.dims, line: job.line });
+            }
+        }
+    });
+    (tx, desk)
+}
+fn j_with(shot: Shot, at: (f32, f32), dims: (f32, f32), line: Option<Vec<(f32, f32)>>) -> Job {
+    Job { shot, face: None, at, dims, line }
 }
 
 pub struct Island {
     lamp: Entity<Lamp>,
     _watch: Subscription,
     pocket: Option<Pocket>,
+    /// where pictures are asked for, and where they turn up
+    desk: Option<(mpsc::Sender<Job>, Arc<Mutex<Desk>>)>,
+    asked: u64,
+    shown_at: Option<Drawn>,
+    /// something on the screen is on its way until then
+    until: Instant,
+    settle: bool,
+    /// pulled this far out by hand
+    pull: Option<f32>,
     error: Option<String>,
-    frame: Option<Arc<gpui::RenderImage>>,
     face: Face,
-    art: Option<(usize, Picture)>,
+    art: Option<(usize, Arc<Picture>)>,
     out: bool,
     hover: bool,
     /// where its left side is, from the right edge of the screen
@@ -122,42 +216,29 @@ pub struct Island {
     sel: usize,
     /// shows the volume for a moment after turning
     vol_until: Option<Instant>,
-    /// bumps whenever the mouse comes or goes, so an old "tuck away" timer does nothing
-    visit: u64,
     /// long titles slide across, like they used to
     marquee: (f32, Instant),
     y: f32,
     full: bool,
 }
 
-fn body_of(l: &Lamp) -> Body {
-    BODIES.iter().find(|b| b.1 == l.settings.pocket_body).map(|b| b.0).unwrap_or(Body::Tall)
-}
+const BODY: Body = Body::Tall;
 fn screen_of(l: &Lamp) -> Screen {
     SCREENS.iter().find(|s| s.1 == l.settings.pocket_screen).map(|s| s.0).unwrap_or(Screen::Now)
 }
 /// The screen's own size, as you'd read it: turned when the player lies down.
-fn glass(b: Body, side: bool) -> (f32, f32) {
-    let (_, _, w, h, _) = b.shape().screen;
-    if side && lies(b) { (h, w) } else { (w, h) }
-}
-/// These have the screen above the wheel, so they lie down to hide it. The others are already lying (or have no wheel).
-fn lies(b: Body) -> bool {
-    matches!(b, Body::Tall | Body::Wide)
+fn glass(side: bool) -> (f32, f32) {
+    let (_, _, w, h, _) = BODY.shape().screen;
+    if side { (h, w) } else { (w, h) }
 }
 /// How much of the player shows when only its screen should.
-fn screen_only(b: Body) -> f32 {
-    let s = b.shape();
-    match b {
-        Body::Tall | Body::Wide => s.screen.1 + s.screen.3 + 11.,
-        Body::Stick => s.screen.0 + s.screen.2 + 9.,
-        Body::Tile => s.w + MARGIN * 0.5,
-    }
+fn screen_only() -> f32 {
+    let s = BODY.shape();
+    s.screen.1 + s.screen.3 + 11.
 }
 
-/// `body` is passed in because lamp is mid-update when it opens this (so it can't be read here).
-pub fn open(lamp: Entity<Lamp>, body: &str, y: f32, cx: &mut App) -> Task<anyhow::Result<WindowHandle<Island>>> {
-    let body = BODIES.iter().find(|b| b.1 == body).map(|b| b.0).unwrap_or(Body::Tall);
+/// `y` and `out` are passed in because lamp is mid-update when it opens this (so it can't be read here).
+pub fn open(lamp: Entity<Lamp>, y: f32, out: bool, cx: &mut App) -> Task<anyhow::Result<WindowHandle<Island>>> {
     let b = cx.primary_display().map(|d| d.bounds()).unwrap_or(Bounds { origin: gpui::point(px(0.), px(0.)), size: size(px(1280.), px(800.)) });
     let w = px(STRIP).min(b.size.width);
     let place = Bounds { origin: gpui::point(b.origin.x + b.size.width - w, b.origin.y), size: size(w, b.size.height) };
@@ -179,7 +260,7 @@ pub fn open(lamp: Entity<Lamp>, body: &str, y: f32, cx: &mut App) -> Task<anyhow
             let scale = window.scale_factor();
             cx.new(|cx| {
                 let watch = cx.observe(&lamp, |_, _, cx| cx.notify());
-                let (pocket, error) = match Pocket::new(body) {
+                let (pocket, error) = match Pocket::new(BODY) {
                     Ok(p) => (Some(p), None),
                     Err(e) => (None, Some(format!("{e:#}"))),
                 };
@@ -187,11 +268,16 @@ pub fn open(lamp: Entity<Lamp>, body: &str, y: f32, cx: &mut App) -> Task<anyhow
                     lamp,
                     _watch: watch,
                     pocket,
+                    desk: None,
+                    asked: 0,
+                    shown_at: None,
+                    until: Instant::now(),
+                    settle: false,
+                    pull: None,
                     error,
-                    frame: None,
                     face: Face::default(),
                     art: None,
-                    out: true,
+                    out,
                     hover: false,
                     left: Spring { x: 40., v: 0. },
                     rope: None,
@@ -208,7 +294,6 @@ pub fn open(lamp: Entity<Lamp>, body: &str, y: f32, cx: &mut App) -> Task<anyhow
                     grip: None,
                     sel: 0,
                     vol_until: None,
-                    visit: 0,
                     marquee: (0., Instant::now()),
                     y,
                     full: false,
@@ -218,7 +303,7 @@ pub fn open(lamp: Entity<Lamp>, body: &str, y: f32, cx: &mut App) -> Task<anyhow
                     p.swing_to(AWAY, true);
                 }
                 me.new_back();
-                me.tuck_later(cx); // it says hello, then gets out of the way
+                me.desk = me.pocket.as_mut().and_then(|p| p.take_brush()).map(draw_apart);
                 cx.spawn(async move |this, cx| {
                     if let Some(g) = ghost {
                         g.prepare(scale);
@@ -281,19 +366,17 @@ fn something_is_full_screen() -> bool {
 }
 
 impl Island {
-    fn tuck_later(&mut self, cx: &mut Context<Self>) {
-        self.visit += 1;
-        let visit = self.visit;
-        cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(Duration::from_millis(3500)).await;
-            let _ = this.update(cx, |this, cx| {
-                if this.visit == visit && !this.hover && this.grip.is_none() {
-                    this.out = false;
-                    cx.notify();
-                }
+    /// Out, or tucked into the edge; it stays that way until you change it.
+    fn go(&mut self, out: bool, cx: &mut Context<Self>) {
+        if out != self.out {
+            self.out = out;
+            self.marquee = (0., Instant::now());
+            self.lamp.update(cx, |l, _| {
+                l.settings.pocket_out = out;
+                l.save_soon = true;
             });
-        })
-        .detach();
+        }
+        cx.notify();
     }
 
     fn click_sound(&self, cx: &App) {
@@ -310,7 +393,7 @@ impl Island {
             cx.notify();
         });
         let l = self.lamp.read(cx);
-        self.sel = if screen_of(l) == Screen::Style { COLORS.iter().position(|x| x.0 == l.settings.pocket_color).unwrap_or(0) } else { l.queue.current_index().unwrap_or(0) };
+        self.sel = l.queue.current_index().unwrap_or(0);
         self.marquee = (0., Instant::now());
     }
 
@@ -318,45 +401,6 @@ impl Island {
         let cur = screen_of(self.lamp.read(cx));
         let i = SCREENS.iter().position(|s| s.0 == cur).unwrap_or(0);
         self.set_screen(SCREENS[(i + 1) % SCREENS.len()].1, cx);
-    }
-
-    fn set_body(&mut self, name: &str, cx: &mut Context<Self>) {
-        let n = name.to_string();
-        self.lamp.update(cx, |l, cx| {
-            l.settings.pocket_body = n;
-            l.settings.save();
-            cx.notify();
-        });
-        self.remake(cx);
-    }
-
-    /// Its shape was changed, here or in Settings.
-    fn remake(&mut self, cx: &mut Context<Self>) {
-        let body = body_of(self.lamp.read(cx));
-        match Pocket::new(body) {
-            Ok(mut p) => {
-                p.yaw.x = 0.;
-                p.swing_to(AWAY, true); // the new one turns to face you
-                self.pocket = Some(p);
-            }
-            Err(e) => self.error = Some(format!("{e:#}")),
-        }
-        self.face = Face::default();
-        self.new_back();
-    }
-
-    /// Lay it down with only the screen showing, or stand it up again.
-    fn turn_over(&mut self, cx: &mut Context<Self>) {
-        self.click_sound(cx);
-        self.lamp.update(cx, |l, cx| {
-            l.settings.pocket_side = !l.settings.pocket_side;
-            l.settings.save();
-            cx.notify();
-        });
-        self.out = true;
-        self.marquee = (0., Instant::now());
-        self.tuck_later(cx);
-        cx.notify();
     }
 
     // ---------- the layer ----------
@@ -375,13 +419,10 @@ impl Island {
         let over = at.is_some_and(|m| self.over(m));
         if over != self.hover {
             self.hover = over;
-            if over {
-                self.visit += 1;
-            } else if self.grip.is_none() {
+            if !over && self.grip.is_none() {
                 if let Some(p) = &mut self.pocket {
                     p.look(None);
                 }
-                self.tuck_later(cx);
             }
             cx.notify();
         }
@@ -411,10 +452,6 @@ impl Island {
                 let n = self.lamp.read(cx).queue.len();
                 self.sel = (self.sel as i32 + dir).clamp(0, n.saturating_sub(1) as i32) as usize;
             }
-            Screen::Style => {
-                self.sel = (self.sel as i32 + dir).rem_euclid(COLORS.len() as i32) as usize;
-                self.set_color(cx);
-            }
             _ => {
                 self.lamp.update(cx, |l, cx| {
                     let v = l.volume + dir as f64 * 0.03;
@@ -431,15 +468,6 @@ impl Island {
         }
         cx.notify();
     }
-    fn set_color(&mut self, cx: &mut Context<Self>) {
-        let c = COLORS[self.sel.min(COLORS.len() - 1)].0.to_string();
-        self.lamp.update(cx, |l, cx| {
-            l.settings.pocket_color = c;
-            l.save_soon = true;
-            cx.notify();
-        });
-    }
-
     fn select(&mut self, cx: &mut Context<Self>) {
         self.click_sound(cx);
         if let Some(p) = &mut self.pocket {
@@ -464,13 +492,10 @@ impl Island {
         if !self.hover {
             return;
         }
-        let side = self.lamp.read(cx).settings.pocket_side;
-        if !self.out && !side {
-            self.out = true;
-            self.visit += 1;
-            self.click_sound(cx);
-            cx.notify();
-            return;
+        let case = Grip::Case { from: m, last: m, at: Instant::now(), moved: 0., way: None, y0: self.y, left0: self.left.x, spun: false };
+        if !self.out {
+            self.grip = Some(case); // only its side shows: that's what you've got hold of
+            return cx.notify();
         }
         let (mx, my) = self.local(m);
         let Some(p) = &mut self.pocket else { return };
@@ -493,7 +518,7 @@ impl Island {
                     break 'g Grip::Screen { x: h.x - x, y: h.y - y };
                 }
             }
-            Grip::Case { from: m, last: m, at: Instant::now(), moved: 0., way: None, y0: self.y }
+            case
         });
         cx.notify();
     }
@@ -543,19 +568,26 @@ impl Island {
                 }
                 return;
             }
-            Grip::Case { from, last, at, moved, way, y0 } => {
+            Grip::Case { from, last, at, moved, way, y0, left0, spun } => {
                 let (mx, my) = m;
                 let (dx, dy) = (mx - last.0, my - last.1);
                 let dt = at.elapsed().as_secs_f32();
                 *at = Instant::now();
                 *moved += dx.abs() + dy.abs();
                 if way.is_none() && *moved > 7. {
-                    *way = Some((mx - from.0).abs() >= (my - from.1).abs()); // sideways spins, up and down moves
+                    *way = Some((mx - from.0).abs() >= (my - from.1).abs()); // sideways is in and out, up and down moves
                 }
                 match way {
                     Some(true) => {
-                        if let Some(p) = &mut self.pocket {
-                            p.turn(dx, dt);
+                        let far = self.far_out(self.lamp.read(cx).settings.pocket_side);
+                        let want = *left0 + from.0 - mx;
+                        self.pull = Some(want.clamp(SHOWING, far));
+                        // it doesn't come out any further: now you're turning it
+                        if want > far + 16. && *left0 > far - 20. || *spun {
+                            *spun = true;
+                            if let Some(p) = &mut self.pocket {
+                                p.turn(dx, dt);
+                            }
                         }
                         *last = (mx, my);
                     }
@@ -594,12 +626,17 @@ impl Island {
                     self.lamp.update(cx, |l, cx| l.next(false, cx));
                 }
             }
-            Grip::Case { way, moved, .. } => match way {
+            Grip::Case { way, moved, spun, .. } => match way {
                 Some(true) => {
-                    if let Some(p) = &mut self.pocket {
+                    if let Some(p) = self.pocket.as_mut().filter(|_| spun) {
                         p.let_go();
                     }
+                    let far = self.far_out(self.lamp.read(cx).settings.pocket_side);
+                    // where it was heading counts, so a flick is enough
+                    let to = self.pull.take().unwrap_or(self.left.x) + (self.left.v * 0.10).clamp(-far, far) * 0.5;
+                    let out = spun || to > SHOWING + (far - SHOWING) * if self.out { 0.72 } else { 0.28 };
                     self.click_sound(cx);
+                    self.go(out, cx);
                 }
                 Some(false) => {
                     let y = self.y;
@@ -607,6 +644,10 @@ impl Island {
                         l.settings.pocket_y = y;
                         l.save_soon = true;
                     });
+                }
+                None if !self.out => {
+                    self.click_sound(cx);
+                    self.go(true, cx);
                 }
                 None => {
                     // a tap on the back turns it to face you again
@@ -622,16 +663,13 @@ impl Island {
 
     /// A press on the glass.
     fn tap_screen(&mut self, x: f32, y: f32, clicks: usize, cx: &mut Context<Self>) {
-        let (screen, body, side) = {
+        let (screen, side) = {
             let l = self.lamp.read(cx);
-            (screen_of(l), body_of(l), l.settings.pocket_side)
+            (screen_of(l), l.settings.pocket_side)
         };
-        let (w, h) = glass(body, side);
+        let (_, h) = glass(side);
         // as you see it, when it's lying down
-        let (x, y) = if side && lies(body) { (y, h - x) } else { (x, y) };
-        if x > w - CHIP - 12. && y < CHIP + 12. && (screen != Screen::Style || h > 120.) {
-            return self.turn_over(cx);
-        }
+        let y = if side { h - x } else { y };
         match screen {
             Screen::Queue => {
                 let (from, row, _) = self.queue_window(h, cx);
@@ -641,22 +679,7 @@ impl Island {
                     self.select(cx);
                 }
             }
-            Screen::Style => {
-                for (r, what) in style_spots(w, h) {
-                    if x >= r.0 && x <= r.0 + r.2 && y >= r.1 && y <= r.1 + r.3 {
-                        self.click_sound(cx);
-                        match what {
-                            Spot::Body(i) => self.set_body(BODIES[i].1, cx),
-                            Spot::Color(i) => {
-                                self.sel = i;
-                                self.set_color(cx);
-                            }
-                        }
-                        break;
-                    }
-                }
-            }
-            _ if body == Body::Tile || side => {
+            _ if side => {
                 // no wheel here: one press plays, two change the screen
                 if clicks == 2 {
                     self.lamp.update(cx, |l, cx| l.toggle(cx)); // undo the first press
@@ -667,7 +690,7 @@ impl Island {
             }
             _ => self.menu(cx),
         }
-        if (body == Body::Tile || side) && clicks == 2 && matches!(screen, Screen::Queue | Screen::Style) {
+        if side && clicks == 2 && screen == Screen::Queue {
             self.menu(cx);
         }
     }
@@ -682,18 +705,24 @@ impl Island {
 
     // ---------- where it is ----------
 
+    /// How far its left side can be from the edge of the screen.
+    fn far_out(&self, side: bool) -> f32 {
+        if side { screen_only() } else { BODY.shape().w + MARGIN }
+    }
+
     /// Move the player and its cable along. True while either is still moving.
     fn place(&mut self, dt: f32, high: f32, side: bool, cable: bool) -> bool {
         let Some(p) = &mut self.pocket else { return false };
         let s = p.body.shape();
-        let down = side && lies(p.body);
+        let down = side;
         p.lie_down(down, false);
         // how far its left side is from the edge of the screen, and how much it's turned away
-        let out = if side { screen_only(p.body) } else { (if down { s.h } else { s.w }) + MARGIN };
+        let out = if side { screen_only() } else { s.w + MARGIN };
         let (to, turn) = if self.full {
             (-60., AWAY)
-        } else if side {
-            (out, 0.)
+        } else if let Some(x) = self.pull {
+            // in your hand: it turns to face you as it comes out
+            (x, AWAY * (1. - ((x - SHOWING) / (out - SHOWING)).clamp(0., 1.)).powf(0.8))
         } else if self.out {
             (out, 0.)
         } else if self.hover {
@@ -703,8 +732,9 @@ impl Island {
         };
         p.swing_to(turn, false);
         // in small steps, so a slow frame can't throw it
+        let quick = if self.pull.is_some() { 34. } else { 12.5 };
         for _ in 0..4 {
-            self.left.step(to, 12.5, dt / 4.);
+            self.left.step(to, quick, dt / 4.);
         }
         let mut moving = (self.left.x - to).abs() > 0.15 || self.left.v.abs() > 1.;
         if !moving {
@@ -715,7 +745,7 @@ impl Island {
         let tall = s.h + MARGIN * 2.;
         let mid = tall / 2. + (high - tall).max(0.) * self.y;
         self.at = (STRIP - self.left.x + p.half_width(), mid);
-        let (half, wide) = (if down { s.w } else { s.h } / 2. + 4., if side || self.out { out } else if self.hover { SHOWING + 48. } else { SHOWING + 6. });
+        let (half, wide) = (if down { s.w } else { s.h } / 2. + 4., if self.out || self.pull.is_some() { out } else if self.hover { SHOWING + 48. } else { SHOWING + 6. });
         self.zone = (STRIP - wide, mid - half, mid + half);
 
         if !cable || self.full {
@@ -727,7 +757,7 @@ impl Island {
         let jack = (self.at.0 + j.0, self.at.1 + j.1);
         // it leaves the screen a little to the left of the player, and goes away with it when that's tucked in
         let length = high + 190.;
-        let to = if side && jack.0 > STRIP {
+        let to = if side && self.out && jack.0 > STRIP {
             // the jack is past the edge: come back in from there, across the corner, nearly taut
             let dx = STRIP * 1.25;
             (jack.0 - dx, jack.1 + ((length * 0.97).powi(2) - dx * dx).max(1e4).sqrt())
@@ -747,19 +777,16 @@ impl Island {
     fn read_face(&mut self, cx: &App) -> Face {
         let sel = self.sel;
         let l = self.lamp.read(cx);
-        let body = body_of(l);
         let screen = screen_of(l);
-        let side = self.pocket.as_ref().is_some_and(|p| if lies(body) { p.lying() } else { l.settings.pocket_side });
-        let (w, h) = glass(body, side);
+        let side = self.pocket.as_ref().is_some_and(|p| p.lying());
+        let (w, h) = glass(side);
         let t = l.queue.current();
         let title = t.map(|t| t.title.clone()).unwrap_or_else(|| "nothing playing".into());
         let artist = t.map(|t| t.artist_line()).unwrap_or_else(|| "pick a song".into());
         let c = COLORS.iter().find(|c| c.0 == l.settings.pocket_color).unwrap_or(&COLORS[0]);
         let light_wheel = (c.3 >> 8 & 0xff) > 0x80;
         let mut f = Face {
-            body: body as usize,
             screen: screen as usize,
-            color: l.settings.pocket_color.clone(),
             accent: l.accent,
             ink: if light_wheel { 0x2b2733 } else { 0xb9b4c4 },
             playing: l.playing,
@@ -768,7 +795,6 @@ impl Island {
             lights: (l.volume * 30.).round() as u32,
             click: l.settings.pocket_click,
             side,
-            chip: self.hover && self.grip.is_none() && (screen != Screen::Style || h > 120.),
             ..Default::default()
         };
         let pos = l.clock();
@@ -779,6 +805,7 @@ impl Island {
                     Some(y @ lyrics::Lyrics::Synced(v)) => {
                         let c = y.current(l.lyric_clock());
                         let from = c.unwrap_or(0).saturating_sub(1);
+                        f.top = from;
                         v.iter().enumerate().skip(from).take(n).map(|(i, x)| (if x.text.is_empty() { "\u{266a}".into() } else { x.text.clone() }, Some(i) == c)).collect()
                     }
                     Some(lyrics::Lyrics::Plain(p)) => p.lines().filter(|l| !l.trim().is_empty()).take(n).map(|x| (x.to_string(), false)).collect(),
@@ -790,7 +817,6 @@ impl Island {
                 let cur = l.queue.current_index();
                 f.rows = l.queue.tracks().iter().enumerate().skip(from).take(fit).map(|(i, t)| (t.title.clone(), i == sel, Some(i) == cur)).collect();
             }
-            Screen::Style => {}
             _ => {
                 f.secs = (pos as u32, l.dur as u32);
                 // the line being sung, under the title
@@ -798,12 +824,7 @@ impl Island {
                     f.lines = y.current(l.lyric_clock()).map(|i| vec![(v[i].text.clone(), true)]).unwrap_or_default();
                 }
                 // a title that doesn't fit slides across
-                let tw = match (screen, body) {
-                    (Screen::Now, Body::Tall) if side => f32::MAX, // two lines there
-                    (Screen::Now, Body::Wide) => w - 118.,
-                    (Screen::Now, Body::Stick) => w - 106.,
-                    _ => w - 24.,
-                };
+                let tw = if screen == Screen::Now && side { f32::MAX } else { w - 24. }; // two lines there
                 let full = Canvas::measure(&title, bold(15.));
                 if full > tw && self.out {
                     let run = full - tw + 14.;
@@ -819,25 +840,29 @@ impl Island {
         f
     }
 
-    fn draw_face(&mut self, f: &Face, cx: &App) {
-        let (Some(p), l) = (&self.pocket, self.lamp.read(cx)) else { return };
-        // the cover, once per song
-        match l.now_art() {
+    /// The cover, once per song.
+    fn read_art(&mut self, cx: &App) {
+        match self.lamp.read(cx).now_art() {
             Some((i, ..)) if self.art.as_ref().map(|a| a.0) != Some(i.id.0) => {
                 let s = i.size(0);
                 if let Some(b) = i.as_bytes(0) {
                     let rgba: Vec<u8> = b.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0], 255]).collect();
-                    self.art = Picture::from_rgba(&rgba, s.width.0 as u32, s.height.0 as u32).map(|p| (i.id.0, p));
+                    self.art = Picture::from_rgba(&rgba, s.width.0 as u32, s.height.0 as u32).map(|p| (i.id.0, Arc::new(p)));
                 }
             }
             None => self.art = None,
             _ => {}
         }
-        let shape = p.body.shape();
+    }
+}
+
+/// The front of the case: what's on the screen, and the marks on the wheel.
+fn paint_face(f: &Face, art: Option<&Picture>) -> Vec<u8> {
+        let shape = BODY.shape();
         let mut face = Canvas::new(shape.w, shape.h, PRINT);
         let (gx, gy, _, _, r) = shape.screen;
-        let (w, h) = glass(p.body, f.side);
-        let down = f.side && lies(p.body);
+        let (w, h) = glass(f.side);
+        let down = f.side;
         // lying down, the screen is drawn upright on its own and laid in sideways
         let (sx, sy) = if down { (0., 0.) } else { (gx, gy) };
         let mut c = if down { Canvas::new(w, h, PRINT) } else { Canvas::new(shape.w, shape.h, PRINT) };
@@ -846,8 +871,8 @@ impl Island {
         let ac = f.accent;
         // the screen's own background: dark, warmed by the song
         c.grad(sx, sy, w, h, r, rgb_(theme::mix(0x100d0b, ac, 0.20), 1.), rgb_(0x0b0908, 1.));
-        let art_ = |c: &mut Canvas, me: &Self, x: f32, y: f32, s: f32, r: f32| match &me.art {
-            Some((_, p)) => c.image(p, x, y, s, s, r),
+        let art_ = |c: &mut Canvas, x: f32, y: f32, s: f32, r: f32| match art {
+            Some(p) => c.image(p, x, y, s, s, r),
             None => {
                 c.rect(x, y, s, s, r, rgb_(0xffffff, 0.07));
                 c.icon(canvas::LAMP_MARK, 64., x + s * 0.25, y + s * 0.25, s * 0.5, 0xffffff, 0.25);
@@ -862,20 +887,20 @@ impl Island {
         let left = |f: &Face| format!("-{}", view::clock(f.secs.1.saturating_sub(f.secs.0) as f64));
         let slide = f.slide.0 as f32;
         let line = f.lines.first().map(|l| l.0.clone()).unwrap_or_default();
-        match (SCREENS[f.screen].0, p.body) {
-            (Screen::Now, Body::Tall) if down => {
-                art_(&mut c, self, sx + 11., sy + 11., 76., 8.);
+        match SCREENS[f.screen].0 {
+            Screen::Now if down => {
+                art_(&mut c, sx + 11., sy + 11., 76., 8.);
                 let (x, tw) = (sx + 98., w - 108.);
-                let two = Canvas::measure(&f.title, bold(14.5)) > tw - if f.chip { CHIP } else { 0. };
-                c.lines(&f.title, x, sy + 13. + if f.chip { 16. } else { 0. }, tw, if two && !f.chip { 2 } else { 1 }, bold(14.5), fg, Align::Left, 0.);
-                c.text(&f.artist, x, sy + if two || f.chip { 52. } else { 34. }, tw, sans(11.5), muted, Align::Left, 0.);
+                let two = Canvas::measure(&f.title, bold(14.5)) > tw;
+                c.lines(&f.title, x, sy + 13., tw, if two { 2 } else { 1 }, bold(14.5), fg, Align::Left, 0.);
+                c.text(&f.artist, x, sy + if two { 52. } else { 34. }, tw, sans(11.5), muted, Align::Left, 0.);
                 c.lines(&line, sx + 12., sy + 95., w - 24., 1, hand(16.), rgb_(ac, 1.), Align::Left, 0.);
                 bar(&mut c, sx + 12., sy + 128., w - 24.);
                 c.text(&view::clock(f.secs.0 as f64), sx + 12., sy + 138., 60., sans(10.), dim, Align::Left, 0.);
                 c.text(&left(f), sx + w - 72., sy + 138., 60., sans(10.), dim, Align::Right, 0.);
             }
-            (Screen::Now, Body::Tall) => {
-                art_(&mut c, self, sx + 32., sy + 11., w - 64., 8.);
+            Screen::Now => {
+                art_(&mut c, sx + 32., sy + 11., w - 64., 8.);
                 let y = sy + 118.;
                 c.text(&f.title, sx + 12., y, w - 24., bold(15.), fg, Align::Left, slide);
                 c.text(&f.artist, sx + 12., y + 20., w - 24., sans(11.5), muted, Align::Left, 0.);
@@ -884,45 +909,16 @@ impl Island {
                 c.text(&view::clock(f.secs.0 as f64), sx + 12., y + 67., 60., sans(9.5), dim, Align::Left, 0.);
                 c.text(&left(f), sx + w - 72., y + 67., 60., sans(9.5), dim, Align::Right, 0.);
             }
-            (Screen::Now, Body::Tile) => {
-                art_(&mut c, self, sx + 14., sy + 14., 84., 9.);
-                c.icon(canvas::LAMP_MARK, 64., sx + w - 48., sy + 14., 34., ac, if f.playing { 1. } else { 0.35 });
-                c.text(&f.title, sx + 14., sy + 108., w - 28., bold(16.), fg, Align::Left, slide);
-                c.text(&f.artist, sx + 14., sy + 129., w - 28., sans(12.), muted, Align::Left, 0.);
-                c.text(&line, sx + 14., sy + 146., w - 28., hand(14.5), rgb_(ac, 1.), Align::Left, 0.);
-                bar(&mut c, sx + 14., sy + 174., w - 28.);
-            }
-            (Screen::Now, Body::Wide) if down => {
-                art_(&mut c, self, sx + 12., sy + 12., w - 24., 9.);
-                let y = sy + w - 2.;
-                c.text(&f.title, sx + 12., y, w - 24., bold(15.), fg, Align::Left, slide);
-                c.text(&f.artist, sx + 12., y + 20., w - 24., sans(11.5), muted, Align::Left, 0.);
-                c.text(&line, sx + 12., y + 37., w - 24., hand(14.), rgb_(ac, 1.), Align::Left, 0.);
-                bar(&mut c, sx + 12., sy + h - 22., w - 24.);
-            }
-            (Screen::Now, b) => {
-                let s = if b == Body::Stick { 58. } else { 84. };
-                art_(&mut c, self, sx + 12., sy + 12., s, 8.);
-                let x = sx + s + 24.;
-                let tw = w - s - 36.;
-                c.text(&f.title, x, sy + 14., tw, bold(15.), fg, Align::Left, slide);
-                c.text(&f.artist, x, sy + 34., tw, sans(11.5), muted, Align::Left, 0.);
-                c.lines(&line, x, sy + 52., tw, if b == Body::Stick { 1 } else { 2 }, hand(14.), rgb_(ac, 1.), Align::Left, 0.);
-                let y = sy + h - 26.;
-                bar(&mut c, sx + 12., y, w - 24.);
-                c.text(&view::clock(f.secs.0 as f64), sx + 12., y + 7., 60., sans(9.5), dim, Align::Left, 0.);
-                c.text(&left(f), sx + w - 72., y + 7., 60., sans(9.5), dim, Align::Right, 0.);
-            }
-            (Screen::Cover, _) => {
-                match &self.art {
-                    Some((_, p)) => c.image(p, sx, sy, w, h, r),
+            Screen::Cover => {
+                match art {
+                    Some(p) => c.image(p, sx, sy, w, h, r),
                     None => c.icon(canvas::LAMP_MARK, 64., sx + w / 2. - 35., sy + h / 2. - 40., 70., 0xffffff, 0.3),
                 }
                 c.grad(sx, sy + h * 0.45, w, h * 0.55, r, rgb_(0, 0.), rgb_(0, 0.88));
                 c.text(&f.title, sx + 12., sy + h - 44., w - 24., bold(15.), fg, Align::Left, slide);
                 c.text(&f.artist, sx + 12., sy + h - 25., w - 24., sans(11.5), muted, Align::Left, 0.);
             }
-            (Screen::Lyrics, _) => {
+            Screen::Lyrics => {
                 let mut y = sy + 11.;
                 for (t, on) in &f.lines {
                     let room = sy + h - 8. - y;
@@ -940,7 +936,7 @@ impl Island {
                     }
                 }
             }
-            (Screen::Queue, _) => {
+            Screen::Queue => {
                 if f.rows.is_empty() {
                     c.text("the queue is empty", sx + 14., sy + 14., w - 28., hand(17.), muted, Align::Left, 0.);
                 }
@@ -956,28 +952,6 @@ impl Island {
                     }
                 }
             }
-            (Screen::Style, _) => {
-                if h > 120. {
-                    c.text("make it yours", sx + 12., sy + 8., w - 24., hand(18.), fg, Align::Left, 0.);
-                }
-                for ((x, y, ww, hh), what) in style_spots(w, h) {
-                    let (x, y) = (sx + x, sy + y);
-                    match what {
-                        Spot::Body(i) => {
-                            let on = i == f.body;
-                            c.rect(x, y, ww, hh, 7., if on { rgb_(ac, 1.) } else { rgb_(0xffffff, 0.12) });
-                            c.text(BODIES[i].2, x, y + (hh - 14.) / 2., ww, sans(11.5), if on { rgb_(theme::INK, 1.) } else { fg }, Align::Center, 0.);
-                        }
-                        Spot::Color(i) => {
-                            let m = if COLORS[i].1 == 0 { ac } else { COLORS[i].1 };
-                            c.grad(x, y, ww, hh, 8., rgb_(theme::mix(m, 0xffffff, 0.3), 1.), rgb_(theme::mix(m, 0, 0.2), 1.));
-                            if COLORS[i].0 == f.color {
-                                c.stroke_rect(x - 2.5, y - 2.5, ww + 5., hh + 5., 10., 2., fg);
-                            }
-                        }
-                    }
-                }
-            }
         }
         if let Some(v) = f.vol {
             let y = sy + h - 38.;
@@ -986,15 +960,6 @@ impl Island {
             c.rect(sx + 38., y + 13.5, w - 84., 4., 2., rgb_(0xffffff, 0.2));
             c.rect(sx + 38., y + 13.5, (w - 84.) * v as f32 / 100., 4., 2., rgb_(ac, 1.));
             c.text(&v.to_string(), sx + w - 42., y + 8., 28., sans(12.), fg, Align::Right, 0.);
-        }
-        if f.chip {
-            // lay it down / stand it up
-            let (x, y) = (sx + w - CHIP - 7., sy + 7.);
-            c.rect(x, y, CHIP, CHIP, 8., rgb_(0x191512, 0.9));
-            c.stroke_rect(x + 0.5, y + 0.5, CHIP - 1., CHIP - 1., 7.5, 1., rgb_(0xffffff, 0.22));
-            if let Some((b, v)) = icons::shapes("turn") {
-                c.icon(&b, v, x + 4.5, y + 4.5, CHIP - 9., theme::FG, 1.);
-            }
         }
         if down {
             face.turned(&c, gx, gy);
@@ -1018,35 +983,7 @@ impl Island {
             }
             c.icon(canvas::LAMP_MARK, 64., wx - hr * 0.62, wy - hr * 0.64, hr * 1.24, 0xffffff, 1.);
         }
-        p.set_front(&c.rgba());
-    }
-}
-
-enum Spot {
-    Body(usize),
-    Color(usize),
-}
-/// Where the choices sit on the style screen: ((x, y, w, h), what).
-fn style_spots(w: f32, h: f32) -> Vec<((f32, f32, f32, f32), Spot)> {
-    let mut v = Vec::new();
-    let (top, per) = if h < 120. { (10., 4) } else if w > 220. { (36., 4) } else { (36., 2) };
-    let bw = (w - 24. - (per as f32 - 1.) * 6.) / per as f32;
-    for i in 0..4 {
-        v.push(((12. + (i % per) as f32 * (bw + 6.), top + (i / per) as f32 * 30., bw, 24.), Spot::Body(i)));
-    }
-    let y = top + (4 / per) as f32 * 30. + 8.;
-    // as big as they'll go, however many there are
-    let size = |per: usize| {
-        let rows = COLORS.len().div_ceil(per) as f32;
-        ((h - y - 9. - (rows - 1.) * 7.) / rows).min((w - 24. - (per as f32 - 1.) * 6.) / per as f32).min(34.)
-    };
-    let per = (3..=COLORS.len()).max_by(|a, b| size(*a).total_cmp(&size(*b))).unwrap_or(4);
-    let s = size(per);
-    let gap = ((w - 24. - per as f32 * s) / (per as f32 - 1.)).min(12.);
-    for i in 0..COLORS.len() {
-        v.push(((12. + (i % per) as f32 * (s + gap), y + (i / per) as f32 * (s + 7.), s, s), Spot::Color(i)));
-    }
-    v
+        c.rgba()
 }
 
 impl Render for Island {
@@ -1065,9 +1002,6 @@ impl Render for Island {
             let s = &self.lamp.read(cx).settings;
             (s.pocket_side, s.pocket_cable)
         };
-        if self.error.is_none() && self.pocket.as_ref().is_some_and(|p| p.body != body_of(self.lamp.read(cx))) {
-            self.remake(cx);
-        }
         // it turns first and is placed after, so its picture and its place always belong together
         if let Some(p) = &mut self.pocket {
             p.set_glow(self.lamp.read(cx).playing);
@@ -1078,42 +1012,68 @@ impl Render for Island {
             return div().p(px(20.)).text_color(rgb(theme::FG)).child(format!("The pocket player can't draw here: {e}")).into_any_element();
         }
 
-        let (body, paint, energy) = {
+        let (paint, energy) = {
             let l = self.lamp.read(cx);
             let c = COLORS.iter().find(|c| c.0 == l.settings.pocket_color).unwrap_or(&COLORS[0]);
-            (body_of(l), Paint { metal: if c.1 == 0 { l.accent } else { c.1 }, rough: c.2, wheel: c.3, accent: l.accent }, l.pulse)
+            (Paint { metal: if c.1 == 0 { l.accent } else { c.1 }, rough: c.2, wheel: c.3, accent: l.accent }, l.pulse)
         };
-        let away = !side && !self.out && !self.hover && (self.left.x - SHOWING).abs() < 0.5;
+        let away = !self.out && !self.hover && self.pull.is_none() && (self.left.x - SHOWING).abs() < 0.5;
         // out of sight, only the edge shows: no need to keep its screen up to date
-        let mut dirty = false;
-        if !away || self.frame.is_none() {
+        let (mut dirty, mut face) = (false, None);
+        if !away || self.shown_at.is_none() {
+            self.read_art(cx);
             let f = self.read_face(cx);
             if f != self.face {
-                self.draw_face(&f, cx);
+                let change = self.face.change(&f);
+                if let Some(c) = change {
+                    self.until = self.until.max(Instant::now() + Duration::from_secs_f32(c.secs + 0.08));
+                }
+                face = Some((f.clone(), self.art.as_ref().map(|a| a.1.clone()), change));
                 self.face = f;
                 dirty = true;
             }
         }
-        let moving = {
-            let p = self.pocket.as_mut().unwrap();
-            p.paint = paint;
-            let e = if away { 0. } else { (energy * 20.).round() / 20. };
-            dirty |= (p.energy - e).abs() > 0.01;
-            p.energy = e;
-            turning
-        };
-        if dirty || moving || self.frame.is_none() {
-            // extra sharpness only once it holds still
-            let scale = (window.scale_factor() * if moving { 1. } else { 1.25 }).min(2.);
-            if let Some(i) = self.pocket.as_mut().unwrap().render(scale).ok().and_then(|(px, w, h)| art::from_bgra(px, w, h)) {
-                if let Some(old) = self.frame.replace(i) {
-                    let _ = window.drop_image(old);
+        let p = self.pocket.as_mut().unwrap();
+        p.paint = paint;
+        let e = if away { 0. } else { (energy * 20.).round() / 20. };
+        dirty |= (p.energy - e).abs() > 0.01;
+        p.energy = e;
+        let moving = turning || Instant::now() < self.until;
+        if let Some((tx, desk)) = &self.desk {
+            if dirty || moving || sliding || self.asked == 0 {
+                // extra sharpness only once it holds still
+                let scale = (window.scale_factor() * if moving || sliding { 1. } else { 1.25 }).min(2.);
+                let job = Job { shot: p.shot(scale), face, at: self.at, dims: self.dims, line: self.rope.as_ref().map(|r| r.p.clone()) };
+                if tx.send(job).is_ok() {
+                    self.asked += 1;
                 }
+            }
+            let mut d = desk.lock().unwrap();
+            let waiting = d.done < self.asked;
+            if let Some(new) = d.ready.take() {
+                if let Some(old) = self.shown_at.replace(new) {
+                    let _ = window.drop_image(old.img);
+                }
+            }
+            drop(d);
+            if waiting {
+                window.request_animation_frame();
             }
         }
         self.busy = sliding || moving || self.hover || self.grip.is_some() || self.mouse.is_some_and(|m| m.0 > -60. && m.1 > -60. && m.1 < high + 60. && m.0 < STRIP + 60.);
+        // one last picture once everything rests, as sharp as it gets
         if sliding || moving {
+            self.settle = true;
             window.request_animation_frame();
+        } else if std::mem::take(&mut self.settle) {
+            self.asked = self.asked.max(1);
+            if let (Some((tx, _)), Some(p)) = (&self.desk, &self.pocket) {
+                let job = Job { shot: p.shot((window.scale_factor() * 1.25).min(2.)), face: None, at: self.at, dims: self.dims, line: self.rope.as_ref().map(|r| r.p.clone()) };
+                if tx.send(job).is_ok() {
+                    self.asked += 1;
+                    window.request_animation_frame();
+                }
+            }
         } else if self.face.slide.1 > 0 && !away {
             // a sliding title needs a steady tick, not sixty frames
             cx.spawn(async move |this, cx| {
@@ -1122,9 +1082,8 @@ impl Render for Island {
             })
             .detach();
         }
-        let _ = body;
-        let ((w, h), (x, y)) = (self.dims, self.at);
-        let line = self.rope.as_ref().map(|r| r.p.clone());
+        let line = self.shown_at.as_ref().and_then(|d| d.line.clone());
+        let picture = self.shown_at.as_ref().map(|d| (d.img.clone(), d.dims, d.at));
         let hand = self.hover || self.grip.is_some();
         div()
             .id("pocket")
@@ -1133,7 +1092,7 @@ impl Render for Island {
             .overflow_hidden()
             .when(hand, |d| d.cursor_pointer())
             .when_some(line, |d, p| d.child(canvas_(move |window| draw_cable(&p, window))))
-            .when_some(self.frame.clone(), |d, f| d.child(div().absolute().left(px(x - w / 2.)).top(px(y - h / 2.)).w(px(w)).h(px(h)).child(img(f).size_full().object_fit(gpui::ObjectFit::Fill))))
+            .when_some(picture, |d, (f, (w, h), (x, y))| d.child(div().absolute().left(px(x - w / 2.)).top(px(y - h / 2.)).w(px(w)).h(px(h)).child(img(f).size_full().object_fit(gpui::ObjectFit::Fill))))
             .on_mouse_down(MouseButton::Left, cx.listener(|this, e: &MouseDownEvent, _, cx| this.down(e, cx)))
             .on_mouse_up(MouseButton::Left, cx.listener(|this, e: &MouseUpEvent, window, cx| {
                 if let Some(Grip::Screen { x, y }) = this.grip {
@@ -1148,8 +1107,8 @@ impl Render for Island {
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, window, cx| this.moved(e, window, cx)))
             .on_scroll(cx.listener(|this, e: &gpui::ScrollEvent, _, cx| {
                 let d = f32::from(e.delta.pixel_delta(px(20.)).y);
-                if d != 0. && this.hover && (this.out || this.lamp.read(cx).settings.pocket_side) {
-                    let list = matches!(screen_of(this.lamp.read(cx)), Screen::Queue | Screen::Style);
+                if d != 0. && this.hover && this.out {
+                    let list = screen_of(this.lamp.read(cx)) == Screen::Queue;
                     this.notch(if (d > 0.) != list { 1 } else { -1 }, cx);
                 }
             }))
@@ -1197,22 +1156,4 @@ fn draw_cable(p: &[(f32, f32)], window: &mut Window) {
     bit(-6., 16., 9.2, 0xf1ece2ff);
     bit(16., 24., 6.6, 0xe2dcd0ff);
     bit(-6., 4., 9.8, 0xb9b6b2ff);
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn style_choices_fit_every_screen() {
-        for (b, ..) in BODIES {
-            for side in [false, true] {
-                let (w, h) = glass(b, side);
-                let spots = style_spots(w, h);
-                assert_eq!(spots.len(), BODIES.len() + COLORS.len());
-                for ((x, y, sw, sh), _) in spots {
-                    assert!(x >= 0. && y >= 0. && sw > 12. && x + sw <= w + 0.5 && y + sh <= h + 0.5, "{b:?}: {x} {y} {sw} {sh} in {w}x{h}");
-                }
-            }
-        }
-    }
 }

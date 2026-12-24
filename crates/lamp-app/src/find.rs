@@ -20,7 +20,7 @@ pub(crate) struct Hit {
 pub(crate) struct Search {
     pub q: String,
     turn: usize,
-    asked: bool,
+    pub asked: bool,
     /// services that haven't answered yet
     pub waiting: Vec<Service>,
     found: Vec<(Service, Vec<Track>)>,
@@ -103,7 +103,7 @@ impl Lamp {
         l
     }
     pub(crate) fn likes(&self, t: &Track) -> bool {
-        self.liked.iter().any(|l| l.id == t.id && l.service == t.service)
+        self.liked_keys.contains(&matching::key(t))
     }
 
     // ---------- search ----------
@@ -116,7 +116,7 @@ impl Lamp {
         }
         let turn = self.find.turn + 1;
         self.find = Search { q: q.clone(), turn, ..Default::default() };
-        if !q.is_empty() && self.page != Page::Search {
+        if !q.is_empty() && self.page != Page::Search && !self.im.on {
             self.go(Page::Search, cx);
         }
         cx.notify();
@@ -137,7 +137,7 @@ impl Lamp {
     /// Enter: play the picked result, or look right away.
     pub(crate) fn search_enter(&mut self, cx: &mut Context<Self>) {
         self.typed(cx);
-        if self.page != Page::Search {
+        if self.page != Page::Search && !self.im.on {
             self.go(Page::Search, cx);
         }
         match self.find.sel.and_then(|i| self.find.hits.get(i)).map(|h| h.t.clone()) {

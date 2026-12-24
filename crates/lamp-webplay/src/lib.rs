@@ -195,6 +195,23 @@ impl YtmWebPlayer {
         Ok(())
     }
 
+    /// Let the mouse through to lamp, which is drawing over the page. Never during a redraw.
+    pub fn let_through(&self, on: bool) {
+        #[cfg(windows)]
+        {
+            use wry::WebViewExtWindows;
+            let c = self.webview.controller();
+            let mut h = Default::default();
+            // SAFETY: asks for the page's own window and switches its input off or on.
+            unsafe {
+                if c.ParentWindow(&mut h).is_ok() {
+                    windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow(h.0 as _, !on as i32);
+                }
+            }
+        }
+        let _ = on;
+    }
+
     /// Open YouTube Music's sign-in page (show the player first).
     pub fn open_sign_in(&self) -> anyhow::Result<()> {
         // the address YouTube Music's own "Sign in" button uses: Google first, then YouTube, then back to the music
@@ -277,8 +294,8 @@ impl YtmWebPlayer {
         self.cmd("look", Some(on as u8 as f64))
     }
     /// "noir", "tint:<hue in degrees>", "film", "vhs", or "" for the picture as it is.
-    pub fn film(&self, look: &str) -> anyhow::Result<()> {
-        let payload = serde_json::json!({ "cmd": "film", "look": look });
+    pub fn film(&self, look: &str, whole: bool) -> anyhow::Result<()> {
+        let payload = serde_json::json!({ "cmd": "film", "look": look, "whole": whole });
         self.webview.evaluate_script(&format!("window.__lamp && window.__lamp({payload});"))?;
         Ok(())
     }

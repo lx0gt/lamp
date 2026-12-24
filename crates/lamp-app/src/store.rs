@@ -134,6 +134,27 @@ pub fn stats(plays: &[Play], now: chrono::DateTime<chrono::Local>, since: i64) -
     s
 }
 
+// ---------- favourites kept in lamp ----------
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub struct Favs {
+    /// kept here, newest first
+    pub add: Vec<Track>,
+    /// liked on a service, but let go of here (see `matching::key`)
+    pub hide: Vec<String>,
+}
+pub fn favs() -> Favs {
+    std::fs::read(dir().join("favourites.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+pub fn save_favs(f: &Favs) {
+    if let Ok(b) = serde_json::to_vec(f) {
+        let tmp = dir().join("favourites.part");
+        if std::fs::write(&tmp, b).is_ok() {
+            let _ = std::fs::rename(tmp, dir().join("favourites.json"));
+        }
+    }
+}
+
 // ---------- lamp's own playlists ----------
 
 #[derive(Clone, Default, Serialize, Deserialize)]

@@ -6,7 +6,7 @@ $Out = (Resolve-Path $Out).Path
 # its own empty profile, so nobody's settings are touched
 $env:APPDATA = Join-Path $Out "profile"
 New-Item -ItemType Directory -Force $env:APPDATA | Out-Null
-$env:LAMP_QUIET = "1"; $env:RUST_BACKTRACE = "1"; $env:RUST_LOG = "warn,lamp=info,lamp_webplay=debug"
+$env:LAMP_QUIET = "1"; $env:LAMP_TRY_FILM = "1"; $env:RUST_BACKTRACE = "1"; $env:RUST_LOG = "warn,lamp=info,lamp_webplay=debug"
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 Add-Type @"
 using System; using System.Runtime.InteropServices;
@@ -75,6 +75,18 @@ Step "5d-page" 12 { Click 891 81 }
 Step "6-records" 40 { Click 98 173 }
 Step "7-home" 5 { Click 83 84 }
 Step "8-later" 15 -same
+# full screen: the words, the visuals, and a page behind it all with lamp drawn on top and getting the clicks
+Step "8a-words" 8 { SendText "f" }
+Step "8b-visuals" 10 { SendText "3" }
+Step "8c-film" 8 { SendText "2" }
+Step "8d-behind" 6 { SendText "b" }
+$scr = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+Step "8e-controls" 1 { [void][U]::SetCursorPos(300, 300); Start-Sleep -Milliseconds 200; [void][U]::SetCursorPos(320, 310) }
+$q = New-Object U+P; $q.x = [int]($scr.Width / 2); $q.y = [int]($scr.Height / 2); $p.Refresh()
+$mine = [U]::WindowFromPoint($q) -eq $p.MainWindowHandle
+Write-Host "film: clicks reach lamp over the page: $mine"
+if (-not $mine) { $script:bad = $true }
+Step "8f-back" 5 { SendText "b"; SendText "2"; SendText "f" }
 # the pocket player: a see-through layer over the right of the screen
 $scr = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 $mid = [int](246 + ($scr.Height - 492) * 0.42)
@@ -86,7 +98,11 @@ function Whole($name) {
 function At($x, $y) { $q = New-Object U+P; $q.x = $x; $q.y = $y; [U]::WindowFromPoint($q) }
 function Mouse($x, $y) { [void][U]::SetCursorPos($x, $y) }
 Mouse 300 400; SendText "p"; Start-Sleep 2; Whole "9a-pocket"
-Start-Sleep 7; Whole "9b-tucked"
+# pushed into the edge by its case, between the screen and the wheel
+Mouse ($scr.Width - 130) ($mid + 23); Start-Sleep -Milliseconds 500; [U]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero)
+for ($i = 0; $i -le 12; $i++) { Mouse ($scr.Width - 130 + $i * 10) ($mid + 23); Start-Sleep -Milliseconds 30 }
+[U]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero); Mouse 300 400
+Start-Sleep 3; Whole "9b-tucked"
 $main = $p.MainWindowHandle
 $gap = (At ($scr.Width - 400) 300) -eq $main
 Mouse ($scr.Width - 6) $mid; Start-Sleep 1; [U]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 80; [U]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero)
@@ -96,10 +112,6 @@ Mouse ($scr.Width - 300) 200; Start-Sleep 1
 $gap2 = (At ($scr.Width - 300) 200) -eq $main
 Write-Host "pocket: clicks reach what's behind it: $gap, $gap2 | clicks reach the player: $on"
 if (-not ($gap -and $gap2 -and $on)) { $script:bad = $true }
-# lay it down with the button on its screen
-Mouse ($scr.Width - 130) ($mid - 60); Start-Sleep -Milliseconds 600; Mouse ($scr.Width - 34 - 15 - 18) ($mid - 212 + 17 + 19); Start-Sleep -Milliseconds 400
-[U]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 80; [U]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero)
-Start-Sleep 5; Mouse 300 400; Start-Sleep 2; Whole "9d-side"
 if (-not $p.HasExited) { Stop-Process $p }
 Start-Sleep 1
 foreach ($f in Get-ChildItem $env:APPDATA -Recurse -Include crash.txt, lamp.log, lamp-before.log) { Write-Host "---- $($f.Name)"; Get-Content $f.FullName -TotalCount 150 | Out-Host; Copy-Item $f.FullName $Out }

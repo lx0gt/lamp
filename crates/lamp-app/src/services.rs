@@ -112,50 +112,76 @@ impl Lamp {
             },
         }
     }
-    /// Songs that go well after this one. YouTube Music's radio is the best at this, so Spotify songs borrow it:
-    /// find the song there, take its radio, and look those songs up on Spotify again.
-    pub(crate) fn ask_mix(&self, seed: &Track) -> Ask<Vec<Track>> {
-        let y = self.ytm.clone();
-        match seed.service {
-            Service::YouTubeMusic => {
-                let t = seed.clone();
-                job(async move { y.mix(&t).await })
+    /// Songs that go well after this one, best first. YouTube Music's radio is the best at this, so every song uses
+    /// it, wherever it's played; the service's own mix is the way out when it can't be found there.
+    pub(crate) fn ask_radio(&self, seed: &Track) -> Ask<Vec<Track>> {
+        let (y, t) = (self.ytm.clone(), seed.clone());
+        let radio = job(async move {
+            let m = if t.service == Service::YouTubeMusic {
+                t
+            } else {
+                let found = y.search_tracks(&format!("{} {}", t.title, t.artist_line())).await?;
+                matching::best(&t, &found).cloned().ok_or_else(|| anyhow::anyhow!("not on YouTube Music"))?
+            };
+            y.mix(&m).await
+        });
+        let own: Ask<Vec<Track>> = match (seed.service, &self.apple, self.spotify.clone()) {
+            (Service::AppleMusic, Some(a), _) => {
+                let f = a.mix(&seed.id, seed.artists.first().map(|s| s.as_str()).unwrap_or(""));
+                Box::pin(async move { f.await.map(|l| l.into_iter().map(am_track).collect()) })
             }
-            Service::AppleMusic => match &self.apple {
-                Some(a) => {
-                    let f = a.mix(&seed.id, seed.artists.first().map(|s| s.as_str()).unwrap_or(""));
-                    Box::pin(async move { f.await.map(|l| l.into_iter().map(am_track).collect()) })
-                }
-                None => no("Apple Music isn't set up yet"),
-            },
-            Service::Spotify => {
-                let Some(sp) = self.spotify.clone() else { return no("Spotify isn't set up yet") };
+            (Service::Spotify, _, Some(sp)) => {
                 let t = seed.clone();
-                job(async move {
-                    let found = y.search_tracks(&format!("{} {}", t.title, t.artist_line())).await?;
-                    let Some(m) = matching::best(&t, &found).cloned() else { return sp.mix(&t).await };
-                    let radio = y.mix(&m).await?;
+                job(async move { sp.mix(&t).await })
+            }
+            _ => no("nothing else to ask"),
+        };
+        Box::pin(async move {
+            match radio.await {
+                Ok(l) if l.len() > 3 => Ok(l),
+                _ => own.await,
+            }
+        })
+    }
+    /// These songs on this service, in the same order. One it doesn't have stays as it is: lamp plays them all.
+    pub(crate) fn ask_same(&self, songs: Vec<Track>, on: Service) -> Ask<Vec<Track>> {
+        let term = |w: &Track| format!("{} {}", w.title, w.artists.first().cloned().unwrap_or_default());
+        match (on, &self.apple, self.spotify.clone()) {
+            (Service::Spotify, _, Some(sp)) => job(async move {
+                let asks: Vec<_> = songs
+                    .into_iter()
+                    .map(|w| {
+                        let (sp, q) = (sp.clone(), term(&w));
+                        tokio::spawn(async move {
+                            if w.service == Service::Spotify {
+                                return w;
+                            }
+                            let f = sp.search_tracks(&q).await.unwrap_or_default();
+                            matching::best(&w, &f).cloned().unwrap_or(w)
+                        })
+                    })
+                    .collect();
+                let mut out = Vec::new();
+                for a in asks {
+                    out.extend(a.await.ok());
+                }
+                Ok(out)
+            }),
+            (Service::AppleMusic, Some(a), _) => {
+                let asks: Vec<_> = songs.into_iter().map(|w| { let f = (w.service != Service::AppleMusic).then(|| a.search(&term(&w))); (w, f) }).collect();
+                Box::pin(async move {
                     let mut out = Vec::new();
-                    // a few at a time: quick, and polite to Spotify
-                    for group in radio.into_iter().take(24).collect::<Vec<_>>().chunks(6) {
-                        let asks: Vec<_> = group
-                            .iter()
-                            .cloned()
-                            .map(|w| {
-                                let sp = sp.clone();
-                                tokio::spawn(async move {
-                                    let f = sp.search_tracks(&format!("{} {}", w.title, w.artists.first().cloned().unwrap_or_default())).await.ok()?;
-                                    matching::best(&w, &f).cloned()
-                                })
-                            })
-                            .collect();
-                        for a in asks {
-                            out.extend(a.await.ok().flatten());
-                        }
+                    for (w, f) in asks {
+                        let found: Vec<Track> = match f {
+                            Some(f) => f.await.map(|l| l.into_iter().map(am_track).collect()).unwrap_or_default(),
+                            None => vec![],
+                        };
+                        out.push(matching::best(&w, &found).cloned().unwrap_or(w));
                     }
                     Ok(out)
                 })
             }
+            _ => Box::pin(async move { Ok(songs) }),
         }
     }
 
@@ -204,6 +230,7 @@ impl Lamp {
         if from.is_empty() {
             self.liked.clear();
             self.lists.clear();
+            self.blend_favs();
             return;
         }
         let key = format!("{from:?}");
@@ -213,6 +240,7 @@ impl Lamp {
             let (l, p) = store::get("library", &key, 24 * 60).unwrap_or_default();
             self.liked = l;
             self.lists = p;
+            self.blend_favs();
         }
         self.library_loading = true;
         self.library_error = None;
@@ -240,6 +268,7 @@ impl Lamp {
                 this.library_loading = false;
                 if !liked.is_empty() {
                     this.liked = if liked.len() == 1 { liked.pop().unwrap() } else { matching::merge(liked) };
+                    this.blend_favs();
                 }
                 if errors.is_empty() || !lists.is_empty() {
                     this.lists = lists;
@@ -336,6 +365,34 @@ impl Lamp {
             });
         })
         .detach();
+    }
+
+    // ---------- favourites ----------
+
+    /// Your favourites are one list, whichever service a song came from: what you liked on each of them, and what you
+    /// kept here.
+    pub(crate) fn blend_favs(&mut self) {
+        let hide: std::collections::HashSet<&String> = self.favs.hide.iter().collect();
+        let mut seen = std::collections::HashSet::new();
+        let all: Vec<Track> = self.favs.add.iter().chain(&self.liked).filter(|t| { let k = matching::key(t); !hide.contains(&k) && seen.insert(k) }).cloned().collect();
+        self.liked = all;
+        self.liked_keys = seen;
+    }
+    /// Keep this song, or let it go again.
+    pub(crate) fn fav(&mut self, t: &Track, cx: &mut Context<Self>) {
+        let k = matching::key(t);
+        if self.likes(t) {
+            self.favs.add.retain(|x| matching::key(x) != k);
+            self.favs.hide.push(k);
+            self.toast("removed from favourites", cx);
+        } else {
+            self.favs.hide.retain(|x| *x != k);
+            self.favs.add.insert(0, t.clone());
+            self.toast("added to favourites", cx);
+        }
+        store::save_favs(&self.favs);
+        self.blend_favs();
+        cx.notify();
     }
 
     // ---------- lamp's own playlists ----------

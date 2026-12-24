@@ -5,6 +5,7 @@ struct U {
     ring: vec4<f32>,    // progress 0..1, volume 0..1, beat, hovered strip (-9: none)
     c: vec4<f32>,       // colour, playing
     fan: vec4<f32>,     // how far the fan has turned (strips), strips there are, angle between two, the strip that stands out
+    roll: vec4<f32>,    // a new song: 1 just now .. 0 it's there, from which side
 };
 @group(0) @binding(0) var<uniform> u: U;
 @group(0) @binding(1) var tex: texture_2d_array<f32>;
@@ -13,6 +14,13 @@ const TAU: f32 = 6.2831853;
 const CX: f32 = -0.42;
 const R: f32 = 0.62;
 
+/// A cover rolling past behind the glass like a coin, `d` away from the middle.
+fn coin(p: vec2<f32>, d: f32, inner: f32, layer: i32) -> vec4<f32> {
+    let q = p - vec2<f32>(d, 0.0); let l = length(q); let a = d / inner; let c = cos(a); let s = sin(a);
+    let t = vec2<f32>(c * q.x - s * q.y, s * q.x + c * q.y);
+    let art = textureSampleLevel(tex, smp, vec2<f32>(t.x, -t.y) / inner * 0.5 + vec2<f32>(0.5), layer, 0.8).rgb;
+    return vec4<f32>(art * mix(0.35, 1.0, smoothstep(0.0, 0.06, inner - l)), smoothstep(0.004, -0.004, l - inner));
+}
 fn over(dst: vec4<f32>, c: vec3<f32>, a: f32) -> vec4<f32> { return vec4<f32>(c * a + dst.rgb * (1.0 - a), a + dst.a * (1.0 - a)); }
 fn seg(p: vec2<f32>, a: vec2<f32>) -> f32 { return length(p - a); }
 
@@ -71,6 +79,10 @@ fn fs(i: FullOut) -> @location(0) vec4<f32> {
         if (g > 0.0) {
             let uv = vec2<f32>(p.x, -p.y) / inner * 0.5 + vec2<f32>(0.5);
             var art = textureSampleLevel(tex, smp, uv, 0, 0.6).rgb;
+            if (u.roll.x > 0.001) {
+                let next = coin(p, 2.03 * inner * u.roll.x * u.roll.y, inner, 0); let old = coin(p, 2.03 * inner * (u.roll.x - 1.0) * u.roll.y, inner, 1);
+                art = vec3<f32>(0.03) + u.c.rgb * 0.04; art = mix(art, old.rgb, old.a); art = mix(art, next.rgb, next.a);
+            }
             // darker at the foot, for the words
             art *= mix(0.20, 1.0, smoothstep(-0.62, 0.02, p.y / inner)) * 0.96;
             art *= mix(0.45, 1.0, smoothstep(0.0, 0.05, inner - r));

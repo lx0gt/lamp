@@ -10,8 +10,9 @@ use lamp_shelf::drive::Keys;
 use lamp_shelf::viz::{self, Sound, Viz};
 use std::sync::{mpsc, Mutex};
 
-/// id, icon, name
-pub(crate) const SCENES: [(&str, &str, &str); 5] = [("flow", "beside", "Covers"), ("dial", "dial", "Dial"), ("words", "words", "Lyrics"), ("cinema", "video", "Music video"), ("visuals", "bars", "Visuals")];
+const SCENES: [&str; 5] = ["flow", "dial", "words", "cinema", "visuals"];
+/// What can be put on top of the cover, each one a switch: id, icon, name.
+pub(crate) const LOOKS: [(&str, &str, &str); 3] = [("words", "words", "Lyrics"), ("film", "video", "Music video"), ("visuals", "bars", "Visuals")];
 const REST: Duration = Duration::from_millis(2800);
 /// Width over height of the two pictures that aren't the wall.
 const PANEL: f32 = 0.70;
@@ -243,6 +244,12 @@ fn bar_rect(w: (f32, f32), o: f32) -> [f32; 4] {
     let wide = (w.0 - 56.).min(1180.);
     [(w.0 - wide) / 2., w.1 - 20. + 14. * (1. - o) - 72., wide, 72.]
 }
+/// The little explorer, on the right.
+fn find_rect(w: (f32, f32), o: f32) -> [f32; 4] {
+    let r = bar_rect(w, o);
+    let wide = 392f32.min(w.0 * 0.42);
+    [r[0] + r[2] - wide, 30., wide, r[1] - 44.]
+}
 const LIST: f32 = 184.;
 const ROW: f32 = 34.;
 fn dial_size(w: (f32, f32)) -> (f32, f32) {
@@ -281,6 +288,8 @@ pub(crate) struct Immersive {
     bag: Vec<&'static str>,
     /// the list of looks is open, over the controls
     pub picking: bool,
+    /// looking for what to play next
+    pub finding: bool,
     /// the volume was just turned with the wheel
     turned: Option<Instant>,
     pub keys: Keys,
@@ -317,6 +326,7 @@ impl Immersive {
             vis: ("", Instant::now(), String::new()),
             bag: vec![],
             picking: false,
+            finding: false,
             turned: None,
         }
     }
@@ -363,19 +373,22 @@ impl Lamp {
         if std::mem::take(&mut self.im.on) {
             self.want_full |= std::mem::take(&mut self.im.made_full);
             self.im.hide_mouse(false);
-            (self.im.drag, self.im.on_bar, self.im.picking) = (None, false, false);
+            (self.im.drag, self.im.on_bar, self.im.picking, self.im.finding) = (None, false, false, false);
             self.im.keys = Keys::default();
         }
     }
     /// Straight to the visuals, or out of them.
     pub(crate) fn show_visuals(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.im.on && self.settings.scene == "visuals" {
-            return self.leave_immersive();
+        if self.im.on && self.settings.show_vis {
+            // on already: off again, and out if that's all there was
+            self.flip_look("visuals");
+            return cx.notify();
         }
         if self.queue.current().is_none() {
             return self.toast("play something first", cx);
         }
-        self.set_scene("visuals");
+        (self.settings.show_vis, self.settings.show_film) = (true, false);
+        self.save_soon = true;
         if !self.im.on {
             self.immerse(window, cx);
         }
@@ -383,7 +396,7 @@ impl Lamp {
     }
     /// An arrow key went down or came up. True if it steers the car, so it does nothing else.
     pub(crate) fn drive(&mut self, key: &str, down: bool) -> bool {
-        let there = self.im.on && self.settings.scene == "visuals" && self.im.told.as_ref().is_some_and(|t| t.visual == "drift");
+        let there = self.im.on && self.settings.show_vis && self.im.told.as_ref().is_some_and(|t| t.visual == "drift");
         let k = &mut self.im.keys;
         let which = match key {
             "up" => &mut k.up,
@@ -447,16 +460,42 @@ impl Lamp {
             cx.notify();
         }
     }
-    pub(crate) fn set_scene(&mut self, s: &str) {
-        self.settings.scene = s.into();
+    /// What the full screen shows, from the switches that are on.
+    pub(crate) fn scene(&self) -> &'static str {
+        let s = &self.settings;
+        match () {
+            _ if s.show_vis => "visuals",
+            _ if s.show_film => "cinema",
+            _ if s.show_words => "words",
+            _ if s.cover_style == "dial" => "dial",
+            _ => "flow",
+        }
+    }
+    pub(crate) fn has_look(&self, k: &str) -> bool {
+        match k {
+            "words" => self.settings.show_words,
+            "film" => self.settings.show_film,
+            _ => self.settings.show_vis,
+        }
+    }
+    /// Pressing one that's on turns it off. The words go with anything; the video and the visuals take turns.
+    pub(crate) fn flip_look(&mut self, k: &str) {
+        let on = !self.has_look(k);
+        let s = &mut self.settings;
+        match k {
+            "words" => s.show_words = on,
+            "film" => (s.show_film, s.show_vis) = (on, s.show_vis && !on),
+            _ => (s.show_vis, s.show_film) = (on, s.show_film && !on),
+        }
         self.save_soon = true;
         self.im.hover = None;
+        self.im.picking = false;
         self.im.moved = Instant::now();
     }
 
     /// Once per redraw, before anything is laid out.
     pub(crate) fn run_immersive(&mut self, window: &mut Window) {
-        let looking = self.im.on && self.settings.scene == "visuals";
+        let looking = self.im.on && self.settings.show_vis;
         if looking != self.snd.looking {
             self.snd.looking = looking;
             self.tell_sound();
@@ -486,14 +525,16 @@ impl Lamp {
         self.accent = pal[0];
         let tx = self.im.tx.clone().unwrap();
         let v = window.viewport_size();
-        let scene = SCENES.iter().find(|s| s.0 == self.settings.scene).unwrap_or(&SCENES[0]).0;
+        let scene = self.scene();
         let progress = match self.im.drag {
             Some(On::Time(f)) => f,
             _ if self.dur > 0. && self.ad.is_none() => (self.clock() / self.dur).clamp(0., 1.) as f32,
             _ => 0.,
         };
+        // beside the words the dial is still the dial, only smaller
+        let half = scene == "words" && self.settings.cover_style == "dial";
         let now = Now {
-            scene,
+            scene: if half { "dial" } else { scene },
             playing: self.playing,
             level: self.level,
             beats: self.beats,
@@ -577,7 +618,7 @@ impl Lamp {
         // the controls leave when the mouse rests somewhere else
         let dt = self.im.last.elapsed().as_secs_f32().min(0.05);
         self.im.last = Instant::now();
-        let busy = self.im.on_bar || self.im.drag.is_some() || self.dragging.is_some() || self.menu.is_some() || !self.front;
+        let busy = self.im.on_bar || self.im.finding || self.im.drag.is_some() || self.dragging.is_some() || self.menu.is_some() || !self.front;
         let want = if busy || self.im.moved.elapsed() < REST { 1. } else { 0. };
         self.im.bar.step(want, if want > 0.5 { 16. } else { 7. }, dt);
         if (self.im.bar.x - want).abs() > 0.004 {
@@ -630,23 +671,11 @@ impl Lamp {
             .child(div().max_w_full().text_size(px(size * 0.56)).text_color(rgba(theme::a(0xffffff, 0.80))).child(self.artist_links("ia", &t, cx)))
     }
 
-    /// The line being sung, by itself.
-    fn sung(&self) -> Option<(usize, String)> {
-        let id = &self.queue.current()?.id;
-        let l = self.lyrics.as_ref().filter(|(i, _)| i == id && self.ad.is_none()).map(|l| &l.1)?;
-        let lyrics::Lyrics::Synced(lines) = l else { return None };
-        let i = l.current(self.lyric_clock())?;
-        Some((i, lines[i].text.clone())).filter(|l| !l.1.is_empty())
-    }
-
     fn scene_flow(&mut self, w: f32, h: f32, cx: &mut Context<Self>) -> Div {
         let (pw, ph) = panel_size((w, h));
         let ch = (h * 0.185).clamp(84., 230.);
         let b = self.im.panel.clone();
         let left = pw * 0.86 + 20.;
-        let (font, scale) = stage::WORDS.iter().find(|s| s.0 == self.settings.lyric_style).map(|s| (s.1, s.2 / 32.)).unwrap_or((theme::SANS, 1.));
-        let line = self.sung();
-        let accent = theme::mix(self.accent, 0xffffff, 0.55);
         div()
             .absolute()
             .size_full()
@@ -662,21 +691,7 @@ impl Lamp {
                     .items_center()
                     .child(self.big_clock(ch, cx))
                     .child(self.cover_row(cx).mt(px(h * 0.012)))
-                    .child(self.named((h * 0.038).clamp(24., 44.), true, cx).flex_none().px(px(20.)))
-                    .child(
-                        div()
-                            .flex_none()
-                            .w_full()
-                            .h(px((h * 0.085).clamp(48., 88.)))
-                            .pt(px(10.))
-                            .flex()
-                            .justify_center()
-                            .text_center()
-                            .font_family(font)
-                            .text_size(px((h * 0.030).clamp(18., 34.) * scale))
-                            .text_color(rgb(accent))
-                            .children(line.map(|(i, t)| arrive(("sung", i), div().max_w(px(860.)).truncate().child(t)))),
-                    ),
+                    .child(self.named((h * 0.038).clamp(24., 44.), true, cx).flex_none().px(px(20.))),
             )
             .child(
                 div()
@@ -787,40 +802,51 @@ impl Lamp {
                     .child(named)
                     .child(div().text_size(px((dh * 0.018).clamp(12.5, 18.))).text_color(rgba(theme::a(0xffffff, 0.72))).child(format!("{} / {}", view::clock(pos), view::clock(self.dur)))),
             )
-            .child(div().absolute().top(px(38.)).right(px(48.)).child(self.big_clock((h * 0.10).clamp(56., 120.), cx)))
+            .when(self.scene() == "dial", |d| d.child(div().absolute().top(px(38.)).right(px(48.)).child(self.big_clock((h * 0.10).clamp(56., 120.), cx))))
     }
 
-    fn scene_words(&mut self, w: f32, h: f32, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let side = (w * 0.30).min(h * 0.46);
+    /// The words, and the cover beside them however it stands.
+    fn scene_words(&mut self, w: f32, h: f32, cx: &mut Context<Self>) -> Div {
+        let half = w * 0.47;
+        let left = div().absolute().left_0().top_0().w(px(half)).h_full();
+        let left = if self.settings.cover_style == "dial" {
+            left.child(self.scene_dial(half + 70., h, cx))
+        } else {
+            left.pl(px(w * 0.03)).pt(px((h * 0.075).max(34.))).pb(px(116.)).flex().flex_col().items_center().child(self.big_clock((h * 0.13).clamp(64., 170.), cx)).child(self.cover_row(cx).mt(px(h * 0.012))).child(self.named((h * 0.034).clamp(22., 38.), true, cx).flex_none().px(px(16.)))
+        };
+        div().absolute().size_full().child(left).child(div().absolute().left(px(half + w * 0.02)).right(px(w * 0.035)).top(px(24.)).bottom(px(104.)).child(self.words(false, cx)))
+    }
+
+    /// The video behind everything: dark at the top and bottom, so what's on it can be read.
+    fn scene_film(&mut self, w: f32, h: f32, cx: &mut Context<Self>) -> Div {
+        let b = self.video_bounds.clone();
+        let live = self.film_live();
+        let bar = self.im.bar.x.clamp(0., 1.);
         let art = self.queue.current().and_then(|t| t.artwork.clone());
-        let cover = self.art(art.as_ref(), side, 18., cx).shadow(vec![shadow(0x000000a0, 18., 50., -6.)]);
+        let cover = self.art(art.as_ref(), 74., 12., cx).shadow(vec![shadow(0x000000a0, 8., 26., -4.)]);
+        let named = self.named(27., false, cx);
+        // elsewhere than on Windows nothing can be drawn over a video, so it leaves room for the rest
+        let below = if cfg!(windows) { 0. } else { 230. };
+        let shade = |deg: f32, k: u32| gpui::linear_gradient(deg, gpui::linear_color_stop(rgba(k), 0.), gpui::linear_color_stop(rgba(0x00000000), 1.));
+        let line = self.film_line();
         div()
             .absolute()
             .size_full()
-            .flex()
-            .gap(px(w * 0.05))
-            .pl(px(w * 0.065))
-            .pr(px(w * 0.05))
-            .pt(px(30.))
-            .pb(px(104.))
-            .child(
-                div()
-                    .w(px(side))
-                    .h_full()
-                    .flex_none()
-                    .flex()
-                    .flex_col()
-                    .justify_center()
-                    .gap(px(h * 0.030))
-                    .child(div().flex().child(self.big_clock((h * 0.105).clamp(54., 130.), cx).items_start()))
-                    .child(cover)
-                    .child(self.named((h * 0.034).clamp(22., 38.), false, cx)),
-            )
-            .child(div().flex_1().min_w_0().h_full().child(self.words(false, window, cx)))
+            .child(canvas(move |r, _, _| b.set(r), |_, _, _, _| {}).absolute().top_0().left_0().w_full().h(px(h - below)))
+            .when(!live, |d| d.child(div().absolute().size_full().flex().items_center().justify_center().child(div().text_size(px(16.)).text_color(rgba(0xffffffb0)).child(line))))
+            .child(div().absolute().top_0().w_full().h(px(h * 0.30)).bg(shade(180., 0x000000b8)))
+            .child(div().absolute().bottom_0().w_full().h(px(h * 0.46)).bg(shade(0., 0x000000d8)))
+            .child(div().absolute().left(px(40.)).top(px(36.)).max_w(px(w * 0.6)).flex().items_center().gap(px(18.)).opacity(bar).child(cover).child(named))
+            .child(div().absolute().right(px(34.)).top(px(34.)).opacity(bar).child(round("film-small", "shrink", 42., None, "Put it back in its frame").on_click(cx.listener(|this, _, window, cx| this.size_film(false, window, cx)))))
+            .when(self.can_sing(), |d| d.child(div().absolute().bottom(px(118.)).w_full().h(px((h * 0.17).clamp(84., 190.))).child(self.sung_words(cx))))
     }
 
-    /// The video is a window of its own that nothing can be drawn over, so everything stands round it.
+    /// The video in its frame, with everything standing round it.
     fn scene_cinema(&mut self, w: f32, h: f32, cx: &mut Context<Self>) -> Div {
+        if self.settings.film_big {
+            return self.scene_film(w, h, cx);
+        }
+        let sing = self.can_sing();
         let side = (w * 0.21).clamp(210., 340.);
         let art = self.queue.current().and_then(|t| t.artwork.clone());
         let cover = self.art(art.as_ref(), side, 16., cx).shadow(vec![shadow(0x000000a0, 16., 44., -6.)]);
@@ -850,11 +876,11 @@ impl Lamp {
                     .child(div().flex().child(self.big_clock((h * 0.11).clamp(56., 140.), cx).items_start()))
                     .child(div().flex().flex_col().gap(px(16.)).child(cover).child(named).children(nx)),
             )
-            .child(div().flex_1().min_w_0().h_full().child(self.video(cx)))
+            .child(div().flex_1().min_w_0().h_full().flex().flex_col().gap(px(8.)).child(div().flex_1().min_h_0().w_full().child(self.video(cx))).when(sing, |d| d.child(div().flex_none().w_full().h(px((h * 0.15).clamp(80., 160.))).child(self.sung_words(cx)))))
     }
 
     /// Nothing but the picture. The song says its name when it starts, and whenever the controls are out.
-    fn scene_visuals(&mut self, cx: &mut Context<Self>) -> Div {
+    fn scene_visuals(&mut self, h: f32, cx: &mut Context<Self>) -> Div {
         let bar = self.im.bar.x.clamp(0., 1.);
         let age = self.started.elapsed().as_secs_f32();
         let o = bar.max((1. - (age - 5.) / 1.5).clamp(0., 1.));
@@ -865,20 +891,22 @@ impl Lamp {
             .absolute()
             .size_full()
             .child(div().absolute().left(px(40.)).top(px(36.)).max_w(relative(0.6)).flex().items_center().gap(px(18.)).opacity(o).child(cover).child(named))
+            .when(self.can_sing(), |d| d.child(div().absolute().bottom(px(118.)).w_full().h(px((h * 0.17).clamp(84., 190.))).child(self.sung_words(cx))))
     }
 
     /// The looks the scene on screen comes in, and which is on.
     fn looks(&self) -> (Vec<(&'static str, String)>, String) {
-        match self.settings.scene.as_str() {
-            "visuals" => {
-                let known = viz::SCENES.iter().any(|s| s.0 == self.settings.visual);
-                let all = std::iter::once(("shuffle", "shuffle".to_string())).chain(viz::SCENES.iter().map(|s| (s.0, s.0.to_string()))).collect();
-                (all, if known { self.settings.visual.clone() } else { "shuffle".into() })
-            }
-            "words" => (stage::WORDS.iter().map(|w| (w.0, w.0.to_string())).collect(), self.settings.lyric_style.clone()),
-            "flow" => (lamp_shelf::flow::STYLES.iter().map(|s| (s.1, s.1.to_string())).collect(), self.settings.cover_style.clone()),
-            _ => (vec![], String::new()),
+        if self.settings.show_vis {
+            let known = viz::SCENES.iter().any(|s| s.0 == self.settings.visual);
+            let all = std::iter::once(("shuffle", "shuffle".to_string())).chain(viz::SCENES.iter().map(|s| (s.0, s.0.to_string()))).collect();
+            return (all, if known { self.settings.visual.clone() } else { "shuffle".into() });
         }
+        if self.settings.show_film {
+            return (vec![], String::new());
+        }
+        // the cover, however it stands; the dial is one of them
+        let all = lamp_shelf::flow::STYLES.iter().map(|s| s.1).chain(["dial"]).map(|k| (k, k.to_string())).collect();
+        (all, self.settings.cover_style.clone())
     }
     fn list_height(&self) -> f32 {
         let n = self.looks().0.len();
@@ -887,7 +915,7 @@ impl Lamp {
     /// The glass behind the controls and the list, for the picture to draw: see `Viz::panes`.
     fn panes(&self, w: (f32, f32)) -> [[f32; 6]; 2] {
         let o = self.im.bar.x.clamp(0., 1.);
-        if self.settings.scene != "visuals" || o < 0.004 || self.queue.current().is_none() {
+        if !self.settings.show_vis || o < 0.004 || self.queue.current().is_none() {
             return Default::default();
         }
         let r = bar_rect(w, o);
@@ -895,20 +923,102 @@ impl Lamp {
         let list = if self.im.picking {
             let h = self.list_height();
             at([r[0] + r[2] - LIST, r[1] - 12. - h, LIST, h], 20.)
+        } else if self.im.finding {
+            at(find_rect(w, o), 24.)
         } else {
             Default::default()
         };
         [at(r, 26.), list]
     }
 
-    fn immersive_bar(&mut self, w: (f32, f32), cx: &mut Context<Self>) -> Div {
+    /// Open or close the little explorer.
+    pub(crate) fn explore(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
+        (self.im.finding, self.im.picking) = (on, false);
+        self.im.moved = Instant::now();
+        if on {
+            let f = self.f.search.clone();
+            f.update(cx, |i, cx| i.focus(window, cx));
+        } else {
+            self.blur = true;
+        }
+        cx.notify();
+    }
+
+    /// Find the next song without leaving: what's coming, what you play a lot, or anything you type.
+    fn explorer(&mut self, h: f32, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let q = self.find.q.clone();
+        let bx = self.boxed(&self.f.search.clone(), window, cx);
+        let i = self.queue.current_index().unwrap_or(0);
+        let mut rows: Vec<AnyElement> = vec![];
+        let title = |t: &'static str| div().pt(px(12.)).pb(px(4.)).px(px(8.)).text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).text_color(rgba(0xffffffa8)).child(t).into_any_element();
+        if q.trim().is_empty() {
+            let next: Vec<Track> = self.queue.tracks().iter().skip(i + 1).take(12).cloned().collect();
+            if !next.is_empty() {
+                rows.push(title("Up next"));
+            }
+            for (k, t) in next.iter().enumerate() {
+                rows.push(self.find_row(k, t, Some(k + 1), cx));
+            }
+            let mut seen: std::collections::HashSet<String> = self.queue.tracks().iter().map(matching::key).collect();
+            let own: Vec<Track> = self.home.iter().flat_map(|h| h.recent.iter().chain(&h.top)).chain(self.liked.iter().take(60)).filter(|t| seen.insert(matching::key(t))).take(24).cloned().collect();
+            if !own.is_empty() {
+                rows.push(title("Yours"));
+            }
+            for (k, t) in own.iter().enumerate() {
+                rows.push(self.find_row(100 + k, t, None, cx));
+            }
+        } else {
+            let hits: Vec<Track> = self.find.hits.iter().take(30).map(|h| h.t.clone()).collect();
+            let busy = !self.find.asked || !self.find.waiting.is_empty();
+            if hits.is_empty() {
+                rows.push(div().p(px(12.)).text_size(px(14.)).text_color(rgba(0xffffffa8)).child(if busy { "Looking\u{2026}".to_string() } else { format!("Nothing for \u{201c}{q}\u{201d}") }).into_any_element());
+            }
+            for (k, t) in hits.iter().enumerate() {
+                rows.push(self.find_row(200 + k, t, None, cx));
+            }
+        }
+        div().w_full().h(px(h)).flex().flex_col().p(px(12.)).gap(px(6.)).child(bx).child(div().id("explore").flex_1().min_h_0().overflow_y_scroll().flex().flex_col().children(rows))
+    }
+    /// A song to pick: a click plays it, the button lines it up after this one. `at`: its place in what's coming.
+    fn find_row(&mut self, id: usize, t: &Track, at: Option<usize>, cx: &mut Context<Self>) -> AnyElement {
+        let c = self.art(t.artwork.as_ref(), 42., 8., cx);
+        let (t1, t2, s) = (t.clone(), t.clone(), t.service);
+        div()
+            .id(("find", id))
+            .group("find")
+            .flex_none()
+            .h(px(54.))
+            .px(px(8.))
+            .flex()
+            .items_center()
+            .gap(px(11.))
+            .rounded(px(13.))
+            .cursor_pointer()
+            .hover(|s| s.bg(rgba(0xffffff1c)))
+            .on_click(cx.listener(move |this, _, _, cx| match at {
+                Some(k) => this.play_after(k, cx),
+                None => this.play_one(t1.clone(), cx),
+            }))
+            .child(c)
+            .child(div().flex_1().min_w_0().flex().flex_col().child(div().truncate().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).child(t.title.clone())).child(div().truncate().text_size(px(12.5)).text_color(rgba(0xffffffa8)).child(t.artist_line())))
+            .child(div().flex().items_center().gap(px(4.)).flex_none().when(at.is_none(), |d| {
+                d.child(round(("find-next", id), "next-up", 32., None, "Play next").on_click(cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.queue.play_next(t2.clone());
+                    this.toast("up next", cx);
+                })))
+            }).child(view::badge(("find-on", id), s, 14.)))
+            .into_any_element()
+    }
+
+    fn immersive_bar(&mut self, w: (f32, f32), window: &mut Window, cx: &mut Context<Self>) -> Div {
         let accent = theme::mix(self.accent, 0xffffff, 0.25);
-        let scene = self.settings.scene.clone();
+        let scene = self.scene();
         let roomy = w.0 > 1000.;
-        let scenes = div().flex().items_center().gap(px(2.)).children(SCENES.map(|(k, i, name)| {
-            round(("scene", i.len() * 31 + k.len()), i, 36., Some(if scene == k { accent } else { theme::FG }), name).when(scene == k, |d| d.bg(rgba(0xffffff1c))).on_click(cx.listener(move |this, _, _, cx| {
-                this.im.picking = false;
-                this.set_scene(k);
+        let scenes = div().flex().items_center().gap(px(2.)).children(LOOKS.map(|(k, i, name)| {
+            let on = self.has_look(k);
+            round(("scene", i.len() * 31 + k.len()), i, 36., Some(if on { accent } else { theme::FG }), name).when(on, |d| d.bg(rgba(0xffffff1c))).on_click(cx.listener(move |this, _, _, cx| {
+                this.flip_look(k);
                 cx.notify();
             }))
         }));
@@ -919,9 +1029,9 @@ impl Lamp {
         let open = self.im.picking && !looks.is_empty();
         let label = looks.iter().find(|l| l.0 == on).map(|l| l.1.clone()).unwrap_or_default();
         // the visuals draw real glass behind this themselves; elsewhere it's a clear sheet over the soft wall
-        let glassy = |d: Div, c: f32| {
+        let glassy = |d: Div, c: f32, over: bool| {
             let d = d.rounded(px(c)).border_1().border_color(rgba(0xffffff1f));
-            if scene == "visuals" { d } else { d.bg(rgba(0x1d1a1a8f)).shadow(vec![shadow(0x00000066, 18., 44., -14.), inner(0xffffff30, 1., 0.), inner(0xffffff12, 14., 0.)]) }
+            if scene == "visuals" { d } else { d.bg(rgba(if over { 0x1b1818f0 } else { 0x1d1a1a8f })).shadow(vec![shadow(0x00000066, 18., 44., -14.), inner(0xffffff30, 1., 0.), inner(0xffffff12, 14., 0.)]) }
         };
         let hold = |d: gpui::Stateful<Div>, cx: &mut Context<Self>| {
             d.on_hover(cx.listener(|this, over: &bool, _, _| {
@@ -947,10 +1057,11 @@ impl Lamp {
                     .text_color(rgb(if lit { accent } else { 0xf4f1ee }))
                     .hover(|s| s.bg(rgba(0xffffff22)))
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        match this.settings.scene.as_str() {
-                            "visuals" => this.choose_visual(k),
-                            "words" => this.settings.lyric_style = k.into(),
-                            _ => this.settings.cover_style = k.into(),
+                        match this.settings.show_vis {
+                            // the one that's on: put it away
+                            true if lit && k != "shuffle" => this.flip_look("visuals"),
+                            true => this.choose_visual(k),
+                            false => this.settings.cover_style = k.into(),
                         }
                         this.save_soon = true;
                         cx.notify();
@@ -958,10 +1069,10 @@ impl Lamp {
                     .child(name.clone())
                     .when(lit, |d| d.child(icon("check", 14.).text_color(rgb(accent))))
             });
-            let d = glassy(div(), 20.).absolute().left(px(r[0] + r[2] - LIST)).top(px(r[1] - 12. - h)).w(px(LIST)).h(px(h)).p(px(7.)).flex().flex_col().occlude().children(rows);
+            let d = glassy(div(), 20., true).absolute().left(px(r[0] + r[2] - LIST)).top(px(r[1] - 12. - h)).w(px(LIST)).h(px(h)).p(px(7.)).flex().flex_col().occlude().children(rows);
             hold(d.id("im-list"), cx)
         });
-        let bar = glassy(div(), 26.)
+        let bar = glassy(div(), 26., false)
             .absolute()
             .left(px(r[0]))
             .top(px(r[1]))
@@ -972,6 +1083,7 @@ impl Lamp {
             .items_center()
             .gap(px(18.))
             .child(self.transport(cx).flex_none())
+            .child(self.keepers(36., accent, cx).flex_none().child(round("im-find", "search", 36., Some(if self.im.finding { accent } else { theme::FG }), "Find something to play next").on_click(cx.listener(|this, _, window, cx| this.explore(!this.im.finding, window, cx)))))
             .child(self.time_row(cx).flex_1().min_w_0())
             .when(roomy, |d| d.child(self.loudness(cx).flex_none()))
             .child(div().w(px(1.)).h(px(26.)).bg(rgba(0xffffff24)))
@@ -1000,7 +1112,7 @@ impl Lamp {
                                 .when(open, |d| d.bg(rgba(0xffffff22)))
                                 .hover(|s| s.bg(rgba(0xffffff22)))
                                 .on_click(cx.listener(|this, _, _, cx| {
-                                    this.im.picking = !this.im.picking;
+                                    (this.im.picking, this.im.finding) = (!this.im.picking, false);
                                     cx.notify();
                                 }))
                                 .child(div().min_w_0().truncate().child(label))
@@ -1019,25 +1131,31 @@ impl Lamp {
                         cx.notify();
                     }))),
             );
-        div().absolute().size_full().opacity(o).child(hold(bar.id("im-bar"), cx)).children(list)
+        let found = self.im.finding.then(|| {
+            let r = find_rect(w, o);
+            let body = self.explorer(r[3], window, cx);
+            let d = glassy(div(), 24., true).absolute().left(px(r[0])).top(px(r[1])).w(px(r[2])).h(px(r[3])).occlude().overflow_hidden().on_scroll(|_, _, cx| cx.stop_propagation()).child(body);
+            hold(d.id("im-explore"), cx)
+        });
+        div().absolute().size_full().opacity(o).child(hold(bar.id("im-bar"), cx)).children(list).children(found)
     }
 
     pub(crate) fn immersive_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let v = window.viewport_size();
         let (w, h) = (f32::from(v.width), f32::from(v.height));
-        let scene = SCENES.iter().position(|s| s.0 == self.settings.scene).unwrap_or(0);
+        let scene = SCENES.iter().position(|s| *s == self.scene()).unwrap_or(0);
         let body = if self.queue.current().is_none() {
             div().absolute().size_full().flex().items_center().justify_center().child(self.big_clock((h * 0.24).clamp(90., 300.), cx))
         } else {
-            match SCENES[scene].0 {
+            match SCENES[scene] {
                 "dial" => self.scene_dial(w, h, cx),
-                "words" => self.scene_words(w, h, window, cx),
+                "words" => self.scene_words(w, h, cx),
                 "cinema" => self.scene_cinema(w, h, cx),
-                "visuals" => self.scene_visuals(cx),
+                "visuals" => self.scene_visuals(h, cx),
                 _ => self.scene_flow(w, h, cx),
             }
         };
-        let bar = self.immersive_bar((w, h), cx);
+        let bar = self.immersive_bar((w, h), window, cx);
         // turned with the wheel while the controls are away: only the volume shows
         let turned = self.im.turned.map(|t| 1. - ((t.elapsed().as_secs_f32() - 0.9) / 0.3).clamp(0., 1.)).filter(|o| *o > 0.);
         let turned = turned.map(|o| {
@@ -1055,7 +1173,7 @@ impl Lamp {
             .size_full()
             .relative()
             .overflow_hidden()
-            .bg(rgb(0x080605))
+            .when(!self.film_top, |d| d.bg(rgb(0x080605)))
             .track_focus(&self.focus)
             .capture_any_mouse_down(cx.listener(|this, _, window, cx| this.keyboard_back(window, cx)))
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| this.on_key(e, window, cx)))
@@ -1065,7 +1183,7 @@ impl Lamp {
                 }
             }))
             .on_scroll(cx.listener(|this, e: &gpui::ScrollEvent, _, cx| {
-                if this.settings.scene != "words" {
+                if this.scene() != "words" {
                     this.wheel_volume(e, cx);
                 }
             }))
@@ -1110,7 +1228,7 @@ impl Lamp {
                 }
                 cx.notify();
             }))
-            .children(self.im.img[VISUAL].clone().filter(|_| SCENES[scene].0 == "visuals").or(self.im.img[WALL].clone()).map(|i| img(i).absolute().size_full().object_fit(gpui::ObjectFit::Fill)))
+            .children(self.im.img[VISUAL].clone().filter(|_| SCENES[scene] == "visuals").or(self.im.img[WALL].clone()).filter(|_| !self.film_top).map(|i| img(i).absolute().size_full().object_fit(gpui::ObjectFit::Fill)))
             .child(arrive(("scene-in", scene), div().absolute().size_full().child(body)))
             .child(bar)
             .children(turned)

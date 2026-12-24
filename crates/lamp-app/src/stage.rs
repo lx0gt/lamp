@@ -87,13 +87,6 @@ pub(crate) struct StagePage {
     told: (usize, usize, bool, u32, String),
     sent: HashMap<usize, u64>,
     beat: f32,
-    /// the words glide to the line being sung
-    scroll: ScrollHandle,
-    glide: lamp_shelf::Spring,
-    last: Instant,
-    line: Option<usize>,
-    /// scrolled by hand: leave the words alone for a moment
-    hands_off: Option<Instant>,
 }
 impl StagePage {
     pub fn new() -> Self {
@@ -106,32 +99,24 @@ impl StagePage {
             told: Default::default(),
             sent: HashMap::new(),
             beat: 0.,
-            scroll: ScrollHandle::new(),
-            glide: Default::default(),
-            last: Instant::now(),
-            line: None,
-            hands_off: None,
         }
     }
 }
 
-/// How the words show up: name, font, size, what it's like.
-pub(crate) const WORDS: [(&str, &str, f32, &str); 14] = [
-    ("rise", theme::SANS, 32., "line by line"),
-    ("karaoke", "Rubik", 32., "fills word by word"),
-    ("marker", theme::HAND, 37., "the midnite one"),
-    ("typewriter", "Special Elite", 27., "typed as it's sung"),
-    ("echo", "Anton", 33., "album-colour shadows"),
-    ("poster", "Bebas Neue", 47., "big and flat"),
-    ("cinema", "Playfair Display", 34., "one line at a time"),
-    ("neon", theme::HAND, 40., "a tube lights up"),
-    // from lx0's lamp
-    ("chalk", "Cabin Sketch", 35., "drawn on a blackboard"),
-    ("stencil", "Saira Stencil One", 33., "sprayed on"),
-    ("vapor", "Monoton", 29., "a retro sunset sign"),
-    ("ink", "Rock Salt", 24., "a brush, still wet"),
-    ("frost", "Unbounded", 26., "cold wide letters"),
-    ("story", "Playfair Display", 35., "a line from a novel"),
+/// The lettering of the words: name, font, how big against the first one.
+pub(crate) const WORDS: [(&str, &str, f32); 12] = [
+    ("smooth", theme::SANS, 1.),
+    ("round", "Rubik", 0.98),
+    ("wide", "Unbounded", 0.80),
+    ("serif", "Playfair Display", 1.08),
+    ("hand", theme::HAND, 1.16),
+    ("tall", "Anton", 1.02),
+    ("poster", "Bebas Neue", 1.32),
+    ("typewriter", "Special Elite", 0.88),
+    ("chalk", "Cabin Sketch", 1.08),
+    ("stencil", "Saira Stencil One", 1.),
+    ("neon", "Monoton", 0.84),
+    ("brush", "Rock Salt", 0.72),
 ];
 
 /// Pixels across a cover on the Now page.
@@ -147,7 +132,7 @@ impl Lamp {
         if let Some(u) = self.queue.current().and_then(|t| t.artwork.clone()) {
             self.cover(Some(&u), view::BIG, cx);
         }
-        let on = !self.queue.is_empty() && if self.im.on { self.settings.scene == "flow" } else { self.page == Page::Now && matches!(self.settings.stage.as_str(), "beside" | "cover") };
+        let on = !self.queue.is_empty() && if self.im.on { matches!(self.scene(), "flow" | "words") && self.settings.cover_style != "dial" } else { self.page == Page::Now && !self.settings.show_film };
         if on != self.st.on {
             self.st.on = on;
             if on && self.st.thread.is_none() {
@@ -208,7 +193,7 @@ impl Lamp {
         }
     }
 
-    pub(crate) fn now_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
+    pub(crate) fn now_page(&mut self, cx: &mut Context<Self>) -> gpui::AnyElement {
         let Some(t) = self.queue.current().cloned() else {
             return div()
                 .size_full()
@@ -222,32 +207,35 @@ impl Lamp {
                 .child(solid("now-home", None, "find something").on_click(cx.listener(|this, _, _, cx| this.go(Page::Home, cx))))
                 .into_any_element();
         };
-        let mode = self.settings.stage.clone();
-        let me = cx.entity();
+        let accent = theme::mix(self.accent, 0xffffff, 0.12);
+        let switch = |k: &'static str, ic: &'static str, l: &'static str, on: bool, cx: &mut Context<Self>| {
+            button(k, l).child(icon(ic, 15.).text_color(rgb(if on { accent } else { theme::FG }))).when(on, |d| d.text_color(rgb(accent)).bg(rgba(theme::a(accent, 0.18)))).on_click(cx.listener(move |this, _, _, cx| {
+                this.flip_look(if k == "sw-words" { "words" } else { "film" });
+                cx.notify();
+            }))
+        };
+        let (words, film) = (self.settings.show_words, self.settings.show_film);
         let tools = div()
             .absolute()
             .top(px(2.))
             .right(px(4.))
             .flex()
             .gap(px(8.))
-            .child(segments("stage", &[("beside", "both"), ("words", "lyrics"), ("cover", "cover"), ("video", "video")], &mode, move |k, _, cx| {
-                me.update(cx, |this, cx| {
-                    this.settings.stage = k.into();
-                    this.settings.save();
-                    cx.notify();
-                })
-            }))
+            .child(switch("sw-words", "words", "lyrics", words, cx))
+            .child(switch("sw-film", "video", "music video", film, cx))
             .child(button("immersive", "immersive").child(icon("full", 15.)).tooltip(tip("F")).on_click(cx.listener(|this, _, window, cx| this.immerse(window, cx))))
             .child(button("styles", "looks").child(icon("style", 15.)).on_click(cx.listener(|this, _, _, cx| {
                 this.side = if this.side == Some(view::Side::Styles) { None } else { Some(view::Side::Styles) };
                 cx.notify();
             })));
         let page = div().relative().size_full().pt(px(46.));
-        let page = match mode.as_str() {
-            "words" => page.child(div().size_full().flex().justify_center().child(div().h_full().w_full().max_w(px(880.)).child(self.words(true, window, cx)))),
-            "cover" => page.child(self.covers(&t, cx)),
-            "video" => page.child(self.video(cx)),
-            _ => page.flex().gap(px(20.)).child(div().h_full().flex_1().min_w_0().child(self.covers(&t, cx))).child(div().h_full().flex_1().min_w_0().child(self.words(false, window, cx))),
+        let page = match (film, words) {
+            (true, _) => {
+                let line = (words && self.can_sing()).then(|| self.sung_words(cx));
+                page.flex().flex_col().gap(px(6.)).child(div().w_full().flex_1().min_h_0().child(self.video(cx))).when_some(line, |d, l| d.child(div().flex_none().h(px(104.)).w_full().child(l)))
+            }
+            (false, false) => page.child(self.covers(&t, cx)),
+            _ => page.flex().gap(px(20.)).child(div().h_full().flex_1().min_w_0().child(self.covers(&t, cx))).child(div().h_full().flex_1().min_w_0().child(self.words(false, cx))),
         };
         page.child(tools).into_any_element()
     }
@@ -325,7 +313,7 @@ impl Lamp {
 
     // ---------- the words ----------
 
-    pub(crate) fn words(&mut self, center: bool, window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
+    pub(crate) fn words(&mut self, center: bool, cx: &mut Context<Self>) -> gpui::AnyElement {
         let note = |a: &'static str, b: &'static str| div().size_full().flex().flex_col().justify_center().gap(px(6.)).when(center, |d| d.items_center()).child(hand(30.).child(a)).child(muted(14.).child(b)).into_any_element();
         if let Some(left) = self.ad {
             let t = self.queue.current().map(|t| t.title.clone()).unwrap_or_default();
@@ -333,7 +321,7 @@ impl Lamp {
         }
         let id = self.queue.current().map(|t| t.id.clone()).unwrap_or_default();
         let ly = self.lyrics.as_ref().filter(|(i, _)| *i == id).map(|(_, l)| l.clone());
-        let lines = match ly {
+        match ly {
             None => {
                 return div().size_full().flex().flex_col().justify_center().gap(px(22.)).children((0..6).map(|i| ghost(("ly", i as usize), Some([330., 260., 390., 220., 350., 280.][i]), 26., 9.))).into_any_element();
             }
@@ -352,185 +340,8 @@ impl Lamp {
                     .children(p.lines().map(|l| div().min_h(px(12.)).text_size(px(21.)).font_weight(FontWeight::SEMIBOLD).child(l.to_string())))
                     .into_any_element();
             }
-            Some(lyrics::Lyrics::Synced(l)) => l,
-        };
-        let pos = self.lyric_clock();
-        let l = lyrics::Lyrics::Synced(lines.clone());
-        let cur = l.current(pos);
-        let (style, font, fsize, _) = WORDS.iter().find(|w| w.0 == self.settings.lyric_style).copied().unwrap_or(WORDS[0]);
-        let fsize = fsize * if center { 1.14 } else { 1. };
-
-        // glide: aim to hold the sung line a little above the middle
-        let dt = self.st.last.elapsed().as_secs_f32().min(0.05);
-        self.st.last = Instant::now();
-        let free = self.st.hands_off.is_none_or(|t| t.elapsed() > Duration::from_secs(4));
-        let view = self.st.scroll.bounds();
-        let off = self.st.scroll.offset();
-        if free && view.size.height > px(10.) {
-            if self.st.hands_off.take().is_some() || self.st.line.is_none() {
-                self.st.glide = lamp_shelf::Spring { x: off.y.into(), v: 0. };
-            }
-            self.st.line = cur.or(Some(0));
-            if let Some(b) = self.st.scroll.bounds_for_item(cur.unwrap_or(0) + 1) {
-                let y = f32::from(b.origin.y - view.origin.y) + f32::from(b.size.height) / 2.;
-                let want = -(y - f32::from(view.size.height) * 0.43).max(0.);
-                self.st.glide.step(want, 6.5, dt);
-                if (self.st.glide.x - want).abs() > 0.4 {
-                    self.st.scroll.set_offset(gpui::point(px(0.), px(self.st.glide.x)));
-                    window.request_animation_frame();
-                }
-            }
+            Some(lyrics::Lyrics::Synced(_)) => {}
         }
-        if self.playing && matches!(style, "karaoke" | "typewriter") {
-            window.request_animation_frame(); // these move within a line
-        }
-
-        let accent = self.accent;
-        let pal = self.palette;
-        let secs = |i: usize| {
-            let next = lines.get(i + 1).map(|l| l.at).unwrap_or(lines[i].at + 5.);
-            // a line isn't sung all the way to the next one after a long pause
-            (next - lines[i].at).min(0.7 + lines[i].text.chars().count() as f64 * 0.11).max(0.3)
-        };
-        if style == "cinema" {
-            let text = cur.map(|i| lines[i].text.clone()).filter(|t| !t.is_empty()).unwrap_or_else(|| "♪".into());
-            return div()
-                .size_full()
-                .relative()
-                .rounded(px(18.))
-                .overflow_hidden()
-                .bg(rgba(0x06050599))
-                .child(div().absolute().top_0().w_full().h(relative(0.13)).bg(rgb(0x060505)))
-                .child(div().absolute().bottom_0().w_full().h(relative(0.13)).bg(rgb(0x060505)))
-                .child(
-                    div().absolute().bottom(relative(0.18)).w_full().px(px(40.)).flex().justify_center().text_center().font_family(font).italic().text_size(px(fsize)).line_height(relative(1.25)).child(arrive(("cine", cur.unwrap_or(0)), div().child(text))),
-                )
-                .into_any_element();
-        }
-        let vh = f32::from(view.size.height).max(1.);
-        let sh = self.st.scroll.clone();
-        let scroll_at = move |i: usize| {
-            let b = sh.bounds_for_item(i)?;
-            let o = sh.offset();
-            Some((f32::from(b.origin.y - view.origin.y + o.y), f32::from(b.size.height)))
-        };
-        let list = lines.iter().enumerate().map(|(i, line)| {
-            let d = i as i32 - cur.map(|c| c as i32).unwrap_or(-1);
-            let on = d == 0;
-            let text = if line.text.is_empty() { "♪".to_string() } else { line.text.clone() };
-            let away = d.unsigned_abs() as f32;
-            // and it melts away at the top and bottom of the page
-            let melt = scroll_at(i + 1).map(|(y, h)| (((y + h * 0.5).min(vh - y - h * 0.5)) / 76.).clamp(0., 1.)).unwrap_or(1.);
-            // the further from the sung line, the more it sinks into the dark
-            let fade = if on { 1. } else if d < 0 { (0.56 - 0.04 * away).max(0.34) } else { (0.74 - 0.05 * away).max(0.46) };
-            let k = (((pos + 0.25 - line.at) / secs(i)) as f32).clamp(0., 1.);
-            let at = line.at;
-            let base = div()
-                .id(("line", i))
-                .flex_none()
-                .max_w_full()
-                .px(px(6.))
-                .py(px(2.))
-                .rounded(px(12.))
-                .cursor_pointer()
-                .when(center, |d| d.text_center())
-                .hover(|s| s.bg(rgba(theme::HOVER)))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    let n = this.lyric_clock() - this.clock();
-                    this.seek((at - n).max(0.));
-                    this.tell_room();
-                    this.st.hands_off = None;
-                    cx.notify();
-                }));
-            match style {
-                "karaoke" if on => base.child(div().flex().flex_wrap().when(center, |d| d.justify_center()).gap_x(px(fsize * 0.26)).children(fill(&text, k, accent))),
-                "typewriter" if on => {
-                    let n = (text.chars().count() as f32 * (k * 1.15).min(1.)) as usize;
-                    base.child(div().flex().items_end().child(text.chars().take(n).collect::<String>()).child(div().ml(px(3.)).w(px(fsize * 0.45)).h(px(fsize * 0.95)).bg(rgb(accent))))
-                }
-                "marker" if on => base.child(
-                    div().flex().flex_col().when(center, |d| d.items_center()).child(text.clone()).child(gpui::svg().path("i/squiggle.svg").w(px((text.chars().count() as f32 * fsize * 0.36).clamp(60., 300.))).h(px(12.)).text_color(rgb(accent))),
-                ),
-                "echo" => base.child(div().relative().when(on, |d| {
-                    d.children([(3., pal[2]), (2., pal[1]), (1., pal[0])].map(|(k, c)| div().absolute().left(px(k * fsize * 0.055)).top(px(k * fsize * 0.055)).size_full().text_color(rgb(c)).child(text.to_uppercase())))
-                }).child(div().relative().child(text.to_uppercase()))),
-                "poster" => base.child(text.to_uppercase()).when(on, |d| d.border_b_4().border_color(rgb(accent))),
-                "neon" if on => base.child(
-                    div().relative()
-                        .children([-2.5f32, 2.5].into_iter().flat_map(|o| [(o, 0.), (0., o)]).map(|(x, y)| div().absolute().left(px(x)).top(px(y)).size_full().text_color(rgba(theme::a(accent, 0.34))).child(text.clone())))
-                        .child(div().relative().text_color(rgb(theme::mix(accent, 0xffffff, 0.72))).child(text.clone())),
-                ),
-                "chalk" if on => base.child(div().relative().child(div().absolute().left(px(1.5)).top(px(1.5)).size_full().text_color(rgba(0xffffff24)).child(text.clone())).child(div().relative().text_color(rgb(0xf6f3ea)).border_b_2().border_color(rgba(theme::a(theme::mix(accent, 0xffffff, 0.2), 0.8))).child(text.clone()))),
-                "stencil" => base.child(div().relative().when(on, |d| d.child(div().absolute().left(px(2.)).top(px(3.)).size_full().text_color(rgba(0x000000aa)).child(text.to_uppercase()))).child(div().relative().when(on, |d| d.text_color(rgb(accent))).child(text.to_uppercase()))),
-                "vapor" if on => base.child(
-                    div().relative()
-                        .child(div().absolute().left(px(2.5)).top(px(3.)).size_full().text_color(rgba(0x28dcffb0)).child(text.clone()))
-                        .child(div().absolute().left(px(-1.)).top(px(-1.5)).size_full().text_color(rgb(0xffe66d)).child(text.clone()))
-                        .child(div().relative().text_color(rgb(0xff7ac6)).child(text.clone())),
-                ),
-                "ink" if on => base.child(div().relative().child(div().absolute().left(px(1.5)).top(px(2.5)).size_full().text_color(rgba(theme::a(accent, 0.85))).child(text.clone())).child(div().relative().child(text.clone()))),
-                "frost" if on => base.child(
-                    div().relative()
-                        .children([(-1.5f32, 0.), (1.5, 0.), (0., 2.)].map(|(x, y)| div().absolute().left(px(x)).top(px(y)).size_full().text_color(rgba(0x8fd3ff55)).child(text.clone())))
-                        .child(div().relative().text_color(rgb(0xeaf7ff)).child(text.clone())),
-                ),
-                "story" => base.italic().when(on, |d| d.border_l_4().border_color(rgb(accent)).pl(px(fsize * 0.5))).child(text),
-                _ => base.child(text),
-            }
-            .opacity(fade * melt)
-        });
-        div()
-            .size_full()
-            .relative()
-            .child(
-                div()
-                    .id("words")
-                    .size_full()
-                    .overflow_y_scroll()
-                    .track_scroll(&self.st.scroll)
-                    .on_scroll(cx.listener(|this, _, _, _| this.st.hands_off = Some(Instant::now())))
-                    .flex()
-                    .flex_col()
-                    .when(center, |d| d.items_center())
-                    .gap(px(fsize * if style == "poster" { 0.12 } else { 0.42 }))
-                    .font_family(font)
-                    .text_size(px(fsize))
-                    .line_height(relative(match style { "poster" => 0.98, "ink" => 1.6, "vapor" => 1.3, _ => 1.18 }))
-                    .when(style == "rise", |d| d.font_weight(FontWeight::BOLD))
-                    .when(matches!(style, "chalk" | "frost"), |d| d.font_weight(FontWeight::BOLD))
-                    .when(style == "karaoke", |d| d.font_weight(FontWeight::EXTRA_BOLD))
-                    .child(div().h(relative(0.40)).min_h(px(200.)).flex_none())
-                    .children(list)
-                    .child(div().h(px(420.)).flex_none()),
-            )
-            .child(
-                div()
-                    .absolute()
-                    .bottom(px(6.))
-                    .right(px(6.))
-                    .flex()
-                    .items_center()
-                    .gap(px(2.))
-                    .rounded(px(12.))
-                    .bg(rgba(0x171412d8))
-                    .child(round("nudge-", "left", 28., None, "Words are early: show them later").on_click(cx.listener(|this, _, _, cx| this.nudge_lyrics(-0.3, cx))))
-                    .child(muted(11.5).child("timing"))
-                    .child(round("nudge+", "right", 28., None, "Words are late: show them sooner").on_click(cx.listener(|this, _, _, cx| this.nudge_lyrics(0.3, cx)))),
-            )
-            .into_any_element()
+        self.sung_words(cx).into_any_element()
     }
-}
-
-/// Words lit one after another.
-fn fill(text: &str, k: f32, accent: u32) -> Vec<gpui::Div> {
-    let total = text.chars().count().max(1) as f32;
-    let mut seen = 0.;
-    text.split_whitespace()
-        .map(|w| {
-            let n = w.chars().count() as f32 + 1.;
-            let f = ((k * total - seen) / n).clamp(0., 1.);
-            seen += n;
-            div().text_color(rgb(theme::mix(0xa39a8e, theme::mix(accent, 0xffffff, 0.2), f))).child(w.to_string())
-        })
-        .collect()
 }

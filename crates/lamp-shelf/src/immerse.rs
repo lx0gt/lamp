@@ -50,6 +50,7 @@ struct DialU {
     ring: M4,
     c: M4,
     fan: M4,
+    roll: M4,
 }
 
 /// A song as it's written on the sheet and the dial.
@@ -92,6 +93,9 @@ pub struct Immerse {
     pub light: bool,
     light_x: Spring,
     slide: Spring,
+    /// the dial's cover rolling in, and whether there was one before
+    roll: Spring,
+    had: bool,
     lift: Spring,
     tilt: (Spring, Spring),
     pub tilt_to: (f32, f32),
@@ -134,6 +138,8 @@ impl Immerse {
             light: true,
             light_x: Spring::default(),
             slide: Spring::default(),
+            roll: Spring::default(),
+            had: false,
             lift: Spring::default(),
             tilt: Default::default(),
             tilt_to: (0., 0.),
@@ -168,7 +174,11 @@ impl Immerse {
         self.fade = 0.;
         let l = self.side as u32;
         self.back()?.set_layer(l, &img);
+        self.dial()?.copy_layer(0, 1);
         self.dial()?.set_layer(0, &img);
+        if std::mem::replace(&mut self.had, true) {
+            self.roll = Spring { x: 1., v: 0. };
+        }
         self.set_colours(colours);
         Ok(())
     }
@@ -178,6 +188,7 @@ impl Immerse {
     /// The sheet or the dial would look different now than a moment ago.
     pub fn turning(&self) -> bool {
         self.slide.x.abs() > 1e-3
+            || self.roll.x > 1e-3
             || (self.lift.x - 1.).abs() > 1e-3
             || (self.tilt.0.x - self.tilt_to.0).abs() > 2e-3
             || (self.tilt.1.x - self.tilt_to.1).abs() > 2e-3
@@ -234,6 +245,7 @@ impl Immerse {
             self.c.1[k] += (self.c_to.1[k] - self.c.1[k]) * f;
         }
         self.slide.step(0., 9., dt);
+        self.roll.step(0., 5.2, dt);
         self.lift.step(1., 9., dt);
         self.tilt.0.step(self.tilt_to.0, 4., dt);
         self.tilt.1.step(self.tilt_to.1, 4., dt);
@@ -290,6 +302,7 @@ impl Immerse {
             ring: [self.progress, self.volume, self.pulse.x.clamp(0., 1.), self.hover.map(|h| h as f32).unwrap_or(-9.)],
             c: [c[0], c[1], c[2], self.playing as u8 as f32],
             fan: [FAN_TOP + self.slide.x, FAN as f32, FAN_STEP, self.slide.x],
+            roll: [self.roll.x.clamp(0., 1.), 1., 0., 0.],
         };
         self.dial()?.draw(bytemuck::bytes_of(&u), w, h)
     }

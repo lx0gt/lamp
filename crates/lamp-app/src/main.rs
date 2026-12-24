@@ -32,6 +32,7 @@ mod room;
 mod rope;
 mod services;
 mod settings;
+mod sing;
 mod shelf;
 mod stage;
 mod store;
@@ -40,6 +41,7 @@ mod tick;
 mod together;
 mod tray;
 mod ui;
+mod upnext;
 mod update;
 mod view;
 
@@ -211,6 +213,10 @@ pub(crate) struct Lamp {
     home: Option<Home>,
     home_error: Option<String>,
     liked: Vec<Track>,
+    liked_keys: std::collections::HashSet<String>,
+    favs: store::Favs,
+    /// songs you didn't want just now: up next leaves them out
+    skipped: Vec<String>,
     lists: Vec<List>,
     own: Vec<store::OwnList>,
     library_key: String,
@@ -259,6 +265,8 @@ pub(crate) struct Lamp {
     started: Instant,
     found: HashMap<String, String>,
     fetching_mix: bool,
+    /// the song the last mix was made from
+    mix_seed: String,
     pos: f64,
     pos_at: Instant,
     dur: f64,
@@ -288,10 +296,13 @@ pub(crate) struct Lamp {
 
     // 3D
     pub(crate) sh: shelf::ShelfPage,
+    pub(crate) sing: sing::Singing,
+    /// the video is behind lamp, and lamp is drawn over it
+    pub(crate) film_top: bool,
     pub(crate) st: stage::StagePage,
     pub(crate) im: immerse::Immersive,
     /// a second hidden player, for snippets, so the song you're playing keeps its place
-    preview: Option<lamp_webplay::YtmWebPlayer>,
+    preview: Option<Rc<lamp_webplay::YtmWebPlayer>>,
     _preview_ctx: Option<lamp_webplay::WebContextHolder>,
     preview_rec: Option<usize>,
     preview_level: (f64, f64),
@@ -438,6 +449,9 @@ impl Lamp {
             home: None,
             home_error: None,
             liked: Vec::new(),
+            liked_keys: Default::default(),
+            favs: store::favs(),
+            skipped: Vec::new(),
             lists: Vec::new(),
             own: store::own_lists(),
             library_key: String::new(),
@@ -474,6 +488,7 @@ impl Lamp {
             started: now,
             found: HashMap::new(),
             fetching_mix: false,
+            mix_seed: String::new(),
             pos: 0.,
             pos_at: now,
             dur: 0.,
@@ -499,6 +514,8 @@ impl Lamp {
             beats: 0,
             pulse: 0.,
             sh: shelf::ShelfPage::new(),
+            sing: Default::default(),
+            film_top: false,
             st: stage::StagePage::new(),
             im: immerse::Immersive::new(),
             preview: None,
@@ -1044,7 +1061,9 @@ impl Lamp {
         self.make_preview(window, cx);
         self.run_immersive(window);
         self.run_stage(window, cx);
+        self.run_sing(window);
         self.run_clip(window, cx);
+        self.run_film(window, cx);
     }
 
     /// The web pages are windows of their own, and the last one you clicked in keeps the keyboard until it's taken back.
@@ -1057,7 +1076,7 @@ impl Lamp {
     /// The hidden page shows itself in two places: the video on the Now page, and Google's sign-in.
     fn place_web(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(p) = &self.player else { return };
-        let video = self.watching() && self.queue.current().is_some() && self.voice() == Some(Service::YouTubeMusic) && self.av != "none" && self.menu.is_none() && self.connect.is_none();
+        let video = self.trying_film() || self.watching() && self.queue.current().is_some() && self.voice() == Some(Service::YouTubeMusic) && self.av != "none" && (self.menu.is_none() || self.film_top) && self.connect.is_none();
         // Google's page shows while it has something to ask; lamp covers the hops before and after
         let sign = self.connect == Some(connect::Connect::With(Service::YouTubeMusic)) && self.yt.asking();
         if video != self.video_shown {
@@ -1103,8 +1122,7 @@ impl Lamp {
             return;
         }
         let lamp = cx.entity();
-        let (body, y) = (self.settings.pocket_body.clone(), self.settings.pocket_y);
-        let task = island::open(lamp, &body, y, cx);
+        let task = island::open(lamp, self.settings.pocket_y, self.settings.pocket_out, cx);
         cx.spawn(async move |this, cx| {
             let r = task.await;
             let _ = this.update(cx, |this, cx| {

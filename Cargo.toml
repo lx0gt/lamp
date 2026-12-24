@@ -45,3 +45,5 @@ strip = true
 # yt-dlp's solver (yt-dlp/ejs, public domain) running in QuickJS. See vendor/rustypipe/LAMP.md.
 [patch.crates-io]
 rustypipe = { path = "vendor/rustypipe" }
+# lyrics and controls over a music video: see vendor/gpui_renderer_d3d11/LAMP.md
+gpui_renderer_d3d11 = { path = "vendor/gpui_renderer_d3d11" }

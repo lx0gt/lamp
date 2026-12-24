@@ -63,32 +63,47 @@ impl Lamp {
         }
     }
 
+    /// Line up what goes well with the song that's on, a few at a time, so there's something next right away.
     pub(crate) fn fetch_mix(&mut self, cx: &mut Context<Self>) {
-        let Some(seed) = self.queue.tracks().last().cloned() else { return };
+        // from what you're hearing now; if that's what the last ones came from, from where they led
+        let now = self.queue.current().cloned();
+        let Some(seed) = now.filter(|t| t.id != self.mix_seed).or_else(|| self.queue.tracks().last().cloned()) else { return };
         if self.fetching_mix || !self.settings.endless {
             return;
         }
         self.fetching_mix = true;
-        let ask = self.ask_mix(&seed);
+        self.mix_seed = seed.id.clone();
+        let ask = self.ask_radio(&seed);
+        let plays = rt().spawn_blocking(store::plays);
+        let home = self.queue.tracks().first().map(|t| t.id.clone());
         cx.spawn(async move |this, cx| {
-            let res = ask.await;
-            let _ = this.update(cx, |this, cx| {
-                this.fetching_mix = false;
-                // the queue may have been replaced while the mix was on its way
-                if this.queue.tracks().last().map(|t| &t.id) != Some(&seed.id) {
-                    return;
-                }
-                if let Ok(mix) = res {
-                    let have: std::collections::HashSet<String> = this.queue.tracks().iter().map(matching::key).collect();
-                    let mut seen = have;
-                    let mut fresh: Vec<Track> = mix.into_iter().filter(|t| seen.insert(matching::key(t))).collect();
-                    // songs you haven't had tonight come first
-                    let had: std::collections::HashSet<String> = this.past.iter().rev().take(300).map(matching::key).collect();
-                    fresh.sort_by_key(|t| had.contains(&matching::key(t)));
-                    this.queue.extend(fresh);
-                    cx.notify();
-                }
+            let radio = ask.await;
+            let plays = plays.await.unwrap_or_default();
+            let ready = this.update(cx, |this, _| {
+                let radio = radio.unwrap_or_default();
+                let mut taste = upnext::Taste { liked: this.liked_keys.clone(), skipped: this.skipped.iter().cloned().collect(), ..Default::default() };
+                let mut add = |t: &Track, n: f32| *taste.artists.entry(t.artists.first().map(|a| a.to_lowercase()).unwrap_or_default()).or_default() += n;
+                this.liked.iter().for_each(|t| add(t, 1.));
+                plays.iter().rev().take(1500).for_each(|p| add(&p.track, 0.5));
+                taste.had = this.queue.tracks().iter().chain(this.past.iter().rev().take(120)).chain(plays.iter().rev().take(40).map(|p| &p.track)).map(matching::key).collect();
+                upnext::order(&seed, radio, &taste)
             });
+            for (n, group) in ready.unwrap_or_default().chunks(6).enumerate() {
+                // the queue may have been replaced while they were on their way
+                let same = |l: &Lamp| l.queue.tracks().first().map(|t| t.id.clone()) == home;
+                let Ok(Some(found)) = this.update(cx, |this, _| same(this).then(|| this.ask_same(group.to_vec(), seed.service))) else { break };
+                let found = found.await.unwrap_or_default();
+                let _ = this.update(cx, |this, cx| {
+                    if same(this) {
+                        this.queue.extend(found);
+                        cx.notify();
+                    }
+                });
+                if n >= 4 {
+                    break;
+                }
+            }
+            let _ = this.update(cx, |this, _| this.fetching_mix = false);
         })
         .detach();
     }
@@ -350,6 +365,14 @@ impl Lamp {
             cx.notify();
             return;
         }
+        // gone within half a minute: not what you wanted now, so it won't be suggested again tonight
+        if let Some(t) = self.queue.current().filter(|_| !ended && self.heard < 30. && self.heard > 1.) {
+            let k = matching::key(t);
+            self.skipped.push(k);
+            if self.skipped.len() > 120 {
+                self.skipped.remove(0);
+            }
+        }
         if self.queue.advance(ended).is_some() {
             self.start_current(cx);
         } else {
@@ -585,6 +608,7 @@ impl Lamp {
             return;
         }
         self.lyrics = None;
+        let t0 = t.clone();
         let t = t.clone();
         let ytm = self.ytm.clone();
         let id = t.id.clone();
@@ -609,17 +633,65 @@ impl Lamp {
             }
             synced.map(|s| s.0).unwrap_or(lyrics::Lyrics::None)
         });
+        let apple = self.ask_apple_words(&t0, cx);
         cx.spawn(async move |this, cx| {
-            if let Ok(l) = job.await {
-                let _ = this.update(cx, |this, cx| {
-                    if this.queue.current().is_some_and(|c| c.id == id) {
-                        this.lyrics = Some((id, l));
-                        cx.notify();
-                    }
-                });
-            }
+            let l = job.await.unwrap_or(lyrics::Lyrics::None);
+            let _ = this.update(cx, |this, cx| {
+                // Apple's, word by word, may have come first
+                if this.queue.current().is_some_and(|c| c.id == id) && this.lyrics.as_ref().is_none_or(|l| l.0 != id) {
+                    this.lyrics = Some((id, l));
+                    cx.notify();
+                }
+            });
         })
         .detach();
+        apple.detach();
+    }
+
+    /// Apple Music's lyrics for this song, whoever is playing it: they know when each word is sung.
+    fn ask_apple_words(&self, t: &Track, cx: &mut Context<Self>) -> gpui::Task<()> {
+        let (id, key) = (t.id.clone(), matching::version(t));
+        let kept = store::get::<String>("ttml", &key, 24 * 120);
+        let here = self.am_signed_in && !self.am_taste;
+        let own = (t.service == Service::AppleMusic).then(|| t.id.clone());
+        let ask = self.apple.clone().filter(|_| here && kept.is_none());
+        let found = ask.as_ref().filter(|_| own.is_none()).map(|a| a.search(&format!("{} {}", t.title, t.artists.first().cloned().unwrap_or_default())));
+        let t = t.clone();
+        cx.spawn(async move |this, cx| {
+            let ttml = match (kept, ask) {
+                (Some(k), _) => k,
+                (None, Some(a)) => {
+                    let am = match (own, found) {
+                        (Some(id), _) => Some(id),
+                        (None, Some(f)) => {
+                            let l: Vec<Track> = f.await.unwrap_or_default().into_iter().map(services::am_track).collect();
+                            // the same recording, or its words would drift
+                            matching::best(&t, &l).filter(|m| match (m.duration_ms, t.duration_ms) { (Some(a), Some(b)) => a.abs_diff(b) < 2500, _ => true }).map(|m| m.id.clone())
+                        }
+                        _ => None,
+                    };
+                    let Some(am) = am else { return };
+                    let Ok(words) = this.update(cx, |_, _| a.lyrics(&am)) else { return };
+                    let w = words.await.unwrap_or_default();
+                    if w.is_empty() {
+                        return;
+                    }
+                    store::put("ttml", &key, &w);
+                    w
+                }
+                _ => return,
+            };
+            let lines = lyrics::parse_ttml(&ttml);
+            if lines.is_empty() {
+                return;
+            }
+            let _ = this.update(cx, |this, cx| {
+                if this.queue.current().is_some_and(|c| c.id == id) {
+                    this.lyrics = Some((id, lyrics::Lyrics::Synced(lines)));
+                    cx.notify();
+                }
+            });
+        })
     }
 
     /// The song's clock for its lyrics, with your own timing nudge.

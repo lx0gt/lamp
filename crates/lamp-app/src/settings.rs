@@ -19,11 +19,11 @@ pub struct Settings {
     /// The version whose "what's new" card was dismissed.
     pub seen_version: String,
     /// Records page look: "vhs", "digicam" or "clean".
-    pub shelf_look: String,
     /// ...or no store at all: just the covers
     pub shelf_list: bool,
     /// Pocket player: body, colour, screen; and whether the wheel clicks.
-    pub pocket_body: String,
+    /// out where you can see it, or tucked into the edge
+    pub pocket_out: bool,
     pub pocket_color: String,
     pub pocket_screen: String,
     pub pocket_click: bool,
@@ -45,10 +45,12 @@ pub struct Settings {
     pub easy: bool,
     pub lyric_style: String,
     pub cover_style: String,
-    /// "beside", "words", "cover" or "video"
-    pub stage: String,
-    /// immersive mode: "flow", "dial", "words" or "cinema"; the light round the edge; a 24-hour clock
-    pub scene: String,
+    /// what's beside the cover, or over the picture: the words, the music video, the visuals (only full screen)
+    pub show_words: bool,
+    pub show_film: bool,
+    pub show_vis: bool,
+    /// the music video fills everything behind the rest
+    pub film_big: bool,
     pub edge_light: bool,
     pub clock24: bool,
     /// the picture on its music video: "", "noir", "tint", "polaroid", "film", "vhs" or "glow"
@@ -97,9 +99,8 @@ impl Default for Settings {
             source: "youtube".into(),
             apple_linked: false,
             seen_version: String::new(),
-            shelf_look: "clean".into(),
             shelf_list: false,
-            pocket_body: "tall".into(),
+            pocket_out: true,
             pocket_color: "graphite".into(),
             pocket_screen: "now".into(),
             pocket_click: true,
@@ -114,8 +115,10 @@ impl Default for Settings {
             easy: false,
             lyric_style: "rise".into(),
             cover_style: "flow".into(),
-            stage: "beside".into(),
-            scene: "flow".into(),
+            show_words: true,
+            show_film: false,
+            show_vis: false,
+            film_big: false,
             edge_light: true,
             clock24: false,
             film: String::new(),

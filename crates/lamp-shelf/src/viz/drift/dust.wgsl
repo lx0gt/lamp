@@ -11,6 +11,6 @@ fn fs(i: Puff) -> @location(0) vec4<f32> {
     let r = length(i.q); if (r > 1.0) { discard; }
     let s = i.k.z * 37.0; let n = fbm(i.q * 1.7 + vec2<f32>(s, i.k.w * 0.35)) * 1.15 + 0.35 * noise(i.q * 6.0 + vec2<f32>(s * 1.7, -i.k.w)) ; let body = smoothstep(1.0, 0.15, r + (0.62 - n) * 0.75);
     let a = clamp(body * i.k.x * smoothstep(-0.10, 0.35, i.z), 0.0, 1.0);
-    let lit = 0.62 + 0.50 * clamp(0.5 + 0.45 * i.q.y + 0.40 * i.q.x + (n - 0.55) * 0.9, 0.0, 1.0); let c = mix(vec3<f32>(0.80, 0.78, 0.75), vec3<f32>(0.80, 0.625, 0.42), i.k.y) * lit * vec3<f32>(1.03, 0.98, 0.92);
+    let lit = 0.62 + 0.50 * clamp(0.5 + 0.45 * i.q.y + 0.40 * i.q.x + (n - 0.55) * 0.9, 0.0, 1.0); let c = mix(vec3<f32>(0.74, 0.70, 0.65), vec3<f32>(0.68, 0.545, 0.41), i.k.y) * lit * vec3<f32>(1.03, 0.98, 0.92);
     return vec4<f32>(c * a, a);
 }

@@ -66,6 +66,11 @@ pub struct Settings {
     pub eq_on: bool,
     pub eq: [f32; 10],
     pub eq_own: Vec<(String, [f32; 10])>,
+    /// highs filled in, 0..1; your headphones made even; a studio, and speakers around you (names from lamp_core::space)
+    pub lift: f32,
+    pub phones: Option<lamp_core::space::Phones>,
+    pub studio: String,
+    pub around: String,
     /// the library beside the pages: "lists", "albums" or "artists"; "recent" or "name" first; as covers
     pub lib_show: String,
     pub lib_sort: String,
@@ -133,6 +138,10 @@ impl Default for Settings {
             eq_on: false,
             eq: [0.; 10],
             eq_own: Vec::new(),
+            lift: 0.,
+            phones: None,
+            studio: String::new(),
+            around: String::new(),
             lib_show: "lists".into(),
             lib_sort: "recent".into(),
             lib_grid: false,

@@ -27,7 +27,7 @@ pub const SCENES: [(&str, &str); 13] = [
     ("rain", "on the window"),
     ("walk", "LX22 in the city"),
     ("cat", "it spins"),
-    ("drift", "arrow keys drive"),
+    ("drift", "arrows or WASD drive"),
     ("bones", "he can dance"),
 ];
 fn source(name: &str) -> &'static str {

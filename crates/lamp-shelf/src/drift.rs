@@ -1,5 +1,6 @@
-//! The "drift" visual: a phone film of an old saloon going sideways on a desert road. The car is real (drive.rs), the
-//! place and the people are filmed, and then it all goes through a bad phone: sensor, lens, hand and video coding.
+//! The "drift" visual: a pickup truck going sideways on a wide desert road, filmed from far off with the zoom all the way
+//! in. The truck is real (drive.rs), the place and the people are a picture, and then it all goes through a phone: sensor,
+//! lens, hand and video coding.
 use crate::drive::{self, Car, Keys, ROAD};
 use crate::gpu::Gpu;
 use crate::viz::Show;
@@ -11,11 +12,14 @@ type Tex = (wgpu::Texture, wgpu::TextureView);
 const HDR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 const DEEP: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 /// Lines of the phone's picture, and how many pictures a second.
-const LINES: u32 = 240;
+const LINES: u32 = 480;
 const RATE: f32 = 30.;
-const EYE: f32 = 1.62;
-const MARKS: (u32, u32) = (2048, 256);
-const PUFFS: usize = 220;
+/// He stands on a car.
+const EYE: f32 = 2.8;
+/// The marks on the road: how finely, and which part of the ground (from x, from y, long, wide).
+const MARKS: (u32, u32) = (4096, 1024);
+const GROUND: (f32, f32, f32, f32) = (-65., 26., 130., 32.);
+const PUFFS: usize = 260;
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable, Default)]
@@ -71,7 +75,9 @@ pub struct Drift {
     puff_buf: wgpu::Buffer,
     shared: wgpu::BindGroup,
     none: Tex,
-    marks: (wgpu::Texture, Vec<u8>, bool),
+    /// the marks, how they were before anybody drove here, and which rows changed
+    marks: (wgpu::Texture, Vec<u8>, Vec<u8>, (u32, u32)),
+    fades: u32,
     body: [(wgpu::Buffer, wgpu::Buffer, u32); 2],
     sized: Option<Sized>,
     flip: usize,
@@ -87,6 +93,11 @@ pub struct Drift {
     // the hand with the phone
     cam: Vec3,
     cam_v: Vec3,
+    /// where the truck was, and when; how fast he thinks it goes and where he holds it; until he thinks again
+    seen: std::collections::VecDeque<(f32, Vec2)>,
+    guess: (f32, Vec2),
+    mind: f32,
+    clock: f32,
     zoom: f32,
     zooming: f32,
     aspect: f32,
@@ -104,7 +115,7 @@ pub struct Drift {
     pub fresh: bool,
 }
 
-fn mips(g: &Gpu, layers: &[&[u8]], f: wgpu::TextureFormat, alpha: Option<&dyn Fn(u32, u32) -> u8>) -> Option<Tex> {
+fn mips(g: &Gpu, layers: &[&[u8]], f: wgpu::TextureFormat) -> Option<Tex> {
     let mut all = vec![];
     for l in layers {
         all.push(image::load_from_memory_with_format(l, image::ImageFormat::Jpeg).ok()?.into_rgba8());
@@ -121,10 +132,7 @@ fn mips(g: &Gpu, layers: &[&[u8]], f: wgpu::TextureFormat, alpha: Option<&dyn Fn
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
     });
-    for (i, mut p) in all.into_iter().enumerate() {
-        if let Some(a) = alpha {
-            p.enumerate_pixels_mut().for_each(|(x, y, c)| c[3] = a(x * 1900 / w, y));
-        }
+    for (i, p) in all.into_iter().enumerate() {
         let (mut px, mut s) = (p.into_raw(), (w, h));
         for mip in 0..n {
             g.queue.write_texture(
@@ -144,12 +152,9 @@ fn mips(g: &Gpu, layers: &[&[u8]], f: wgpu::TextureFormat, alpha: Option<&dyn Fn
 impl Drift {
     pub fn new(g: &Gpu) -> Option<Self> {
         let d = &g.device;
-        // where people stand in the picture of the place (of 1900 across): they get to move a little
-        const FOLK: [(u32, u32); 13] = [(170, 200), (225, 310), (345, 370), (390, 445), (485, 520), (615, 730), (870, 952), (1103, 1172), (1388, 1402), (1412, 1446), (1545, 1567), (1590, 1627), (1676, 1697)];
-        let who = |x: u32, _| FOLK.iter().position(|f| (f.0..f.1).contains(&x)).map_or(0, |i| 90 + (i as u32 * 71 % 13) as u8 * 12);
-        let far = mips(g, &[include_bytes!("viz/drift/pano.jpg")], wgpu::TextureFormat::Rgba8Unorm, Some(&who))?;
-        let ground = mips(g, &[include_bytes!("viz/drift/asphalt.jpg"), include_bytes!("viz/drift/sand.jpg")], wgpu::TextureFormat::Rgba8Unorm, None)?;
-        let coat = mips(g, &[include_bytes!("viz/drift/t0.jpg"), include_bytes!("viz/drift/t1.jpg"), include_bytes!("viz/drift/t2.jpg"), include_bytes!("viz/drift/t3.jpg")], wgpu::TextureFormat::Rgba8Unorm, None)?;
+        let far = mips(g, &[include_bytes!("viz/drift/pano.jpg")], wgpu::TextureFormat::Rgba8Unorm)?;
+        let ground = mips(g, &[include_bytes!("viz/drift/asphalt.jpg"), include_bytes!("viz/drift/sand.jpg")], wgpu::TextureFormat::Rgba8Unorm)?;
+        let coat = mips(g, &[include_bytes!("viz/drift/t0.jpg"), include_bytes!("viz/drift/t1.jpg")], wgpu::TextureFormat::Rgba8Unorm)?;
         let marks = tex(d, MARKS, 1, wgpu::TextureFormat::R8Unorm, wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST);
         let none = tex(d, (1, 1), 1, HDR, wgpu::TextureUsages::TEXTURE_BINDING);
 
@@ -158,7 +163,7 @@ impl Drift {
         let mut at = 16;
         let mut part = |v: usize, i: usize| {
             let mut buf = |n: usize, usage| { at += n; d.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("car"), contents: &raw[at - n..at], usage }) };
-            (buf(v * 12, wgpu::BufferUsages::VERTEX), buf(i * 4, wgpu::BufferUsages::INDEX), i as u32)
+            (buf(v * 16, wgpu::BufferUsages::VERTEX), buf(i * 4, wgpu::BufferUsages::INDEX), i as u32)
         };
         let body = [part(num(0), num(1)), part(num(2), num(3))];
 
@@ -195,7 +200,7 @@ impl Drift {
         let module = |src: &str| d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("drift"), source: wgpu::ShaderSource::Wgsl([include_str!("full.wgsl"), include_str!("viz/drift/shared.wgsl"), src].concat().into()) });
         let full = |src: &wgpu::ShaderModule, fs: &str| pipe(d, src, "vs_full", fs, &[&one, &three], &[], None, 1, false);
         let (c, u, w, p, k) = (module(include_str!("viz/drift/car.wgsl")), module(include_str!("viz/drift/dust.wgsl")), module(include_str!("viz/drift/world.wgsl")), module(include_str!("viz/drift/phone.wgsl")), module(include_str!("viz/drift/codec.wgsl")));
-        let car_v = wgpu::VertexBufferLayout { array_stride: 12, step_mode: wgpu::VertexStepMode::Vertex, attributes: &wgpu::vertex_attr_array![0 => Snorm16x4, 1 => Snorm8x4] };
+        let car_v = wgpu::VertexBufferLayout { array_stride: 16, step_mode: wgpu::VertexStepMode::Vertex, attributes: &wgpu::vertex_attr_array![0 => Snorm16x4, 1 => Snorm8x4, 2 => Unorm16x2] };
         let puff_v = wgpu::VertexBufferLayout { array_stride: 32, step_mode: wgpu::VertexStepMode::Instance, attributes: &wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4] };
         let pipes = Pipes {
             car: pipe(d, &c, "vs", "fs", &[&one], &[car_v], Some(DEEP), 4, false),
@@ -209,9 +214,9 @@ impl Drift {
             back: full(&k, "back"),
         };
         let mut me = Self {
-            pipes, three, uni, puff_buf, shared, none, marks: (marks.0, vec![0; (MARKS.0 * MARKS.1) as usize], true), body, sized: None, flip: 0,
+            pipes, three, uni, puff_buf, shared, none, marks: (marks.0, vec![0; (MARKS.0 * MARKS.1) as usize], vec![], (0, MARKS.1)), fades: 0, body, sized: None, flip: 0,
             car: Car::default(), show: Default::default(), puffs: vec![], keys: Keys::default(), hands_off: 99., owe: 0., rng: 0x2545f491,
-            cam: vec3(-1.0, -0.06, 0.), cam_v: Vec3::ZERO, zoom: 0.34, zooming: 0., aspect: 16. / 9., focus: 0., due: 0., time: 0., pictures: 0, before: (Vec3::ZERO, 0.34, Vec2::ZERO, [0.; 2]),
+            cam: vec3(-0.6, -0.04, 0.), cam_v: Vec3::ZERO, seen: Default::default(), guess: (1., Vec2::ZERO), mind: 0., clock: 0., zoom: 0.10, zooming: 0., aspect: 16. / 9., focus: 0., due: 0., time: 0., pictures: 0, before: (Vec3::ZERO, 0.10, Vec2::ZERO, [0.; 2]),
             beat: 0., punch: 0., wild: 0., flash: 0., blink: 0., brake: 0., fresh: false,
         };
         me.history();
@@ -223,36 +228,60 @@ impl Drift {
         self.rng ^= self.rng << 5;
         (self.rng >> 8) as f32 / 16777216.
     }
-    /// The road has been used like this before: old marks everywhere.
+    /// The road has been used like this before: a few old marks, nearly gone.
     fn history(&mut self) {
-        for n in 0..26 {
-            let (mut p, mut a) = (vec2((self.dice() - 0.5) * 84., ROAD.0 + (self.dice() - 0.5) * 6.), (self.dice() - 0.5) * 1.4 + if n % 2 == 0 { std::f32::consts::PI } else { 0. });
-            let (bend, long, dark) = ((self.dice() - 0.5) * 0.34 * if n % 5 == 0 { 2.2 } else { 1. }, 8. + 26. * self.dice(), 0.16 + 0.34 * self.dice());
+        for n in 0..14 {
+            let (mut p, mut a) = (vec2((self.dice() - 0.5) * 100., ROAD.0 + (self.dice() - 0.5) * 13.), (self.dice() - 0.5) * 1.2 + if n % 2 == 0 { std::f32::consts::PI } else { 0. });
+            let (bend, long, dark) = ((self.dice() - 0.5) * 0.20 * if n % 5 == 0 { 2. } else { 1. }, 12. + 34. * self.dice(), 0.10 + 0.16 * self.dice());
             let wide = 0.35 + 1.0 * self.dice();
             for i in 0..(long / 0.1) as usize {
                 a += bend * 0.1;
                 p += Vec2::from_angle(a) * 0.1;
-                let fade = (i as f32 * 0.03).min(1.) * ((long / 0.1 - i as f32) * 0.02).min(1.);
-                let side = Vec2::from_angle(a).perp() * wide * 0.72;
-                self.mark(p + side, dark * fade, 0.10);
-                self.mark(p - side, dark * fade * 0.8, 0.10);
+                let fade = (i as f32 * 0.02).min(1.) * ((long / 0.1 - i as f32) * 0.015).min(1.);
+                let side = Vec2::from_angle(a).perp() * wide * drive::TRACK;
+                self.mark(p + side, dark * fade, 0.12);
+                self.mark(p - side, dark * fade * 0.8, 0.12);
             }
         }
+        self.marks.2 = self.marks.1.clone();
     }
     fn mark(&mut self, p: Vec2, dark: f32, r: f32) {
-        let (kx, ky) = (MARKS.0 as f32 / 100., MARKS.1 as f32 / 14.);
-        let (cx, cy) = ((p.x + 50.) * kx, (p.y - 3.) * ky);
-        for y in (cy - r * ky).floor() as i32..=(cy + r * ky).ceil() as i32 {
+        let (kx, ky) = (MARKS.0 as f32 / GROUND.2, MARKS.1 as f32 / GROUND.3);
+        let (cx, cy) = ((p.x - GROUND.0) * kx, (p.y - GROUND.1) * ky);
+        let (y0, y1) = ((cy - r * ky).floor().max(0.) as i32, ((cy + r * ky).ceil() as i32).min(MARKS.1 as i32 - 1));
+        for y in y0..=y1 {
             for x in (cx - r * kx).floor() as i32..=(cx + r * kx).ceil() as i32 {
-                if x < 0 || y < 0 || x >= MARKS.0 as i32 || y >= MARKS.1 as i32 {
+                if x < 0 || x >= MARKS.0 as i32 {
                     continue;
                 }
                 let d = vec2((x as f32 + 0.5 - cx) / kx, (y as f32 + 0.5 - cy) / ky).length() / r;
                 let m = &mut self.marks.1[(y * MARKS.0 as i32 + x) as usize];
                 let want = (dark * (1.25 - d).clamp(0., 1.) * 255.) as u8;
                 *m = (*m).max(want);
-                self.marks.2 = true;
             }
+        }
+        if y1 >= y0 {
+            let d = &mut self.marks.3;
+            *d = (d.0.min(y0 as u32), d.1.max(y1 as u32 + 1));
+        }
+    }
+    /// New marks wear off: sand blows over them. A strip of the road at a time.
+    fn wear_off(&mut self) {
+        const STRIPS: u32 = 32;
+        let (h, n) = (MARKS.1 / STRIPS, self.fades % STRIPS);
+        self.fades += 1;
+        let at = (n * h * MARKS.0) as usize..((n + 1) * h * MARKS.0) as usize;
+        let (now, old) = (&mut self.marks.1[at.clone()], &self.marks.2[at]);
+        let mut any = false;
+        for (m, o) in now.iter_mut().zip(old) {
+            if *m > *o {
+                *m -= (1 + (*m - *o) / 40).min(*m - *o);
+                any = true;
+            }
+        }
+        if any {
+            let d = &mut self.marks.3;
+            *d = (d.0.min(n * h), d.1.max((n + 1) * h));
         }
     }
     pub fn keys(&mut self, k: Keys) {
@@ -286,7 +315,7 @@ impl Drift {
         // the hazard lights go with the beat
         self.blink += (if sho.phase < 0.5 { 1. } else { 0. } * self.wild.max(mine as u8 as f32 * 0.5) - self.blink) * f(30.);
         // cut like these films are: quick on the beat, slow until the next. Less of it with somebody at the wheel
-        let ramp = 1. + (1.35 * self.beat - 0.55) * self.wild * if mine { 0.30 } else { 0.75 };
+        let ramp = 1. + (1.35 * self.beat - 0.55) * self.wild * if mine { 0.08 } else { 0.75 };
         let t = dt * going * ramp.clamp(0.35, 2.);
         self.time += dt * (0.2 + 0.8 * going);
         if t > 1e-5 {
@@ -311,11 +340,11 @@ impl Drift {
         for i in 0..4 {
             let p = c.wheel(i);
             let rub = if i < 2 { (c.angle().sin() * c.v.length() * 0.35).abs() } else { c.rub };
-            let dark = s01((rub - 1.6) / 6.) * if i < 2 { 0.30 } else { 0.85 };
-            if dark > 0.03 && (p.y - ROAD.0).abs() < ROAD.1 + 0.2 {
+            let dark = s01((rub - 2.2) / 9.) * if i < 2 { 0.10 } else { 0.36 };
+            if dark > 0.03 && (p.y - ROAD.0).abs() < ROAD.1 + 3. {
                 let n = ((c.v.length() * t / 0.05).ceil() as i32).clamp(1, 12);
                 for k in 0..n {
-                    self.mark(p - c.v * t * k as f32 / n as f32, dark, 0.105);
+                    self.mark(p - c.v * t * k as f32 / n as f32, dark, 0.125);
                 }
             }
         }
@@ -333,7 +362,7 @@ impl Drift {
                 self.puffs.swap_remove(old);
             }
             let hard = s01(c.rub / 10.);
-            self.puffs.push(Puff { at: vec3(p.x, p.y, 0.12 + 0.1 * a), v: vec3(throw.x, throw.y, 0.35 + 0.7 * b), size: 0.22 + 0.22 * e, thick: (0.14 + 0.28 * hard) * if on_sand { 1.2 } else { 1. }, sand, seed, age: 0., life: 2.4 + 3.2 * a });
+            self.puffs.push(Puff { at: vec3(p.x, p.y, 0.12 + 0.1 * a), v: vec3(throw.x, throw.y, 0.35 + 0.7 * b), size: 0.30 + 0.30 * e, thick: (0.14 + 0.28 * hard) * if on_sand { 1.2 } else { 1. }, sand, seed, age: 0., life: 2.8 + 3.4 * a });
         }
     }
     fn air(&mut self, t: f32) {
@@ -343,33 +372,57 @@ impl Drift {
             p.v += vec3(-0.35, 0.10, 0.10) * t;
             p.at += p.v * t;
             p.at.z = p.at.z.max(0.1);
-            p.size += t * (1.05 * (-p.age * 0.9).exp() + 0.16);
+            p.size += t * (1.35 * (-p.age * 0.8).exp() + 0.24);
         }
         self.puffs.retain(|p| p.age < p.life);
     }
-    /// Somebody films it: late, a bit too far, never still, and always on the zoom button.
+    /// Somebody films it, far away with the zoom in: sees it a moment late, guesses where it's going and guesses wrong,
+    /// swings past it and comes back.
     fn hand(&mut self, dt: f32) {
-        let c = &self.car;
-        let see = c.at + c.v * 0.10;
-        let far = see.length().max(3.);
-        let to = vec3(see.x.atan2(see.y), (0.78 - EYE).atan2(far), 0.0);
+        let at = self.car.at;
+        let far = at.length().max(6.);
+        let spot = vec2(at.x.atan2(at.y), (0.95 - EYE).atan2(far));
+        self.seen.push_back((self.clock, spot));
+        self.clock += dt;
+        const LATE: f32 = 0.25;
+        while self.seen.len() > 2 && self.seen[1].0 <= self.clock - LATE {
+            self.seen.pop_front();
+        }
+        let (a, b) = (self.seen[0], self.seen[(self.seen.len() - 1).min(4)]);
+        let v = if b.0 > a.0 { (b.1 - a.1) / (b.0 - a.0) } else { Vec2::ZERO };
+        let see = a.1;
+        // half the picture, across and up
+        let half = vec2(self.zoom * self.aspect, self.zoom);
+        self.mind -= dt;
+        if self.mind < 0. {
+            self.mind = 0.35 + 0.75 * self.dice();
+            let (a, b, c) = (self.dice(), self.dice() - 0.5, self.dice() - 0.5);
+            self.guess = (0.35 + 1.00 * a, vec2(b * 0.52, c * 0.24 + 0.08));
+        }
+        let aim = see + v * LATE * self.guess.0 + self.guess.1 * half;
         let n = (dt * 120.).ceil().max(1.);
         for _ in 0..n as i32 {
             let h = dt / n;
-            let pull = (to - self.cam) * vec3(38., 26., 14.) - self.cam_v * vec3(7.4, 7.0, 5.0);
-            self.cam_v += pull * h;
+            let (now, going) = (self.cam.truncate(), self.cam_v.truncate());
+            let e = aim - now;
+            // nearly out of the picture: hurry
+            let lost = ((e / half).abs() - 0.55).max(Vec2::ZERO);
+            let k = vec2(25., 21.) * (1. + 3.5 * lost);
+            let pull = k * e + vec2(5.2, 5.0) * (v * self.guess.0 - going);
+            let tilt = -self.cam.z * 14. - self.cam_v.z * 5.;
+            self.cam_v += vec3(pull.x, pull.y, tilt) * h;
             self.cam += self.cam_v * h;
         }
-        // how big the car should be, and the thumb on the button
-        let want = (4.6 / far / 0.40 / 2. / self.aspect).clamp(0.115, 0.40);
+        // how big it should be, and the thumb on the button
+        let want = (5.3 / far / 0.43 / 2. / self.aspect).clamp(0.044, 0.15);
         let off = (want / self.zoom).ln();
-        if off.abs() > 0.30 {
+        if off.abs() > 0.24 {
             self.zooming = off.signum();
         } else if off * self.zooming < 0.04 {
             self.zooming = 0.;
         }
-        self.zoom *= (self.zooming * dt * 0.95).exp();
-        let lost = self.zooming.abs() * 0.30 + s01((self.cam_v.length() / self.zoom - 3.0) / 5.) * 0.6;
+        self.zoom *= (self.zooming * dt * 0.70).exp();
+        let lost = self.zooming.abs() * 0.22 + s01((self.cam_v.length() / self.zoom - 3.0) / 5.) * 0.45;
         let f = 1. - (-dt * if lost > self.focus { 5. } else { 1.8 }).exp();
         self.focus += (lost - self.focus) * f;
     }
@@ -377,8 +430,10 @@ impl Drift {
         // hands shake: slowly from side to side, and a quick tremble that shows more when zoomed in
         let t = self.time;
         let n = |a: f32, b: f32| (t * a + b).sin() * 0.6 + (t * a * 1.73 + b * 2.1).sin() * 0.3 + (t * a * 2.91 + b * 0.7).sin() * 0.16;
-        let hit = self.punch * self.wild * 0.012;
-        self.cam + vec3(n(1.7, 0.) * 0.012 + n(9.3, 4.) * 0.0022 + n(31., 1.) * hit, n(1.3, 2.) * 0.012 + n(8.1, 1.) * 0.0024 + n(27., 3.) * hit, n(0.9, 5.) * 0.035 + self.cam_v.x * 0.035)
+        // all of it as part of the picture: that's what a long zoom does
+        let z = self.zoom;
+        let hit = self.punch * self.wild * 0.05;
+        self.cam + vec3(z * (n(1.7, 0.) * 0.055 + n(9.3, 4.) * 0.016 + n(31., 1.) * hit), z * (n(1.3, 2.) * 0.05 + n(8.1, 1.) * 0.017 + n(27., 3.) * hit), n(0.9, 5.) * 0.022 + self.cam_v.x * 0.05)
     }
     /// For the shader that puts it on the screen: road and gait.
     pub fn numbers(&self, drop: f32) -> [[f32; 4]; 2] {
@@ -390,12 +445,12 @@ impl Drift {
         ]
     }
     fn size(&mut self, g: &Gpu, aspect: f32) {
-        let pw = ((LINES as f32 * aspect / 16.).round() as u32 * 16).clamp(160, 720);
+        let pw = ((LINES as f32 * aspect / 16.).round() as u32 * 16).clamp(320, 1280);
         self.aspect = pw as f32 / LINES as f32;
         if self.sized.as_ref().is_some_and(|s| s.phone.0 == pw) {
             return;
         }
-        let (p, w) = ((pw, LINES), (pw * 2, LINES * 2));
+        let (p, w) = ((pw, LINES), (pw * 3 / 2, LINES * 3 / 2));
         let r = wgpu::TextureUsages::RENDER_ATTACHMENT;
         let t = r | wgpu::TextureUsages::TEXTURE_BINDING;
         let d = &g.device;
@@ -417,15 +472,15 @@ impl Drift {
         let dt = 1. / RATE;
         let c = &self.car;
         // where the car's middle was in the last picture and is in this one
-        let spot = |cam: Vec3, zoom: f32, at: Vec2| { let k = ph as f32 / (2. * zoom); vec2((at.x.atan2(at.y) - cam.x) * k, -((0.6 - EYE).atan2(at.length()) - cam.y) * k) };
+        let spot = |cam: Vec3, zoom: f32, at: Vec2| { let k = ph as f32 / (2. * zoom); vec2((at.x.atan2(at.y) - cam.x) * k, -((0.9 - EYE).atan2(at.length()) - cam.y) * k) };
         let went = spot(was.0, was.1, was.2) - spot(cam, self.zoom, c.at);
-        let hurry = (cam - was.0).length() / self.zoom * 14.;
+        let hurry = (cam - was.0).length() / self.zoom * 9.;
         let fresh = self.pictures % 96 == 0;
         let u = D {
             cam: [cam.x, cam.y, cam.z, self.zoom],
             pan: [was.0.x, was.0.y, was.0.z, self.aspect],
             phone: [pw as f32, ph as f32, self.time, self.pictures as f32],
-            look: [self.focus + 0.12 * (self.time * 0.7).sin().max(0.), 0.98 + 0.05 * (self.time * 0.43).sin(), 0.135 + 0.080 * hurry.min(1.) + if fresh { 0.03 } else { 0. }, fresh as u8 as f32],
+            look: [self.focus + 0.12 * (self.time * 0.7).sin().max(0.), 0.98 + 0.05 * (self.time * 0.43).sin(), 0.040 + 0.045 * hurry.min(1.) + if fresh { 0.006 } else { 0. }, fresh as u8 as f32],
             car: [c.at.x, c.at.y, c.yaw, c.sit[0]],
             sit: [c.sit[1], c.sit[2], c.steer, self.brake],
             roll: [c.rolled[0] % std::f32::consts::TAU, c.rolled[1] % std::f32::consts::TAU, ((c.rolled[0] - was.3[0]) / dt).abs(), ((c.rolled[1] - was.3[1]) / dt).abs()],
@@ -433,8 +488,11 @@ impl Drift {
             was: [went.x, went.y, 0., 0.],
         };
         g.queue.write_buffer(&self.uni, 0, bytemuck::bytes_of(&u));
-        if std::mem::take(&mut self.marks.2) {
-            g.queue.write_texture(self.marks.0.as_image_copy(), &self.marks.1, wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(MARKS.0), rows_per_image: Some(MARKS.1) }, wgpu::Extent3d { width: MARKS.0, height: MARKS.1, depth_or_array_layers: 1 });
+        self.wear_off();
+        let (y0, y1) = std::mem::replace(&mut self.marks.3, (MARKS.1, 0));
+        if y1 > y0 {
+            let to = wgpu::TexelCopyTextureInfo { texture: &self.marks.0, mip_level: 0, origin: wgpu::Origin3d { x: 0, y: y0, z: 0 }, aspect: wgpu::TextureAspect::All };
+            g.queue.write_texture(to, &self.marks.1[(y0 * MARKS.0) as usize..(y1 * MARKS.0) as usize], wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(MARKS.0), rows_per_image: Some(y1 - y0) }, wgpu::Extent3d { width: MARKS.0, height: y1 - y0, depth_or_array_layers: 1 });
         }
         // far puffs first; those nearer than the car go in front of it
         let ahead = vec2(cam.x.sin(), cam.x.cos());

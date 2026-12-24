@@ -2,16 +2,61 @@
 // and a room for it to ring in. Slower or faster is the element's own doing.
 // If that ever goes wrong the sound would vanish, so it watches itself; the page decides what to do about it (`onDeaf`).
 const lampSound = (send, onDeaf, patience = 6000) => {
+  const LIFT = [5200, 10500, 9500, 110, 420, 0.85, 0.3];
   const BANDS = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
-  let ctx = null, an = null, big = null, bins = null, shape = null, tapped = null, silent = 0, filters = [], post = null, end = null, pre = 1, vol = 1, on = false, gains = BANDS.map(() => 0), look = false, sent = 0, speed = 1, wet = 0, room = null;
+  let ctx = null, an = null, big = null, bins = null, shape = null, tapped = null, silent = 0, filters = [], post = null, end = null, pre = 1, vol = 1, on = false, gains = BANDS.map(() => 0), look = false, sent = 0, speed = 1, wet = 0, room = null, door = null, hall = null, made = null, place = 0, asked = 0, much = 0;
   const db = (x) => Math.pow(10, x / 20);
   const ramp = (p, x) => { try { p.setTargetAtTime(x, ctx.currentTime, 0.04); } catch (e) { p.value = x; } };
   function tune() {
     if (!ctx || !post) return;
     filters.forEach((f, i) => ramp(f.gain, on ? gains[i] : 0));
     ramp(post.gain, vol * (on ? pre : 1));
+    if (much > 0 && !made) fill();
+    if (made) { ramp(made.dry.gain, 1 - 0.1 * much); ramp(made.wet.gain, much * (1 - 0.1 * much)); }
+    settle();
     if (wet > 0 && !room) build();
     if (room) { ramp(room.dry.gain, 1 - 0.35 * wet); ramp(room.wet.gain, wet * 0.9); }
+  }
+  // new overtones above the highs compression left, and over the lowest notes: made from the song (see space.rs)
+  function fill() {
+    const F = (type, hz) => { const f = ctx.createBiquadFilter(); f.type = type; f.frequency.value = hz; f.Q.value = -3.0103; return f; };
+    const fold = () => { const w = ctx.createWaveShaper(), c = new Float32Array(2049); for (let i = 0; i < 2049; i++) c[i] = Math.abs(i / 1024 - 1); w.curve = c; w.oversample = "2x"; return w; };
+    const chain = (...n) => { for (let i = 1; i < n.length; i++) n[i - 1].connect(n[i]); };
+    const hi = ctx.createGain(), lo = ctx.createGain(); hi.gain.value = LIFT[5]; lo.gain.value = LIFT[6];
+    made = { dry: ctx.createGain(), wet: ctx.createGain() }; made.wet.gain.value = 0;
+    an.disconnect(door);
+    chain(an, made.dry, door); made.wet.connect(door);
+    chain(an, F("highpass", LIFT[0]), F("lowpass", LIFT[1]), fold(), F("highpass", LIFT[2]), hi, made.wet);
+    chain(an, F("lowpass", LIFT[3]), fold(), F("highpass", LIFT[3]), F("lowpass", LIFT[4]), lo, made.wet);
+  }
+  // headphones, a studio, speakers around you: one response, which lamp works out and this page plays
+  function settle() {
+    if (!hall || hall.id === place) return;
+    if (!place) { swap(null, 0); return; }
+    if (asked !== place) { asked = place; send({ ev: "want", id: place }); }
+  }
+  function swap(node, id) {
+    const old = hall; hall = { id, gain: ctx.createGain() }; hall.gain.gain.value = 0;
+    if (node) { door.connect(node); node.connect(hall.gain); } else door.connect(hall.gain);
+    hall.node = node; hall.gain.connect(filters[0]);
+    ramp(old.gain.gain, 0); ramp(hall.gain.gain, 1);
+    setTimeout(() => { try { door.disconnect(old.node || old.gain); old.gain.disconnect(); if (old.node) old.node.disconnect(); } catch (e) {} }, 500);
+  }
+  function space(c) {
+    place = c.id | 0;
+    if (c.wav && ctx && hall) {
+      const raw = atob(c.wav), b = new Uint8Array(raw.length); for (let i = 0; i < raw.length; i++) b[i] = raw.charCodeAt(i);
+      const id = place;
+      ctx.decodeAudioData(b.buffer).then((ir) => {
+        if (id !== place || hall.id === id) return;
+        const n = ctx.createConvolver(); n.normalize = false; n.channelCount = 2; n.channelCountMode = "explicit";
+        for (let k = 0; k < ir.numberOfChannels; k++) { const d = ir.getChannelData(k); for (let i = 0; i < d.length; i++) d[i] *= c.gain * 48000 / ctx.sampleRate; }
+        n.buffer = ir; swap(n, id);
+      }).catch(() => { asked = 0; });
+      return;
+    }
+    if (typeof c.lift === "number") much = Math.max(0, Math.min(1, c.lift));
+    tune();
   }
   // three seconds of noise dying away, duller as it goes: the sound of a big soft room
   function build() {
@@ -48,7 +93,9 @@ const lampSound = (send, onDeaf, patience = 6000) => {
       filters = BANDS.map((f) => { const b = ctx.createBiquadFilter(); b.type = "peaking"; b.frequency.value = f; b.Q.value = 1.1; b.gain.value = 0; return b; });
       level(); v.addEventListener("volumechange", level);
       src.connect(up); up.connect(an); up.connect(big);
-      let last = an; for (const f of filters) { last.connect(f); last = f; }
+      door = ctx.createGain(); door.channelCount = 2; door.channelCountMode = "explicit"; an.connect(door);
+      hall = { id: 0, node: null, gain: ctx.createGain() }; door.connect(hall.gain); asked = 0; made = null;
+      let last = hall.gain; for (const f of filters) { last.connect(f); last = f; }
       end = last; last.connect(post); post.connect(ctx.destination);
       tune();
       bins = new Uint8Array(an.frequencyBinCount); shape = new Uint8Array(1024);
@@ -77,7 +124,7 @@ const lampSound = (send, onDeaf, patience = 6000) => {
         send(o);
       };
       window.__lampKeep = [sp, hush, kick];
-    } catch (e) { an = null; post = null; room = null; filters = []; try { src.disconnect(); src.connect(ctx.destination); } catch (x) {} }
+    } catch (e) { an = null; post = null; room = null; hall = null; made = null; filters = []; try { src.disconnect(); src.connect(ctx.destination); } catch (x) {} }
     return !!an;
   }
   // call it now and then with the element that should be heard
@@ -90,5 +137,5 @@ const lampSound = (send, onDeaf, patience = 6000) => {
   function eq(c) { on = !!c.on; if (Array.isArray(c.gains)) gains = BANDS.map((_, i) => Math.max(-18, Math.min(18, +c.gains[i] || 0))); pre = db(Math.min(0, +c.pre || 0)); tune(); }
   function warp(c) { speed = Math.max(0.5, Math.min(2, +c.speed || 1)); wet = Math.max(0, Math.min(1, +c.room || 0)); tune(); }
   const hears = () => { if (!an || !tapped || tapped.paused) return false; an.getByteFrequencyData(bins); for (let i = 0; i < 192; i++) if (bins[i]) return true; return false; };
-  return { tap, watch, hears, eq, warp, pace, speed: () => speed, look: (x) => { look = !!x; }, wanted: () => on || look || wet > 0 };
+  return { tap, watch, hears, eq, warp, space, pace, speed: () => speed, look: (x) => { look = !!x; }, wanted: () => on || look || wet > 0 || place > 0 || much > 0 };
 };

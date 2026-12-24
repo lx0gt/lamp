@@ -91,6 +91,8 @@ pub enum AppleEvent {
     Deaf { restarting: bool },
     /// The page can hear the songs, or changed how it unlocks them, and why.
     Heard { way: String, why: String },
+    /// The page needs this response.
+    Want { id: u32 },
 }
 
 #[derive(Deserialize)]
@@ -106,6 +108,7 @@ enum Raw {
     Levels { e: f32, b: bool, #[serde(default)] s: Vec<u8>, #[serde(default)] w: Vec<u8>, #[serde(default)] p: Option<f32> },
     Deaf { #[serde(default)] restarting: bool },
     Heard { way: String, #[serde(default)] why: String },
+    Want { id: u32 },
     Result { req: u64, ok: bool, data: Option<serde_json::Value>, error: Option<String> },
 }
 
@@ -163,6 +166,7 @@ impl ApplePlayer {
                     Raw::Refused { error } => on_event(AppleEvent::Refused(error)),
                     Raw::Levels { e, b, s, w, p } => on_event(AppleEvent::Levels { e, b, s, w, p }),
                     Raw::Deaf { restarting } => on_event(AppleEvent::Deaf { restarting }),
+                    Raw::Want { id } => on_event(AppleEvent::Want { id }),
                     Raw::Heard { way, why } => on_event(AppleEvent::Heard { way, why }),
                     Raw::Ended { id, next } => on_event(AppleEvent::Ended { id, next }),
                 }
@@ -284,6 +288,14 @@ impl ApplePlayer {
     }
     pub fn warp(&self, speed: f32, room: f32) -> anyhow::Result<()> {
         self.webview.evaluate_script(&crate::warp_script(speed, room))?;
+        Ok(())
+    }
+    pub fn space(&self, id: u32, lift: f32) -> anyhow::Result<()> {
+        self.webview.evaluate_script(&crate::space_script(id, lift))?;
+        Ok(())
+    }
+    pub fn space_is(&self, id: u32, wav: &str, gain: f32) -> anyhow::Result<()> {
+        self.webview.evaluate_script(&crate::space_is_script(id, wav, gain))?;
         Ok(())
     }
     pub fn look(&self, on: bool) -> anyhow::Result<()> {

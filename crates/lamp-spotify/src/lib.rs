@@ -530,6 +530,11 @@ impl Spotify {
     pub fn set_warp(&self, speed: f32, room: f32) {
         *self.sound.warp.lock().unwrap() = (speed - 1., room);
     }
+    /// Where it seems to play (made for 44.1 kHz) and which one that is, 0 for none; how much its highs are filled in, 0..1.
+    pub fn set_space(&self, id: u32, r: Option<Arc<lamp_core::space::Response>>, lift: f32) {
+        *self.sound.space.lock().unwrap() = (id, r);
+        *self.sound.lift.lock().unwrap() = lift;
+    }
     /// What is coming out of the speakers right now. A beat since the last look isn't lost.
     pub fn heard(&self) -> Option<lamp_core::sound::Heard> {
         self.sound.now()

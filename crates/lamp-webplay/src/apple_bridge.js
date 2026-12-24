@@ -218,6 +218,7 @@
     const answer = (o) => { if (c.req) send({ ev: "result", req: c.req, ...o }); };
     if (c.cmd === "eq") { if (deaf && c.on) send({ ev: "deaf" }); return void sound.eq(c); }
     if (c.cmd === "warp") { sound.warp(c); return void sound.pace([...document.querySelectorAll("audio,video")].find((m) => !m.paused)); }
+    if (c.cmd === "space") return void sound.space(c);
     if (c.cmd === "look") return void sound.look(!!c.value);
     if (c.cmd === "volume") volume = Math.max(0, Math.min(1, +c.value || 0));
     if (!music && c.cmd === "signIn") return kept.set("1"); // as soon as it has started

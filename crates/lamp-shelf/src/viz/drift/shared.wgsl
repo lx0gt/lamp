@@ -19,7 +19,7 @@ struct D {
 @group(0) @binding(6) var coat: texture_2d_array<f32>;
 const PI: f32 = 3.14159265;
 const TAU: f32 = 6.2831853;
-const SUN: vec3<f32> = vec3<f32>(0.70, 0.36, 0.617);
+const SUN: vec3<f32> = vec3<f32>(0.55, -0.46, 0.697);
 const SUNLIGHT: vec3<f32> = vec3<f32>(3.05, 2.72, 2.22);
 fn sky(z: f32) -> vec3<f32> { return mix(vec3<f32>(0.92, 0.86, 0.78), vec3<f32>(0.60, 0.68, 0.80), smoothstep(0.0, 0.7, z)); }
 struct Eye { right: vec3<f32>, up: vec3<f32>, ahead: vec3<f32> };

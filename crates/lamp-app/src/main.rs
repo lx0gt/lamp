@@ -141,6 +141,7 @@ pub(crate) struct Fields {
     pub library: Entity<input::TextInput>,
     pub option: Entity<input::TextInput>,
     pub eq_name: Entity<input::TextInput>,
+    pub phones: Entity<input::TextInput>,
     pub search: Entity<input::TextInput>,
     /// find a record in the store
     pub shop: Entity<input::TextInput>,
@@ -404,6 +405,7 @@ impl Lamp {
             library: field("find in your library", ""),
             option: field("find a setting", ""),
             eq_name: field("name your own", ""),
+            phones: field("your headphones", ""),
         };
         Self::wire_fields(&f, cx);
 
@@ -573,6 +575,7 @@ impl Lamp {
         let warm = Duration::from_millis(if me.settings.yt_linked { 400 } else { 3000 });
         rt().spawn_blocking(|| store::tidy(400 * 1024 * 1024));
         me.unpark();
+        me.new_space(cx);
         me.keep_up_to_date(cx);
         // the hidden player page warms up once the window has settled, so the first song starts quickly
         cx.spawn(async move |this, cx| {
@@ -823,6 +826,11 @@ impl Lamp {
                     self.hear_ahead(at, &s);
                 }
             }
+            Msg::Web(lamp_webplay::Event::Want { id }) => {
+                if let (Some(p), Some(s)) = (&self.player, self.snd.space.as_ref().filter(|s| s.id == id)) {
+                    let _ = p.space_is(id, &s.wav, s.gain);
+                }
+            }
             Msg::Web(lamp_webplay::Event::Grow) | Msg::Clip(lamp_webplay::Event::Grow) => self.grow = true,
             Msg::Web(lamp_webplay::Event::At(at)) => self.page_at(at, cx),
             Msg::Web(lamp_webplay::Event::Time { signed_in, photo, gl, .. }) if voice != Some(Service::YouTubeMusic) => {
@@ -957,6 +965,11 @@ impl Lamp {
                             self.snd.apple_deaf = false;
                         } else {
                             tracing::warn!("Apple's songs go through {way} now: {why}");
+                        }
+                    }
+                    lamp_webplay::AppleEvent::Want { id } => {
+                        if let (Some(a), Some(s)) = (&self.apple, self.snd.space.as_ref().filter(|s| s.id == id)) {
+                            let _ = a.space_is(id, &s.wav, s.gain);
                         }
                     }
                     lamp_webplay::AppleEvent::Note(n) => tracing::info!("Apple Music {n}"),

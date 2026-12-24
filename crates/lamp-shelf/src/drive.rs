@@ -1,13 +1,16 @@
-//! Driving for the "drift" visual: an old saloon on a desert road, set up so that it always slides and never goes wrong.
+//! Driving for the "drift" visual: a pickup truck on a wide desert road. By itself it always slides and never goes wrong;
+//! with somebody at the wheel it's just tyres, weight and power, and it can go wrong.
 //! x runs along the road, y away from the one who's filming (he stands at 0, 0), z up. Metres, seconds, radians.
 use glam::{vec2, Vec2};
 
-pub const ROAD: (f32, f32) = (10.0, 5.2); // middle and half its width
-const END: f32 = 30.0;
+pub const ROAD: (f32, f32) = (43.0, 9.5); // middle and half its width
+const END: f32 = 38.0;
+/// As far as anyone gets: along the road both ways, and towards and away from the phone. People stand at 62.
+const EDGE: (f32, f32, f32) = (58., 20., 58.5);
 /// From the middle of the car to the axles, half the track, wheel radius.
-pub const AXLE: f32 = 1.35;
-pub const TRACK: f32 = 0.72;
-pub const WHEEL: f32 = 0.327;
+pub const AXLE: f32 = 1.537;
+pub const TRACK: f32 = 0.80;
+pub const WHEEL: f32 = 0.392;
 
 /// The arrow keys.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -46,13 +49,15 @@ pub struct Car {
     /// up, roll, pitch, and how fast each of them moves
     pub sit: [f32; 3],
     sit_v: [f32; 3],
-    held: f32,
+    /// how hard it pulls, in g, and how much faster the rear wheels turn than the road goes by
+    pull: f32,
+    spin: f32,
     turning_back: f32,
     bump: f32,
 }
 impl Default for Car {
     fn default() -> Self {
-        Self { at: vec2(-22., ROAD.0 + 0.5), yaw: 0.1, v: vec2(9., 0.), turn: 0., steer: 0., rolled: [0.; 2], rub: 0., sit: [0.; 3], sit_v: [0.; 3], held: 0., turning_back: 0., bump: 0. }
+        Self { at: vec2(-30., ROAD.0 + 0.5), yaw: 0.1, v: vec2(9., 0.), turn: 0., steer: 0., rolled: [0.; 2], rub: 0., sit: [0.; 3], sit_v: [0.; 3], pull: 0., spin: 0., turning_back: 0., bump: 0. }
     }
 }
 fn wrap(a: f32) -> f32 {
@@ -76,18 +81,114 @@ impl Car {
         let (f, l) = (if i < 2 { AXLE } else { -AXLE }, if i % 2 == 0 { TRACK } else { -TRACK });
         self.at + self.nose() * f + self.nose().perp() * l
     }
-    fn keys(&mut self, k: Keys, dt: f32) -> Want {
-        let s = k.left as i32 as f32 - k.right as i32 as f32;
-        // held for long it goes further and further round, until it spins; let go and it catches itself
-        self.held = if s != 0. && s.signum() * self.held >= 0. { self.held + s * dt } else { s * dt };
-        let long = self.held.abs();
-        let gas = k.up as i32 as f32 + if s != 0. && !k.down && !k.up { 0.55 } else { 0. };
-        Want { angle: s * (0.62 + 0.55 * smooth(0.7, 1.9, long)) * (0.55 + 0.45 * gas), gas, round: if long > 1.9 && !k.down { s } else { 0. }, back: k.down }
-    }
     /// One step with somebody at the wheel.
     pub fn drive(&mut self, k: Keys, dt: f32) {
-        let w = self.keys(k, dt);
-        self.step(w, dt);
+        let n = (dt * 480.).ceil().max(1.) as usize;
+        self.turning_back = 0.;
+        for _ in 0..n {
+            self.feel(k, dt / n as f32);
+        }
+    }
+    /// Two axles, what the tyres can hold, and nothing that helps, except that the front wheels follow the slide a bit
+    /// when they're let go, like real ones do.
+    fn feel(&mut self, k: Keys, dt: f32) {
+        const M: f32 = 1850.;
+        const TURNS: f32 = 3700.;
+        let h = self.nose();
+        let l = h.perp();
+        let (u, side) = (self.v.dot(h), self.v.dot(l));
+        let speed = self.v.length();
+        let sand = smooth(-0.3, 1.2, (self.at.y - ROAD.0).abs() - ROAD.1);
+        // the wheel: hands take a moment, and turn less when it's fast
+        let s = k.left as i32 as f32 - k.right as i32 as f32;
+        let goes = if u > 1.5 { (side + self.turn * AXLE).atan2(u) } else { 0. };
+        let most = 0.62 - 0.22 * smooth(9., 24., u);
+        let want = if s == 0. { goes.clamp(-0.55, 0.55) * 0.85 } else { s * most + goes.clamp(-0.55, 0.55) * 0.52 };
+        let hands = if s == 0. { 6.5 } else { 5.0 };
+        self.steer += (want.clamp(-0.68, 0.68) - self.steer).clamp(-hands * dt, hands * dt);
+        // how the weight sits: back when it pulls, forward when it brakes
+        let shift = (self.pull * 0.24).clamp(-0.22, 0.22);
+        let (front, rear) = (M * 9.8 * (0.5 - shift * 0.5), M * 9.8 * (0.5 + shift * 0.5));
+        let (hold_f, hold_r) = (1.02 - 0.34 * sand, 0.80 - 0.28 * sand);
+        // the engine, only on the rear wheels, and brakes that lock them first
+        let (mut push, mut front_brake) = (0f32, 0f32);
+        let mut locked = false;
+        if k.down {
+            if u > 1.0 {
+                push = -hold_r * rear;
+                front_brake = 0.38 * hold_f * front;
+                locked = true;
+            } else {
+                push = -5200. * (1. - (-u / 9.).clamp(0., 1.).powi(2));
+            }
+        } else if k.up {
+            push = 13_000. * (1. - (u / 31.).clamp(0., 1.).powf(1.6));
+            if u < -0.5 {
+                push = 9_000.;
+            }
+        } else {
+            push = -1100. * (u / 1.5).clamp(-1., 1.);
+        }
+        let grip = hold_r * rear;
+        let ask = (push.abs() / grip).min(1.6);
+        // spinning or locked wheels hold little sideways
+        let left = if locked { 0.30 } else { (1. - (ask * 0.90).min(0.985).powi(2)).sqrt().max(0.36) };
+        let along = push.clamp(-grip, grip) * if ask > 1. { 0.94 } else { 1. };
+        // sideways: up to a point the harder they're pushed the more they hold, then less
+        let slip = |v: f32, over: f32| (v / over.max(1.8)).atan();
+        let bite = |a: f32| (1.36 * (7.5 * a).atan()).sin();
+        let (fs, fc) = self.steer.sin_cos();
+        let (fu, fside) = (u * fc + (side + self.turn * AXLE) * fs, -u * fs + (side + self.turn * AXLE) * fc);
+        let ff = -hold_f * front * bite(slip(fside, fu.abs())) * (fside.abs() / 0.25).min(1.);
+        let rside = side - self.turn * AXLE;
+        let fr = -grip * left * bite(slip(rside, u.abs())) * (rside.abs() / 0.25).min(1.);
+        let fb = -front_brake * (fu / 0.5).clamp(-1., 1.);
+        let fx = along + fb * fc - ff * fs - (0.55 + 1.6 * sand) * u.abs() * u - (190. + 1500. * sand) * (u / 0.5).clamp(-1., 1.);
+        let fy = fr + ff * fc + fb * fs - 900. * sand * side;
+        let mut a = (h * fx + l * fy) / M;
+        self.pull += (fx / M / 9.8 - self.pull) * (dt * 7.).min(1.);
+        // deep sand at the end of the world: it only bites when there's no other way to stop
+        for (to, out, v) in [(vec2(1., 0.), EDGE.0 - self.at.x, self.v.x), (vec2(-1., 0.), EDGE.0 + self.at.x, -self.v.x), (vec2(0., 1.), EDGE.2 - self.at.y, self.v.y), (vec2(0., -1.), self.at.y - EDGE.1, -self.v.y)] {
+            if v > 0. {
+                let need = v * v / (2. * out.max(0.25));
+                if need > 11. {
+                    a -= to * need.min(90.);
+                }
+            }
+            if out < 0. {
+                a -= to * -out * 6.;
+            }
+        }
+        self.turn += ((ff * fc + fb * fs) * AXLE - fr * AXLE) / TURNS * dt;
+        self.turn -= self.turn * (0.60 + 1.2 * sand) * dt;
+        self.yaw = wrap(self.yaw + self.turn * dt);
+        self.v += a * dt;
+        self.at += self.v * dt;
+        // parked is parked
+        if speed < 0.25 && !k.up && !k.down {
+            self.v *= 1. - 6. * dt;
+            self.turn *= 1. - 6. * dt;
+        }
+        self.rolled[0] += fu / WHEEL * dt;
+        let spin = if locked { -u } else if ask > 0.95 && k.up { (4. + 11. * (ask - 0.95).min(0.6)) * (1. - 0.4 * smooth(10., 26., u)) } else { 0. };
+        self.spin += (spin - self.spin) * (dt * 12.).min(1.);
+        self.rolled[1] += (u + self.spin) / WHEEL * dt;
+        let rub = (rside * rside + (self.spin * 0.75).powi(2)).sqrt() * smooth(0.8, 3.0, rside.abs() + self.spin.abs() * 0.30);
+        self.rub += (rub - self.rub) * (dt * 14.).min(1.);
+        let off = (self.at.y - ROAD.0).abs();
+        self.springs(a.dot(l), fx / M, off > ROAD.1, speed, dt);
+    }
+    /// The body on its springs: high and soft. It leans out of the turn, sits down when it pulls, and takes a while to calm down.
+    fn springs(&mut self, side: f32, along: f32, rough: bool, speed: f32, dt: f32) {
+        self.bump += speed * dt;
+        let b = self.bump;
+        let road = 0.009 * smooth(1., 12., speed) * ((b * 1.3).sin() + 0.7 * (b * 3.1 + 1.).sin() + 0.5 * (b * 7.1).sin()) + if rough { 0.030 * smooth(0.5, 6., speed) * ((b * 2.3).sin() + 0.6 * (b * 5.3).sin()) } else { 0. };
+        let rest = [road, (side * 0.0125).clamp(-0.088, 0.088) + 0.35 * road * (b * 2.7).sin(), (along * 0.0068).clamp(-0.050, 0.050)];
+        for k in 0..3 {
+            let (f, damp) = [(8.6, 0.24), (7.2, 0.25), (7.8, 0.27)][k];
+            self.sit_v[k] += ((rest[k] - self.sit[k]) * f * f - 2. * damp * f * self.sit_v[k]) * dt;
+            self.sit[k] = (self.sit[k] + self.sit_v[k] * dt).clamp(-0.12, 0.12);
+        }
     }
     fn step(&mut self, mut w: Want, dt: f32) {
         // the road goes on, but the one who's filming doesn't: at the end of it the car swings round and comes back
@@ -123,7 +224,7 @@ impl Car {
         let mut a = h * along + l * across - self.v * (0.10 + 0.006 * speed);
         // a kind hand: back towards the middle of the road, and never towards people
         let off = self.at.y - ROAD.0;
-        a.y -= off.signum() * (off.abs() - 1.6).max(0.) * 2.6;
+        a.y -= off.signum() * (off.abs() - 3.6).max(0.) * 1.9;
         let out = self.v.y * off.signum();
         if out > 0. {
             // what it takes to stop before the edge, from early on
@@ -165,16 +266,7 @@ impl Car {
         let rear = side - self.turn * AXLE;
         let rub = (rear * rear + (wheelspin * 0.75).powi(2)).sqrt() * smooth(0.6, 2.5, rear.abs() + wheelspin * 0.25);
         self.rub += (rub - self.rub) * (1. - (-dt * 14.).exp());
-        // on its springs: soft and old. It leans out of the turn, sits down when it pulls, and takes a while to calm down
-        self.bump += speed * dt;
-        let b = self.bump;
-        let road = 0.010 * smooth(1., 12., speed) * ((b * 1.9).sin() + 0.7 * (b * 4.3 + 1.).sin() + 0.5 * (b * 9.1).sin()) + if off.abs() > ROAD.1 { 0.02 * (b * 3.1).sin() } else { 0. };
-        let rest = [road, (a.dot(l) * 0.0098).clamp(-0.072, 0.072) + 0.35 * road * (b * 2.7).sin(), (along * 0.0044 + a.dot(h) * 0.0016).clamp(-0.045, 0.045)];
-        for k in 0..3 {
-            let (f, damp) = [(9.5, 0.26), (8.2, 0.27), (8.8, 0.30)][k];
-            self.sit_v[k] += ((rest[k] - self.sit[k]) * f * f - 2. * damp * f * self.sit_v[k]) * dt;
-            self.sit[k] = (self.sit[k] + self.sit_v[k] * dt).clamp(-0.12, 0.12);
-        }
+        self.springs(a.dot(l), along * 0.65 + a.dot(h) * 0.24, off.abs() > ROAD.1, speed, dt);
     }
 }
 
@@ -193,7 +285,7 @@ impl Show {
             if self.beats % 4 == 0 {
                 self.way = if self.way > 0. { -1. } else { 1. };
                 // now and then all the way round, while there's room for it
-                if wild > 0.55 && self.beats % 8 == 0 && car.at.x.abs() < 16. {
+                if wild > 0.55 && self.beats % 8 == 0 && car.at.x.abs() < 24. {
                     self.round = 0.95 * std::f32::consts::TAU;
                 }
             }
@@ -217,41 +309,82 @@ mod tests {
             car.drive(k, 1. / 60.);
             most = most.max(car.angle().abs());
             round += car.turn / 60.;
-            assert!((car.at.y - ROAD.0).abs() < ROAD.1 + 0.6, "off the road at {:?}", car.at);
-            assert!(car.at.x.abs() < END + 14., "gone: {:?}", car.at);
-            assert!(car.sit.iter().all(|s| s.abs() <= 0.12), "{:?}", car.sit);
+            assert!(car.at.y > EDGE.1 - 2. && car.at.y < EDGE.2 + 1.5, "near people at {:?}", car.at);
+            assert!(car.at.x.abs() < EDGE.0 + 2., "gone: {:?}", car.at);
+            assert!(car.sit.iter().all(|s| s.abs() <= 0.12) && car.v.is_finite(), "{car:?}");
         }
         (most, round)
     }
     const UP: Keys = Keys { up: true, down: false, left: false, right: false };
-    #[test]
-    fn slides_when_steered_and_catches_itself() {
-        let mut c = Car::default();
-        run(&mut c, UP, 0.6);
-        let (most, _) = run(&mut c, Keys { left: true, ..UP }, 1.2);
-        assert!(most > 0.45 && most < 1.5, "{most}");
-        run(&mut c, UP, 1.6);
-        assert!(c.angle().abs() < 0.15, "{}", c.angle());
+    fn fresh(x: f32, v: f32) -> Car {
+        Car { at: vec2(x, ROAD.0), yaw: 0., v: vec2(v, 0.), ..Default::default() }
     }
     #[test]
-    fn held_down_it_goes_round() {
-        let mut c = Car { at: vec2(-10., ROAD.0), ..Default::default() };
-        let (_, round) = run(&mut c, Keys { right: true, ..UP }, 5.);
-        assert!(round < -std::f32::consts::TAU, "{round}");
+    fn goes_straight_and_turns_without_gas() {
+        let mut c = fresh(-45., 0.);
+        run(&mut c, UP, 3.);
+        assert!(c.v.x > 10. && c.v.x < 22. && c.at.y.abs_diff_eq(ROAD.0, 0.1), "{:?} {:?}", c.v, c.at);
+        let mut c = fresh(-30., 11.);
+        let (most, round) = run(&mut c, Keys { left: true, ..Default::default() }, 1.2);
+        assert!(round > 0.35 && most < 0.5, "{round} {most}");
+    }
+    trait Near {
+        fn abs_diff_eq(self, o: f32, by: f32) -> bool;
+    }
+    impl Near for f32 {
+        fn abs_diff_eq(self, o: f32, by: f32) -> bool {
+            (self - o).abs() < by
+        }
     }
     #[test]
-    fn goes_backwards_and_whips_round() {
-        let mut c = Car { at: vec2(5., ROAD.0), v: Vec2::ZERO, ..Default::default() };
-        run(&mut c, Keys { down: true, ..Default::default() }, 2.);
-        assert!(c.v.dot(c.nose()) < -5., "{:?}", c.v);
-        run(&mut c, Keys { left: true, ..UP }, 1.6);
-        assert!(c.v.dot(c.nose()) > 0., "{:?} {:?}", c.v, c.nose());
+    fn gas_in_a_turn_slides_and_held_it_spins() {
+        let mut c = fresh(-20., 12.);
+        let (most, round) = run(&mut c, Keys { left: true, ..UP }, 1.0);
+        assert!(most > 0.35, "{most} {round}");
+        let mut c = fresh(-10., 6.);
+        let (_, round) = run(&mut c, Keys { right: true, ..UP }, 6.);
+        assert!(round < -5.5, "{round}");
+    }
+    /// Somebody who's all right at it: steers into the slide a moment late, and lets off when it's too much.
+    #[test]
+    fn can_be_held_by_hand() {
+        let (mut good, mut worst, mut all) = (0, 0f32, 0);
+        for (way, late) in [(1., 6), (-1., 6), (1., 9), (-1., 9)] {
+            let mut c = fresh(-34. * way, 11. * way);
+            c.yaw = if way > 0. { 0. } else { std::f32::consts::PI };
+            c.at.y = ROAD.0 - 5.;
+            let mut seen = std::collections::VecDeque::new();
+            let was = good;
+            for i in 0..60 * 4 {
+                seen.push_back((c.angle(), c.turn));
+                let (a, r) = if seen.len() > late { seen.pop_front().unwrap() } else { (0., 0.) };
+                // turn in, then keep the nose about 35 degrees off
+                let k = if i < 24 { Keys { left: true, ..UP } } else { let e = a + r * 0.28 - 0.60; Keys { up: a.abs() < 0.95, down: false, left: e < -0.12, right: e > 0.12 } };
+                run(&mut c, k, 1. / 60.);
+                if i > 50 {
+                    all += 1;
+                    good += (c.angle().abs() > 0.22 && c.angle().abs() < 1.35 && c.v.length() > 4.) as i32;
+                    worst = worst.max(c.angle().abs());
+                }
+            }
+            println!("  {way} {late}: {} of 189, ends at {:?} {:.1} m/s", good - was, c.at, c.v.length());
+        }
+        println!("sliding, under control: {:.0}% of the time, at most {:.0} degrees", 100. * good as f32 / all as f32, worst.to_degrees());
+        assert!(good as f32 > 0.70 * all as f32, "{good} of {all}, {worst}");
+    }
+    #[test]
+    fn brakes_then_goes_backwards() {
+        let mut c = fresh(0., 12.);
+        run(&mut c, Keys { down: true, ..Default::default() }, 5.);
+        assert!(c.v.x < -3., "{:?}", c.v);
+        run(&mut c, Keys::default(), 8.);
+        assert!(c.v.length() < 0.8, "{:?}", c.v);
     }
     #[test]
     fn whatever_is_pressed_it_stays_there() {
         let mut c = Car::default();
         let mut r = 7u32;
-        for _ in 0..400 {
+        for _ in 0..600 {
             r = r.wrapping_mul(1664525).wrapping_add(1013904223);
             let b = r >> 20;
             run(&mut c, Keys { up: b & 3 != 0, down: b & 28 == 28, left: b & 32 != 0, right: b & 64 != 0 }, 0.1 + (b & 7) as f32 * 0.12);
@@ -269,9 +402,9 @@ mod tests {
             }
             s.drive(&mut c, beat, if i % 1800 < 900 { 0.1 } else { 0.9 }, 1. / 60.);
             round += c.turn.abs() / 60.;
-            left |= c.at.x < -8.;
-            right |= c.at.x > 8.;
-            assert!((c.at.y - ROAD.0).abs() < ROAD.1 + 0.6, "off the road at {:?}", c.at);
+            left |= c.at.x < -14.;
+            right |= c.at.x > 14.;
+            assert!((c.at.y - ROAD.0).abs() < ROAD.1 + 0.8, "off the road at {:?}", c.at);
         }
         assert!(left && right && round > 30., "{round}");
     }

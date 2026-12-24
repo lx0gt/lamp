@@ -649,8 +649,8 @@ impl Lamp {
             },
             Side::Sound => {
                 let eq = self.equalizer(292., window, cx);
-                let speed = self.speed_panel(cx);
-                panel.child(div().id("eq-side").flex_1().min_h_0().overflow_y_scroll().flex().flex_col().gap(px(20.)).child(speed).child(div().flex_none().flex().flex_col().gap(px(10.)).child(hand(22.).child("equalizer")).child(eq)))
+                let (speed, space) = (self.speed_panel(cx), self.space_panel(window, cx));
+                panel.child(div().id("eq-side").flex_1().min_h_0().overflow_y_scroll().flex().flex_col().gap(px(20.)).child(speed).child(div().flex_none().flex().flex_col().gap(px(10.)).child(hand(22.).child("equalizer")).child(eq)).child(space))
             }
             Side::Styles => {
                 let (covers, words) = (self.pick_covers(cx), self.pick_words(142., cx));
@@ -838,6 +838,11 @@ impl Lamp {
             });
         }
         on(&f.eq_name, cx, |this, e, cx| if let E::Submit = e { this.keep_eq(cx) });
+        on(&f.phones, cx, |this, e, cx| match e {
+            E::Changed => this.find_phones(cx),
+            E::Submit => if let Some(p) = this.snd.found.first().cloned() { this.pick_phones(p, cx) },
+            _ => {}
+        });
         on(&f.code, cx, |this, e, cx| if let E::Submit = e { this.join_typed(cx) });
         on(&f.hue_ip, cx, |this, e, cx| if let E::Submit = e { this.pair_hue(cx) });
         on(&f.name, cx, |this, e, cx| {
@@ -1448,7 +1453,7 @@ impl Lamp {
             (false, "s") => self.toggle_shuffle(cx),
             (false, "f") => self.immerse(window, cx),
             (false, "b") if self.settings.show_film => self.size_film(!(self.settings.film_big && self.im.on), window, cx),
-            (false, k @ ("1" | "2" | "3")) if self.im.on => self.flip_look(immerse::LOOKS[k.parse::<usize>().unwrap() - 1].0),
+            (false, k @ ("1" | "2" | "3" | "4")) if self.im.on => self.flip_look(immerse::LOOKS[k.parse::<usize>().unwrap() - 1].0),
             (false, "up") if self.im.on => self.set_volume(self.volume + 0.05),
             (false, "down") if self.im.on => self.set_volume(self.volume - 0.05),
             (false, "?") => {

@@ -201,6 +201,7 @@
     else if (c.cmd === "video") videoMode(!!c.value);
     else if (c.cmd === "eq") sound.eq(c);
     else if (c.cmd === "warp") { sound.warp(c); if (!follow && !adNow()) sound.pace(v); }
+    else if (c.cmd === "space") sound.space(c);
     else if (c.cmd === "look") sound.look(!!c.value);
     else if (c.cmd === "film") film(String(c.look || ""), c.whole);
     else if (c.cmd === "av") { switched = Date.now(); setAv(!!c.value); }

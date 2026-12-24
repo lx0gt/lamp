@@ -5,6 +5,7 @@ use crate::ui::*;
 use crate::*;
 use gpui::{AnyElement, FontWeight};
 use lamp_core::shape::{thirds, Plan, Shape, STEP};
+use lamp_core::space::{self, Phones, Wish};
 use lamp_core::sound::{self, Heard, Normal, BANDS, PRESETS, REACH, SPEC, WAVE};
 
 #[derive(Default)]
@@ -21,11 +22,27 @@ pub(crate) struct Hearing {
     pub apple_deaf: bool,
     /// the visuals are on, so the pages send bands too
     pub looking: bool,
+    /// headphones, room and speakers as one response, for everyone who plays
+    pub space: Option<Placed>,
+    spaces: u32,
+    /// headphones that match what was typed: name, and where it is in AutoEq's collection
+    pub found: Vec<(String, String)>,
+    all_phones: Option<Arc<Vec<(String, String)>>>,
+    asking: bool,
     /// what the video page was last told
     pub film: (bool, u32, String, Option<String>),
     /// the equalizer's graph on screen, and the band being dragged
     graph: Rc<Cell<Bounds<Pixels>>>,
     held: Option<usize>,
+}
+
+pub(crate) struct Placed {
+    pub id: u32,
+    wish: Wish,
+    here: Arc<lamp_core::space::Response>,
+    /// the same for the pages, as a sound file
+    pub wav: String,
+    pub gain: f32,
 }
 
 /// A page's analyser gives 0..255 for -100..-30 dB; this puts it on the same scale as lamp's own ear.
@@ -130,20 +147,180 @@ impl Lamp {
         let gains = self.settings.eq_on.then(|| sound::settle(&self.settings.eq));
         let pre = gains.map(|g| sound::headroom(&g)).unwrap_or(0.);
         let (speed, room) = (self.rate() as f32, self.warp.1);
+        let (space, lift) = (self.snd.space.as_ref().map_or(0, |s| s.id), self.settings.lift);
         if let Some(s) = &self.spotify {
             s.set_eq(gains);
+            s.set_space(space, self.snd.space.as_ref().map(|s| s.here.clone()), lift);
             s.set_warp(speed, room);
         }
         if let Some(p) = &self.player {
             let _ = p.eq(gains, pre);
             let _ = p.warp(speed, room);
+            let _ = p.space(space, lift);
             let _ = p.look(self.snd.looking);
         }
         if let Some(p) = &self.apple {
             let _ = p.eq(gains, pre);
             let _ = p.warp(speed, room);
+            let _ = p.space(space, lift);
             let _ = p.look(self.snd.looking);
         }
+    }
+
+    fn wish(&self) -> Wish {
+        Wish { phones: self.settings.phones.clone(), room: self.settings.studio.clone(), around: self.settings.around.clone() }
+    }
+    /// Headphones, room or speakers changed (or lamp just opened): work out the sound of it, then tell everyone.
+    pub(crate) fn new_space(&mut self, cx: &mut Context<Self>) {
+        let w = self.wish();
+        if w.none() {
+            self.snd.space = None;
+            return self.tell_sound();
+        }
+        if self.snd.space.as_ref().is_some_and(|s| s.wish == w) {
+            return self.tell_sound();
+        }
+        let (w2, make) = (w.clone(), rt().spawn_blocking(move || {
+            use base64::Engine;
+            let (here, there) = (space::response(&w, 44_100.)?, space::response(&w, 48_000.)?);
+            let (wav, gain) = space::wav(&there, 48_000);
+            Some((here, base64::engine::general_purpose::STANDARD.encode(wav), gain))
+        }));
+        cx.spawn(async move |this, cx| {
+            let Ok(Some((here, wav, gain))) = make.await else { return };
+            let _ = this.update(cx, |this, cx| {
+                // something else was picked meanwhile
+                if this.wish() == w2 {
+                    this.snd.spaces += 1;
+                    this.snd.space = Some(Placed { id: this.snd.spaces, wish: w2, here: Arc::new(here), wav, gain });
+                    this.tell_sound();
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+    fn change_space(&mut self, cx: &mut Context<Self>) {
+        self.settings.save();
+        self.new_space(cx);
+        cx.notify();
+    }
+    /// The list of everything AutoEq has, once.
+    fn all_phones(&mut self, cx: &mut Context<Self>) {
+        if self.snd.all_phones.is_some() || std::mem::replace(&mut self.snd.asking, true) {
+            return;
+        }
+        let get = rt().spawn_blocking(|| {
+            store::get::<Vec<(String, String)>>("phones", "all", 24 * 30).or_else(|| {
+                let l = phones::list(&phones::get("results/INDEX.md")?);
+                (l.len() > 100).then(|| store::put("phones", "all", &l))?;
+                Some(l)
+            })
+        });
+        cx.spawn(async move |this, cx| {
+            let l = get.await.ok().flatten();
+            let _ = this.update(cx, |this, cx| {
+                this.snd.asking = false;
+                if let Some(l) = l {
+                    this.snd.all_phones = Some(Arc::new(l));
+                    this.find_phones(cx);
+                }
+            });
+        })
+        .detach();
+    }
+    pub(crate) fn find_phones(&mut self, cx: &mut Context<Self>) {
+        let q = self.f.phones.read(cx).text().to_string();
+        self.snd.found = match (&self.snd.all_phones, q.trim().is_empty()) {
+            (_, true) => vec![],
+            (Some(l), _) => phones::find(l, &q, 7),
+            (None, _) => { self.all_phones(cx); vec![] }
+        };
+        cx.notify();
+    }
+    pub(crate) fn pick_phones(&mut self, (name, from): (String, String), cx: &mut Context<Self>) {
+        self.f.phones.clone().update(cx, |i, cx| i.set_text("", cx));
+        self.snd.found.clear();
+        let (n2, get) = (name.clone(), rt().spawn_blocking(move || Phones::parse(&name, &from, &phones::get(&phones::file(&from))?)));
+        cx.spawn(async move |this, cx| {
+            let p = get.await.ok().flatten();
+            let _ = this.update(cx, |this, cx| match p {
+                Some(p) => {
+                    this.settings.phones = Some(p);
+                    this.change_space(cx);
+                }
+                None => this.toast(format!("couldn't get {n2}"), cx),
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+    /// Filled-in highs, your headphones, a studio, and speakers around you.
+    pub(crate) fn space_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let accent = theme::mix(self.accent, 0xffffff, 0.12);
+        let part = |title: &'static str, line: &'static str| div().w_full().flex_none().flex().flex_col().gap(px(8.)).child(div().flex().flex_col().gap(px(1.)).child(hand(22.).child(title)).child(muted(12.5).child(line)));
+        let lift = self.settings.lift;
+        let typed = !self.f.phones.read(cx).text().trim().is_empty();
+        let phones = match &self.settings.phones {
+            Some(p) => div()
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .px(px(12.))
+                .h(px(40.))
+                .rounded(px(12.))
+                .bg(rgba(0xffffff0d))
+                .child(icon("check", 15.).text_color(rgb(accent)))
+                .child(div().flex_1().min_w_0().truncate().text_size(px(13.5)).child(p.name.clone()))
+                .child(round("no-phones", "x", 26., None, "Remove").on_click(cx.listener(|this, _, _, cx| {
+                    this.settings.phones = None;
+                    this.change_space(cx);
+                })))
+                .into_any_element(),
+            None => {
+                let field = self.boxed(&self.f.phones.clone(), window, cx);
+                let found = self.snd.found.clone();
+                let none = typed && found.is_empty();
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(3.))
+                    .child(field)
+                    .children(found.into_iter().enumerate().map(|(i, p)| {
+                        div().id(("phones", i)).px(px(12.)).h(px(34.)).flex().items_center().rounded(px(10.)).cursor_pointer().hover(|s| s.bg(rgba(theme::HOVER))).text_size(px(13.5)).child(div().min_w_0().truncate().child(p.0.clone())).on_click(cx.listener(move |this, _, _, cx| this.pick_phones(p.clone(), cx)))
+                    }))
+                    .when(none, |d| d.child(muted(12.5).px(px(12.)).child(if self.snd.all_phones.is_some() { "nothing by that name" } else { "looking\u{2026}" })))
+                    .into_any_element()
+            }
+        };
+        let (studio, around) = (self.settings.studio.clone(), self.settings.around.clone());
+        let pick = |all: &'static [&'static str], now: String, studio: bool, cx: &mut Context<Self>| {
+            div().flex().flex_wrap().gap(px(7.)).children(std::iter::once("off").chain(all.iter().copied()).map(|n| {
+                let name = if n == "off" { "" } else { n };
+                tag((if studio { "studio" } else { "around" }, n.len() * 100 + n.as_bytes()[0] as usize), n, now == name, accent).on_click(cx.listener(move |this, _, _, cx| {
+                    *if studio { &mut this.settings.studio } else { &mut this.settings.around } = name.into();
+                    this.change_space(cx);
+                }))
+            }))
+        };
+        div()
+            .w_full()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .gap(px(20.))
+            .child(part("enhance", "Fills in highs that compression cuts.").child(div().flex().gap(px(7.)).children([("off", 0.), ("light", 0.5), ("full", 1.)].map(|(n, v)| {
+                tag(("lift", n.len()), n, lift == v, accent).on_click(cx.listener(move |this, _, _, cx| {
+                    this.settings.lift = v;
+                    this.settings.save();
+                    this.tell_sound();
+                    cx.notify();
+                }))
+            }))))
+            .child(part("headphones", "Makes yours sound even. Measurements from AutoEq.").child(phones))
+            .child(part("studio", "The song in another room.").child(pick(&space::ROOMS, studio, true, cx)))
+            .child(part("around you", "For headphones.").child(pick(&space::AROUND, around, false, cx)))
+            .into_any_element()
     }
 
     fn set_eq(&mut self, g: [f32; 10], cx: &mut Context<Self>) {
@@ -296,5 +473,69 @@ impl Lamp {
     }
     pub(crate) fn drop_eq(&mut self) {
         self.snd.held = None;
+    }
+}
+
+/// AutoEq's collection: how to make thousands of headphones sound even, measured by several people. MIT, on GitHub.
+mod phones {
+    const AT: &str = "https://raw.githubusercontent.com/jaakkopasanen/AutoEq/master/";
+    pub fn get(path: &str) -> Option<String> {
+        ureq::get(format!("{AT}{path}")).config().timeout_global(Some(std::time::Duration::from_secs(20))).build().call().ok()?.into_body().read_to_string().ok()
+    }
+    /// "./oratory1990/over-ear/Sony%20WH-1000XM5" and the file with its filters.
+    pub fn file(from: &str) -> String {
+        let p = from.trim_start_matches("./");
+        format!("results/{p}/{}%20ParametricEQ.txt", p.rsplit('/').next().unwrap_or(p))
+    }
+    /// Every pair once, from whoever measures best.
+    pub fn list(index: &str) -> Vec<(String, String)> {
+        let rank = |from: &str| ["./oratory1990/", "./crinacle/GRAS", "./crinacle/", "./Rtings/"].iter().position(|w| from.starts_with(w)).unwrap_or(9);
+        let mut all = std::collections::BTreeMap::<String, String>::new();
+        for l in index.lines() {
+            let Some((name, rest)) = l.strip_prefix("- [").and_then(|l| l.split_once("](")) else { continue };
+            let Some(from) = rest.rsplit_once(") by ").map(|r| r.0) else { continue };
+            let at = all.entry(name.to_string()).or_insert_with(|| from.to_string());
+            if rank(from) < rank(at) {
+                *at = from.to_string();
+            }
+        }
+        all.into_iter().collect()
+    }
+    /// Every word typed has to be in the name; short names first.
+    pub fn find(all: &[(String, String)], q: &str, n: usize) -> Vec<(String, String)> {
+        let plain = |s: &str| s.to_lowercase().replace(['-', '_'], "");
+        let words: Vec<String> = q.split_whitespace().map(plain).filter(|w| !w.is_empty()).collect();
+        if words.is_empty() {
+            return vec![];
+        }
+        let mut hits: Vec<_> = all.iter().filter(|p| { let l = plain(&p.0); words.iter().all(|w| l.contains(w.as_str())) || l.replace(' ', "").contains(&words.concat()) }).collect();
+        let begins = |p: &str| { let l: Vec<String> = p.split_whitespace().map(plain).collect(); words.iter().all(|w| l.iter().any(|x| x.starts_with(w.as_str()))) };
+        hits.sort_by_key(|p| (p.0.contains('('), !begins(&p.0), p.0.len()));
+        hits.into_iter().take(n).cloned().collect()
+    }
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        #[test]
+        fn finds_headphones() {
+            let l = list("# Index\n- [Sony WH-1000XM5](./Rtings/HMS%20II.3%20over-ear/Sony%20WH-1000XM5) by Rtings on HMS II.3\n- [Sony WH-1000XM5](./oratory1990/over-ear/Sony%20WH-1000XM5) by oratory1990\n- [1MORE Aero (ANC On)](./HypetheSonics/GRAS%20RA0045%20in-ear/1MORE%20Aero%20(ANC%20On)) by HypetheSonics on GRAS RA0045\n");
+            assert_eq!(l.len(), 2);
+            assert_eq!(l[0].1, "./HypetheSonics/GRAS%20RA0045%20in-ear/1MORE%20Aero%20(ANC%20On)");
+            let f = find(&l, "sony wh1000", 5);
+            assert_eq!(file(&f[0].1), "results/oratory1990/over-ear/Sony%20WH-1000XM5/Sony%20WH-1000XM5%20ParametricEQ.txt");
+            assert_eq!(find(&l, "xm5 sony", 5).len(), 1);
+        }
+        /// cargo test -p lamp-app --bins real_headphones -- --ignored
+        #[test]
+        #[ignore]
+        fn real_headphones() {
+            let l = list(&get("results/INDEX.md").unwrap());
+            println!("{} pairs", l.len());
+            for q in ["airpods max", "wh-1000xm5", "ath m50x", "moondrop chu", "arctis nova pro", "hd 600"] {
+                let f = find(&l, q, 3);
+                let p = lamp_core::space::Phones::parse(&f[0].0, &f[0].1, &get(&file(&f[0].1)).unwrap()).unwrap();
+                println!("{q}: {:?} -> {} dB, {} bands", f.iter().map(|f| f.0.as_str()).collect::<Vec<_>>(), p.pre, p.bands.len());
+            }
+        }
     }
 }

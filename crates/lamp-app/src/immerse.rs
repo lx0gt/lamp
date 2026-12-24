@@ -12,7 +12,7 @@ use std::sync::{mpsc, Mutex};
 
 const SCENES: [&str; 5] = ["flow", "dial", "words", "cinema", "visuals"];
 /// What can be put on top of the cover, each one a switch: id, icon, name.
-pub(crate) const LOOKS: [(&str, &str, &str); 4] = [("words", "words", "Lyrics"), ("cover", "sleeve", "Cover"), ("film", "video", "Music video"), ("visuals", "bars", "Visualizer")];
+pub(crate) const LOOKS: [(&str, &str, &str); 4] = [("words", "words", "Lyrics"), ("film", "video", "Music video"), ("visuals", "bars", "Visualizer"), ("cover", "sleeve", "Cover")];
 const REST: Duration = Duration::from_millis(2800);
 /// Width over height of the two pictures that aren't the wall.
 const PANEL: f32 = 0.70;

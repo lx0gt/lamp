@@ -11,11 +11,13 @@ pub struct Update {
 pub const NOTES: &[Update] = &[Update {
     version: "0.2.0",
     name: "ft. eggnite",
-    short: "Drops land on the drop. Black look, fewer buttons, smooth slowed videos.",
+    short: "Drive a pickup in the drift visual. Studios, speakers around you and tuning for your headphones.",
     parts: &[
         (
             "just in",
             &[
+                "Drift: a white pickup on a wide road, filmed from far off with the zoom all the way in, by someone who's always a bit late or swings past it. You really drive it now: it can spin, and nothing pulls you back to the middle. WASD works, and S no longer turns shuffle on. Tyre marks are lighter and wear off.",
+                "In the sound panel (E), for every service: enhance, which fills in highs that compression cuts; tuning for 6,000 headphones; four studios; and speakers around you, with a live one.",
                 "Visuals know the song before it gets there: on YouTube Music from the first play, on the others from the second. The drop lands on the drop, and quiet parts stay quiet.",
                 "Rave: the bass moves the crowd. They wait through the build-up and go off when it drops. More people, haze and dust, stronger colours, and the ground shakes.",
                 "The skeleton winds up before a drop and jumps into it.",
@@ -61,7 +63,6 @@ pub const NOTES: &[Update] = &[Update {
                 "Visuals: 13 of them, moving with the real sound. Press V.",
                 "Rave visual, rebuilt: you're in the crowd at a real-looking show. Slow lights when a song is quiet; when it goes hard, everyone jumps and light bursts through them. Visuals made from the song play on the wall, with midnite's logo in chrome.",
                 "Walk visual: LX22 out in the city at night, earphones in, nodding to the beat. The whole street takes the colours of the cover. When it gets loud the rain comes down and his outline starts to trail.",
-                "Drift visual: an old saloon sliding about on a desert road, filmed on a bad phone. Drive it with the arrows or WASD.",
                 "Cat visual: it spins.",
                 "Acid visual: the loops from the rave's wall, full screen. It takes sunset's place.",
                 "Equalizer: drag the curve or pick from 20 sounds, and save your own. Press E.",

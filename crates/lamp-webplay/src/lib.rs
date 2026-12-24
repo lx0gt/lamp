@@ -60,6 +60,8 @@ pub enum Event {
     Ahead { id: Option<String>, at: f32, s: Vec<u8> },
     /// The button on the video that makes it fill the screen.
     Grow,
+    /// The page needs this response (see `space`).
+    Want { id: u32 },
     /// The song finished by itself.
     Ended { id: Option<String> },
     /// How loud the music is right now (0..1), whether a beat just hit, and, while someone is
@@ -313,6 +315,16 @@ impl YtmWebPlayer {
         self.webview.evaluate_script(&warp_script(speed, room))?;
         Ok(())
     }
+    /// Where it seems to play, by number (0: nowhere), and how much its highs are filled in, 0..1. The page asks for what it doesn't have.
+    pub fn space(&self, id: u32, lift: f32) -> anyhow::Result<()> {
+        self.webview.evaluate_script(&space_script(id, lift))?;
+        Ok(())
+    }
+    /// `wav`: four channels, base64; `gain`: how much louder it really is.
+    pub fn space_is(&self, id: u32, wav: &str, gain: f32) -> anyhow::Result<()> {
+        self.webview.evaluate_script(&space_is_script(id, wav, gain))?;
+        Ok(())
+    }
     /// Send the bands and the wave too: the visuals are on.
     pub fn look(&self, on: bool) -> anyhow::Result<()> {
         self.cmd("look", Some(on as u8 as f64))
@@ -338,6 +350,15 @@ impl YtmWebPlayer {
 
 fn eq_script(gains: Option<[f32; 10]>, pre: f32) -> String {
     let payload = serde_json::json!({ "cmd": "eq", "on": gains.is_some(), "gains": gains.unwrap_or_default(), "pre": pre });
+    format!("window.__lamp && window.__lamp({payload});")
+}
+
+fn space_script(id: u32, lift: f32) -> String {
+    let payload = serde_json::json!({ "cmd": "space", "id": id, "lift": lift });
+    format!("window.__lamp && window.__lamp({payload});")
+}
+fn space_is_script(id: u32, wav: &str, gain: f32) -> String {
+    let payload = serde_json::json!({ "cmd": "space", "id": id, "wav": wav, "gain": gain });
     format!("window.__lamp && window.__lamp({payload});")
 }
 

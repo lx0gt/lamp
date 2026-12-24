@@ -1,6 +1,7 @@
 //! The last stop before the speakers: the equalizer, and an ear for the lights and visuals.
 
 use lamp_core::sound::{Ear, Eq, Heard, Warp};
+use lamp_core::space::{Lift, Response, Space};
 use librespot_playback::audio_backend::{Sink, SinkBuilder, SinkResult};
 use librespot_playback::config::AudioFormat;
 use librespot_playback::convert::Converter;
@@ -17,6 +18,9 @@ pub struct Sound {
     /// speed and room, as offsets from untouched: how much faster, how much room
     pub warp: Mutex<(f32, f32)>,
     pub eq: Mutex<Option<[f32; 10]>>,
+    /// headphones, room and speakers as one, and which one that is; how much the highs are filled in
+    pub space: Mutex<(u32, Option<Arc<Response>>)>,
+    pub lift: Mutex<f32>,
     /// heard on its way out, and when it reaches the speakers
     coming: Mutex<VecDeque<(Instant, Heard)>>,
 }
@@ -37,6 +41,9 @@ pub struct Tap {
     sound: Arc<Sound>,
     volume: Box<dyn VolumeGetter + Send>,
     warp: Warp,
+    lift: Lift,
+    space: Space,
+    space_is: u32,
     eq: Eq,
     ear: Ear,
     /// when the sound handed over so far will have been played
@@ -47,7 +54,7 @@ pub struct Tap {
 }
 impl Tap {
     pub fn new(more: SinkBuilder, sound: Arc<Sound>, volume: Box<dyn VolumeGetter + Send>) -> Self {
-        Self { inner: more(None, AudioFormat::default()), more, playing: false, sound, volume, warp: Warp::new(RATE as f32), eq: Eq::new(RATE as f32), ear: Ear::new(RATE as f32), end: Instant::now() }
+        Self { inner: more(None, AudioFormat::default()), more, playing: false, sound, volume, warp: Warp::new(RATE as f32), lift: Lift::new(RATE as f32), space: Space::default(), space_is: 0, eq: Eq::new(RATE as f32), ear: Ear::new(RATE as f32), end: Instant::now() }
     }
 }
 impl Sink for Tap {
@@ -97,6 +104,16 @@ impl Sink for Tap {
                 q.pop_front(); // nobody is looking
             }
         }
+        self.lift.set(*self.sound.lift.lock().unwrap());
+        self.lift.run(&mut s);
+        {
+            let want = self.sound.space.lock().unwrap();
+            if want.0 != self.space_is {
+                self.space_is = want.0;
+                self.space.set(want.1.as_deref());
+            }
+        }
+        self.space.run(&mut s);
         self.eq.set(*self.sound.eq.lock().unwrap());
         self.eq.run(&mut s);
         self.inner.write(AudioPacket::Samples(s), converter)

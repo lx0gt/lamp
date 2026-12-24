@@ -360,8 +360,14 @@ pub struct Walk {
     /// with one nod for two beats: which of the two is really heard, and whether he's on the other one
     odd: f32,
     late: bool,
+    /// how long a nod takes, in seconds
+    long: f32,
 }
 impl Walk {
+    /// The drop of his head is as quick in slow songs as in fast ones.
+    fn fall(&self) -> f32 {
+        (0.17 / self.long.max(0.1)).clamp(0.17, 0.42)
+    }
     fn step(&mut self, dt: f32, sho: &Show, on: f32) {
         self.half = sho.double || sho.bpm > if self.half { 126. } else { 134. };
         // his neck follows the beat, it doesn't snap to it: when the count is put right he hurries or takes his time
@@ -378,6 +384,7 @@ impl Walk {
         let off = (at - (self.half && self.late) as u8 as f32) * k - self.nods;
         let off = off - off.round();
         self.nods += dt * on * (sho.bpm / 60. * k * (1. + (off * 1.8).clamp(-0.6, 0.7)));
+        self.long = 60. / (sho.bpm * k).max(30.);
         self.amp += (sho.groove.min(1.) - self.amp) * (1. - (-dt * 4.).exp());
         let want = ((sho.energy - 0.22) / 0.5).clamp(0., 1.);
         self.rain += (want - self.rain) * (1. - (-dt * 0.5).exp());
@@ -839,12 +846,8 @@ impl Viz {
         if self.scene.is_empty() {
             self.finish();
         }
-        let mut near = [0f32; 2];
         let now = match &mut self.walker {
-            Some(w) if self.scene == "walk" => {
-                near = w.pass(g, self.walk.secs);
-                w.at(g, self.walk.nods, self.walk.amp)
-            }
+            Some(w) if self.scene == "walk" => w.at(g, self.walk.nods, self.walk.amp, self.walk.fall()),
             _ => Default::default(),
         };
         let [road, gait] = if self.scene == "cat" {
@@ -855,7 +858,7 @@ impl Viz {
             let s = &self.sho;
             [[s.stomp, s.build, s.power, s.low], [0.; 4]]
         } else {
-            [[near[0] * 0.999 + 2. * (near[1] * 1000.).floor(), self.walk.metres, self.walk.rain, self.walk.secs], [now.first_layer, now.between, now.go[0], now.go[1]]]
+            [[0., self.walk.metres, self.walk.rain, self.walk.secs], [now.first_layer, now.between, now.go[0], now.go[1]]]
         };
         let c = if self.scene == "walk" { self.skin.0 } else { self.colours.0 }.map(|c| [c[0], c[1], c[2], 1.]);
         let s = &self.s;
@@ -866,7 +869,7 @@ impl Viz {
             run: self.run,
             rave: [self.sho.energy, self.sho.phase, self.sho.lights, self.sho.flash],
             show: [self.sho.dark, self.sho.count, self.sho.drop, self.sho.crowd],
-            cam: [self.sho.iris, self.sho.since_drop, self.sho.warm, if self.scene == "walk" { let x = self.walk.nods.rem_euclid(1.); 0.5 + (x - 0.5) * self.walk.amp } else { (self.sho.bpm > 165.) as u8 as f32 }],
+            cam: [self.sho.iris, self.sho.since_drop, self.sho.warm, if self.scene == "walk" { let x = crate::walker::snap(self.walk.nods.rem_euclid(1.), self.walk.fall()); 0.5 + (x - 0.5) * self.walk.amp } else { (self.sho.bpm > 165.) as u8 as f32 }],
             road,
             gait,
             hops: if self.scene == "bones" { self.dance.joints() } else { HOPS },

@@ -15,10 +15,6 @@ pub struct Walker {
     fog: Tex,
     /// which picture each of the two layers holds
     held: [Option<usize>; 2],
-    /// everyone else on the sidewalk: nine seconds of real people passing, cut out, that start over without a seam
-    folk: Vec<Vec<u8>>,
-    /// which of those pictures the close and the far ones are at
-    passing: [Option<usize>; 2],
     /// nodding all the way down and up as filmed; and what to add so the pictures go on from where they are
     full: bool,
     base: f32,
@@ -26,7 +22,20 @@ pub struct Walker {
     /// how deep the nod goes now, on its way to what's asked
     deep: f32,
 }
-const FOLK: (u32, u32) = (854, 304);
+/// The few others on the sidewalk: five real passers-by, filmed and cut out, sixteen pictures of each. They lie in the
+/// last two layers for good, twenty-five to a channel, five across.
+const CELL: (u32, u32) = (176, 133);
+/// Where in a nod the film should be: he comes up slowly, hangs there, and drops right onto the beat. `fall`: how much of
+/// the nod the drop takes.
+pub fn snap(x: f32, fall: f32) -> f32 {
+    let up = 1. - fall;
+    if x < up {
+        let t = x / up;
+        0.5 * t * t * (3. - 2. * t)
+    } else {
+        0.5 + 0.5 * ((x - up) / fall).powf(1.6)
+    }
+}
 /// What the shader needs to put him together: the two layers and how far between them, how far he moves there.
 #[derive(Clone, Copy, Default)]
 pub struct Moment {
@@ -72,7 +81,9 @@ impl Walker {
             let f = image::load_from_memory_with_format(f, image::ImageFormat::Jpeg).ok()?.into_rgba8();
             write(g, &fog.0, i, (960, 540), 4, &f);
         }
-        Some(Self { pictures, moves, nods, size: (w, h), tex: make(w, h, 4, wgpu::TextureFormat::Rg8Unorm), fog, held: [None; 2], folk: folk()?, passing: [None; 2], full: true, base: 0., was: 0., deep: 1. })
+        let tex = make(w, h, 4, wgpu::TextureFormat::Rg8Unorm);
+        folk(g, &tex.0, (w, h))?;
+        Some(Self { pictures, moves, nods, size: (w, h), tex, fog, held: [None; 2], full: true, base: 0., was: 0., deep: 1. })
     }
     /// The picture for this many nods since the start (3.5: halfway from the third to the fourth).
     fn place(&self, nods: f32) -> f32 {
@@ -102,26 +113,9 @@ impl Walker {
         let down = (2. * x - 1.).abs();
         self.place(self.base + 0.5 + 0.4999 * down * self.deep)
     }
-    /// The people passing, at two moments of the film: close by and further off. How far each is to its next picture.
-    pub fn pass(&mut self, g: &crate::gpu::Gpu, secs: f32) -> [f32; 2] {
-        let n = self.folk.len();
-        [(0, secs * 24.), (1, (secs * 0.92 + 4.3) * 24.)].map(|(k, at)| {
-            let at = at.rem_euclid(n as f32);
-            let i = at as usize % n;
-            if self.passing[k] != Some(i) {
-                let read = |i: usize| image::load_from_memory_with_format(&self.folk[i % n], image::ImageFormat::Jpeg).ok().map(|p| p.into_luma8()).filter(|p| p.dimensions() == FOLK);
-                if let (Some(a), Some(b)) = (read(i), read(i + 1)) {
-                    let px: Vec<u8> = a.as_raw().iter().zip(b.as_raw()).flat_map(|(a, b)| [*a, *b]).collect();
-                    write(g, &self.tex.0, 2 + k, FOLK, 2, &px);
-                }
-                self.passing[k] = Some(i);
-            }
-            at.fract()
-        })
-    }
     /// Gets the two pictures around this moment onto the graphics card.
-    pub fn at(&mut self, g: &crate::gpu::Gpu, nods: f32, amp: f32) -> Moment {
-        let p = self.part(nods, amp);
+    pub fn at(&mut self, g: &crate::gpu::Gpu, nods: f32, amp: f32, fall: f32) -> Moment {
+        let p = self.part(nods.floor() + snap(nods.rem_euclid(1.), fall), amp);
         let n = self.pictures.len();
         let a = p.floor() as usize % n;
         let b = (a + 1) % n;
@@ -150,12 +144,20 @@ impl Walker {
         [&self.tex.1, &self.fog.1]
     }
 }
-fn folk() -> Option<Vec<Vec<u8>>> {
-    let raw: &[u8] = include_bytes!("viz/walk/folk.bin");
-    let num = |i: usize| raw.get(i..i + 4).map(|b| u32::from_le_bytes(b.try_into().unwrap()) as usize);
-    let n = num(4)?;
-    let mut at = 16 + n * 4;
-    (0..n).map(|i| { let l = num(16 + i * 4)?; at += l; raw.get(at - l..at).map(|p| p.to_vec()) }).collect()
+fn folk(g: &crate::gpu::Gpu, to: &wgpu::Texture, (w, h): (u32, u32)) -> Option<()> {
+    let sheet = image::load_from_memory_with_format(include_bytes!("viz/walk/folk.png"), image::ImageFormat::Png).ok()?.into_luma8();
+    let high = CELL.1 * 5;
+    for layer in 0..2 {
+        let mut px = vec![0u8; (w * h * 2) as usize];
+        for (x, y, p) in sheet.enumerate_pixels() {
+            let part = y / high;
+            if part / 2 == layer && x < w.min(CELL.0 * 5) && y % high < h {
+                px[(((y % high) * w + x) * 2 + part % 2) as usize] = p[0];
+            }
+        }
+        write(g, to, 2 + layer as usize, (w, h), 2, &px);
+    }
+    Some(())
 }
 pub fn write(g: &crate::gpu::Gpu, to: &wgpu::Texture, layer: usize, (w, h): (u32, u32), bytes: u32, px: &[u8]) {
     g.queue.write_texture(
@@ -184,7 +186,7 @@ mod tests {
             assert!((p - was).rem_euclid(n) < 0.3, "{was} to {p}");
             was = p;
         }
-        assert!(w.at(g, 0.5, 1.).between < 1. && w.held.iter().all(|h| h.is_some()));
+        assert!(w.at(g, 0.5, 1., 0.3).between < 1. && w.held.iter().all(|h| h.is_some()));
         // hardly nodding, not at all, and back to all of it: still no jumps
         let mut was = w.part(0., 1.);
         for i in 1..4000 {
@@ -195,7 +197,11 @@ mod tests {
             assert!(d.min(n - d) < 0.9, "{was} to {p} at {i}");
             was = p;
         }
-        assert!(w.pass(g, 3.).iter().all(|f| *f < 1.) && w.passing[0] != w.passing[1]);
+        // up slowly, down fast, and always down on the beat
+        for fall in [0.18, 0.3, 0.42] {
+            assert!(snap(0., fall) == 0. && (snap(0.99999, fall) - 1.).abs() < 1e-3 && (snap(1. - fall, fall) - 0.5).abs() < 1e-3);
+            assert!((1..1000).all(|i| snap(i as f32 / 1000., fall) >= snap((i - 1) as f32 / 1000., fall)));
+        }
         let total: [f32; 2] = w.moves.iter().fold([0.; 2], |a, m| [a[0] + m[0], a[1] + m[1]]);
         assert!(total[0].abs() < 0.002 && total[1].abs() < 0.002, "{total:?}");
     }

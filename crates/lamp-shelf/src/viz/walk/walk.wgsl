@@ -1,7 +1,7 @@
 // LX22 on his way through the city at night, music in his ears: a black shape against fog and lights that are far out of
 // focus. He and the fog are filmed; every light in it is made here, so it can follow the song. The louder it gets, the more
 // his outline comes off him and streams away. All of it wears the cover's colours (c0, c1, c2; see skin.rs).
-// u.road: how far the people passing are to their next picture (see folk), metres walked, rain, seconds walked. u.gait: which layer is first, how far to the other, his move.
+// u.road: nothing, metres walked, rain, seconds walked. u.gait: which layer is first, how far to the other, his move.
 @group(0) @binding(8) var him: texture_2d_array<f32>;
 @group(0) @binding(9) var fog: texture_2d_array<f32>;
 const LENS: f32 = 3.1;
@@ -37,22 +37,33 @@ fn plate(uv: vec2<f32>, k: f32) -> vec3<f32> {
     // a few taps wide: the film's colours come in blocks that would show
     var v = vec3<f32>(0.0); for (var i = 0; i < 9; i++) { let w = f32(i) * 2.4; v += textureSampleLevel(fog, smp, uv + vec2<f32>(cos(w), sin(w) * 1.7) * 0.011 * sqrt(f32(i) / 9.0), i32(k) & 3, 0.0).rgb / 9.0; } let l = pow(v * v, vec3<f32>(2.2)); return -log(max(1.0 - l, vec3<f32>(0.05))) / 1.25;
 }
-/// The people on the sidewalk, filmed: how much of them is here. k 0: right behind him, 1: further off. `top`: how high the
-/// tallest of them reach, `size`: how many screens high the film is laid out.
-fn folk(p: vec2<f32>, k: i32, top: f32, size: f32, r: f32) -> f32 {
-    let t = select(floor(u.road.x * 0.5) / 1000.0, u.road.x - 2.0 * floor(u.road.x * 0.5), k == 0); let all = vec2<f32>(textureDimensions(him)); var a = 0.0;
+/// One of the five passers-by, as big as `size` says (how high his picture is): how much of him is here. He looks left.
+fn passer(q0: vec2<f32>, who: i32, step_: f32, size: f32, r: f32) -> f32 {
+    let all = vec2<f32>(textureDimensions(him)); let f = 15.0 - abs(step_ - 30.0 * floor(step_ / 30.0) - 15.0); let f0 = i32(f); var a = 0.0;
     for (var i = 0; i < 7; i++) {
-        let w = f32(i) * 2.4; let q = p + vec2<f32>(cos(w), sin(w)) * r * sqrt(f32(i) / 7.0);
-        // in the film's own picture, 854 by 480, of which the upper 304 rows are here
-        let at = vec2<f32>((q.x / (size * 1.779) + 0.5) * 854.0, (0.03 + (top - q.y) / size) * 480.0);
-        if (at.y < 1.0) { continue; }
-        let s = textureSampleLevel(him, smp, clamp(at, vec2<f32>(1.0), vec2<f32>(852.0, 302.0)) / all, 2 + k, 0.0).rg; a += mix(s.x, s.y, smoothstep(0.38, 0.62, t));
+        let w = f32(i) * 2.4; let q = q0 + vec2<f32>(cos(w), sin(w)) * r * sqrt(f32(i) / 7.0); let at = vec2<f32>(q.x / size * 133.0 + 77.4, -q.y / size * 133.0);
+        if (at.x < 2.0 || at.x > 174.0 || at.y < 1.0) { continue; }
+        for (var k = 0; k < 2; k++) {
+            let c = who * 16 + min(f0 + k, 15); let n = c % 25; let s = textureSampleLevel(him, smp, (vec2<f32>(f32(n % 5) * 176.0, f32(n / 5) * 133.0) + vec2<f32>(at.x, min(at.y, 131.0))) / all, 2 + c / 50, 0.0).rg;
+            a += select(s.x, s.y, (c / 25) % 2 == 1) * select(1.0 - fract(f), fract(f), k == 1);
+        }
     }
     return smoothstep(0.12, 0.88, a / 7.0);
 }
-/// Someone brushing past between you and him, so close that they're only a dark blur.
+/// The others on the sidewalk, now and then one: most come towards him, a few he slowly walks past.
+fn folk(p: vec2<f32>, lane: f32, every: f32, top: f32, size: f32, r: f32) -> f32 {
+    let t = u.road.w / every + lane * 0.37; let wide = u.res.z * 0.5 + size * 0.75; var a = 0.0;
+    for (var i = 0; i < 2; i++) {
+        let n = floor(t) - f32(i); let h = hash2(vec2<f32>(n, lane + 5.0)); let h2 = hash2(vec2<f32>(n, lane + 23.0)); let h3 = hash2(vec2<f32>(n, lane + 51.0)); if (h3 < 0.22) { continue; }
+        let along = h > 0.72; let v = size * select(0.86 + 0.30 * h2, 0.34 + 0.10 * h2, along); let x = -wide + (t - n - 0.2 * h2) * every * v; if (abs(p.x - x) > size * 0.85) { continue; }
+        // who comes towards him looks the other way
+        let q = vec2<f32>((p.x - x) * select(-1.0, 1.0, along), p.y - top + 0.05 * size * h3); a = max(a, passer(q, i32(h2 * 4.999), u.road.w * 24.0 + h * 30.0, size, r));
+    }
+    return a;
+}
+/// Someone brushing past between you and him, so close that they're only a dark blur. Hardly ever.
 fn brush_by(p: vec2<f32>) -> f32 {
-    let lap = u.road.w / 9.0; let n = floor(lap); let h = hash2(vec2<f32>(n, 3.0)); let t = (fract(lap + 0.06) - 0.06) * 9.0; // while the film behind starts over
+    let lap = u.road.w / 23.0; let n = floor(lap); let h = hash2(vec2<f32>(n, 3.0)); if (h < 0.35) { return 0.0; } let t = fract(lap) * 23.0 - 9.0;
     let x = -1.75 + (t + 0.45) * (3.6 + 0.8 * h); if (abs(p.x - x) > 1.3) { return 0.0; }
     let q = vec2<f32>(p.x - x, p.y + 0.03 * cos(t * 9.0) - 0.10 * h); let head = length((q - vec2<f32>(0.04, 0.16)) * vec2<f32>(1.0, 0.82)) - 0.20; let body = length(max(abs(q - vec2<f32>(-0.02, -0.62)) - vec2<f32>(0.16, 0.34), vec2<f32>(0.0))) - 0.28;
     return smoothstep(0.16, -0.16, min(head, body)) * 0.94;
@@ -94,9 +105,9 @@ fn street(p: vec2<f32>, lift: f32) -> vec3<f32> {
         c *= 1.0 - 0.45 * smoothstep(1.2, 0.5, body);
         for (var k = -1.0; k < 2.0; k += 2.0) { let at = vec2<f32>(x + k * gap * 0.5, y); l += col * disc(p, at, r); l += col * exp(-pow((p.x - at.x) / (r * 1.4), 2.0)) * smoothstep(0.24, 0.0, y - p.y) * step(p.y, y) * ground * (0.035 + 0.13 * wet); }
     }
-    // the sidewalk is full: some further off with the haze between, and some right behind him
-    let big = max(2.75, u.res.z * 0.575); let far = folk(p, 1, 0.200, max(1.45, u.res.z * 0.575), 0.0050); let near = folk(p, 0, 0.345, big, 0.0095);
-    let past_ = folk(p + vec2<f32>(0.012, -0.008), 0, 0.345, big, 0.014); // light creeping round their shoulders
+    // hardly anyone is out: now and then somebody further off with the haze between, or right behind him
+    let far = folk(p, 1.0, 8.3, 0.165, 0.60, 0.0050); let near = folk(p, 0.0, 11.5, 0.330, 1.02, 0.0095);
+    let past_ = select(0.0, folk(p + vec2<f32>(0.012, -0.008), 0.0, 11.5, 0.330, 1.02, 0.014), near > 0.001); // light creeping round their shoulders
     bodies = max(near, far * 0.75);
     var o = c + l; o = mix(o, c * 0.17 + l * 0.02 + own * 0.0035, far * 0.97); let rim = max(near - past_, 0.0);
     return mix(o, c * 0.022 + own * 0.0014, near * 0.992) + (c * 0.40 + l * 0.18 + own * 0.006) * rim * (0.5 + 1.6 * lift);
@@ -114,7 +125,7 @@ fn rain(p: vec2<f32>) -> f32 {
 fn figure(p0: vec2<f32>) -> vec2<f32> {
     let hard = smoothstep(0.35, 0.85, u.rave.x);
     // in loud parts he means it: a little more nod, turned round the neck
-    let low = 0.5 + 0.5 * cos(TAU * u.cam.w); let pivot = vec2<f32>(0.24, -0.44); let step_ = u.road.y * 0.72 * TAU; var p = rot(-(low - 0.45) * 0.055 * hard + 0.0045 * sin(step_ * 0.5)) * (p0 + vec2<f32>(0.0022 * sin(step_ * 0.5 + 1.0), 0.0048 * abs(sin(step_ * 0.5)) - 0.0024) - pivot) + pivot; p.y += (low - 0.5) * 0.010 * hard;
+    let low = 0.5 + 0.5 * cos(TAU * u.cam.w); let pivot = vec2<f32>(0.24, -0.44); let step_ = u.road.y * 0.72 * TAU; var p = rot(-(low - 0.45) * (0.022 + 0.060 * hard) + 0.0045 * sin(step_ * 0.5)) * (p0 + vec2<f32>(0.0022 * sin(step_ * 0.5 + 1.0), 0.0048 * abs(sin(step_ * 0.5)) - 0.0024) - pivot) + pivot; p.y += (low - 0.5) * (0.004 + 0.012 * hard);
     // the film's frame is 16 by 9; a wider window shows more street, a taller one keeps his face
     let k = 0.965; let shift = min((u.res.z - 1.7778) * 0.10, 0.10); let q = vec2<f32>((p.x - shift) * k / 1.7778 + 0.5, 0.5 - (p.y + 0.012) * k);
     let uv = vec2<f32>((q.x * 1920.0 - 600.0) / 1260.0, q.y); if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0) { return vec2<f32>(0.0); }

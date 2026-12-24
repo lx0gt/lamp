@@ -25,7 +25,7 @@ pub const NOTES: &[Update] = &[Update {
                 "Visuals know the song before it gets there: on YouTube Music from the first play, on the others from the second. The drop lands on the drop, and quiet parts stay quiet.",
                 "Rave: the bass moves the crowd. They wait through the build-up and go off when it drops. More people, haze and dust, stronger colours, and the ground shakes.",
                 "The skeleton winds up before a drop and jumps into it.",
-                "LX22 walks down a full sidewalk now, and only nods when there's something to nod to.",
+                "LX22 nods like he means it: up slowly, down fast, right on the beat. Only a few people pass him.",
                 "Apple Music opens its songs another way, so the equalizer, reverb and visuals can reach them on more PCs.",
                 "More songs have lyrics that light up word by word, also without Apple Music.",
                 "Slowed music videos are smooth: lamp makes the pictures in between.",

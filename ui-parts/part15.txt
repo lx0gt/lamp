@@ -1,3 +1,131 @@
+        for (let i = 0; i <= 120; i++){ const u = i / 120, k = Math.min(SPEC - 1, Math.floor(u * SPEC)), amp = sm[k] * H * (.2 - L * .04), y = H * .5 + Math.sin(u * Math.PI * (4 + L) + t * (1.6 + L * .5)) * amp * Math.sin(u * Math.PI); if (i) x.lineTo(u * W, y); else x.moveTo(u * W, y); }
+        x.stroke(); }
+      x.globalAlpha = 1; x.shadowBlur = 0;
+    }
+  }
+  function words(){
+    if (!wrap) return; const t = cur() || {}, on = document.querySelector("#lyrics .ln.on");
+    wrap.querySelector(".vzT").textContent = t.title || ""; wrap.querySelector(".vzA").textContent = t.artist || ""; wrap.querySelector(".vzL").textContent = on ? (on.textContent || "").trim().slice(0, 160) : "";
+  }
+  let wT = 0;
+  function open(){
+    if (wrap) return; cols();
+    wrap = document.createElement("div"); wrap.id = "vizWrap";
+    wrap.style.cssText = "position:fixed;inset:0;z-index:170;cursor:pointer;animation:inFade .5s both";
+    wrap.innerHTML = '<canvas style="position:absolute;inset:0;width:100%;height:100%"></canvas><div style="position:absolute;left:0;right:0;bottom:7%;text-align:center;padding:0 8%;pointer-events:none"><div class="vzL" style="font-family:var(--f-display);font-weight:700;font-size:clamp(20px,3.2vw,40px);min-height:1.3em;text-shadow:0 2px 24px #000"></div><div class="vzT" style="margin-top:14px;font-size:17px"></div><div class="vzA" style="color:var(--muted);font-size:14px"></div></div><div style="position:absolute;top:18px;right:22px;color:var(--muted);font-size:13px;pointer-events:none">click to change \u00b7 Esc to leave</div>';
+    document.body.appendChild(wrap); can = wrap.querySelector("canvas"); size(); t0 = performance.now(); raf = requestAnimationFrame(frame);
+    wrap.onclick = () => { kind = (kind + 1) % KINDS.length; S.viz = kind; save(); toast("visualizer: " + KINDS[kind] + "."); };
+    kind = Math.max(0, Math.min(KINDS.length - 1, S.viz | 0)); words(); wT = setInterval(() => { words(); cols(); }, 400);
+    addEventListener("resize", size);
+  }
+  function shut(){ if (!wrap) return; cancelAnimationFrame(raf); clearInterval(wT); removeEventListener("resize", size); wrap.remove(); wrap = can = null; }
+  btn.onclick = open;
+  addEventListener("keydown", e => {
+    if (wrap && e.key === "Escape"){ shut(); e.stopImmediatePropagation(); return; }
+    if ((e.key === "z" || e.key === "Z") && !e.ctrlKey && !e.metaKey && !e.altKey && !/^(INPUT|TEXTAREA|SELECT)$/.test((e.target && e.target.tagName) || "")){ e.preventDefault(); wrap ? shut() : open(); }
+  }, true);
+})();
+
+/* ---------- stats: the big picture, every week lamp has counted, in one place ---------- */
+(function(){
+  if (typeof statsShow !== "function") return;
+  const show0 = statsShow;
+  statsShow = function(sel){
+    show0(sel);
+    try {
+      const wrap = $("statsWrap"); if (!wrap || $("statsAll")) return;
+      const songs = {}, arts = {}; let sec = 0, weeks = 0;
+      Object.keys(statsData).forEach(k => { const w = statsData[k]; if (!w || !w.songs) return; let any = false;
+        Object.values(w.songs).forEach(x => { if (!x || !(x.s > 0)) return; any = true; const id = x.t + "|" + x.a, o = songs[id] || (songs[id] = { t: x.t, a: x.a, s: 0 }); o.s += x.s;
+          const an = String(x.a || "").split(/,|&|\u2022/)[0].trim() || "?", ao = arts[an] || (arts[an] = { a: an, s: 0, n: {} }); ao.s += x.s; ao.n[id] = 1; });
+        if (any){ weeks++; sec += w.sec || 0; } });
+      if (!weeks) return;
+      const mk = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
+      const fmt = s => { const m = Math.round(s / 60); return m < 60 ? m + " min" : (m / 60).toFixed(m < 600 ? 1 : 0) + " hours"; };
+      const box = mk("div"); box.id = "statsAll"; box.style.cssText = "grid-column:1/-1;margin-top:10px;padding-top:18px;border-top:1px solid rgba(255,255,255,.1)";
+      box.append(mk("h3", "", "the big picture"), mk("div", "rng", "everything lamp has counted: " + weeks + (weeks === 1 ? " week" : " weeks") + ", " + fmt(sec) + " of music, " + Object.keys(songs).length + " different songs"));
+      const cols = mk("div"); cols.style.cssText = "display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:18px;margin-top:12px";
+      const list = (title, rows) => { const c = mk("div"); c.append(mk("div", "k", title)); const top = mk("div", "stTop"); rows.forEach((r, i) => { const row = mk("div", "r"); const d = mk("div"); d.append(mk("b", "", r[0]), mk("span", "", r[1])); row.append(mk("i", "", String(i + 1)), d, mk("em", "", r[2])); row.style.gridTemplateColumns = "22px 1fr auto"; top.append(row); }); c.append(top); return c; };
+      cols.append(
+        list("your artists", Object.values(arts).sort((a, b) => b.s - a.s).slice(0, 5).map(a => [a.a, Object.keys(a.n).length + (Object.keys(a.n).length === 1 ? " song" : " songs"), fmt(a.s)])),
+        list("your songs", Object.values(songs).sort((a, b) => b.s - a.s).slice(0, 5).map(x => [x.t, x.a, fmt(x.s)])));
+      box.append(cols); wrap.append(box);
+    } catch(e){ console.error(e); }
+  };
+})();
+
+/* ---------- accent colour: follow each song, or keep one you chose ---------- */
+setTimeout(() => { try {
+  const sp = $("stylePanel"), after = $("lookGrp"); if (!sp || $("toneGrp")) return;
+  const TONES = [["song", "from the song", null], ["rose", "rose", ["#ff4f8b", "#ff9a6b", "#c84bff"]], ["ocean", "ocean", ["#3aa8ff", "#33e0d0", "#6a7dff"]], ["lime", "lime", ["#a6f04a", "#3fe08a", "#e6f55a"]], ["gold", "gold", ["#ffc94a", "#ff8f3a", "#ffe9a0"]], ["violet", "violet", ["#9b6bff", "#e06bff", "#6b9bff"]], ["ember", "ember", ["#ff5a3c", "#ffb03a", "#ff3c78"]], ["ice", "ice", ["#bfe9ff", "#8fd3ff", "#d6c8ff"]], ["mono", "mono", ["#f2f2f2", "#bdbdbd", "#8a8a8a"]], ["aqua", "aqua", ["#2fb6ff", "#7af0ff", "#5fe08a"]], ["leaf", "leaf", ["#5fd45a", "#b6f06a", "#2fc4a0"]], ["sakura", "sakura", ["#ff8fc0", "#ffd1e6", "#c9a0ff"]], ["sunset", "sunset", ["#ff7a3c", "#ffc24a", "#ff4f8b"]], ["cyber", "cyber", ["#19f0ff", "#ff2bd6", "#b06bff"]]];
+  const st = document.createElement("style");
+  st.textContent = TONES.filter(t => t[2]).map(t => "html[data-tone=" + t[0] + "]{--accent:" + t[2][0] + "!important;--accent2:" + t[2][1] + "!important;--accent3:" + t[2][2] + "!important}").join("")
+    + "#toneChips button{display:inline-flex;align-items:center;gap:7px}#toneChips button i{width:12px;height:12px;border-radius:50%;flex:none}";
+  document.head.appendChild(st);
+  const g = document.createElement("div"); g.className = "grp"; g.id = "toneGrp"; g.innerHTML = '<div class="lab">accent colour</div><div class="chips" id="toneChips"></div>';
+  if (after) after.after(g); else sp.insertBefore(g, sp.children[1] || null);
+  const ok = id => TONES.some(t => t[0] === id) ? id : "song";
+  function apply(){ const id = ok(S.tone); if (id === "song") delete document.documentElement.dataset.tone; else document.documentElement.dataset.tone = id; document.querySelectorAll("#toneChips button").forEach(b => b.setAttribute("aria-pressed", b.dataset.tone === id)); }
+  TONES.forEach(t => { const b = document.createElement("button"); b.type = "button"; b.dataset.tone = t[0]; const dot = document.createElement("i"); dot.style.background = t[2] ? "linear-gradient(135deg," + t[2][0] + "," + t[2][1] + ")" : "conic-gradient(#ff4f8b,#ffc94a,#3fe08a,#3aa8ff,#9b6bff,#ff4f8b)"; b.append(dot, document.createTextNode(t[1])); b.onclick = () => { S.tone = t[0]; save(); apply(); toast(t[2] ? "accent colour: " + t[1] + "." : "accent colour follows each song."); }; $("toneChips").appendChild(b); });
+  apply();
+} catch(e){ console.error(e); } }, 0);
+
+/* ---------- pick up where you left off: an offer when lamp opens with nothing playing ---------- */
+(function(){
+  if (!NATIVE) return;
+  const KEY = "midnite.lamp.last";
+  const live = () => { try { const t = cur(); return !!(t && t.kind === "link" && t.title && typeof ytmVid === "string" && /^[\w-]{6,20}$/.test(ytmVid)); } catch(e){ return false; } };
+  setInterval(() => { try { if (!live() || !playing) return; const t = cur(), pos = Math.floor(position()); if (pos < 5) return; localStorage.setItem(KEY, JSON.stringify({ id: ytmVid, title: String(t.title).slice(0, 120), artist: String(t.artist || "").slice(0, 120), pos, at: Date.now() })); } catch(e){} }, 5000);
+  let last = null; try { last = JSON.parse(localStorage.getItem(KEY) || "null"); } catch(e){}
+  if (!last || !/^[\w-]{6,20}$/.test(last.id || "") || typeof last.title !== "string") return;
+  setTimeout(() => {
+    if (live() || $("resumePill") || navigator.webdriver && !window.__resume) return;
+    const b = document.createElement("button"); b.id = "resumePill"; b.title = "Carry on from where you stopped";
+    b.style.cssText = "position:fixed;left:50%;bottom:118px;translate:-50% 0;z-index:60;display:flex;align-items:center;gap:10px;max-width:min(520px,90vw);padding:10px 18px;border-radius:999px;background:rgba(30,30,38,.92);border:1px solid rgba(255,255,255,.16);box-shadow:0 16px 40px -14px #000,0 0 30px -12px var(--accent);color:var(--fg);font:inherit;font-size:14px;animation:inFade .6s both;cursor:pointer";
+    const m = Math.floor(last.pos / 60), sec = String(last.pos % 60).padStart(2, "0");
+    const k = document.createElement("span"); k.textContent = "\u25b6"; k.style.color = "var(--accent)";
+    const tx = document.createElement("span"); tx.style.cssText = "overflow:hidden;text-overflow:ellipsis;white-space:nowrap"; tx.textContent = "carry on: " + last.title + (last.artist ? " \u00b7 " + last.artist : "") + " at " + m + ":" + sec;
+    b.append(k, tx); document.body.appendChild(b);
+    const gone = () => { b.remove(); clearInterval(w); };
+    const w = setInterval(() => { if (live()) gone(); }, 1000);   // you started something else: the offer steps aside
+    setTimeout(gone, 45000);
+    b.onclick = () => {
+      gone(); toast("carrying on with " + last.title.slice(0, 60) + "\u2026"); ytmSend("playId", null, last.id + "|").catch(() => {});
+      let tries = 0; const seekT = setInterval(() => { if (++tries > 40){ clearInterval(seekT); return; } try { if (live() && ytmVid === last.id && playing && position() < Math.max(3, last.pos - 3)){ clearInterval(seekT); if (last.pos > 8) seekTo(last.pos); } } catch(e){} }, 500);
+    };
+  }, 6500);
+})();
+
+/* ---------- video zoom, per song: for videos that carry their own black bars ---------- */
+setTimeout(() => { try {
+  const off = $("oMvOff"), host = off && off.closest(".sl"); if (!host || $("oMvZoom")) return;
+  const z = document.createElement("div"); z.className = "sl";
+  z.innerHTML = '<div class="row"><label for="oMvZoom">Video zoom, this song</label><span id="vMvZoom"></span></div><input type="range" id="oMvZoom" min="100" max="180" step="2" value="100"><p class="hint" style="margin:6px 0 0">Some videos have black bars built into the picture. Zoom in until they are gone; lamp remembers it for that song. Double-click to reset.</p>';
+  host.after(z);
+  const get = () => { const o = S.mvZoom && typeof S.mvZoom === "object" ? S.mvZoom : {}; const v = +o[mvShown]; return mvShown && v >= 100 && v <= 180 ? v : 100; };
+  let was = -1, wasId = null;
+  function apply(){
+    const v = get(), el = $("oMvZoom"); if (v === was && mvShown === wasId) return; was = v; wasId = mvShown;
+    document.documentElement.style.setProperty("--mvz", (v / 100).toFixed(2));
+    if (document.activeElement !== el) el.value = v; el.style.setProperty("--p", (v - 100) / 80 * 100 + "%");
+    $("vMvZoom").textContent = !mvShown ? "no video playing" : v === 100 ? "as it is" : v + "%";
+  }
+  $("oMvZoom").oninput = e => { if (!mvShown) return; const o = S.mvZoom && typeof S.mvZoom === "object" ? S.mvZoom : {}, v = +e.target.value; if (v > 100) o[mvShown] = v; else delete o[mvShown]; const ks = Object.keys(o); if (ks.length > 300) delete o[ks[0]]; S.mvZoom = o; save(); was = -1; apply(); };
+  $("oMvZoom").ondblclick = () => { if (S.mvZoom && mvShown) delete S.mvZoom[mvShown]; save(); was = -1; apply(); };
+  apply(); setInterval(apply, 600);
+} catch(e){ console.error(e); } }, 0);
+
+/* ---------- the words have run out but the music has not: say so, so the last line never looks stuck ---------- */
+(function(){
+  const ly = $("lyrics"); if (!ly) return;
+  const st = document.createElement("style");
+  st.textContent = "#lyrics.ly-out .ln.on{opacity:.3!important;filter:blur(1.2px)}#lyOut{position:absolute;left:0;right:0;bottom:16%;text-align:center;color:var(--muted);font-size:14px;letter-spacing:.02em;opacity:0;transition:opacity .9s ease;pointer-events:none}#lyrics.ly-out #lyOut{opacity:.9}";
+  document.head.appendChild(st);
+  const note = document.createElement("div"); note.id = "lyOut"; note.textContent = "\u266a  that\u2019s all the words. the music carries on."; ly.appendChild(note);
+  setInterval(() => { try {
+    const L = typeof lines === "function" ? lines() : [], t = cur(); let out = false;
+    if (L.length > 1 && t && playing){
+      const last = L[L.length - 1], lp = position() - (t.offset || 0), end = isFinite(last.end) && last.end > last.t ? last.end : last.t + 4, dur = +t.duration || 0;
       out = lp > end + 6 && (!dur || dur - position() > 10);
     }
     if (ly.classList.contains("ly-out") !== out) ly.classList.toggle("ly-out", out);
@@ -125,178 +253,3 @@
     // the little spectrum, from the same levels that drive lamp's lights
     for (let i = 0; i < 19; i++){ const lv = Math.max(0, Math.min(1, spec[Math.min(SPEC - 1, Math.floor(i * SPEC / 19))] || (playing ? .12 + .1 * Math.abs(Math.sin(ts / 260 + i)) : 0))), hh = Math.round(lv * 16);
       for (let y = 0; y < hh; y++){ x.fillStyle = skin.vis ? skin.vis[Math.max(2, 17 - y)] : skin.own.bar[y < 8 ? 0 : y < 13 ? 1 : 2]; x.fillRect(24 + i * 4, 58 - y, 3, 1); } }
-  }
-  // ---- hands on ----
-  function at(e){ const r = can.getBoundingClientRect(); return [(e.clientX - r.left) * W / r.width, (e.clientY - r.top) * H / r.height]; }
-  const inR = (p, px, py, w, h) => p[0] >= px && p[0] < px + w && p[1] >= py && p[1] < py + h;
-  function hit(p){ for (const b of BTN) if (inR(p, b[1], b[2], b[3], b[4])) return b[0]; if (inR(p, 136, 89, 22, 16)) return "eject"; if (inR(p, 164, 89, 47, 15)) return "shuf"; if (inR(p, 210, 89, 28, 15)) return "rep"; if (inR(p, 264, 3, 9, 9)) return "close"; if (inR(p, 16, 72, 248, 10)) return "pos"; if (inR(p, 107, 57, 68, 13)) return "vol"; return ""; }
-  function slide(p){
-    if (drag === "vol"){ const v = $("vol"); if (v){ v.value = Math.round(Math.max(0, Math.min(1, (p[0] - 114) / 54)) * (+v.max || 100)); v.dispatchEvent(new Event("input", { bubbles: true })); } }
-    else if (drag === "pos"){ const d = +(cur() || {}).duration || 0; if (d > 0) seekTo(Math.max(0, Math.min(1, (p[0] - 30) / 219)) * d); }
-  }
-  function act(k){
-    if (k === "prev") prev(); else if (k === "next") next(false); else if (k === "play"){ if (!playing) toggle(); } else if (k === "pause") toggle();
-    else if (k === "stop"){ if (playing) toggle(); } else if (k === "shuf"){ const b = $("shufBtn"); if (b) b.click(); } else if (k === "rep"){ const b = $("repBtn"); if (b) b.click(); }
-    else if (k === "eject") $("deckFile").click(); else if (k === "close") shut();
-  }
-  function fit(){ if (!can) return; const k = Math.max(1, Math.min(3, Math.floor(Math.min((innerWidth - 60) / W, (innerHeight - 230) / H)))); can.style.width = W * k + "px"; can.style.height = H * k + "px"; }
-  function chips(){
-    const box = $("deckSkins"); if (!box) return; box.textContent = "";
-    const add = (label, on, go, kill) => { const b = document.createElement("button"); b.type = "button"; b.textContent = label; b.setAttribute("aria-pressed", on); b.onclick = go; if (kill){ const k = document.createElement("span"); k.textContent = " \u00d7"; k.title = "Forget this skin"; k.style.opacity = ".6"; k.onclick = e => { e.stopPropagation(); kill(); }; b.appendChild(k); } box.appendChild(b); };
-    Object.keys(OWN).forEach(id => add(OWN[id].name, !skin.file && skin.own === OWN[id], () => use({ own: id })));
-    savedNames().forEach(n => add(n, skin.file && skin.label === n, () => use({ file: n }), async () => { S.deckSkins = savedNames().filter(z => z !== n); if (S.deckSkin && S.deckSkin.file === n) S.deckSkin = { own: "charcoal" }; save(); try { await dbDo("readwrite", st => st.delete(n)); } catch(e){} if (skin.file && skin.label === n) use({ own: "charcoal" }); else chips(); }));
-  }
-  async function use(pick, quiet){
-    try {
-      if (pick && pick.file){ const buf = await dbDo("readonly", st => st.get(pick.file)); if (!buf) throw new Error("that skin is no longer saved"); skin = await readSkin(buf, pick.file); }
-      else { const id = pick && OWN[pick.own] ? pick.own : "charcoal"; skin = { own: OWN[id], img: {}, vis: null, label: OWN[id].name }; pick = { own: id }; }
-      S.deckSkin = pick; save(); if (!quiet) toast("skin: " + skin.label + ".");
-    } catch(e){ skin = { own: OWN.charcoal, img: {}, vis: null, label: "charcoal" }; if (!quiet) toast("couldn\u2019t use that skin: " + String(e && e.message || e).slice(0, 80)); }
-    chips();
-  }
-  async function loadFile(f){
-    try {
-      if (!f) return; const buf = await f.arrayBuffer(), sk = await readSkin(buf, f.name);   // read it first: only a real skin is kept
-      const names = savedNames().filter(n => n !== sk.label); if (names.length >= 16){ toast("sixteen skins is the most. forget one first."); return; }
-      await dbDo("readwrite", st => st.put(buf, sk.label)); names.push(sk.label); S.deckSkins = names; skin = sk; S.deckSkin = { file: sk.label }; save(); chips(); toast("skin loaded: " + sk.label + ".");
-    } catch(e){ toast("that isn\u2019t a classic skin lamp can read: " + String(e && e.message || e).slice(0, 80)); }
-  }
-  function open(){
-    if (wrap) return;
-    wrap = document.createElement("div"); wrap.id = "deckWrap";
-    wrap.style.cssText = "position:fixed;inset:0;z-index:175;display:grid;place-content:center;justify-items:center;gap:18px;background:rgba(4,4,8,.72);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);animation:inFade .4s both";
-    wrap.innerHTML = '<canvas id="deckCan" width="275" height="116" style="image-rendering:pixelated;box-shadow:0 30px 80px -20px #000;cursor:default"></canvas><div class="chips" id="deckSkins" style="justify-content:center;max-width:min(760px,92vw)"></div><div class="chips" style="justify-content:center"><button type="button" id="deckLoad">load a .wsz skin file</button><button type="button" id="deckShut">close</button></div><p class="hint" style="margin:0;text-align:center;max-width:520px">Classic skins are .wsz files. Pick one from your PC and lamp remembers it. The eject button loads one too.</p><input type="file" id="deckFile" accept=".wsz,.zip" hidden>';
-    document.body.appendChild(wrap); can = $("deckCan"); x = can.getContext("2d"); fit(); chips();
-    use(S.deckSkin && typeof S.deckSkin === "object" ? S.deckSkin : { own: "charcoal" }, true);
-    $("deckLoad").onclick = () => $("deckFile").click(); $("deckShut").onclick = shut;
-    $("deckFile").onchange = e => { loadFile(e.target.files && e.target.files[0]); e.target.value = ""; };
-    can.addEventListener("pointerdown", e => { const k = hit(at(e)); if (!k) return; can.setPointerCapture(e.pointerId); if (k === "pos" || k === "vol"){ drag = k; if (k === "vol") slide(at(e)); } else press = k; });
-    can.addEventListener("pointermove", e => { if (drag === "vol") slide(at(e)); });
-    can.addEventListener("pointerup", e => { const p = at(e); if (drag){ if (drag === "pos") slide(p); drag = ""; } else if (press){ const k = press; press = ""; if (hit(p) === k) act(k); } });
-    wrap.addEventListener("click", e => { if (e.target === wrap) shut(); });
-    wrap.addEventListener("dragover", e => e.preventDefault()); wrap.addEventListener("drop", e => { e.preventDefault(); e.stopPropagation(); const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]; if (f) loadFile(f); });
-    addEventListener("resize", fit); raf = requestAnimationFrame(draw);
-  }
-  function shut(){ if (!wrap) return; cancelAnimationFrame(raf); removeEventListener("resize", fit); wrap.remove(); wrap = can = x = null; press = drag = ""; }
-  btn.onclick = open; window.__deck = { readSkin, open, get skin(){ return skin; } };
-  addEventListener("keydown", e => {
-    if (wrap && e.key === "Escape"){ shut(); e.stopImmediatePropagation(); return; }
-    if ((e.key === "w" || e.key === "W") && !e.ctrlKey && !e.metaKey && !e.altKey && !/^(INPUT|TEXTAREA|SELECT)$/.test((e.target && e.target.tagName) || "")){ e.preventDefault(); wrap ? shut() : open(); }
-  }, true);
-})();
-
-/* ---------- skipping: lean ---------- */
-(function(){
-  const st = document.createElement("style");
-  st.textContent = "@keyframes leanL{0%{translate:0 0}35%{translate:-14px 0}100%{translate:0 0}}@keyframes leanR{0%{translate:0 0}35%{translate:14px 0}100%{translate:0 0}}"
-    + "#flow.lean-l{animation:leanL .42s cubic-bezier(.2,.7,.2,1)}#flow.lean-r{animation:leanR .42s cubic-bezier(.2,.7,.2,1)}"
-    + "@media (prefers-reduced-motion:reduce){#flow.lean-l,#flow.lean-r{animation:none}}";
-  document.head.appendChild(st);
-})();
-/* ---------- desktop app: float over the desktop ---------- */
-const OV = {frame:false, transparent:true, alwaysOnTop:true, hasShadow:false, resizable:false, dragHeight:0};
-let desk = null, deskState = "unavailable", overlayOn = false, ovB = null, ovPoll = null, ovHot = null, ovFail = 0, ovBusy = false;
-function appIcon(){
-  const c = document.createElement("canvas"); c.width = c.height = 256; const g = c.getContext("2d");
-  const bg = g.createLinearGradient(0,0,256,256); bg.addColorStop(0,"#1b1326"); bg.addColorStop(1,"#08080c");
-  g.fillStyle = bg; g.beginPath(); if (g.roundRect) g.roundRect(0,0,256,256,56); else g.rect(0,0,256,256); g.fill();
-  g.save(); g.clip(); const gl = g.createRadialGradient(128,96,10,128,110,150); gl.addColorStop(0,"rgba(255,95,184,.55)"); gl.addColorStop(1,"rgba(255,95,184,0)"); g.fillStyle = gl; g.fillRect(0,0,256,256); g.restore();
-  g.translate(32,30); g.scale(3,3); g.strokeStyle = "#f6f3ea"; g.lineCap = g.lineJoin = "round"; g.lineWidth = 4.2;
-  ["M22 9Q32 7 42 9L53 33Q32 37 11 33Z","M32 36V52","M20 56Q32 50 44 56Q32 59 20 56Z"].forEach(p => g.stroke(new Path2D(p)));
-  g.lineWidth = 3.4; g.stroke(new Path2D("M21 27L26 17L30 25L35 16L38 25Q42 23 45 19"));
-  return c.toDataURL("image/png");
-}
-async function applyOverlay(){
-  overlayOn = true; document.documentElement.classList.add("overlay");
-  $("ovBtn").classList.add("on"); $("ovBtn").setAttribute("aria-pressed", true); $("ovBtn").title = "Back to the window (Alt+Shift+L)";
-  try {
-    const [ds, wb] = await Promise.all([desk.screen.getAllDisplays(), desk.window.getBounds()]);
-    const mx = wb.x + wb.width/2, my = wb.y + wb.height/2;
-    const scr = ds.find(s => mx >= s.bounds.x && mx < s.bounds.x + s.bounds.width && my >= s.bounds.y && my < s.bounds.y + s.bounds.height) || ds[0];
-    await desk.window.setBounds(scr.bounds);
-    ovB = await desk.window.getBounds();
-    await desk.window.setIgnoreMouseEvents(true);
-  } catch(e){ toast("the overlay couldn't cover the screen: " + e.message); }
-  sizeEdge(); renderLyrics();
-  const pl = document.querySelector(".player");
-  clearInterval(ovPoll); ovHot = false; ovFail = 0;
-  // the window lets clicks through to the desktop; it only catches them while the pointer is over the player
-  ovPoll = setInterval(async () => {
-    if (ovBusy || !overlayOn || !ovB) return; ovBusy = true;
-    try {
-      const pt = await desk.screen.getCursorScreenPoint(), r = pl.getBoundingClientRect(), x = pt.x - ovB.x, y = pt.y - ovB.y, pad = 16;
-      const hot = x >= r.left - pad && x <= r.right + pad && y >= r.top - pad && y <= r.bottom + pad;
-      ovFail = 0;
-      if (hot !== ovHot){ ovHot = hot; pl.classList.toggle("hot", hot); await desk.window.setIgnoreMouseEvents(!hot); }
-    } catch(e){ if (++ovFail > 25){ ovBusy = false; exitOverlay(); return; } }
-    ovBusy = false;
-  }, 120);
-  toast("lamp is floating over your desktop. point at the player to use it.");
-}
-async function enterOverlay(fromClick){
-  if (!desk || !desk.window || overlayOn) return;
-  try {
-    const p = fromClick ? await desk.permissions.request(["overlay","shortcuts"]) : await desk.permissions.state();
-    if (p.overlay !== "granted"){ if (fromClick) toast(p.overlay === "denied" ? "floating is turned off for lamp. allow it in the app's permissions." : "floating over the desktop isn't available here."); return; }
-    S.overlay = true; S.ovTry = 1; save();
-    const r = await desk.window.setOptions(OV);
-    if (r.reloading) return;
-    if (r.applied === "now") applyOverlay(); else toast("quit lamp and open it again to start floating.");
-  } catch(e){ S.overlay = false; save(); toast("the overlay couldn't start: " + e.message); }
-}
-async function exitOverlay(){
-  clearInterval(ovPoll); ovPoll = null; S.overlay = false; S.ovTry = 0; save();
-  try { await desk.window.setIgnoreMouseEvents(false); } catch(e){}
-  try {
-    const r = await desk.window.setOptions({});
-    if (r.reloading) return;
-    if (r.applied !== "now") toast("quit lamp and open it again to get the window back.");
-  } catch(e){ toast("couldn't leave the overlay: " + e.message); }
-  overlayOn = false; document.documentElement.classList.remove("overlay");
-  $("ovBtn").classList.remove("on"); $("ovBtn").setAttribute("aria-pressed", false); $("ovBtn").title = "Float over the desktop";
-  sizeEdge(); layoutFlow(); renderLyrics();
-}
-async function initDesktop(){
-  let d = null;
-  try { d = window.claude && window.claude.use ? await window.claude.use("desktop") : null; } catch(e){}
-  desk = d; if (!d) return;
-  if (!d.window){ try { deskState = await d.install.state(); } catch(e){} return; }
-  d.app.dock.setIcon(appIcon()).catch(() => {});
-  let isOv = false, perm = "prompt";
-  try { const o = await d.window.getOptions(); isOv = !!(o.applied && o.applied.transparent); } catch(e){}
-  try { perm = await d.permissions.state("overlay"); } catch(e){}
-  try { if ((await d.permissions.state("shortcuts")) === "granted") await d.globalShortcut.register("Alt+Shift+L", () => { overlayOn ? exitOverlay() : enterOverlay(false); }); } catch(e){}
-  if (S.overlay && perm === "granted"){
-    if (isOv){ S.ovTry = 0; save(); applyOverlay(); }
-    else if ((S.ovTry|0) < 2){ S.ovTry = (S.ovTry|0) + 1; save(); try { await d.window.setOptions(OV); } catch(e){ S.overlay = false; save(); } }
-    else { S.overlay = false; S.ovTry = 0; save(); toast("the overlay couldn't start on this computer."); }
-  } else {
-    if (S.overlay){ S.overlay = false; save(); }
-    if (isOv){ try { await d.window.setOptions({}); } catch(e){} }
-  }
-}
-$("ovBtn").onclick = () => {
-  if (desk && desk.window) return overlayOn ? exitOverlay() : enterOverlay(true);
-  const ins = desk && desk.install;
-  if (ins && deskState === "installed" && ins.open) return ins.open().catch(() => {});
-  if (ins && deskState === "available") return ins.request().then(r => { if (r === "installed") toast("lamp is installing. open it from your apps, then press this button again."); }).catch(() => {});
-  toast("to float lamp over your desktop, open it in the Claude desktop app and choose Install as app.");
-};
-$("ovAdd").onclick = () => $("fileIn").click();
-initDesktop();
-
-/* ---------- boot ---------- */
-sizeEdge(); applyToggles(); setVol(S.vol); buildTiles(); renderFlow();
-$("app").dataset.view = S.view;
-document.querySelectorAll(".seg button").forEach(b => b.setAttribute("aria-pressed", b.dataset.view === S.view));
-$("lyrBtn").classList.toggle("on", S.view !== "cover");
-$("styleLbl").textContent = STYLES.find(s => s.id === S.style).name;
-document.querySelectorAll("#modeChips button").forEach(b => b.setAttribute("aria-pressed", b.dataset.mode === S.mode));
-renderTrack();
-if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { lyKey = null; updateTime(true); });
-energy = .55; setTimeout(() => { if (!playing){ energy = Math.max(energy, .85); wake(); } }, 1500); if (S.mode === "spectrum") for (let i=0;i<SPEC;i++) spec[i] = .25 + .5*Math.abs(Math.sin(i*.6));
-wake();
-})();
-</script>
-
-</body></html>

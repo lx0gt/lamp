@@ -173,7 +173,8 @@ fn draw(uv: vec2<f32>, p0: vec2<f32>) -> vec3<f32> {
         let air = exp(-z * 0.052);
         let id0 = round(x);
         for (var j = 0; j < 3; j++) {
-            let id = id0 + select(0.0, select(-1.0, 1.0, (x > id0) == (j == 1)), j > 0);
+            // always the same ones in front, or two neighbours would be cut where they meet
+            var by = vec3<f32>(-1.0, 1.0, 0.0); if (fract(id0 * 0.5) < 0.25) { by = vec3<f32>(0.0, -1.0, 1.0); } let id = id0 + by[j];
             let h = hash2(vec2<f32>(id, f32(i) + 1.0)); let h2 = hash2(vec2<f32>(id, f32(i) + 31.0)); let h3 = hash2(vec2<f32>(id, f32(i) + 57.0));
             // leave yourself some view: whoever is right next to you stands to a side
             if (i == 0 && (abs(id - 0.2) < 1.2 || h < 0.12)) { continue; }

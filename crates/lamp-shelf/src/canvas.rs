@@ -336,6 +336,55 @@ pub fn song_card(img: &Picture, far: &Picture, title: &str, artist: &str) -> (Ve
     (c.rgba(), pw, ph)
 }
 
+/// What `year_card` says.
+pub struct Year<'a> {
+    pub title: &'a str,
+    pub minutes: &'a str,
+    pub plays: &'a str,
+    pub artists: &'a [String],
+    pub songs: &'a [(String, String, Option<Picture>)],
+}
+/// A year (or a month) of listening as one tall picture. `far` is the most played song's cover, blurred.
+pub fn year_card(far: Option<&Picture>, y: &Year, accent: u32) -> (Vec<u8>, u32, u32) {
+    let (w, h, m) = (360., 640., 30.);
+    let cream = |a: f32| rgb(0xf8f3ea, a);
+    let mut c = Canvas::new(w, h, 3.);
+    c.rect(0., 0., w, h, 0., rgb(0x0a0a0b, 1.));
+    if let Some(f) = far {
+        c.image(f, -140., 0., h, h, 0.);
+        c.rect(0., 0., w, h, 0., rgb(0x08080a, 0.62));
+    }
+    c.text(y.title, m, 26., w - m * 2., hand(50.), cream(1.), Align::Left, 0.);
+    c.text(y.minutes, m, 104., w * 0.58, hand(58.), rgb(accent, 1.), Align::Left, 0.);
+    c.text("minutes", m, 170., 150., sans(13.), cream(0.7), Align::Left, 0.);
+    c.text(y.plays, 218., 120., w - 218. - m, hand(40.), cream(1.), Align::Left, 0.);
+    c.text("songs played", 218., 170., 120., sans(13.), cream(0.7), Align::Left, 0.);
+    let mut at = 214.;
+    c.text("on repeat", m, at, 200., hand(24.), rgb(accent, 1.), Align::Left, 0.);
+    at += 36.;
+    for (t, by, pic) in y.songs.iter().take(4) {
+        match pic {
+            Some(p) => c.image(p, m, at, 44., 44., 7.),
+            None => c.rect(m, at, 44., 44., 7., cream(0.12)),
+        }
+        c.text(t, m + 56., at + 3., w - m * 2. - 56., bold(15.), cream(1.), Align::Left, 0.);
+        c.text(by, m + 56., at + 23., w - m * 2. - 56., sans(12.5), cream(0.7), Align::Left, 0.);
+        at += 53.;
+    }
+    at += 10.;
+    c.text("my people", m, at, 200., hand(24.), rgb(accent, 1.), Align::Left, 0.);
+    at += 34.;
+    for (i, a) in y.artists.iter().take(3).enumerate() {
+        let size = if i == 0 { 26. } else { 20. };
+        c.text(&a.to_lowercase(), m, at, w - m * 2., hand(size), cream(if i == 0 { 1. } else { 0.86 }), Align::Left, 0.);
+        at += size + 6.;
+    }
+    c.icon(LAMP_MARK, 64., m - 5., h - 45., 25., 0xf8f3ea, 0.92);
+    c.text("lamp", m + 21., h - 46., 80., hand(20.), cream(0.92), Align::Left, 0.);
+    let (pw, ph) = (c.pm.width(), c.pm.height());
+    (c.rgba(), pw, ph)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

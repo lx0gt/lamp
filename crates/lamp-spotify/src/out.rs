@@ -35,6 +35,7 @@ impl Sink for Tap {
         self.inner.start()
     }
     fn stop(&mut self) -> SinkResult<()> {
+        self.chain.sound.stopped();
         // the song stops, the room it was in rings on
         if std::mem::take(&mut self.playing) && self.chain.warp.rings() {
             let (mut warp, mut eq, more) = (self.chain.warp.clone(), Eq::new(RATE as f32), self.more);
@@ -68,6 +69,7 @@ impl Sink for Tap {
         let heard = self.chain.hear(&s, gain);
         self.chain.sound.say(heard.into_iter().map(|(i, h)| (from + Duration::from_secs_f64(i as f64 / RATE), h)));
         self.chain.finish(&mut s);
+        self.chain.sound.keep(&s, self.end);
         self.inner.write(AudioPacket::Samples(s), converter)
     }
 }

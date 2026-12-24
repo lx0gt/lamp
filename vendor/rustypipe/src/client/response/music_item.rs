@@ -691,9 +691,21 @@ impl MusicListMapper {
                                     ..Default::default()
                                 }
                             } else {
+                                // lamp: some rows leave parts out, so the length is found by what it is,
+                                // not where. "Mitski • 2:18" used to be a song by "2:18".
+                                let mut parts: Vec<_> = subtitle_parts.collect();
+                                let length = parts
+                                    .pop_if(|p| {
+                                        let s = p.first_str().trim();
+                                        s.contains(':') && s.chars().all(|c| c.is_numeric() || c == ':')
+                                    });
+                                let has = length.is_some() as usize;
+                                let mut subtitle_parts = parts.into_iter();
                                 // Skip first part (track type)
-                                if subtitle_parts.len() > 3
-                                    || (vtype == MusicVideoType::Video && subtitle_parts.len() == 2)
+                                if subtitle_parts.len() + has > 3
+                                    || (vtype == MusicVideoType::Video
+                                        && has == 0
+                                        && subtitle_parts.len() == 2)
                                 {
                                     subtitle_parts.next();
                                 }
@@ -702,13 +714,13 @@ impl MusicListMapper {
                                     MusicVideoType::Video => Parsed {
                                         artists: subtitle_parts.next(),
                                         view_count: subtitle_parts.next(),
-                                        duration: subtitle_parts.next(),
+                                        duration: length.or_else(|| subtitle_parts.next()),
                                         ..Default::default()
                                     },
                                     _ => Parsed {
                                         artists: subtitle_parts.next(),
                                         album: subtitle_parts.next(),
-                                        duration: subtitle_parts.next(),
+                                        duration: length.or_else(|| subtitle_parts.next()),
                                         view_count: c3.map(TextComponents::from),
                                     },
                                 }

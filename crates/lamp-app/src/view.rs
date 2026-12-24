@@ -1320,13 +1320,21 @@ impl Lamp {
         }
         let s = self.stats.clone().unwrap_or_default();
         let me = cx.entity();
-        let head = div().flex().items_end().justify_between().child(hand(52.).child("your listening")).child(segments("span", &[("month", "last 30 days"), ("year", "this year")], if self.stats_year { "year" } else { "month" }, move |k, _, cx| {
+        let span = segments("span", &[("month", "last 30 days"), ("year", "this year")], if self.stats_year { "year" } else { "month" }, move |k, _, cx| {
             me.update(cx, |this, cx| {
                 this.stats_year = k == "year";
                 this.plays_dirty = true;
                 cx.notify();
             })
-        }));
+        });
+        let head = div().flex().items_end().justify_between().child(hand(52.).child("your listening")).child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .when(s.plays > 0, |d| d.child(round("year-pic", "picture", 34., None, "Copy as a picture").on_click(cx.listener(|this, _, _, cx| this.copy_year(cx)))))
+                .child(span),
+        );
         if s.plays == 0 {
             return div()
                 .size_full()

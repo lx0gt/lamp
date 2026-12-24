@@ -328,6 +328,7 @@ impl Engine {
         self.chain.sound.say(heard.into_iter().map(|(i, h)| (from + Duration::from_secs_f64(i as f64 / RATE), h)));
         let mut s = s;
         self.chain.finish(&mut s);
+        self.chain.sound.keep(&s, from + Duration::from_secs_f64(s.len() as f64 / 2. / RATE));
         let mut out = vec![];
         self.to_card.run(&s.chunks_exact(2).map(|f| [f[0] as f32, f[1] as f32]).collect::<Vec<_>>(), &mut out);
         self.sent += out.len() as u64;

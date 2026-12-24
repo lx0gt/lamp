@@ -1,7 +1,42 @@
 //! A song as a picture, to paste anywhere.
 
 use crate::*;
-use lamp_shelf::canvas::{song_card, Picture};
+use lamp_shelf::canvas::{song_card, year_card, Picture, Year};
+
+/// 1234567 as 1,234,567
+fn commas(n: u64) -> String {
+    let s = n.to_string();
+    s.chars().enumerate().flat_map(|(i, c)| (i > 0 && (s.len() - i) % 3 == 0).then_some(',').into_iter().chain([c])).collect()
+}
+/// A cover as the wall behind a picture: far out of focus.
+fn far(art: &image::RgbaImage) -> anyhow::Result<Picture> {
+    let far = image::imageops::blur(&image::imageops::resize(art, 36, 36, image::imageops::FilterType::Triangle), 3.2);
+    let far = image::imageops::resize(&far, 540, 540, image::imageops::FilterType::CatmullRom);
+    Picture::from_rgba(far.as_raw(), 540, 540).ok_or_else(|| anyhow::anyhow!("the cover can't be read"))
+}
+fn png((px, w, h): (Vec<u8>, u32, u32)) -> anyhow::Result<Vec<u8>> {
+    let mut out = Vec::new();
+    image::RgbaImage::from_raw(w, h, px).ok_or_else(|| anyhow::anyhow!("no picture"))?.write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)?;
+    Ok(out)
+}
+fn year_png(s: &store::Stats, title: &str, accent: u32) -> anyhow::Result<Vec<u8>> {
+    let mut wall = None;
+    let songs: Vec<_> = s
+        .songs
+        .iter()
+        .take(4)
+        .map(|(t, _)| {
+            // a cover that won't load leaves its place empty
+            let art = t.artwork.as_ref().and_then(|u| art::square(&art::bytes(&art::sized(u, 226)).ok()?, 132).ok());
+            if let (None, Some(a)) = (&wall, &art) {
+                wall = far(a).ok();
+            }
+            (t.title.clone(), t.artist_line(), art.and_then(|a| Picture::from_rgba(a.as_raw(), 132, 132)))
+        })
+        .collect();
+    let artists: Vec<String> = s.artists.iter().map(|a| a.0.clone()).collect();
+    png(year_card(wall.as_ref(), &Year { title, minutes: &commas(s.minutes), plays: &commas(s.plays as u64), artists: &artists, songs: &songs }, accent))
+}
 
 impl Lamp {
     pub(crate) fn copy_card(&mut self, t: Track, cx: &mut Context<Self>) {
@@ -9,15 +44,20 @@ impl Lamp {
         let job = rt().spawn_blocking(move || -> anyhow::Result<Vec<u8>> {
             let art = art::square(&art::bytes(&art::sized(&u, 1200))?, 900)?;
             let pic = Picture::from_rgba(art.as_raw(), 900, 900).ok_or_else(|| anyhow::anyhow!("the cover can't be read"))?;
-            // the wall behind it: the cover itself, far out of focus
-            let far = image::imageops::blur(&image::imageops::resize(&art, 36, 36, image::imageops::FilterType::Triangle), 3.2);
-            let far = image::imageops::resize(&far, 540, 540, image::imageops::FilterType::CatmullRom);
-            let far = Picture::from_rgba(far.as_raw(), 540, 540).ok_or_else(|| anyhow::anyhow!("the cover can't be read"))?;
-            let (px, w, h) = song_card(&pic, &far, &t.title, &t.artist_line());
-            let mut out = Vec::new();
-            image::RgbaImage::from_raw(w, h, px).ok_or_else(|| anyhow::anyhow!("no picture"))?.write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)?;
-            Ok(out)
+            png(song_card(&pic, &far(&art)?, &t.title, &t.artist_line()))
         });
+        self.hand_out(job, cx);
+    }
+    /// The year (or month) on the listening page, as a picture.
+    pub(crate) fn copy_year(&mut self, cx: &mut Context<Self>) {
+        use chrono::Datelike;
+        let Some(s) = self.stats.clone().filter(|s| s.plays > 0) else { return };
+        let title = if self.stats_year { format!("my {}", chrono::Local::now().year()) } else { "my month".into() };
+        let accent = self.palette[0];
+        let job = rt().spawn_blocking(move || year_png(&s, &title, accent));
+        self.hand_out(job, cx);
+    }
+    fn hand_out(&mut self, job: tokio::task::JoinHandle<anyhow::Result<Vec<u8>>>, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
             let made = job.await;
             let _ = this.update(cx, |this, cx| match made {
@@ -32,5 +72,26 @@ impl Lamp {
             });
         })
         .detach();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// cargo test -p lamp-app --bins year_picture -- --ignored: needs the internet, writes /tmp/out/year.png
+    #[test]
+    #[ignore]
+    fn year_picture() {
+        let yt = YouTubeMusic::new(None).unwrap();
+        let hits: Vec<Track> = ["SAKAR Heisenberg slayyyter", "حسين الجسمي بشرة خير", "The Weeknd Blinding Lights", "Mitski My Love Mine All Mine"]
+            .iter()
+            .filter_map(|q| rt().block_on(yt.search_tracks(q)).ok()?.into_iter().next())
+            .collect();
+        let s = store::Stats { plays: 3127, minutes: 11482, artists: hits.iter().map(|t| (t.artist_line(), 9, None)).collect(), songs: hits.into_iter().map(|t| (t, 3)).collect(), ..Default::default() };
+        std::fs::write("/tmp/out/year.png", year_png(&s, "my 2026", 0xffb86b).unwrap()).unwrap();
+    }
+    #[test]
+    fn big_numbers_are_readable() {
+        assert_eq!([0, 999, 1000, 1234567].map(commas), ["0", "999", "1,000", "1,234,567"]);
     }
 }

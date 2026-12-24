@@ -42,6 +42,8 @@ pub struct Settings {
     pub endless: bool,
     /// leave out talking and intros when a music video plays as the song
     pub skip_talk: bool,
+    /// a song you skip echoes away
+    pub echo: bool,
     /// what lights the room: "warm" (the cover, kept warm), "cover" (its true colours) or "plain"
     pub room: String,
     pub room_glow: f32,
@@ -130,6 +132,7 @@ impl Default for Settings {
             mixed: false,
             endless: true,
             skip_talk: true,
+            echo: true,
             room: "warm".into(),
             room_glow: 1.0,
             easy: false,

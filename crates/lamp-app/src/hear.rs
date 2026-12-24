@@ -26,6 +26,8 @@ pub(crate) struct Hearing {
     told: Option<(String, Plan)>,
     /// Apple's songs can't be heard, or equalized, on this PC
     pub apple_deaf: bool,
+    /// when the last beats were, in seconds into the song
+    hits: Vec<f32>,
     /// the visuals are on, so the pages send bands too
     pub looking: bool,
     /// headphones, room and speakers as one response, for everyone who plays
@@ -66,6 +68,14 @@ impl Lamp {
         self.level_at = Instant::now();
         if beat {
             self.on_beat(e);
+            let at = at.unwrap_or(self.clock() as f32);
+            if self.snd.hits.last().is_some_and(|l| at < *l) {
+                self.snd.hits.clear(); // another song, or further back in this one
+            }
+            if self.snd.hits.len() >= 32 {
+                self.snd.hits.remove(0);
+            }
+            self.snd.hits.push(at);
         }
         if spec.len() != SPEC {
             return;
@@ -180,6 +190,39 @@ impl Lamp {
             rt().spawn_blocking(move || store::put_bytes("mood", &k, &b));
         }
     }
+    /// The song is about to be left behind while it plays: its last beat echoes away.
+    pub(crate) fn echo_away(&mut self) {
+        let hits = std::mem::take(&mut self.snd.hits);
+        if !self.settings.echo || !self.playing || self.pos < 1. || (self.dur > 0. && self.dur - self.pos < 2.) {
+            return;
+        }
+        // whoever plays has it; the others have nothing to say
+        if let Some(l) = self.files.sound.last() {
+            return lamp_audio::echo::play(lamp_audio::echo::away(&l, 44_100.), 44_100, Duration::ZERO, self.volume as f32);
+        }
+        if let Some(l) = self.spotify.as_ref().and_then(|s| s.last()) {
+            return lamp_audio::echo::play(lamp_audio::echo::away(&l, 44_100.), 44_100, Duration::ZERO, 1.);
+        }
+        let secs = lamp_audio::echo::beat_of(&hits) / self.rate() as f32;
+        if let Some(p) = &self.player {
+            let _ = p.last(secs);
+        }
+        if let Some(a) = &self.apple {
+            let _ = a.last(secs);
+        }
+    }
+    pub(crate) fn echo_page(&self, rate: u32, t: f64, pcm: String) {
+        let volume = self.volume as f32;
+        rt().spawn_blocking(move || {
+            use base64::Engine;
+            let Ok(b) = base64::engine::general_purpose::STANDARD.decode(pcm) else { return };
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0., |d| d.as_secs_f64() * 1000.);
+            let l: Vec<[f32; 2]> = b.chunks_exact(4).map(|f| [i16::from_le_bytes([f[0], f[1]]) as f32 / 32768., i16::from_le_bytes([f[2], f[3]]) as f32 / 32768.]).collect();
+            let late = Duration::from_secs_f64((now - t).clamp(0., 400.) / 1000.);
+            lamp_audio::echo::play(lamp_audio::echo::away(&l, rate as f32), rate, late, volume);
+        });
+    }
+
     fn on_beat(&mut self, e: f32) {
         self.beats = self.beats.wrapping_add(1);
         if self.settings.hue_on {

@@ -137,6 +137,7 @@ impl Lamp {
 
     pub(crate) fn start_current(&mut self, cx: &mut Context<Self>) {
         self.parked = None;
+        self.echo_away();
         self.note_play();
         let Some(t) = self.queue.current().cloned() else {
             self.playing = false;

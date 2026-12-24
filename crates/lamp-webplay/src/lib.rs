@@ -62,6 +62,8 @@ pub enum Event {
     Grow,
     /// The page needs this response (see `space`).
     Want { id: u32 },
+    /// The last beat of a song that's being skipped: 16 bits, stereo, base64. `t`: when it stopped, in ms since 1970.
+    Last { rate: u32, t: f64, pcm: String },
     /// The song finished by itself.
     Ended { id: Option<String> },
     /// How loud the music is right now (0..1), whether a beat just hit, and, while someone is
@@ -324,6 +326,10 @@ impl YtmWebPlayer {
     pub fn space_is(&self, id: u32, wav: &str, gain: f32) -> anyhow::Result<()> {
         self.webview.evaluate_script(&space_is_script(id, wav, gain))?;
         Ok(())
+    }
+    /// This song is about to be left: ask for the last `secs` of it, and stop it.
+    pub fn last(&self, secs: f32) -> anyhow::Result<()> {
+        self.cmd("last", Some(secs as f64))
     }
     /// Send the bands and the wave too: the visuals are on.
     pub fn look(&self, on: bool) -> anyhow::Result<()> {

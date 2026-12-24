@@ -23,6 +23,10 @@ pub struct Sound {
     pub hush: Mutex<f32>,
     /// heard on its way out, and when it reaches the speakers
     coming: Mutex<VecDeque<(Instant, Heard)>>,
+    /// the last second or two of it, and when the newest of that has been played
+    kept: Mutex<(VecDeque<[f32; 2]>, Option<Instant>)>,
+    /// when the last beats were
+    beats: Mutex<VecDeque<Instant>>,
 }
 impl Sound {
     /// Bands in dB, 31 Hz to 16 kHz, or none.
@@ -51,13 +55,50 @@ impl Sound {
         }
         last.map(|h| Heard { beat, ..h })
     }
+    /// This is on its way out, and will have been played by `end`.
+    pub fn keep(&self, s: &[f64], end: Instant) {
+        let mut k = self.kept.lock().unwrap();
+        k.0.extend(s.chunks_exact(2).map(|f| [f[0] as f32, f[1] as f32]));
+        let over = k.0.len().saturating_sub((RATE * 2.5) as usize);
+        k.0.drain(..over);
+        k.1 = Some(end);
+    }
+    /// The last beat as it was heard, if something is playing.
+    pub fn last(&self) -> Option<Vec<[f32; 2]>> {
+        let secs = {
+            let b = self.beats.lock().unwrap();
+            let l: Vec<f32> = b.front().map_or(vec![], |f| b.iter().map(|t| t.saturating_duration_since(*f).as_secs_f32()).collect());
+            crate::echo::beat_of(&l)
+        };
+        let k = self.kept.lock().unwrap();
+        let (end, now) = (k.1?, Instant::now());
+        if now > end + std::time::Duration::from_millis(60) {
+            return None;
+        }
+        let ahead = ((end.saturating_duration_since(now)).as_secs_f64() * RATE) as usize;
+        let to = k.0.len().checked_sub(ahead)?;
+        let from = to.checked_sub((secs as f64 * RATE) as usize)?;
+        Some(k.0.range(from..to).copied().collect())
+    }
+    /// It stopped: what was kept isn't the last thing you heard any more.
+    pub fn stopped(&self) {
+        self.beats.lock().unwrap().clear();
+        *self.kept.lock().unwrap() = Default::default();
+    }
     pub fn forget(&self) {
+        self.stopped();
         self.coming.lock().unwrap().clear();
     }
     /// This will be heard then.
     pub fn say(&self, l: impl IntoIterator<Item = (Instant, Heard)>) {
-        let mut q = self.coming.lock().unwrap();
-        q.extend(l);
+        let (mut q, mut b) = (self.coming.lock().unwrap(), self.beats.lock().unwrap());
+        q.extend(l.into_iter().inspect(|(t, h)| {
+            if h.beat {
+                b.push_back(*t);
+            }
+        }));
+        let old = b.len().saturating_sub(32);
+        b.drain(..old);
         while q.len() > 240 {
             q.pop_front(); // nobody is looking
         }

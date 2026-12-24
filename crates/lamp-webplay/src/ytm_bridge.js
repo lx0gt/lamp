@@ -204,6 +204,7 @@
     else if (c.cmd === "warp") { sound.warp(c); if (!follow && !adNow()) sound.pace(v); }
     else if (c.cmd === "space") sound.space(c);
     else if (c.cmd === "look") sound.look(!!c.value);
+    else if (c.cmd === "last") { if (!follow && !adNow() && !window.__lampQuiet) sound.last(+c.value || 0.45); }
     else if (c.cmd === "film") film(String(c.look || ""), c.whole);
     else if (c.cmd === "av") { switched = Date.now(); setAv(!!c.value); }
   };

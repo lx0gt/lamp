@@ -533,6 +533,10 @@ impl Spotify {
     pub fn set_eq(&self, gains: Option<[f32; 10]>) {
         self.sound.set_eq(gains);
     }
+    /// The last beat that was heard, at 44.1 kHz and as loud as it was, if something is playing.
+    pub fn last(&self) -> Option<Vec<[f32; 2]>> {
+        self.sound.last()
+    }
     /// How fast it plays (its pitch goes along), and how much of a room it rings in, 0..1.
     pub fn set_warp(&self, speed: f32, room: f32) {
         self.sound.set_warp(speed, room);

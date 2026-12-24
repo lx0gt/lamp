@@ -220,6 +220,7 @@
     if (c.cmd === "warp") { sound.warp(c); return void sound.pace([...document.querySelectorAll("audio,video")].find((m) => !m.paused)); }
     if (c.cmd === "space") return void sound.space(c);
     if (c.cmd === "look") return void sound.look(!!c.value);
+    if (c.cmd === "last") return void sound.last(+c.value || 0.45);
     if (c.cmd === "volume") volume = Math.max(0, Math.min(1, +c.value || 0));
     if (!music && c.cmd === "signIn") return kept.set("1"); // as soon as it has started
     if (!music) return answer({ ok: false, error: "Apple Music is still starting" });

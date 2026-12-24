@@ -23,6 +23,8 @@ pub const NOTES: &[Update] = &[Update {
                 "Two new visuals. Void: a black hole, every ring of it a part of the sound. Sea: night on the water, with the cover for a moon.",
                 "Rain, silk, mirror and glass are done again, and the ring in embers has no seam any more.",
                 "Rave: if it takes a slow song for a loud one, or the other way round, right-click the song while it plays and say so.",
+                "Skip a song and its last beat echoes away, like a DJ would do it. The switch is in settings, playback.",
+                "Your year as a picture: on your listening, next to the dates. Paste it anywhere.",
                 "The drop lands on the drop with Spotify too, from the first play.",
                 "Opening lamp twice no longer gives you two of them. Open a song with lamp and it plays.",
                 "Your own albums stand in the record store.",

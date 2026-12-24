@@ -877,6 +877,7 @@ impl Lamp {
             // no redraw here: the light picks this up on its own beat
             Msg::Web(lamp_webplay::Event::Levels { e, b, s, w, p }) if voice == Some(Service::YouTubeMusic) => self.on_levels(e, b, &s, &w, p),
             Msg::Web(lamp_webplay::Event::Levels { .. }) => {}
+            Msg::Web(lamp_webplay::Event::Last { rate, t, pcm }) | Msg::Am(lamp_webplay::AppleEvent::Last { rate, t, pcm }) => self.echo_page(rate, t, pcm),
             Msg::Web(lamp_webplay::Event::Ahead { id, at, s }) => {
                 if voice == Some(Service::YouTubeMusic) && id.is_some() && id.as_deref() == self.alt.as_deref().or(self.queue.current().map(|t| t.id.as_str())) {
                     self.hear_ahead(at, &s);
@@ -1011,7 +1012,7 @@ impl Lamp {
                         };
                         self.not_on_apple(id, why, cx);
                     }
-                    lamp_webplay::AppleEvent::Levels { .. } => {}
+                    lamp_webplay::AppleEvent::Levels { .. } | lamp_webplay::AppleEvent::Last { .. } => {}
                     lamp_webplay::AppleEvent::Deaf { restarting } => {
                         tracing::warn!("this PC doesn't let lamp hear Apple's songs");
                         self.snd.apple_deaf = true;

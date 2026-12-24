@@ -2,6 +2,7 @@
 //! this computer (`player`), and finding them (`shelf`).
 
 pub mod chain;
+pub mod echo;
 pub mod player;
 mod probe;
 mod resample;

@@ -4,13 +4,13 @@
 const lampSound = (send, onDeaf, patience = 6000) => {
   const LIFT = [5200, 10500, 9500, 110, 420, 0.85, 0.3];
   const BANDS = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
-  let ctx = null, an = null, big = null, bins = null, shape = null, tapped = null, silent = 0, filters = [], post = null, end = null, pre = 1, vol = 1, on = false, gains = BANDS.map(() => 0), look = false, sent = 0, speed = 1, wet = 0, room = null, door = null, hall = null, made = null, place = 0, asked = 0, much = 0, hush = 0, sing = null, up = null;
+  let ctx = null, an = null, big = null, bins = null, shape = null, tapped = null, silent = 0, filters = [], post = null, end = null, pre = 1, vol = 1, on = false, gains = BANDS.map(() => 0), look = false, sent = 0, speed = 1, wet = 0, room = null, door = null, hall = null, made = null, place = 0, asked = 0, much = 0, hush = 0, sing = null, up = null, ears = null, gone = 0;
   const db = (x) => Math.pow(10, x / 20);
   const ramp = (p, x) => { try { p.setTargetAtTime(x, ctx.currentTime, 0.04); } catch (e) { p.value = x; } };
   function tune() {
     if (!ctx || !post) return;
     filters.forEach((f, i) => ramp(f.gain, on ? gains[i] : 0));
-    ramp(post.gain, vol * (on ? pre : 1));
+    if (Date.now() > gone) ramp(post.gain, vol * (on ? pre : 1));
     if (hush > 0 && !sing) quiet();
     if (sing) ramp(sing.gain, -hush);
     if (much > 0 && !made) fill();
@@ -99,14 +99,17 @@ const lampSound = (send, onDeaf, patience = 6000) => {
       big = ctx.createAnalyser(); big.fftSize = 4096; big.smoothingTimeConstant = 0.62;
       // turned back up before measuring and down again after, so it reads the same at any volume
       up = ctx.createGain(); post = ctx.createGain(); sing = null;
-      const level = () => { vol = Math.max(0.02, Math.min(1, v.volume || 0)); up.gain.value = 1 / vol; post.gain.cancelScheduledValues(0); post.gain.value = vol * (on ? pre : 1); };
+      const level = () => { vol = Math.max(0.02, Math.min(1, v.volume || 0)); up.gain.value = 1 / vol; if (Date.now() < gone) return; post.gain.cancelScheduledValues(0); post.gain.value = vol * (on ? pre : 1); };
       filters = BANDS.map((f) => { const b = ctx.createBiquadFilter(); b.type = "peaking"; b.frequency.value = f; b.Q.value = 1.1; b.gain.value = 0; return b; });
       level(); v.addEventListener("volumechange", level);
+      for (const e of ["emptied", "playing"]) v.addEventListener(e, () => { if (gone) { gone = 0; level(); } });
       src.connect(up); up.connect(an); up.connect(big);
       door = ctx.createGain(); door.channelCount = 2; door.channelCountMode = "explicit"; an.connect(door);
       hall = { id: 0, node: null, gain: ctx.createGain() }; door.connect(hall.gain); asked = 0; made = null;
       let last = hall.gain; for (const f of filters) { last.connect(f); last = f; }
       end = last; last.connect(post); post.connect(ctx.destination);
+      const two = ctx.createChannelSplitter(2); end.connect(two);
+      ears = [0, 1].map((c) => { const a = ctx.createAnalyser(); a.fftSize = 32768; two.connect(a, c); return a; });
       tune();
       bins = new Uint8Array(an.frequencyBinCount); shape = new Uint8Array(1024);
       const fine = new Uint8Array(big.frequencyBinCount), hz = ctx.sampleRate / big.fftSize;
@@ -144,8 +147,19 @@ const lampSound = (send, onDeaf, patience = 6000) => {
     an.getByteFrequencyData(bins); let n = 0; for (let i = 0; i < 192; i++) n += bins[i];
     if (n) silent = 0; else if (!silent) silent = Date.now(); else if (Date.now() - silent > patience) { silent = 0; onDeaf(); }
   }
+  // the song is being skipped: stop it here, and hand over its last beat (see lamp-audio's echo.rs)
+  function last(secs) {
+    const v = tapped; if (!ears || !v || v.paused || v.muted || v.readyState < 3 || ctx.state !== "running" || gone > Date.now()) return;
+    const n = Math.min(32768, Math.floor(ctx.sampleRate * secs)), a = ears.map((e) => { const f = new Float32Array(32768); e.getFloatTimeDomainData(f); return f.subarray(32768 - n); });
+    const at = Date.now(), k = on ? pre : 1, out = new Uint8Array(n * 4), d = new DataView(out.buffer);
+    for (let i = 0; i < n; i++) for (let c = 0; c < 2; c++) d.setInt16(i * 4 + c * 2, Math.max(-1, Math.min(1, a[c][i] * k)) * 32767, true);
+    gone = at + 2500; post.gain.cancelScheduledValues(0); post.gain.setTargetAtTime(0, ctx.currentTime, 0.004);
+    setTimeout(() => { if (gone) { gone = 0; tune(); } }, 2600);
+    let s = ""; for (let i = 0; i < out.length; i += 8192) s += String.fromCharCode.apply(null, out.subarray(i, i + 8192));
+    send({ ev: "last", rate: ctx.sampleRate, t: at, pcm: btoa(s) });
+  }
   function eq(c) { on = !!c.on; if (Array.isArray(c.gains)) gains = BANDS.map((_, i) => Math.max(-18, Math.min(18, +c.gains[i] || 0))); pre = db(Math.min(0, +c.pre || 0)); tune(); }
   function warp(c) { speed = Math.max(0.5, Math.min(2, +c.speed || 1)); wet = Math.max(0, Math.min(1, +c.room || 0)); hush = typeof c.voice === "number" ? 1 - Math.max(0, Math.min(1, c.voice)) : 0; tune(); }
   const hears = () => { if (!an || !tapped || tapped.paused) return false; an.getByteFrequencyData(bins); for (let i = 0; i < 192; i++) if (bins[i]) return true; return false; };
-  return { tap, watch, hears, eq, warp, space, pace, speed: () => speed, look: (x) => { look = !!x; }, wanted: () => on || look || wet > 0 || place > 0 || much > 0 || hush > 0 };
+  return { tap, watch, last, hears, eq, warp, space, pace, speed: () => speed, look: (x) => { look = !!x; }, wanted: () => on || look || wet > 0 || place > 0 || much > 0 || hush > 0 };
 };

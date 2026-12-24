@@ -326,23 +326,27 @@ impl Lamp {
         if side.is_empty() && busy {
             side.push(ghost_rows("sf", 5).into_any_element());
         }
+        // beside an open panel in a small window: one above the other
+        let thin = self.wide < 520.;
         div()
             .size_full()
             .pt(px(6.))
             .flex()
+            .when(thin, |d| d.flex_col())
             .gap(px(if self.wide > 860. { 26. } else { 14. }))
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
-                    .h_full()
+                    .min_h_0()
+                    .when(!thin, |d| d.h_full())
                     .flex()
                     .flex_col()
                     .gap(px(8.))
                     .child(div().flex().flex_none().items_end().justify_between().px(px(10.)).child(section("songs", accent)).child(muted(13.).child(state)))
                     .child(div().flex_1().min_h_0().child(songs)),
             )
-            .child(div().id("s-side").w(px(if self.wide > 860. { 290. } else { 236. })).flex_none().h_full().overflow_y_scroll().flex().flex_col().gap(px(3.)).children(side))
+            .child(div().id("s-side").flex_none().map(|d| if thin { d.w_full().h(relative(0.42)) } else { d.w(px(if self.wide > 860. { 290. } else { 236. })).h_full() }).overflow_y_scroll().flex().flex_col().gap(px(3.)).children(side))
             .into_any_element()
     }
 

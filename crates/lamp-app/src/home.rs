@@ -462,7 +462,8 @@ impl Lamp {
         let hi = if name.is_empty() { hi.to_string() } else { format!("{hi}, {name}") };
         let last = self.queue.current().or_else(|| self.home.as_ref().and_then(|h| h.recent.first().or(h.top.first()))).cloned();
         let playing_now = self.queue.current().is_some();
-        let spot = last.map(|t| {
+        // beside an open panel there's room for the greeting only
+        let spot = last.filter(|_| self.wide >= 460.).map(|t| {
             let cover = self.art(t.artwork.as_ref(), 84., 12., cx);
             let t2 = t.clone();
             div()
@@ -499,7 +500,7 @@ impl Lamp {
             .items_center()
             .justify_between()
             .gap(px(24.))
-            .child(hand(if self.wide < 780. { 46. } else { 58. }).flex_1().min_w(px(200.)).child(hi))
+            .child(hand(if self.wide < 460. { 36. } else if self.wide < 780. { 46. } else { 58. }).flex_1().min_w(px(200.)).child(hi))
             .children(spot)
             .into_any_element()
     }
@@ -518,7 +519,7 @@ impl Lamp {
             let c = self.art(l.p.artwork.as_ref(), 58., 13., cx);
             tiles.push(self.tile(("q", i), c, l.p.name.clone()).on_click(cx.listener(move |this, _, _, cx| this.open_list(l.clone(), cx))).into_any_element());
         }
-        div().grid().grid_cols(4).gap(px(12.)).children(tiles).into_any_element()
+        div().grid().grid_cols(if self.wide < 520. { 2 } else { 4 }).gap(px(12.)).children(tiles).into_any_element()
     }
 
     // ---------- a row from a service ----------

@@ -1327,7 +1327,7 @@ impl Lamp {
                 cx.notify();
             })
         });
-        let head = div().flex().items_end().justify_between().child(hand(52.).child("your listening")).child(
+        let head = div().flex().map(|d| if self.wide < 520. { d.flex_col().gap(px(8.)) } else { d.items_end().justify_between() }).child(hand(if self.wide < 520. { 40. } else { 52. }).child("your listening")).child(
             div()
                 .flex()
                 .items_center()
@@ -1345,7 +1345,8 @@ impl Lamp {
                 .child(div().flex_1().flex().flex_col().items_center().justify_center().gap(px(8.)).child(icon("chart", 56.).text_color(rgb(theme::DIM))).child(hand(30.).child("nothing to count yet")).child(muted(14.).child("Play a few songs. This stays on your PC and nobody else sees it.")))
                 .into_any_element();
         }
-        let big = |n: String, l: &'static str| glass().flex_1().p(px(20.)).child(hand(54.).text_color(rgb(accent)).child(n)).child(muted(13.).child(l));
+        let thin = self.wide < 520.;
+        let big = move |n: String, l: &'static str| glass().flex_1().when(thin, |d| d.min_w(px(120.))).p(px(if thin { 14. } else { 20. })).child(hand(54.).text_color(rgb(accent)).child(n)).child(muted(13.).child(l));
         let max = *s.hours.iter().max().unwrap_or(&1).max(&1) as f32;
         let peak = s.hours.iter().enumerate().max_by_key(|h| h.1).map(|h| h.0).unwrap_or(0);
         let when = match peak {
@@ -1400,11 +1401,11 @@ impl Lamp {
             .flex_col()
             .gap(px(20.))
             .child(head)
-            .child(div().flex().gap(px(14.)).child(big(format!("{}", s.minutes), "minutes listened")).child(big(format!("{}", s.plays), "songs played")).child(big(format!("{}", s.people), if s.people == 1 { "artist" } else { "artists" })).child(big(format!("{}", s.streak), "days in a row")))
+            .child(div().flex().when(thin, |d| d.flex_wrap()).gap(px(14.)).child(big(format!("{}", s.minutes), "minutes listened")).child(big(format!("{}", s.plays), "songs played")).child(big(format!("{}", s.people), if s.people == 1 { "artist" } else { "artists" })).child(big(format!("{}", s.streak), "days in a row")))
             .child(
                 glass()
                     .p(px(20.))
-                    .child(div().flex().items_baseline().justify_between().child(hand(26.).child(format!("you're {when}"))).child(muted(12.5).child("plays by hour of the day")))
+                    .child(div().flex().items_baseline().justify_between().child(hand(if thin { 21. } else { 26. }).child(format!("you're {when}"))).when(!thin, |d| d.child(muted(12.5).child("plays by hour of the day"))))
                     .child(div().pt(px(14.)).h(px(110.)).flex().items_end().gap(px(5.)).children(s.hours.iter().enumerate().map(|(h, n)| {
                         div()
                             .id(("hr", h))
@@ -1438,6 +1439,7 @@ impl Lamp {
             (true, "k") | (true, "f") | (false, "/") if ctrl || !typing => return self.focus_search(window, cx),
             (true, "right") if !typing => self.next(false, cx),
             (true, "left") if !typing => self.previous(cx),
+            (true, k @ ("1" | "2" | "3" | "4")) if !self.im.on && self.connect.is_none() => self.go([Page::Home, Page::Now, Page::Records, Page::Stats][k.parse::<usize>().unwrap() - 1], cx),
             (true, "up") if !typing => self.set_volume(self.volume + 0.05),
             (true, "down") if !typing => self.set_volume(self.volume - 0.05),
             (_, "escape") => {

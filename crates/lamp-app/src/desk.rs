@@ -506,8 +506,9 @@ impl Lamp {
 
     fn key_list(&self) -> Opt {
         let c = if cfg!(target_os = "macos") { "\u{2318}" } else { "Ctrl" };
-        let k: [(String, &str); 19] = [
+        let k: [(String, &str); 20] = [
             (format!("{c} K"), "search"),
+            (format!("{c} 1  2  3  4"), "home, now playing, records, your listening"),
             ("Space".into(), "play or pause"),
             ("\u{2190}  \u{2192}".into(), "back or forward 5 seconds"),
             (format!("{c} \u{2190}  \u{2192}"), "previous or next song"),

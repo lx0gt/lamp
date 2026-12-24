@@ -31,13 +31,44 @@
   let mine = id(), real = null, at = 0, switched = 0;
   const onNow = () => { try { const p = player(), d = p && p.getVideoData && p.getVideoData(); if (d && d.video_id) return d.video_id; } catch (e) {} return id(); };
   function over() {
-    if (endedSent) return;
+    if (endedSent || going) return;
     endedSent = true; wantPlaying = false;
     send({ ev: "ended", id: mine });
   }
+  // The next song without loading the whole page again: the way YouTube Music itself goes from song to song when you
+  // click one, which takes a fraction of the time. If it doesn't come up, the page is loaded after all; and if that
+  // happens twice in a row, this isn't tried again for a day.
+  let going = null;
+  const SLOW = "lamp.wholePages", reload = (x) => location.assign("https://music.youtube.com/watch?v=" + encodeURIComponent(x));
+  const fails = () => { try { const [n, t] = (localStorage.getItem(SLOW) || "0 0").split(" ").map(Number); return Date.now() - t < 86400000 ? n : 0; } catch (e) { return 0; } };
+  const failed = (n) => { try { n ? localStorage.setItem(SLOW, n + " " + Date.now()) : localStorage.removeItem(SLOW); } catch (e) {} };
+  const WAYS = [(a, x) => a.handleNavigationEndpoint({ watchEndpoint: { videoId: x } }), (a, x) => a.navigate("watch?v=" + x)];
+  function step(x, way) { try { const a = document.querySelector("ytmusic-app"); if (a) WAYS[way](a, x); } catch (e) { return String(e && e.message || e); } return ""; }
+  function go(x) {
+    if (fails() > 1 || !player() || !document.querySelector("ytmusic-app") || adNow() || onNow() === x) { reload(x); return; }
+    const g = going = { id: x, at: Date.now(), way: 0, why: "", old: video() && video().currentSrc };
+    mine = x; real = null; at = 0; endedSent = false; wantPlaying = true; switched = 0; follow = null; window.__lampQuiet = false;
+    { const v = video(); if (v) v.pause(); }
+    g.why = step(x, 0);
+    if (g.why) { g.way = 1; g.why += " / " + step(x, 1); }
+    const look = setInterval(() => {
+      if (going !== g) { clearInterval(look); return; }
+      const v = video(), t = Date.now() - g.at;
+      if (onNow() === x && v && v.currentSrc !== g.old && v.readyState >= 2 && !adNow()) {
+        clearInterval(look); going = null; failed(0);
+        send({ ev: "page", id: x, took: t, way: g.way });
+        if (!wantPlaying) v.pause(); else if (v.paused) v.play().catch(() => click("#play-pause-button"));
+        if (volume !== null) applyVolume(volume);
+        tell();
+      } else if (onNow() === x && adNow()) { clearInterval(look); going = null; failed(0); send({ ev: "page", id: x, took: t, way: g.way }); }
+      else if (onNow() !== x && g.way === 0 && t > 900) { g.way = 1; g.why += " / " + step(x, 1); }
+      else if (t > (onNow() === x ? 6000 : 2600)) { clearInterval(look); failed(fails() + 1); send({ ev: "slow", why: (onNow() === x ? "it didn't start" : "it stayed where it was") + " " + g.why }); reload(x); }
+      else if (onNow() !== x && v && !v.paused) v.pause();
+    }, 40);
+  }
   function ranAhead(v) {
     const n = onNow();
-    if (!n || !mine || window.__lampQuiet) return false;
+    if (!n || !mine || going || window.__lampQuiet) return false;
     if (real === null) { real = n; return false; }
     if (n === real) { if (!endedSent) at = v.currentTime || 0; return endedSent; }
     if (!endedSent && (at < 15 || Date.now() - switched < 10000)) { real = n; at = 0; return false; }
@@ -53,6 +84,7 @@
   document.addEventListener("playing", (e) => {
     const v = e.target;
     if (!(v instanceof HTMLMediaElement)) return;
+    if (going && onNow() !== going.id) { v.pause(); return; }
     if (!adNow() && ranAhead(v)) { v.pause(); return; }
     if (follow) { v.muted = true; return; }
     if (volume !== null) applyVolume(volume);
@@ -93,8 +125,9 @@
     } else if (f.playing) v.playbackRate = Math.abs(off) < 0.05 ? rate : rate * (1 - Math.max(-0.12, Math.min(0.12, off * 0.5)));
   }
 
-  setInterval(() => {
+  const tell = () => {
     const v = video();
+    if (going) return; // nothing to say about either song yet
     if (!v) { send({ ev: "time", id: id(), pos: 0, dur: 0, playing: false, ready: false, ...account() }); return; }
     const ad = adNow(); // an advert has a video of its own: it says nothing about lamp's song
     smooth.watch(!ad && !v.paused && (follow ? follow.rate || 1 : sound.speed()) < 0.97 && document.documentElement.classList.contains("lamp-video") ? v : null);
@@ -109,7 +142,8 @@
     if (wantPlaying && v.paused && !v.ended && v.readyState >= 2) v.play().catch(() => click("#play-pause-button"));
     send({ ev: "time", id: mine, pos: v.currentTime || 0, dur: isFinite(v.duration) ? v.duration : 0, playing: !v.paused, ready: v.readyState >= 2, ad,
            ...account(), av: avState() });
-  }, 500);
+  };
+  setInterval(tell, 500);
 
   // Video page: show only the picture, full size, no YouTube Music chrome.
   const VIDEO_CSS = `
@@ -183,6 +217,7 @@
       videoMode(true);
     }
     else if (c.cmd === "follow") follow = { pos: +c.value || 0, playing: !!c.playing, at: Date.now(), rate: +c.rate || 1 };
+    else if (c.cmd === "go") go(c.id);
     else if (c.cmd === "unfollow") { follow = null; wantPlaying = false; if (v) { v.playbackRate = 1; v.pause(); } videoMode(false); }
     else if (c.cmd === "snippet") {
       follow = null; if (v) v.playbackRate = 1;
@@ -211,7 +246,7 @@
   // A song that never starts: say what the page says, so lamp can tell you instead of "loading" forever.
   setTimeout(() => {
     const v = video();
-    if (!id() || (v && v.readyState >= 2)) return;
+    if (!id() || going || (v && v.readyState >= 2)) return;
     const seen = (s) => [...document.querySelectorAll(s)].filter((e) => e.offsetParent !== null || e.getClientRects().length).map((e) => (e.innerText || "").trim()).filter(Boolean).join(" ");
     let st = ""; try { const p = player(), r = p && p.getPlayerResponse && p.getPlayerResponse(); st = r && r.playabilityStatus ? r.playabilityStatus.status + ": " + (r.playabilityStatus.reason || "") : ""; } catch (e) {}
     const says = seen(".ytp-error-content, ytmusic-player-error-message-renderer, yt-playability-error-supported-renderers, tp-yt-paper-toast");

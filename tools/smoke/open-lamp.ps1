@@ -6,7 +6,7 @@ $Out = (Resolve-Path $Out).Path
 # its own empty profile, so nobody's settings are touched
 $env:APPDATA = Join-Path $Out "profile"
 New-Item -ItemType Directory -Force $env:APPDATA | Out-Null
-$env:LAMP_QUIET = "1"; $env:LAMP_TRY_FILM = "1"; $env:RUST_BACKTRACE = "1"; $env:RUST_LOG = "warn,lamp=info,lamp_webplay=debug"
+$env:LAMP_QUIET = "1"; $env:LAMP_TRY_FILM = "1"; $env:LAMP_TRY_GO = "1"; $env:RUST_BACKTRACE = "1"; $env:RUST_LOG = "warn,lamp=info,lamp_webplay=debug"
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 Add-Type @"
 using System; using System.Runtime.InteropServices;
@@ -87,6 +87,13 @@ Step "5g-sound" 2 -same { SendText "e" }
 Step "5h-slowed" 2 -same { Click 787 216 }
 Step "5i-normal" 2 -same { Click 744 174 }
 Step "5j-closed" 2 -same { SendText "{ESC}" }
+# another song in the same page: the log says how far that got
+Step "5k-search" 2 -same { SendText "^k" }
+Step "5l-found" 10 -same { SendText "espresso" }
+Step "5m-next" 2 -same { SendText "{DOWN}" }
+Step "5n-next" 14 -same { SendText "{ENTER}" }
+$said = Get-Content (Join-Path $env:APPDATA "midnite lamp\lamp.log") -ErrorAction SilentlyContinue | Select-String "next song"
+Write-Host "next song: $($said -join ' // ')"
 Step "6-records" 40 { Click 98 173 }
 Step "7-home" 5 { Click 83 84 }
 Step "8-later" 15 -same

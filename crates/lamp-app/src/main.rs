@@ -921,6 +921,7 @@ impl Lamp {
                 }
                 if ready && self.loading {
                     self.loading = false;
+                    tracing::info!("started after {} ms", self.started.elapsed().as_millis());
                     self.send_volume(self.volume);
                     if let Some(s) = self.room_seek.take() {
                         self.seek(s);
@@ -966,8 +967,12 @@ impl Lamp {
                     cx.notify();
                 }
             }
-            Msg::Web(lamp_webplay::Event::Page { id }) => {
-                tracing::info!("the audio page is ready ({id:?})");
+            Msg::Web(lamp_webplay::Event::Slow { why }) => tracing::warn!("the page didn't go to the next song by itself: {why}"),
+            Msg::Web(lamp_webplay::Event::Page { id, took, way }) => {
+                match took {
+                    Some(t) => tracing::info!("next song in the same page after {t:.0} ms ({id:?}, way {way})"),
+                    None => tracing::info!("the audio page is ready ({id:?})"),
+                }
                 self.tell_sound(); // every page starts out knowing nothing
             }
             Msg::Am(lamp_webplay::AppleEvent::Levels { e, b, s, w, p }) => {

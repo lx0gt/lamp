@@ -21,8 +21,15 @@ const CHROME_UA: &str =
 #[derive(Debug, Clone, Deserialize)]
 #[serde(tag = "ev", rename_all = "lowercase")]
 pub enum Event {
-    /// A YouTube Music page finished starting.
-    Page { id: Option<String> },
+    /// A YouTube Music page finished starting. `took`: it was there already and only went to another song, in so many ms.
+    Page {
+        id: Option<String>,
+        #[serde(default)]
+        took: Option<f64>,
+        /// which way of going there worked
+        #[serde(default)]
+        way: u8,
+    },
     /// Twice a second.
     Time {
         id: Option<String>,
@@ -60,6 +67,8 @@ pub enum Event {
     Ahead { id: Option<String>, at: f32, s: Vec<u8> },
     /// The button on the video that makes it fill the screen.
     Grow,
+    /// Going to a song without loading the page again didn't work; the page is loading now.
+    Slow { why: String },
     /// The page needs this response (see `space`).
     Want { id: u32 },
     /// The last beat of a song that's being skipped: 16 bits, stereo, base64. `t`: when it stopped, in ms since 1970.
@@ -111,6 +120,8 @@ pub struct YtmWebPlayer {
     webview: WebView,
     /// Where it was put last, and when.
     put: std::cell::Cell<Option<([f64; 4], std::time::Instant)>>,
+    /// it's on a song that plays, so the next one can come up in the same page
+    warm: std::rc::Rc<std::cell::Cell<bool>>,
 }
 
 pub struct Options {
@@ -156,6 +167,8 @@ impl YtmWebPlayer {
             let f = on_event.clone();
             move |e| f(e)
         };
+        let warm = std::rc::Rc::new(std::cell::Cell::new(false));
+        let healthy = warm.clone();
         let builder = WebViewBuilder::new_with_web_context(&mut context)
             .with_url("https://music.youtube.com/")
             .with_user_agent(CHROME_UA)
@@ -165,7 +178,15 @@ impl YtmWebPlayer {
             // a hidden page must not swallow what you type in lamp
             .with_focused(false)
             .with_ipc_handler(move |req| match serde_json::from_str::<Event>(req.body()) {
-                Ok(ev) => on_event(ev),
+                Ok(ev) => {
+                    match &ev {
+                        // a song plays in it: it can go to the next one by itself
+                        Event::Time { ready: true, ad: false, .. } => healthy.set(true),
+                        Event::Stuck { .. } | Event::Slow { .. } | Event::Page { took: None, .. } => healthy.set(false),
+                        _ => {}
+                    }
+                    on_event(ev)
+                }
                 Err(e) => tracing::debug!("bridge message not understood: {e}"),
             });
         #[cfg(windows)]
@@ -180,12 +201,17 @@ impl YtmWebPlayer {
             size: wry::dpi::LogicalSize::new(1.0, 1.0).into(),
         });
         let webview = if child { builder.build_as_child(window)? } else { builder.build(window)? };
-        Ok((Self { webview, put: Default::default() }, context))
+        Ok((Self { webview, put: Default::default(), warm }, context))
     }
 
     /// Start a song by its YouTube video id.
     pub fn load(&self, video_id: &str) -> anyhow::Result<()> {
         let id: String = video_id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').collect();
+        if self.warm.get() || std::env::var_os("LAMP_TRY_GO").is_some() {
+            let go = serde_json::json!({ "cmd": "go", "id": id });
+            self.webview.evaluate_script(&format!("window.__lamp ? window.__lamp({go}) : location.assign('https://music.youtube.com/watch?v={id}');"))?;
+            return Ok(());
+        }
         self.webview.load_url(&format!("https://music.youtube.com/watch?v={id}"))?;
         Ok(())
     }
@@ -237,6 +263,7 @@ impl YtmWebPlayer {
 
     /// Open YouTube Music's sign-in page (show the player first).
     pub fn open_sign_in(&self) -> anyhow::Result<()> {
+        self.warm.set(false);
         // the address YouTube Music's own "Sign in" button uses: Google first, then YouTube, then back to the music
         self.webview.load_url("https://accounts.google.com/ServiceLogin?service=youtube&passive=true&continue=https%3A%2F%2Fwww.youtube.com%2Fsignin%3Faction_handle_signin%3Dtrue%26app%3Ddesktop%26next%3Dhttps%253A%252F%252Fmusic.youtube.com%252F")?;
         Ok(())
@@ -249,6 +276,7 @@ impl YtmWebPlayer {
 
     /// Leave the sign-in page, back to YouTube Music.
     pub fn go_home(&self) -> anyhow::Result<()> {
+        self.warm.set(false);
         self.webview.load_url("https://music.youtube.com/")?;
         Ok(())
     }

@@ -106,6 +106,8 @@ pub struct Choir {
     fonts: FontSystem,
     glyphs: SwashCache,
     family: String,
+    /// what Arabic is set in
+    pub arabic: String,
     cells: Vec<Cell>,
     known: HashMap<cosmic_text::CacheKey, usize>,
     pen: (u32, u32, u32),
@@ -145,6 +147,15 @@ fn out(x: f32) -> f32 {
 /// Up quickly, down slowly, 0 at both ends.
 fn swell(x: f32) -> f32 {
     if x <= 0. || x >= 1. { 0. } else if x < 0.42 { ease(0., 0.42, x) } else { 1. - ease(0.42, 1., x) }
+}
+
+/// Arabic lettering with the same feel: plain and strong, written by hand, or cut for posters.
+fn arabic_for(family: &str) -> &'static str {
+    match family {
+        "Gochi Hand" | "Rock Salt" | "Playfair Display" | "Special Elite" => "Aref Ruqaa",
+        "Anton" | "Bebas Neue" | "Saira Stencil One" | "Cabin Sketch" => "Changa",
+        _ => "Alexandria",
+    }
 }
 
 impl Choir {
@@ -191,7 +202,11 @@ impl Choir {
         };
         let attrs = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4];
         let vb = wgpu::VertexBufferLayout { array_stride: std::mem::size_of::<Quad>() as u64, step_mode: wgpu::VertexStepMode::Instance, attributes: &attrs };
-        let pipe = make("vs", "fs", &[vb], wgpu::TextureFormat::Rgba16Float, Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING));
+        let pipe = make("vs", "fs", &[vb], wgpu::TextureFormat::Rgba16Float, // the brighter one wins: letters that overlap, as Arabic's do where they join, don't add up to a seam
+            Some({
+                let c = wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Max };
+                wgpu::BlendState { color: c, alpha: c }
+            }));
         let fin = make("vs_full", "fs_end", &[], wgpu::TextureFormat::Bgra8Unorm, None);
         let smp = d.create_sampler(&wgpu::SamplerDescriptor { mag_filter: wgpu::FilterMode::Linear, min_filter: wgpu::FilterMode::Linear, mipmap_filter: wgpu::FilterMode::Linear, ..Default::default() });
         let uni = d.create_buffer(&wgpu::BufferDescriptor { label: Some("lyrics"), size: 32, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
@@ -200,6 +215,7 @@ impl Choir {
             fonts: fs,
             glyphs: SwashCache::new(),
             family: "Inter".into(),
+            arabic: arabic_for("Inter").into(),
             cells: vec![],
             known: HashMap::new(),
             pen: (1, 1, 0),
@@ -244,6 +260,7 @@ impl Choir {
     pub fn set_font(&mut self, family: &str) {
         if self.family != family {
             self.family = family.into();
+            self.arabic = arabic_for(family).into();
             self.lay_out();
         }
     }
@@ -305,11 +322,27 @@ impl Choir {
             b.set_wrap(Wrap::WordOrGlyph);
             b.set_size(Some(wide), None);
             let bold = !matches!(self.family.as_str(), "Gochi Hand" | "Anton" | "Bebas Neue" | "Special Elite" | "Monoton" | "Rock Salt" | "Saira Stencil One" | "Playfair Display");
-            let mut a = Attrs::new().family(Family::Name(&self.family)).weight(if bold { Weight::BOLD } else if self.family == "Playfair Display" { Weight::MEDIUM } else { Weight::NORMAL });
+            let base = Attrs::new();
+            let mut a = base.clone().family(Family::Name(&self.family)).weight(if bold { Weight::BOLD } else if self.family == "Playfair Display" { Weight::MEDIUM } else { Weight::NORMAL });
             if self.family == "Playfair Display" {
                 a = a.style(cosmic_text::Style::Italic);
             }
-            b.set_text(&text, &a, Shaping::Advanced, middle.then_some(Align::Center));
+            // Arabic gets lettering drawn for it, whatever the rest is in
+            let arabic = |c: char| matches!(c, '\u{600}'..='\u{6ff}' | '\u{750}'..='\u{77f}' | '\u{8a0}'..='\u{8ff}' | '\u{fb50}'..='\u{fdff}' | '\u{fe70}'..='\u{feff}');
+            let ar = base.family(Family::Name(&self.arabic)).weight(Weight::BOLD);
+            let mut parts: Vec<(&str, Attrs)> = vec![];
+            let (mut from, mut is) = (0, None);
+            for (i, c) in text.char_indices() {
+                // spaces and commas go with what's before them
+                let now = if c.is_alphabetic() || arabic(c) { Some(arabic(c)) } else { is };
+                if is.is_some() && now != is {
+                    parts.push((&text[from..i], if is == Some(true) { ar.clone() } else { a.clone() }));
+                    from = i;
+                }
+                is = now;
+            }
+            parts.push((&text[from..], if is == Some(true) { ar } else { a.clone() }));
+            b.set_rich_text(parts, &a, Shaping::Advanced, middle.then_some(Align::Center));
             b.shape_until_scroll(true);
         }
         let mut l = Laid { words: vec![(f32::MAX, f32::MIN); words.len()], joined: text.chars().any(|c| ('\u{600}'..'\u{8ff}').contains(&c) || ('\u{fb50}'..'\u{feff}').contains(&c) || ('\u{900}'..'\u{dff}').contains(&c)), ..Default::default() };

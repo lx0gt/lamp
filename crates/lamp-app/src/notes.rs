@@ -13,7 +13,7 @@ pub const NOTES: &[Update] = &[Update {
         (
             "just in",
             &[
-                "New lyrics. Words fill as they're sung, held ones swell and glow letter by letter, the rest wait out of focus. With Apple Music signed in, every word is on time, whoever plays the song.",
+                "New lyrics. Words fill as they're sung, held ones swell and glow letter by letter, the rest wait out of focus. With Apple Music signed in, every word is on time, whoever plays the song. Arabic has its own lettering.",
                 "Lyrics, music video and visuals are switches: press one again to turn it off. Lyrics go over the video and the visuals too.",
                 "Make a music video fill the screen, with lyrics and controls on top of it.",
                 "Find the next song without leaving full screen: the search button, or Ctrl K.",

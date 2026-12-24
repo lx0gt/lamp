@@ -176,6 +176,9 @@ impl Lamp {
         });
         let pages: Vec<_> = self.player.iter().chain(&self.preview).cloned().collect();
         cx.spawn(async move |_, _| pages.iter().for_each(|p| p.let_through(on))).detach();
+        // the window behind lamp was painted before this was known
+        let me = cx.entity();
+        window.on_next_frame(move |_, cx| me.update(cx, |_, cx| cx.notify()));
         window.request_animation_frame();
     }
     /// Bigger, behind everything; or back in its frame.

@@ -1243,8 +1243,10 @@ impl Shell {
 }
 
 impl Render for Shell {
-    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let vp = window.viewport_size();
+        // the video is behind lamp: nothing may stand in front of it
+        let clear = self.lamp.read(cx).film_top;
         self.aspect = (f32::from(vp.width) / f32::from(vp.height).max(1.)).clamp(0.4, 5.);
         if let Some(w) = self.fresh.take() {
             if let Some(old) = self.wall.replace(w) {
@@ -1255,10 +1257,10 @@ impl Render for Shell {
             .size_full()
             .relative()
             .overflow_hidden()
-            .bg(rgb(theme::INK))
+            .when(!clear, |d| d.bg(rgb(theme::INK)))
             .font_family(theme::SANS)
             .text_color(rgb(theme::FG))
-            .when_some(self.wall.clone(), |d, w| d.child(img(w).absolute().size_full().object_fit(gpui::ObjectFit::Fill)))
+            .when_some(self.wall.clone().filter(|_| !clear), |d, w| d.child(img(w).absolute().size_full().object_fit(gpui::ObjectFit::Fill)))
             .child(gpui::AnyView::from(self.lamp.clone()).cached(gpui::StyleRefinement::default().absolute().top_0().left_0().size_full()))
     }
 }

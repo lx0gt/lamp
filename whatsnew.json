@@ -1,9 +1,9 @@
 {
-  "update": 89,
+  "update": 90,
   "notes": [
-    "Seven lyric styles: cyber, candy, lofi, horror, spray, block and sakura.",
-    "Six backgrounds: matrix, sakura, lava, nebula, city and snow.",
-    "Cover styles cascade, tunnel and book, and video looks vhs and dream.",
-    "Cyber and sakura for the island, the deck and the accent colour, plus a sunset accent."
+    "Themes: at the top of the looks panel, one pick restyles the whole app.",
+    "Buttons, panels, scroll bars, sliders and the player bar all change with the theme, along with its lettering.",
+    "Each theme also sets matching lyrics, covers, background and colours, which you can still change one by one.",
+    "Ten themes: lamp, aero, cyber, sakura, candy, lofi, horror, retro, vapor and noir."
   ]
 }

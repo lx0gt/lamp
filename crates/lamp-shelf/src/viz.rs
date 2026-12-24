@@ -133,6 +133,8 @@ pub struct Show {
     crowd: f32,
     /// how big this part of the song is, against the rest of it
     pub size: f32,
+    /// how suddenly it got louder, see lamp-core's `Size`
+    pub lift: f32,
     slow: f32,
     /// the tempo is known, so beats are counted and not waited for
     pub locked: bool,
@@ -146,7 +148,7 @@ pub struct Show {
 }
 impl Default for Show {
     fn default() -> Self {
-        Self { energy: 0., phase: 0., bpm: 110., flash: 0., dark: 0., drop: 0., count: 0., iris: 1., since_drop: 99., warm: 0., lights: 0., crowd: 0., size: 0.3, slow: 0., locked: false, double: false, hit: false, gaps: vec![], since: 9., last_flash: 9. }
+        Self { energy: 0., phase: 0., bpm: 110., flash: 0., dark: 0., drop: 0., count: 0., iris: 1., since_drop: 99., warm: 0., lights: 0., crowd: 0., size: 0.3, lift: 0., slow: 0., locked: false, double: false, hit: false, gaps: vec![], since: 9., last_flash: 9. }
     }
 }
 impl Show {
@@ -222,7 +224,10 @@ impl Show {
         self.slow += (self.energy - self.slow) * f(0.35);
         self.since_drop = (self.since_drop + dt * (0.2 + 0.8 * on)).min(99.);
         self.drop *= (-dt * 0.75).exp();
-        if self.energy > 0.66 && self.energy - self.slow > 0.30 && self.drop < 0.05 {
+        // out of a quiet part, or suddenly louder than anything for a while
+        let burst = self.locked && on > 0.5 && self.lift > 0.085 && self.since_drop > 7.;
+        if burst || self.energy > 0.66 && self.energy - self.slow > 0.30 && self.drop < 0.05 {
+            self.energy = self.energy.max(0.85 * burst as u8 as f32);
             self.drop = 1.;
             self.since_drop = 0.;
         }
@@ -631,6 +636,7 @@ impl Viz {
     pub fn hear(&mut self, s: Sound, beat: bool) {
         let dt = std::mem::take(&mut self.quiet);
         self.sho.follow(self.tempo.hear(&s.spec, dt), self.size.hear(&s.spec, dt));
+        self.sho.lift = self.size.lift;
         self.want = s;
         if beat {
             self.sho.beat();

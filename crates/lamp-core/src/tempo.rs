@@ -33,10 +33,12 @@ pub struct Tempo {
     phase: f32,
     sure: f32,
     rival: (f32, u32),
+    /// how much has spoken for the off-beat being the beat
+    doubt: f32,
 }
 impl Default for Tempo {
     fn default() -> Self {
-        Self { was: vec![], all: vec![0.; LONG], low: vec![0.; LONG], at: 0, seen: 0, owe: 0., held: [0.; 2], mean: [0.; 2], since: 0., period: 50., phase: 0., sure: 0., rival: (0., 0) }
+        Self { was: vec![], all: vec![0.; LONG], low: vec![0.; LONG], at: 0, seen: 0, owe: 0., held: [0.; 2], mean: [0.; 2], since: 0., period: 50., phase: 0., sure: 0., rival: (0., 0), doubt: 0. }
     }
 }
 fn back(r: &[f32], at: usize, k: f32) -> f32 {
@@ -153,8 +155,13 @@ impl Tempo {
         let mean = all.iter().sum::<f32>() / count as f32;
         let now = self.phase.rem_euclid(1.);
         let far = |a: f32, b: f32| { let d = (a - b).rem_euclid(1.); d.min(1. - d) };
-        // the place it's at gets a little credit, so it doesn't jump between the beat and the off-beat
-        let (i, top) = all.iter().enumerate().map(|(i, s)| (i, s * if far(i as f32 / count as f32, now) < 0.12 { 1.18 } else { 1. })).max_by(|a, b| a.1.total_cmp(&b.1)).unwrap();
+        let peak = |near: bool| all.iter().copied().enumerate().filter(|(i, _)| (far(*i as f32 / count as f32, now) < 0.2) == near).max_by(|a, b| a.1.total_cmp(&b.1)).unwrap();
+        let (here, there) = (peak(true), peak(false));
+        // a bass in even eighths makes the beat and the off-beat look alike, so it only moves over once
+        // enough has spoken for that; at the start of a song it's free to
+        let gain = (there.1 / here.1.max(1e-4)).min(1.7) - 1.1;
+        self.doubt = if gain > 0. { self.doubt + gain } else { self.doubt * 0.7 };
+        let (i, top) = if there.1 > here.1 && (self.sure < 0.35 || self.doubt > 0.9) { self.doubt = 0.; there } else { here };
         let (l, r) = (all[(i + count - 1) % count], all[(i + 1) % count]);
         let c = all[i];
         let bend = l - 2. * c + r;
@@ -164,7 +171,7 @@ impl Tempo {
             d -= 1.;
         }
         let clear = ((top / mean.max(1e-4) - 1.25) / 1.4).clamp(0., 1.) * (best.0 / 0.9).clamp(0., 1.).sqrt();
-        self.phase = now + d * if d.abs() > 0.2 { if self.sure < 0.35 || clear > 0.55 { 0.8 } else { 0.12 } } else { 0.40 };
+        self.phase = now + d * if d.abs() > 0.2 { 0.8 } else { 0.4 };
         self.sure += (clear - self.sure) * if clear > self.sure { 0.25 } else { 0.10 };
     }
 }
@@ -175,12 +182,16 @@ pub struct Size {
     /// how long it has been at each loudness so far
     past: [f32; 64],
     quick: f32,
-    slow: f32,
+    now: f32,
+    /// the loudest it has been for a while: slow to rise, slower to fall
+    top: f32,
+    /// how far it is over that now: a drop, whatever the song did before
+    pub lift: f32,
     secs: f32,
 }
 impl Default for Size {
     fn default() -> Self {
-        Self { past: [0.; 64], quick: 0., slow: 0., secs: 0. }
+        Self { past: [0.; 64], quick: 0., now: 0., top: 0., lift: 0., secs: 0. }
     }
 }
 impl Size {
@@ -191,7 +202,9 @@ impl Size {
         let now = if n < 10 { 0. } else { 0.40 * part(0, n / 4) + 0.28 * part(n / 4, n * 5 / 8) + 0.32 * part(n * 5 / 8, n) };
         let f = |k: f32| 1. - (-dt * k).exp();
         self.quick += (now - self.quick) * f(if self.secs < 1. { 6. } else { 1.6 });
-        self.slow += (self.quick - self.slow) * f(0.9);
+        self.now += (now - self.now) * f(4.);
+        self.lift = if self.secs > 6. { (self.now - self.top).max(0.) } else { 0. };
+        self.top += (self.now - self.top) * f(if self.now > self.top { 0.6 } else { 0.05 });
         if now < 0.02 {
             return 0.;
         }
@@ -269,5 +282,21 @@ mod tests {
             }
         }
         assert!(got[1] > 0.75 && got[0] < 0.6 && got[2] < 0.5, "{got:?}");
+    }
+    #[test]
+    fn a_drop_is_felt_once_and_at_once() {
+        let mut z = Size::default();
+        let (mut first, mut early) = (0f32, 0f32);
+        for i in 0..60 * 40 {
+            let t = i as f32 / 60.;
+            let v = if t < 30. { 0.42 } else { 0.56 } + 0.03 * (-(t * 2.).fract() * 5.).exp();
+            z.hear(&[v; 32], 1. / 60.);
+            if t < 30. && t > 7. {
+                early = early.max(z.lift);
+            } else if z.lift > 0.085 && first == 0. {
+                first = t - 30.;
+            }
+        }
+        assert!(early < 0.05 && first > 0. && first < 0.5, "{early} {first}");
     }
 }

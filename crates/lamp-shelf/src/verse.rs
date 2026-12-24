@@ -453,7 +453,7 @@ impl Choir {
             want.push(y);
             let singing = l.v.at - 0.12 <= pos && (Some(i) == now || pos < l.v.end + 0.15);
             let on = singing as u8 as f32 * if Some(i) == now && pos > l.v.end + 2.5 { 0. } else { 1. };
-            l.on += (on - l.on) * (1. - (-dt * if on > l.on { 9. } else { 4.5 }).exp());
+            l.on += (on - l.on) * (1. - (-dt * if on > l.on || self.way == Way::Over { 9. } else { 4.5 }).exp());
             moving |= (on - l.on).abs() > 0.01 || (dots - l.dots).abs() > 0.01;
             // behind it, sung lines need more room than waiting ones
             y += l.main.h * k + if l.back.letters.is_empty() { 0. } else { l.back.h * k * 0.62 * l.on.max(0.0) } + gap;

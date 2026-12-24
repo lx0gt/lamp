@@ -1014,7 +1014,7 @@ impl Lamp {
     fn immersive_bar(&mut self, w: (f32, f32), window: &mut Window, cx: &mut Context<Self>) -> Div {
         let accent = theme::mix(self.accent, 0xffffff, 0.25);
         let scene = self.scene();
-        let roomy = w.0 > 1000.;
+        let roomy = w.0 > 1180.; // the wheel is the volume too
         let scenes = div().flex().items_center().gap(px(2.)).children(LOOKS.map(|(k, i, name)| {
             let on = self.has_look(k);
             round(("scene", i.len() * 31 + k.len()), i, 36., Some(if on { accent } else { theme::FG }), name).when(on, |d| d.bg(rgba(0xffffff1c))).on_click(cx.listener(move |this, _, _, cx| {
@@ -1081,7 +1081,7 @@ impl Lamp {
             .px(px(18.))
             .flex()
             .items_center()
-            .gap(px(18.))
+            .gap(px(if roomy { 18. } else { 10. }))
             .child(self.transport(cx).flex_none())
             .child(self.keepers(36., accent, cx).flex_none().child(round("im-find", "search", 36., Some(if self.im.finding { accent } else { theme::FG }), "Find something to play next").on_click(cx.listener(|this, _, window, cx| this.explore(!this.im.finding, window, cx)))))
             .child(self.time_row(cx).flex_1().min_w_0())

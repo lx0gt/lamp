@@ -71,7 +71,6 @@ Step "5b-playing" 30 { SendText "{ENTER}" }
 Step "5b2-google" 6 -same
 Step "5b3-closed" 3 { Click 750 72 }
 Step "5c-now" 12 { Click 111 129 }
-Step "5d-page" 12 { Click 891 81 }
 Step "6-records" 40 { Click 98 173 }
 Step "7-home" 5 { Click 83 84 }
 Step "8-later" 15 -same

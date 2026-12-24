@@ -23,6 +23,7 @@ pub const NOTES: &[Update] = &[Update {
                 "Three new visuals. Void: a black hole, every ring of it a part of the sound. Sea: night on the water, with the cover for a moon. Field: sunflowers off an old tape, somebody flying the cover as a kite, and too much light at the drop.",
                 "Rain, silk, mirror and glass are done again, and the ring in embers has no seam any more.",
                 "Rave: if it takes a slow song for a loud one, or the other way round, right-click the song while it plays and say so.",
+                "The next song on YouTube Music starts a lot sooner: lamp no longer loads the whole page again for it.",
                 "Skip a song and its last beat echoes away, like a DJ would do it. The switch is in settings, playback.",
                 "Your year as a picture: on your listening, next to the dates. Paste it anywhere.",
                 "The drop lands on the drop with Spotify too, from the first play.",

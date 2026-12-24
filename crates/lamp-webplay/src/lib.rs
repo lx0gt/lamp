@@ -169,6 +169,7 @@ impl YtmWebPlayer {
         };
         let warm = std::rc::Rc::new(std::cell::Cell::new(false));
         let healthy = warm.clone();
+        let idle = std::cell::Cell::new(0u32);
         let builder = WebViewBuilder::new_with_web_context(&mut context)
             .with_url("https://music.youtube.com/")
             .with_user_agent(CHROME_UA)
@@ -182,7 +183,15 @@ impl YtmWebPlayer {
                     match &ev {
                         // a song plays in it: it can go to the next one by itself
                         Event::Time { ready: true, ad: false, .. } => healthy.set(true),
-                        Event::Stuck { .. } | Event::Slow { .. } | Event::Page { took: None, .. } => healthy.set(false),
+                        // YouTube Music's front page, and it has settled
+                        Event::Time { id: None, .. } => {
+                            idle.set(idle.get() + 1);
+                            healthy.set(idle.get() > 6);
+                        }
+                        Event::Stuck { .. } | Event::Slow { .. } | Event::Page { took: None, .. } => {
+                            idle.set(0);
+                            healthy.set(false)
+                        }
                         _ => {}
                     }
                     on_event(ev)

@@ -43,6 +43,7 @@
   const fails = () => { try { const [n, t] = (localStorage.getItem(SLOW) || "0 0").split(" ").map(Number); return Date.now() - t < 86400000 ? n : 0; } catch (e) { return 0; } };
   const failed = (n) => { try { n ? localStorage.setItem(SLOW, n + " " + Date.now()) : localStorage.removeItem(SLOW); } catch (e) {} };
   const WAYS = [(a, x) => a.handleNavigationEndpoint({ watchEndpoint: { videoId: x } }), (a, x) => a.navigate("watch?v=" + x)];
+  const refused = () => { try { const s = player().getPlayerResponse().playabilityStatus.status; return !!s && s !== "OK"; } catch (e) { return false; } };
   function step(x, way) { try { const a = document.querySelector("ytmusic-app"); if (a) WAYS[way](a, x); } catch (e) { return String(e && e.message || e); } return ""; }
   function go(x) {
     if (fails() > 1 || !player() || !document.querySelector("ytmusic-app") || adNow() || onNow() === x) { reload(x); return; }
@@ -61,8 +62,10 @@
         if (volume !== null) applyVolume(volume);
         tell();
       } else if (onNow() === x && adNow()) { clearInterval(look); going = null; failed(0); send({ ev: "page", id: x, took: t, way: g.way }); }
+      // YouTube says no to this one: the whole page says why, and that's no reason to stop going this way
+      else if (onNow() === x && t > 2000 && refused()) { clearInterval(look); reload(x); }
       else if (onNow() !== x && g.way === 0 && t > 900) { g.way = 1; g.why += " / " + step(x, 1); }
-      else if (t > (onNow() === x ? 6000 : 2600)) { clearInterval(look); failed(fails() + 1); send({ ev: "slow", why: (onNow() === x ? "it didn't start" : "it stayed where it was") + " " + g.why }); reload(x); }
+      else if (t > (onNow() === x ? 8000 : 2600)) { clearInterval(look); failed(fails() + 1); send({ ev: "slow", why: (onNow() === x ? "it didn't start" : "it stayed where it was") + " " + g.why }); reload(x); }
       else if (onNow() !== x && v && !v.paused) v.pause();
     }, 40);
   }

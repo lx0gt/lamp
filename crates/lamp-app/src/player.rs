@@ -578,7 +578,7 @@ impl Lamp {
             let p = store::Play { at: chrono::Local::now().timestamp(), secs: heard as u32, track: t };
             self.plays_dirty = true;
             if let Some(h) = &mut self.home {
-                blend(&mut h.recent, vec![p.track.clone()]);
+                blend(&mut Arc::make_mut(h).recent, vec![p.track.clone()]);
             }
             rt().spawn_blocking(move || store::add_play(&p));
         }

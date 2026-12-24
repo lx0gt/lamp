@@ -4395,6 +4395,7 @@ dependencies = [
  "lamp-core",
  "rustypipe",
  "serde",
+ "serde_json",
  "tokio",
  "tracing",
 ]

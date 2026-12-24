@@ -16,6 +16,7 @@ mod discord;
 mod find;
 mod ghost;
 mod hear;
+mod home;
 mod hue;
 mod icons;
 mod immerse;
@@ -212,7 +213,7 @@ pub(crate) struct Lamp {
     // what's on the pages
     page: Page,
     back: Vec<Been>,
-    home: Option<Home>,
+    home: Option<Arc<Home>>,
     home_error: Option<String>,
     liked: Vec<Track>,
     liked_keys: std::collections::HashSet<String>,
@@ -331,7 +332,11 @@ pub(crate) struct Lamp {
     opened_at: Instant,
     want_full: bool,
     /// how far each sideways row has been scrolled
-    strips: RefCell<HashMap<&'static str, ScrollHandle>>,
+    strips: RefCell<HashMap<SharedString, ScrollHandle>>,
+    /// what each service puts on Home for you
+    feed: home::FeedState,
+    /// when each cover was last on screen, so the oldest can go
+    art_seen: HashMap<String, Instant>,
 }
 
 impl Lamp {
@@ -549,7 +554,12 @@ impl Lamp {
             opened_at: now,
             want_full: false,
             strips: Default::default(),
+            feed: Default::default(),
+            art_seen: HashMap::new(),
         };
+        if !me.settings.country.is_empty() {
+            me.ytm.set_country(&me.settings.country);
+        }
         me.load_home(cx);
         me.load_library(cx);
         me.wake_spotify(false, cx);
@@ -672,15 +682,39 @@ impl Lamp {
         (self.pos, self.dur, self.parked) = (pos, dur, Some(pos));
     }
 
+    /// Home can show a thousand covers: the ones nobody has seen for a while make room.
+    fn thin_art(&mut self, cx: &mut Context<Self>) {
+        if self.art.len() < 700 {
+            return;
+        }
+        let keep: Vec<String> = self.queue.current().and_then(|t| t.artwork.clone()).into_iter().collect();
+        let mut old: Vec<(Instant, String)> = self.art.keys().filter(|k| !keep.iter().any(|u| k.ends_with(u))).map(|k| (self.art_seen.get(k).copied().unwrap_or(self.opened_at), k.clone())).filter(|x| x.0.elapsed().as_secs() > 20).collect();
+        old.sort();
+        let mut gone = Vec::new();
+        for (_, k) in old.into_iter().take(300) {
+            self.art_seen.remove(&k);
+            if let Some(ArtSlot::Ready(i, ..)) = self.art.remove(&k) {
+                gone.push(i);
+            }
+        }
+        // the graphics card's copies too, once the window is done drawing
+        cx.defer(move |cx| gone.into_iter().for_each(|i| cx.drop_image(i, None)));
+    }
+
     /// Fetch a cover at a size, unless it's here or on its way. Returns it if it's ready.
     pub(crate) fn cover(&mut self, url: Option<&String>, px: u32, cx: &mut Context<Self>) -> Option<Arc<gpui::RenderImage>> {
         let url = url?;
         let key = format!("{px} {url}");
+        match self.art_seen.get_mut(&key) {
+            Some(t) => *t = Instant::now(),
+            None => drop(self.art_seen.insert(key.clone(), Instant::now())),
+        }
         match self.art.get(&key) {
             Some(ArtSlot::Ready(i, ..)) => return Some(i.clone()),
             Some(_) => return None,
             None => {}
         }
+        self.thin_art(cx);
         self.art.insert(key.clone(), ArtSlot::Loading);
         let u = url.clone();
         let job = rt().spawn_blocking(move || art::load(&u, px));
@@ -741,8 +775,13 @@ impl Lamp {
         if self.page != p {
             self.leave();
             self.page = p;
+        } else if p == Page::Home {
+            self.feed.top();
         }
         self.menu = None;
+        if p == Page::Home && self.feed.stale() {
+            self.load_home(cx);
+        }
         cx.notify();
     }
     pub(crate) fn go_back(&mut self, cx: &mut Context<Self>) {
@@ -777,9 +816,13 @@ impl Lamp {
             Msg::Web(lamp_webplay::Event::Levels { e, b, s, w }) if voice == Some(Service::YouTubeMusic) => self.on_levels(e, b, &s, &w),
             Msg::Web(lamp_webplay::Event::Levels { .. }) => {}
             Msg::Web(lamp_webplay::Event::At(at)) => self.page_at(at, cx),
-            Msg::Web(lamp_webplay::Event::Time { signed_in, photo, .. }) if voice != Some(Service::YouTubeMusic) => self.page_account(signed_in, photo, cx),
+            Msg::Web(lamp_webplay::Event::Time { signed_in, photo, gl, .. }) if voice != Some(Service::YouTubeMusic) => {
+                self.page_country(gl, cx);
+                self.page_account(signed_in, photo, cx)
+            }
             Msg::Web(lamp_webplay::Event::Ended { .. }) if voice != Some(Service::YouTubeMusic) => {}
-            Msg::Web(lamp_webplay::Event::Time { id, pos, dur, playing, ready, av, signed_in, photo, ad }) => {
+            Msg::Web(lamp_webplay::Event::Time { id, pos, dur, playing, ready, av, signed_in, photo, ad, gl }) => {
+                self.page_country(gl, cx);
                 self.page_account(signed_in, photo, cx);
                 if self.connect == Some(connect::Connect::With(Service::YouTubeMusic)) {
                     return; // the page is busy signing in

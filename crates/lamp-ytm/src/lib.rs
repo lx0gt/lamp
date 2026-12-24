@@ -6,15 +6,22 @@
 use anyhow::{anyhow, Context};
 use async_trait::async_trait;
 use lamp_core::{Album, Artist, Service, Source, Stream, Track};
-use rustypipe::client::{ClientType, RustyPipe};
+use rustypipe::client::{ClientType, RustyPipe, RustyPipeQuery};
 use rustypipe::model::{AudioCodec, AudioFormat, TrackItem};
-use rustypipe::param::StreamFilter;
+use rustypipe::param::{Country, StreamFilter};
+
+mod feed;
+pub use feed::{Chip, Feed, More};
 
 /// lamp introduces itself the same way here and in its player page, because they share one sign-in.
 pub const BROWSER: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
 pub struct YouTubeMusic {
     rp: RustyPipe,
+    /// albums seen on Home, by name: their own ids
+    known: std::sync::Mutex<std::collections::HashMap<String, String>>,
+    /// where you are, once YouTube Music's page has said: charts and Home are for that country
+    country: std::sync::RwLock<Option<Country>>,
 }
 
 impl YouTubeMusic {
@@ -24,7 +31,26 @@ impl YouTubeMusic {
         if let Some(dir) = storage_dir {
             b = b.storage_dir(dir);
         }
-        Ok(Self { rp: b.build().context("starting the YouTube Music client")? })
+        Ok(Self { rp: b.build().context("starting the YouTube Music client")?, known: Default::default(), country: Default::default() })
+    }
+
+    /// "AE", "US": as YouTube's own page has it. True if that's news.
+    pub fn set_country(&self, code: &str) -> bool {
+        let new = code.parse::<Country>().ok();
+        let mut c = self.country.write().unwrap();
+        let changed = new.is_some() && *c != new;
+        if changed {
+            *c = new;
+        }
+        changed
+    }
+    /// As you, when you're signed in, and from where you are.
+    pub(crate) fn query(&self) -> RustyPipeQuery {
+        let mut q = self.rp.query();
+        if let Some(c) = *self.country.read().unwrap() {
+            q = q.country(c);
+        }
+        if self.is_signed_in() { q.authenticated() } else { q }
     }
 
     /// Where lamp keeps YouTube Music's cache and sign-in: %APPDATA%\\midnite lamp\\ytm on Windows,
@@ -201,6 +227,18 @@ fn to_album(a: rustypipe::model::AlbumItem) -> Album {
     Album { artwork: best_thumb(&a.cover), artist: a.artists.first().map(|x| x.name.clone()).unwrap_or_default(), year: a.year, single: a.album_type != rustypipe::model::AlbumType::Album, name: a.name }
 }
 
+fn album_songs(tracks: Vec<TrackItem>, card: &Album) -> Vec<Track> {
+    let with = |t: TrackItem| {
+        let mut t = to_track(t);
+        (t.artwork, t.album) = (card.artwork.clone(), Some(card.name.clone()));
+        if t.artists.is_empty() {
+            t.artists = vec![card.artist.clone()];
+        }
+        t
+    };
+    tracks.into_iter().map(with).collect()
+}
+
 fn best_thumb(t: &[rustypipe::model::Thumbnail]) -> Option<String> {
     t.iter().max_by_key(|c| c.width).map(|c| c.url.clone())
 }
@@ -209,7 +247,8 @@ impl YouTubeMusic {
     /// Charts for everyone, plus recently played when signed in.
     pub async fn home(&self) -> anyhow::Result<Home> {
         let q = self.rp.query();
-        let charts = q.music_charts(None).await?;
+        let here = *self.country.read().unwrap();
+        let charts = q.music_charts(here).await?;
         let mut home = Home {
             top: charts.top_tracks.into_iter().map(to_track).collect(),
             trending: charts.trending_tracks.into_iter().map(to_track).collect(),
@@ -257,6 +296,13 @@ impl YouTubeMusic {
 
     pub async fn album(&self, name: &str, artist: &str) -> anyhow::Result<(Album, Vec<Track>)> {
         let q = self.rp.query();
+        let known = self.known.lock().unwrap().get(&feed::key(name, artist)).cloned();
+        if let Some(id) = known {
+            if let Ok(a) = q.music_album(&id).await {
+                let card = Album { name: a.name.clone(), artist: a.artists.first().map(|x| x.name.clone()).unwrap_or_else(|| artist.into()), artwork: best_thumb(&a.cover), year: a.year, single: a.album_type != rustypipe::model::AlbumType::Album };
+                return Ok((card.clone(), album_songs(a.tracks, &card)));
+            }
+        }
         let found = q.music_search_albums(format!("{name} {artist}")).await?.items.items;
         let (n, by) = (name.to_lowercase(), artist.to_lowercase());
         let of = |a: &&rustypipe::model::AlbumItem| by.is_empty() || a.artists.iter().any(|x| x.name.to_lowercase().contains(&by) || by.contains(&x.name.to_lowercase()));
@@ -264,19 +310,7 @@ impl YouTubeMusic {
         let a = q.music_album(&hit.id).await?;
         let mut card = to_album(hit.clone());
         card.artwork = best_thumb(&a.cover).or(card.artwork);
-        let tracks = a
-            .tracks
-            .into_iter()
-            .map(|t| {
-                let mut t = to_track(t);
-                t.artwork = card.artwork.clone();
-                t.album = Some(card.name.clone());
-                if t.artists.is_empty() {
-                    t.artists = vec![card.artist.clone()];
-                }
-                t
-            })
-            .collect();
+        let tracks = album_songs(a.tracks, &card);
         Ok((card, tracks))
     }
 
@@ -308,7 +342,25 @@ impl YouTubeMusic {
     pub async fn playlist_tracks(&self, id: &str, limit: usize) -> anyhow::Result<Vec<Track>> {
         // private playlists only open for their owner
         let q = if self.is_signed_in() { self.rp.query().authenticated() } else { self.rp.query() };
-        let mut pl = q.music_playlist(id).await?;
+        let mut pl = match q.music_playlist(id).await {
+            Ok(pl) if !pl.tracks.items.is_empty() => pl,
+            other => {
+                // endless mixes are asked for another way, and shows have a page of their own
+                if id.starts_with("RD") {
+                    if let Ok(r) = q.music_radio(id).await.map(|r| r.items.into_iter().map(to_track).collect::<Vec<_>>()) {
+                        if !r.is_empty() {
+                            return Ok(r);
+                        }
+                    }
+                }
+                for page in [format!("VL{id}"), format!("MPSP{id}")] {
+                    if let Ok(t) = self.songs_on(&page).await {
+                        return Ok(t);
+                    }
+                }
+                other?
+            }
+        };
         pl.tracks.extend_limit(&q, limit).await?;
         Ok(pl.tracks.items.into_iter().take(limit).map(to_track).collect())
     }

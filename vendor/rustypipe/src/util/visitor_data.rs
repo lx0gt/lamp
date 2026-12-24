@@ -108,9 +108,38 @@ impl VisitorDataCache {
         }
     }
 
+    /// lamp: ask YouTube's own API for a visitor data ID.
+    async fn ask_visitor_data(&self) -> Result<String, Error> {
+        let day = OffsetDateTime::now_utc().date() - time::Duration::days(3);
+        let version = format!("1.{}{:02}{:02}.01.00", day.year(), u8::from(day.month()), day.day());
+        let body = serde_json::json!({ "context": { "client": { "clientName": "WEB_REMIX", "clientVersion": version, "hl": "en", "gl": "US" } } });
+        let resp = self
+            .inner
+            .http
+            .post("https://music.youtube.com/youtubei/v1/visitor_id?prettyPrint=false")
+            .header(header::ORIGIN, YOUTUBE_MUSIC_HOME_URL)
+            .header(header::CONTENT_TYPE, "application/json")
+            .header(header::COOKIE, CONSENT_COOKIE)
+            .body(body.to_string())
+            .send()
+            .await?;
+        let status = resp.status();
+        let text = resp.text().await?;
+        util::get_cg_from_regex(&VISITOR_DATA_REGEX, &text, 1).ok_or(Error::Extraction(ExtractionError::InvalidData(
+            format!("Could not get visitor data, status: {status}").into(),
+        )))
+    }
+
     /// Fetch a new visitor data ID and store it in the cache
     pub async fn new_visitor_data(&self) -> Result<String, Error> {
-        let vd = self.fetch_visitor_data().await.unwrap();
+        // lamp: some countries get a redirect instead of the page; YouTube has a call for just this
+        let vd = match self.fetch_visitor_data().await {
+            Ok(vd) => vd,
+            Err(e) => {
+                tracing::info!("visitor data from the page: {e}. Asking for it directly");
+                self.ask_visitor_data().await?
+            }
+        };
 
         self.inner
             .req_counter

@@ -188,10 +188,11 @@ impl Lamp {
     // ---------- home ----------
 
     pub(crate) fn load_home(&mut self, cx: &mut Context<Self>) {
+        self.load_feed(cx);
         // yesterday's Home at once, today's a moment later
         if self.home.is_none() {
             if let Some(h) = store::get::<Home>("home", "v2", 24 * 14) {
-                self.home = Some(h);
+                self.home = Some(Arc::new(h));
             }
         }
         let y = self.ytm.clone();
@@ -206,7 +207,7 @@ impl Lamp {
                     Ok(mut h) => {
                         player::blend(&mut h.recent, mine);
                         store::put("home", "v2", &h);
-                        this.home = Some(h);
+                        this.home = Some(Arc::new(h));
                         this.home_error = None;
                     }
                     Err(e) if this.home.is_none() => this.home_error = Some(e),

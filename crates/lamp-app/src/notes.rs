@@ -11,11 +11,16 @@ pub struct Update {
 pub const NOTES: &[Update] = &[Update {
     version: "0.2.0",
     name: "ft. eggnite",
-    short: "Slowed + reverb, a rave you stand inside of, and lamp opens where you left off.",
+    short: "Home has every row YouTube Music makes for you, and your Liked Music loads again.",
     parts: &[
         (
             "just in",
             &[
+                "Home has all of YouTube Music's rows for you: from the community, daily discover, forgotten favourites, mixes, music videos, live performances and the rest. They keep loading as you go down.",
+                "Podcasts, energize, relax and the other buttons on Home swap its rows. Press again to go back.",
+                "Apple Music's picks for you are on Home too, when it's connected.",
+                "Play a playlist straight from its card.",
+                "Liked Music and other YouTube playlists load again.",
                 "Slowed, slowed + reverb or sped up, for any song from any service. It's with the equalizer: press E.",
                 "lamp opens where you left off, with your queue.",
                 "Right-click a song, copy as a picture, and paste it anywhere.",

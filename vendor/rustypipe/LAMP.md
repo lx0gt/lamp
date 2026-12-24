@@ -39,3 +39,5 @@ let solvers: any = null;
 
 When YouTube breaks it again: update yt-dlp/ejs, rebuild `lamp-solver.js` the same way, done.
 Drop this folder once rustypipe ships a release that plays current players.
+- `src/util/visitor_data.rs`: no crash when YouTube Music's front page answers with a redirect (it does in some countries);
+  the visitor data is asked for over the API instead.

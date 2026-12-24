@@ -67,6 +67,27 @@ pub struct Artist {
 }
 
 /// Where the audio for a track comes from.
+/// Something on a [`Shelf`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum Card {
+    /// `wide`: its picture is a video's, 16:9. `sub`: what the service says under it.
+    Song { track: Track, wide: bool, sub: String },
+    List { id: String, name: String, sub: String, artwork: Option<String> },
+    Album { album: Album, sub: String },
+    Artist { name: String, sub: String, artwork: Option<String> },
+}
+/// A row of Home, as a service put it together for you.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Shelf {
+    pub title: String,
+    /// a few words over the title, or nothing
+    pub over: String,
+    pub from: Service,
+    /// a list of songs to read, not pictures to look at
+    pub songs: bool,
+    pub cards: Vec<Card>,
+}
+
 #[derive(Debug, Clone)]
 pub enum Stream {
     /// An encoded file at a URL that lamp-audio fetches and decodes (YouTube Music).

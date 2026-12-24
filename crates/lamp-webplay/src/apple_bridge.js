@@ -95,8 +95,16 @@
     mix: async (c) => (await songs(c.value)).filter((t) => t.id !== c.id),
     liked: async () => (await allPages("/v1/me/library/songs", 500)).map(track),
     playlists: async () => (await allPages("/v1/me/library/playlists", 300)).map((p) => ({ id: p.id, name: (p.attributes || {}).name || "", artwork: art(p.attributes, 600) })),
-    // an empty playlist answers "not found"
-    playlistTracks: async (c) => (await allPages(`/v1/me/library/playlists/${encodeURIComponent(c.id)}/tracks`, 500).catch((e) => { if (/404|not.?found/i.test(String(e && (e.message || e.name || e)))) return []; throw e; })).map(track),
+    // Apple's own Home: rows it puts together for whoever is signed in
+    picks: async () => {
+      const d = (await api("/v1/me/recommendations", { limit: 30 })).data || [], say = (x) => (x && (x.stringForDisplay || x)) || "";
+      return d.map((r) => {
+        const a = r.attributes || {}, items = (((r.relationships || {}).contents || {}).data) || [];
+        return { title: String(say(a.title)), over: String(say(a.reason)), items: items.filter((x) => /^(library-)?(albums|playlists)$/.test(x.type || "") && x.attributes).map((x) => ({ ...card(x), list: /playlists$/.test(x.type), by: x.attributes.curatorName || x.attributes.artistName || "" })) };
+      }).filter((r) => r.title && r.items.length);
+    },
+    // an empty playlist answers "not found"; Apple's own playlists start with "pl."
+    playlistTracks: async (c) => (await allPages(`/v1/${/^pl\./.test(c.id) ? "catalog/{{storefrontId}}" : "me/library"}/playlists/${encodeURIComponent(c.id)}/tracks`, 500).catch((e) => { if (/404|not.?found/i.test(String(e && (e.message || e.name || e)))) return []; throw e; })).map(track),
     signOut: async () => { await music.unauthorize(); return true; },
   };
 

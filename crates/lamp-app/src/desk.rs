@@ -1,178 +1,12 @@
-//! Home and Settings.
+//! Settings, and the pieces Home is made of.
 
 use crate::theme::a;
 use crate::ui::*;
 use crate::*;
 use gpui::{AnyElement, FontWeight};
 
-const MOODS: [&str; 10] = ["late night drive", "chill", "focus", "energise", "sad hours", "workout", "sunset", "party", "throwback", "sleep"];
-
 impl Lamp {
-    pub(crate) fn home_page(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let accent = self.accent;
-        let h = self.home.clone();
-        let hour = {
-            use chrono::Timelike;
-            chrono::Local::now().hour()
-        };
-        let hi = match hour {
-            5..=11 => "good morning",
-            12..=16 => "good afternoon",
-            17..=21 => "good evening",
-            _ => "it's past midnight",
-        };
-        let name = self.settings.name.trim().to_lowercase();
-        let hi = if name.is_empty() { hi.to_string() } else { format!("{hi}, {name}") };
-
-        // the desk: a greeting in the lamplight, and the last thing you had on
-        let last = self.queue.current().cloned().or_else(|| h.as_ref().and_then(|h| h.recent.first().or(h.top.first())).cloned());
-        let playing_now = self.queue.current().is_some();
-        let spot = last.map(|t| {
-            let cover = self.art(t.artwork.as_ref(), 84., 12., cx);
-            let t2 = t.clone();
-            div()
-                .id("spot")
-                .flex()
-                .flex_none()
-                .items_center()
-                .gap(px(18.))
-                .max_w(px(self.wide * 0.46).min(px(420.)))
-                .p(px(10.))
-                .pr(px(20.))
-                .rounded(px(20.))
-                .cursor_pointer()
-                .hover(|s| s.bg(rgba(theme::HOVER)))
-                .on_click(cx.listener(move |this, _, _, cx| if this.parked.is_some() { this.toggle(cx) } else if playing_now { this.go(Page::Now, cx) } else { this.play_one(t2.clone(), cx) }))
-                .child(cover.shadow(vec![shadow(0x000000a0, 14., 30., -10.), shadow(a(accent, 0.5), 0., 40., -8.)]))
-                .child(
-                    div()
-                        .min_w_0()
-                        .flex()
-                        .flex_col()
-                        .gap(px(3.))
-                        .child(hand(17.).text_color(rgb(accent)).child(if self.parked.is_some() { "where you left off" } else if playing_now { "now playing" } else { "last played" }))
-                        .child(div().text_size(px(19.)).font_weight(FontWeight::BOLD).line_clamp(2).text_ellipsis().child(t.title.clone()))
-                        .child(muted(13.).truncate().child(t.artist_line())),
-                )
-        });
-        let narrow = self.wide < 780.;
-        let desk = div()
-            .w_full()
-            .flex_none()
-            .pt(px(8.))
-            .pl(px(6.))
-            .min_h(px(100.))
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap(px(24.))
-            .child(hand(if narrow { 46. } else { 58. }).flex_1().min_w(px(200.)).child(hi))
-            .children(spot);
-
-        let moods = div().id("moods").flex_none().overflow_x_scroll().restrict_scroll_to_axis().flex().gap(px(9.)).py(px(4.)).children(MOODS.map(|m| tag(m, m, false, accent).tooltip(tip("Opens a page of songs. Nothing changes until you press play")).on_click(cx.listener(move |this, _, _, cx| this.open_place(find::Place::Mood(m.into()), None, cx)))));
-
-        let mut page = div().id("home").size_full().overflow_y_scroll().pr(px(4.)).pb(px(30.)).flex().flex_col().gap(px(26.)).child(desk).child(moods);
-
-        if self.settings.seen_version != update::CURRENT {
-            page = page.child(
-                glass()
-                    .flex_none()
-                    .rounded(px(18.))
-                    .pl(px(20.))
-                    .pr(px(12.))
-                    .h(px(58.))
-                    .flex()
-                    .items_center()
-                    .gap(px(16.))
-                    .child(hand(24.).flex_none().text_color(rgb(accent)).child("new in lamp"))
-                    .child(muted(13.5).flex_1().min_w_0().truncate().child(notes::NOTES[0].short))
-                    .child(button("notes", "read").on_click(cx.listener(|this, _, _, cx| {
-                        this.jump = Some("what's new");
-                        this.go(Page::Settings, cx);
-                    })))
-                    .child(round("seen", "x", 30., Some(theme::MUTED), "Got it").on_click(cx.listener(|this, _, _, cx| {
-                        this.settings.seen_version = update::CURRENT.to_string();
-                        this.settings.save();
-                        cx.notify();
-                    }))),
-            );
-        }
-
-        let Some(h) = h else {
-            return match &self.home_error {
-                Some(e) => page.child(div().child(hand(26.).child("couldn't load Home")).child(muted(13.).child(e.clone())).child(div().pt(px(10.)).flex().child(button("retry", "try again").on_click(cx.listener(|this, _, _, cx| {
-                    this.home_error = None;
-                    this.load_home(cx);
-                })))))
-                    .into_any_element(),
-                None => page.child(div().flex().gap(px(16.)).overflow_hidden().children((0..6).map(|i| ghost(("hg", i as usize), Some(180.), 216., 16.)))).child(ghost_rows("hr", 4)).into_any_element(),
-            };
-        };
-
-        // quick ways in: your playlists, two rows of them
-        let mut quick = self.own_as_lists();
-        quick.extend(self.lists.iter().cloned());
-        quick.truncate(7);
-        if !quick.is_empty() || !self.liked.is_empty() {
-            let mut tiles: Vec<AnyElement> = Vec::new();
-            if !self.liked.is_empty() {
-                tiles.push(
-                    self.tile("q-liked", div().size(px(58.)).flex_none().flex().items_center().justify_center().rounded(px(13.)).bg(gpui::linear_gradient(140., gpui::linear_color_stop(rgb(accent), 0.), gpui::linear_color_stop(rgb(self.palette[2]), 1.))).child(icon("heart", 24.).text_color(rgb(theme::INK))), "Liked songs".into())
-                        .on_click(cx.listener(|this, _, _, cx| this.go(Page::Library, cx)))
-                        .into_any_element(),
-                );
-            }
-            for (i, l) in quick.into_iter().enumerate() {
-                let c = self.art(l.p.artwork.as_ref(), 58., 13., cx);
-                tiles.push(self.tile(("q", i), c, l.p.name.clone()).on_click(cx.listener(move |this, _, _, cx| this.open_list(l.clone(), cx))).into_any_element());
-            }
-            page = page.child(div().flex_none().grid().grid_cols(4).gap(px(12.)).children(tiles.into_iter().take(8)));
-        }
-        if !h.recent.is_empty() {
-            page = page.child(self.polaroid_row("recent", "played lately", &h.recent, accent, cx));
-        }
-        if !h.top.is_empty() {
-            page = page.child(self.chart("top songs", &h.top, self.palette[1], cx));
-        }
-        if !h.trending.is_empty() {
-            page = if h.recent.is_empty() { page.child(self.polaroid_row("trend", "everyone's playing", &h.trending, self.palette[2], cx)) } else { page.child(self.chart("everyone's playing", &h.trending, self.palette[2], cx)) };
-        }
-        if !h.playlists.is_empty() {
-            let cards: Vec<AnyElement> = h
-                .playlists
-                .iter()
-                .enumerate()
-                .map(|(i, p)| {
-                    let l = List { p: p.clone(), from: From::On(Service::YouTubeMusic) };
-                    let c = self.art(p.artwork.as_ref(), 172., 18., cx);
-                    div()
-                        .id(("pl", i))
-                        .group("card")
-                        .w(px(172.))
-                        .flex_none()
-                        .cursor_pointer()
-                        .on_click(cx.listener(move |this, _, _, cx| this.open_list(l.clone(), cx)))
-                        .child(
-                            c.relative().shadow(vec![shadow(0x00000090, 14., 30., -12.)]).child(scrim().opacity(0.).group_hover("card", |s| s.opacity(1.))).child(
-                                div().absolute().right(px(10.)).bottom(px(10.)).size(px(40.)).rounded_full().bg(rgb(theme::FG)).flex().items_center().justify_center().opacity(0.).group_hover("card", |s| s.opacity(1.)).child(icon("right", 20.).text_color(rgb(theme::INK))),
-                            ),
-                        )
-                        .child(div().pt(px(10.)).text_size(px(13.5)).font_weight(FontWeight::MEDIUM).line_clamp(2).text_ellipsis().child(p.name.clone()))
-                        .child(muted(12.).child(p.track_count.map(|n| format!("{n} songs")).unwrap_or_default()))
-                        .into_any_element()
-                })
-                .collect();
-            page = page.child(self.strip("lists", "charts", accent, cards, 188., cx));
-        }
-        if !connect::SERVICES.iter().any(|s| self.connected(*s)) {
-            page = page.child(
-                glass().flex_none().p(px(22.)).flex().items_center().justify_between().child(hand(27.).child("connect your music")).child(solid("connect", None, "connect").on_click(cx.listener(|this, _, _, cx| this.open_connect(connect::Connect::Pick, cx)))),
-            );
-        }
-        page.into_any_element()
-    }
-
-    fn tile(&self, id: impl Into<gpui::ElementId>, cover: gpui::Div, name: String) -> gpui::Stateful<gpui::Div> {
+    pub(crate) fn tile(&self, id: impl Into<gpui::ElementId>, cover: gpui::Div, name: String) -> gpui::Stateful<gpui::Div> {
         div()
             .id(id)
             .h(px(70.))
@@ -194,8 +28,9 @@ impl Lamp {
     }
 
     /// A sideways row with arrows.
-    pub(crate) fn strip(&mut self, key: &'static str, title: &'static str, c: u32, cards: Vec<AnyElement>, step: f32, cx: &mut Context<Self>) -> gpui::Div {
-        let h = self.strips.borrow_mut().entry(key).or_default().clone();
+    pub(crate) fn strip(&mut self, key: impl Into<SharedString>, title: impl IntoElement, cards: Vec<AnyElement>, step: f32, cx: &mut Context<Self>) -> gpui::Div {
+        let key: SharedString = key.into();
+        let h = self.strips.borrow_mut().entry(key.clone()).or_default().clone();
         let (l, r) = (h.clone(), h.clone());
         let nudge = move |h: &ScrollHandle, d: f32| {
             let o = h.offset();
@@ -208,15 +43,15 @@ impl Lamp {
             .flex_col()
             .gap(px(12.))
             .child(
-                div().flex().items_end().justify_between().child(section(title, c)).child(
+                div().flex().items_end().justify_between().child(title).child(
                     div()
                         .flex()
                         .gap(px(4.))
-                        .child(round((key, 0usize), "left", 32., Some(theme::MUTED), "Back").on_click(cx.listener(move |_, _, _, cx| {
+                        .child(round((gpui::ElementId::from(key.clone()), "l"), "left", 32., Some(theme::MUTED), "Back").on_click(cx.listener(move |_, _, _, cx| {
                             nudge(&l, step * 3.);
                             cx.notify();
                         })))
-                        .child(round((key, 1usize), "right", 32., Some(theme::MUTED), "More").on_click(cx.listener(move |_, _, _, cx| {
+                        .child(round((gpui::ElementId::from(key.clone()), "r"), "right", 32., Some(theme::MUTED), "More").on_click(cx.listener(move |_, _, _, cx| {
                             nudge(&r, -step * 3.);
                             cx.notify();
                         }))),
@@ -226,7 +61,7 @@ impl Lamp {
     }
 
     /// Instant photos with the song's name written under them, scattered a little.
-    fn polaroid_row(&mut self, key: &'static str, title: &'static str, tracks: &[Track], c: u32, cx: &mut Context<Self>) -> gpui::Div {
+    pub(crate) fn polaroid_row(&mut self, key: &'static str, title: &'static str, tracks: &[Track], c: u32, cx: &mut Context<Self>) -> gpui::Div {
         let list = tracks.to_vec();
         let cards: Vec<AnyElement> = tracks
             .iter()
@@ -250,10 +85,7 @@ impl Lamp {
                     .on_click(cx.listener(move |this, _, _, cx| this.play_one(list[i].clone(), cx)))
                     .on_mouse_down(MouseButton::Right, {
                         let t = t.clone();
-                        cx.listener(move |this, e: &MouseDownEvent, _, cx| {
-                            this.menu = Some(view::Menu { at: e.position, track: t.clone(), queued: None, own: None, lists: false });
-                            cx.notify();
-                        })
+                        cx.listener(move |this, e: &MouseDownEvent, _, cx| this.song_menu(&t, e, cx))
                     })
                     .map(|d| match pic {
                         Some((p, w, h)) => d.child(img(p).w(px(w)).h(px(h)).flex_none()),
@@ -262,7 +94,7 @@ impl Lamp {
                     .into_any_element()
             })
             .collect();
-        self.strip(key, title, c, cards, 190., cx).gap(px(4.))
+        self.strip(key, section(title, c), cards, 190., cx).gap(px(4.))
     }
 
     fn polaroid(&mut self, t: &Track, i: usize, cx: &mut Context<Self>) -> Option<(Arc<gpui::RenderImage>, f32, f32)> {
@@ -294,43 +126,39 @@ impl Lamp {
     }
 
     /// Numbered songs in columns.
-    fn chart(&mut self, title: &'static str, tracks: &[Track], c: u32, cx: &mut Context<Self>) -> gpui::Div {
-        let list = tracks.to_vec();
-        let n = tracks.len().min(12);
+    pub(crate) fn chart(&mut self, title: &'static str, tracks: &[Track], c: u32, cx: &mut Context<Self>) -> gpui::Div {
         let mut cols: Vec<Vec<AnyElement>> = vec![Vec::new(), Vec::new(), Vec::new()];
-        for (i, t) in tracks.iter().take(n).enumerate() {
-            let list = list.clone();
-            let cover = self.art(t.artwork.as_ref(), 50., 10., cx);
-            let on = self.queue.current().is_some_and(|q| q.id == t.id);
-            cols[i / 4].push(
-                div()
-                    .id((title, i))
-                    .h(px(64.))
-                    .px(px(8.))
-                    .flex()
-                    .items_center()
-                    .gap(px(13.))
-                    .rounded(px(15.))
-                    .cursor_pointer()
-                    .hover(|s| s.bg(rgba(theme::HOVER)))
-                    .active(|s| s.bg(rgba(theme::PRESSED)))
-                    .on_click(cx.listener(move |this, _, _, cx| this.play_one(list[i].clone(), cx)))
-                    .on_mouse_down(MouseButton::Right, {
-                        let t = t.clone();
-                        cx.listener(move |this, e: &MouseDownEvent, _, cx| {
-                            this.menu = Some(view::Menu { at: e.position, track: t.clone(), queued: None, own: None, lists: false });
-                            cx.notify();
-                        })
-                    })
-                    .child(cover)
-                    .child(hand(26.).w(px(28.)).flex_none().text_center().text_color(rgb(if i < 3 { c } else { theme::MUTED })).child(format!("{}", i + 1)))
-                    .child(
-                        div().min_w_0().flex_1().child(div().truncate().text_size(px(13.5)).font_weight(FontWeight::MEDIUM).text_color(rgb(if on { self.accent } else { theme::FG })).child(t.title.clone())).child(muted(13.).min_w_0().child(self.artist_links("ca", t, cx))),
-                    )
-                    .into_any_element(),
-            );
+        for (i, t) in tracks.iter().take(12).enumerate() {
+            cols[i / 4].push(self.song_cell((title, i), t, Some((i, if i < 3 { c } else { theme::MUTED })), cx));
         }
         div().flex_none().flex().flex_col().gap(px(10.)).child(section(title, c)).child(div().flex().gap(px(14.)).children(cols.into_iter().filter(|c| !c.is_empty()).map(|c| div().flex_1().min_w_0().flex().flex_col().children(c))))
+    }
+    /// A song in a few columns of them, with its place in the chart if it has one.
+    pub(crate) fn song_cell(&mut self, id: impl Into<gpui::ElementId>, t: &Track, place: Option<(usize, u32)>, cx: &mut Context<Self>) -> AnyElement {
+        let cover = self.art(t.artwork.as_ref(), 50., 10., cx);
+        let on = self.queue.current().is_some_and(|q| q.id == t.id);
+        let (t2, t3) = (t.clone(), t.clone());
+        div()
+            .id(id)
+            .h(px(64.))
+            .px(px(8.))
+            .flex()
+            .items_center()
+            .gap(px(13.))
+            .rounded(px(15.))
+            .cursor_pointer()
+            .hover(|s| s.bg(rgba(theme::HOVER)))
+            .active(|s| s.bg(rgba(theme::PRESSED)))
+            .on_click(cx.listener(move |this, _, _, cx| this.play_one(t2.clone(), cx)))
+            .on_mouse_down(MouseButton::Right, cx.listener(move |this, e: &MouseDownEvent, _, cx| this.song_menu(&t3, e, cx)))
+            .child(cover)
+            .children(place.map(|(i, c)| hand(26.).w(px(28.)).flex_none().text_center().text_color(rgb(c)).child(format!("{}", i + 1))))
+            .child(div().min_w_0().flex_1().child(div().truncate().text_size(px(13.5)).font_weight(FontWeight::MEDIUM).text_color(rgb(if on { self.accent } else { theme::FG })).child(t.title.clone())).child(muted(13.).min_w_0().child(self.artist_links("ca", t, cx))))
+            .into_any_element()
+    }
+    pub(crate) fn song_menu(&mut self, t: &Track, e: &MouseDownEvent, cx: &mut Context<Self>) {
+        self.menu = Some(view::Menu { at: e.position, track: t.clone(), queued: None, own: None, lists: false });
+        cx.notify();
     }
 
     // ---------- settings ----------

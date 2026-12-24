@@ -83,6 +83,8 @@ pub struct Settings {
     pub hue_key: String,
     pub hue_on: bool,
     pub name: String,
+    /// where YouTube Music says you are
+    pub country: String,
     pub relay: String,
     pub history: bool,
 }
@@ -142,6 +144,7 @@ impl Default for Settings {
             hue_key: String::new(),
             hue_on: false,
             name: String::new(),
+            country: String::new(),
             relay: String::new(),
             history: true,
         }

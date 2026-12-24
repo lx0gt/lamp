@@ -524,7 +524,7 @@ impl Lamp {
         for (key, title, single) in [("pl-al", "albums", false), ("pl-si", "singles", true)] {
             let cards = self.album_cards(&s.albums.iter().filter(|a| a.single == single).cloned().collect::<Vec<_>>(), s.from, key, cx);
             if !cards.is_empty() {
-                page = page.child(self.strip(key, title, self.accent, cards, 170., cx).px(px(8.)).pt(px(26.)));
+                page = page.child(self.strip(key, section(title, self.accent), cards, 170., cx).px(px(8.)).pt(px(26.)));
             }
         }
         if !rest.is_empty() {

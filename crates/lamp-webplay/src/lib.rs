@@ -10,7 +10,7 @@ use wry::raw_window_handle::{HandleError, HasWindowHandle, RawWindowHandle, Wind
 use wry::{WebView, WebViewBuilder};
 
 pub mod apple;
-pub use apple::{AmAlbum, AmArtist, AmPlaylist, AmTrack, AppleEvent, ApplePlayer};
+pub use apple::{AmAlbum, AmArtist, AmPick, AmPlaylist, AmRow, AmTrack, AppleEvent, ApplePlayer};
 
 const YTM_BRIDGE: &str = concat!("(() => {\n", include_str!("sound.js"), include_str!("ytm_bridge.js"), "\n})();");
 /// Google refuses sign-in from browsers it doesn't recognise, so the page introduces itself as Chrome.
@@ -39,6 +39,9 @@ pub enum Event {
         /// the account's picture
         #[serde(default)]
         photo: Option<String>,
+        /// the country YouTube Music is showing: "AE"
+        #[serde(default)]
+        gl: Option<String>,
         /// "none" (no music video), "song" or "video": YouTube Music's Song/Video switch.
         #[serde(default)]
         av: String,

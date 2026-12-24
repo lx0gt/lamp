@@ -52,6 +52,25 @@ pub struct AmArtist {
     pub albums: Vec<AmAlbum>,
 }
 
+/// A row Apple Music puts together for you.
+#[derive(Debug, Clone, Deserialize)]
+pub struct AmRow {
+    pub title: String,
+    #[serde(default)]
+    pub over: String,
+    pub items: Vec<AmPick>,
+}
+#[derive(Debug, Clone, Deserialize)]
+pub struct AmPick {
+    #[serde(flatten)]
+    pub album: AmAlbum,
+    /// a playlist, not an album
+    #[serde(default)]
+    pub list: bool,
+    #[serde(default)]
+    pub by: String,
+}
+
 /// What the page reports (besides answers to requests).
 #[derive(Debug, Clone)]
 pub enum AppleEvent {
@@ -224,6 +243,9 @@ impl ApplePlayer {
     }
     pub fn playlists(&self) -> impl std::future::Future<Output = Result<Vec<AmPlaylist>, String>> {
         decode(self.request("playlists", None, serde_json::Value::Null))
+    }
+    pub fn picks(&self) -> impl std::future::Future<Output = Result<Vec<AmRow>, String>> {
+        decode(self.request("picks", None, serde_json::Value::Null))
     }
     pub fn playlist_tracks(&self, id: &str) -> impl std::future::Future<Output = Result<Vec<AmTrack>, String>> {
         decode(self.request("playlistTracks", Some(id), serde_json::Value::Null))

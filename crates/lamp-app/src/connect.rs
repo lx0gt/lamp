@@ -193,6 +193,9 @@ impl Lamp {
                         tracing::warn!("YouTube Music sign-in wasn't accepted for the library: {e}");
                         this.library_loading = false;
                         this.yt.trouble |= asked;
+                        if !std::mem::replace(&mut this.feed.alone, true) {
+                            this.load_feed(cx); // Home without you, then
+                        }
                     }
                 }
                 cx.notify();
@@ -208,7 +211,13 @@ impl Lamp {
         self.yt.photo = None;
         self.yt.shared = None;
         let y = self.ytm.clone();
-        rt().spawn(async move { y.forget_sign_in().await });
+        let forget = rt().spawn(async move { y.forget_sign_in().await });
+        self.feed = Default::default();
+        cx.spawn(async move |this, cx| {
+            let _ = forget.await;
+            let _ = this.update(cx, |this, cx| this.load_home(cx));
+        })
+        .detach();
         self.refresh_library(cx);
     }
 
@@ -341,6 +350,7 @@ impl Lamp {
                 self.settings.save();
             }
             self.library_key.clear();
+            self.load_picks(cx);
             if asked {
                 self.connected_now(Service::AppleMusic, cx);
             }

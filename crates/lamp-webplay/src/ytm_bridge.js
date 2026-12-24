@@ -18,7 +18,7 @@
 
   // YouTube Music's own word on whether someone is signed in; undefined until the page knows
   const account = () => {
-    try { const y = window.ytcfg, l = y && y.get && y.get("LOGGED_IN"); if (typeof l === "boolean") { const i = l && document.querySelector("ytmusic-settings-button img, #avatar-btn img"); return { signedIn: l, photo: (i && /^https:/.test(i.src) && i.src) || undefined }; } } catch (e) {}
+    try { const y = window.ytcfg, l = y && y.get && y.get("LOGGED_IN"); if (typeof l === "boolean") { const i = l && document.querySelector("ytmusic-settings-button img, #avatar-btn img"); return { signedIn: l, photo: (i && /^https:/.test(i.src) && i.src) || undefined, gl: y.get("GL") || y.get("INNERTUBE_CONTEXT_GL") || undefined }; } } catch (e) {}
     return {};
   };
 

@@ -13,6 +13,9 @@ pub struct Art {
     pub warm: Tiny,
 }
 
+/// Add this to a size for a video's picture, 16:9.
+pub const WIDE: u32 = 1 << 16;
+
 /// The same picture at about `px` pixels: services will send any size, and a list doesn't need the big one.
 pub fn sized(url: &str, px: u32) -> String {
     if url.contains("googleusercontent.com") || url.contains("ggpht.com") {
@@ -84,6 +87,15 @@ pub fn from_bgra(px: Vec<u8>, w: u32, h: u32) -> Option<Arc<RenderImage>> {
 
 /// Runs on a blocking thread.
 pub fn load(url: &str, px: u32) -> anyhow::Result<Art> {
+    if px & WIDE != 0 {
+        let px = px - WIDE;
+        let b = bytes(url)?;
+        let img = unboxed(image::load_from_memory(&b)?);
+        let (w, h) = (img.width(), img.height());
+        let (cw, ch) = if w * 9 > h * 16 { (h * 16 / 9, h) } else { (w, w * 9 / 16) };
+        let pic = img.crop_imm((w - cw) / 2, (h - ch) / 2, cw, ch).resize_exact(px, px * 9 / 16, image::imageops::FilterType::Triangle).to_rgba8();
+        return Ok(Art { image: to_image(pic), ..make(&b, 64)? });
+    }
     make(&bytes(&sized(url, px.max(120)))?, px)
 }
 

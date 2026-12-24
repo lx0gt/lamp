@@ -330,6 +330,9 @@ pub(crate) struct Lamp {
     warp_bounds: [Rc<Cell<Bounds<Pixels>>>; 2],
     seek_hover: Option<f64>,
     dragging: Option<view::Knob>,
+    /// a sideways row in the hand, and the one still rolling
+    pull: Option<desk::Pull>,
+    rolls: usize,
     opened_at: Instant,
     want_full: bool,
     /// the button on the video was pressed
@@ -555,6 +558,8 @@ impl Lamp {
             warp_bounds: Default::default(),
             seek_hover: None,
             dragging: None,
+            pull: None,
+            rolls: 0,
             opened_at: now,
             want_full: false,
             grow: false,

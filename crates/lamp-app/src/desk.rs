@@ -5,7 +5,100 @@ use crate::ui::*;
 use crate::*;
 use gpui::{AnyElement, FontWeight};
 
+/// A sideways row being dragged with the mouse.
+pub(crate) struct Pull {
+    key: SharedString,
+    row: ScrollHandle,
+    /// where the mouse took it, and where the row was then
+    x: f32,
+    was: f32,
+    /// it really moved: letting go isn't a click any more
+    moved: bool,
+    /// how fast, in pixels a second
+    v: f32,
+    last: (Instant, f32),
+}
+fn roll_to(h: &ScrollHandle, x: f32) -> bool {
+    let to = x.clamp(-f32::from(h.max_offset().x), 0.);
+    h.set_offset(gpui::point(px(to), h.offset().y));
+    to == x
+}
+
 impl Lamp {
+    /// Lets a sideways row be dragged with the mouse. It rolls on a little when it's thrown.
+    pub(crate) fn slides(&mut self, key: impl Into<SharedString>, row: gpui::Stateful<gpui::Div>, cx: &mut Context<Self>) -> gpui::Div {
+        let key: SharedString = key.into();
+        let h = self.strips.borrow_mut().entry(key.clone()).or_default().clone();
+        let held = self.pull.as_ref().is_some_and(|p| p.moved && p.key == key);
+        let h2 = h.clone();
+        div()
+            .relative()
+            .min_w_0()
+            .child(row.overflow_x_scroll().restrict_scroll_to_axis().track_scroll(&h).on_mouse_down(MouseButton::Left, cx.listener(move |this, e: &MouseDownEvent, _, _| {
+                this.rolls += 1; // a hand on it stops it
+                let x = f32::from(e.position.x);
+                this.pull = Some(Pull { key: key.clone(), row: h2.clone(), x, was: f32::from(h2.offset().x), moved: false, v: 0., last: (Instant::now(), x) });
+            })))
+            // over the cards while it's dragged, so letting go doesn't open one
+            .when(held, |d| {
+                d.child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .occlude()
+                        .cursor(gpui::CursorStyle::ClosedHand)
+                        .on_mouse_move(cx.listener(|this, e: &gpui::MouseMoveEvent, _, cx| this.pull_row(e, cx)))
+                        .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, cx| this.let_go(cx))),
+                )
+            })
+    }
+    pub(crate) fn pull_row(&mut self, e: &gpui::MouseMoveEvent, cx: &mut Context<Self>) {
+        if e.pressed_button != Some(MouseButton::Left) {
+            return self.let_go(cx);
+        }
+        let Some(p) = &mut self.pull else { return };
+        let x = f32::from(e.position.x);
+        if !p.moved && (x - p.x).abs() < 6. {
+            return;
+        }
+        if !p.moved {
+            (p.moved, p.x) = (true, x);
+        }
+        let dt = p.last.0.elapsed().as_secs_f32();
+        if dt > 0.004 {
+            p.v += ((x - p.last.1) / dt - p.v) * (dt * 22.).min(1.);
+            p.last = (Instant::now(), x);
+        }
+        roll_to(&p.row, p.was + x - p.x);
+        cx.notify();
+    }
+    pub(crate) fn let_go(&mut self, cx: &mut Context<Self>) {
+        let Some(p) = self.pull.take().filter(|p| p.moved) else { return };
+        cx.notify();
+        // held still before letting go: it stays there
+        let mut v = if p.last.0.elapsed() < Duration::from_millis(70) { p.v.clamp(-5000., 5000.) } else { 0. };
+        self.rolls += 1;
+        let mine = self.rolls;
+        cx.spawn(async move |this, cx| {
+            let mut t = Instant::now();
+            while v.abs() > 24. {
+                cx.background_executor().timer(Duration::from_millis(8)).await;
+                let dt = t.elapsed().as_secs_f32().min(0.05);
+                t = Instant::now();
+                v *= (-dt * 3.6).exp();
+                let on = this.update(cx, |this, cx| {
+                    let go = this.rolls == mine && roll_to(&p.row, f32::from(p.row.offset().x) + v * dt);
+                    cx.notify();
+                    go
+                });
+                if !on.unwrap_or(false) {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
     pub(crate) fn tile(&self, id: impl Into<gpui::ElementId>, cover: gpui::Div, name: String) -> gpui::Stateful<gpui::Div> {
         div()
             .id(id)
@@ -57,7 +150,7 @@ impl Lamp {
                         }))),
                 ),
             )
-            .child(div().id(key).overflow_x_scroll().restrict_scroll_to_axis().track_scroll(&h).flex().gap(px(16.)).pb(px(8.)).children(cards))
+            .child(self.slides(key.clone(), div().id(key).flex().gap(px(16.)).pb(px(8.)).children(cards), cx))
     }
 
     /// Instant photos with the song's name written under them, scattered a little.

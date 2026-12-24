@@ -33,3 +33,13 @@ fn noise(p: vec2<f32>) -> f32 {
 }
 fn fbm(p0: vec2<f32>) -> f32 { var p = p0; var a = 0.5; var s = 0.0; for (var i = 0; i < 4; i++) { s += a * noise(p); p = p * 2.03 + vec2<f32>(7.1, 3.3); a *= 0.5; } return s; }
 fn sq(c: vec3<f32>) -> vec3<f32> { return pow(c, vec3<f32>(2.2)); }
+
+/// Where something is on the picture the sun has of the truck: across, up, and how close to it.
+fn to_sun(p: vec3<f32>) -> vec3<f32> { let q = p - vec3<f32>(d.car.xy, 0.9); let r = normalize(vec3<f32>(-SUN.y, SUN.x, 0.0)); return vec3<f32>(dot(q, r), dot(q, cross(SUN, r)), dot(q, SUN)); }
+const REACH: f32 = 3.5;
+/// 1 where the sun gets past the truck.
+fn sunny(t: texture_2d<f32>, p: vec3<f32>, bias: f32, wide: f32) -> f32 {
+    let s = to_sun(p); if (max(abs(s.x), abs(s.y)) > REACH - 0.1) { return 1.0; } let at = vec2<f32>(s.x, -s.y) / REACH * 512.0 + 512.0; var lit = 0.0;
+    for (var k = 0; k < 12; k++) { let a = f32(k) * 2.39996; let o = vec2<f32>(cos(a), sin(a)) * sqrt((f32(k) + 0.5) / 12.0) * wide; let m = textureLoad(t, vec2<i32>(at + o), 0); lit += select(1.0, 0.0, m.a > 0.5 && m.r > s.z + bias) / 12.0; }
+    return lit;
+}

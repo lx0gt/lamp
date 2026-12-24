@@ -12,7 +12,7 @@ type Tex = (wgpu::Texture, wgpu::TextureView);
 const HDR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 const DEEP: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 /// Lines of the phone's picture, and how many pictures a second.
-const LINES: u32 = 480;
+const LINES: u32 = 368;
 const RATE: f32 = 30.;
 /// He stands on a car.
 const EYE: f32 = 2.8;
@@ -58,6 +58,7 @@ struct Sized {
     film: [Tex; 2],
 }
 struct Pipes {
+    sun: wgpu::RenderPipeline,
     car: wgpu::RenderPipeline,
     dust: wgpu::RenderPipeline,
     world: wgpu::RenderPipeline,
@@ -75,6 +76,8 @@ pub struct Drift {
     puff_buf: wgpu::Buffer,
     shared: wgpu::BindGroup,
     none: Tex,
+    /// the truck as the sun sees it: how close to it, and a depth of its own
+    sun: [Tex; 2],
     /// the marks, how they were before anybody drove here, and which rows changed
     marks: (wgpu::Texture, Vec<u8>, Vec<u8>, (u32, u32)),
     fades: u32,
@@ -154,9 +157,11 @@ impl Drift {
         let d = &g.device;
         let far = mips(g, &[include_bytes!("viz/drift/pano.jpg")], wgpu::TextureFormat::Rgba8Unorm)?;
         let ground = mips(g, &[include_bytes!("viz/drift/asphalt.jpg"), include_bytes!("viz/drift/sand.jpg")], wgpu::TextureFormat::Rgba8Unorm)?;
-        let coat = mips(g, &[include_bytes!("viz/drift/t0.jpg"), include_bytes!("viz/drift/t1.jpg")], wgpu::TextureFormat::Rgba8Unorm)?;
+        let coat = mips(g, &[include_bytes!("viz/drift/t0.jpg"), include_bytes!("viz/drift/t1.jpg"), include_bytes!("viz/drift/t2.jpg")], wgpu::TextureFormat::Rgba8Unorm)?;
         let marks = tex(d, MARKS, 1, wgpu::TextureFormat::R8Unorm, wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST);
         let none = tex(d, (1, 1), 1, HDR, wgpu::TextureUsages::TEXTURE_BINDING);
+        let of_sun = |f| tex(d, (1024, 1024), 1, f, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING);
+        let sun = [of_sun(HDR), of_sun(DEEP)];
 
         let raw: &[u8] = include_bytes!("viz/drift/car.bin");
         let num = |i: usize| u32::from_le_bytes(raw[i * 4..i * 4 + 4].try_into().unwrap()) as usize;
@@ -178,7 +183,7 @@ impl Drift {
                 s_e(1), s_e(2), t_e(3, d2), t_e(4, da), t_e(5, d2), t_e(6, da),
             ],
         });
-        let three = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("drift in"), entries: &[t_e(0, d2), t_e(1, d2), t_e(2, d2)] });
+        let three = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("drift in"), entries: &[t_e(0, d2), t_e(1, d2), t_e(2, d2), t_e(3, d2)] });
         let uni = d.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("drift"), contents: bytemuck::bytes_of(&D::default()), usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST });
         let puff_buf = d.create_buffer(&wgpu::BufferDescriptor { label: Some("dust"), size: (PUFFS * 32) as u64, usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         let sampler = |m| d.create_sampler(&wgpu::SamplerDescriptor { address_mode_u: m, address_mode_v: m, mag_filter: wgpu::FilterMode::Linear, min_filter: wgpu::FilterMode::Linear, mipmap_filter: wgpu::FilterMode::Linear, ..Default::default() });
@@ -203,7 +208,8 @@ impl Drift {
         let car_v = wgpu::VertexBufferLayout { array_stride: 16, step_mode: wgpu::VertexStepMode::Vertex, attributes: &wgpu::vertex_attr_array![0 => Snorm16x4, 1 => Snorm8x4, 2 => Unorm16x2] };
         let puff_v = wgpu::VertexBufferLayout { array_stride: 32, step_mode: wgpu::VertexStepMode::Instance, attributes: &wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4] };
         let pipes = Pipes {
-            car: pipe(d, &c, "vs", "fs", &[&one], &[car_v], Some(DEEP), 4, false),
+            sun: pipe(d, &c, "vs_sun", "fs_sun", &[&one], &[car_v.clone()], Some(DEEP), 1, false),
+            car: pipe(d, &c, "vs", "fs", &[&one, &three], &[car_v], Some(DEEP), 4, false),
             dust: pipe(d, &u, "vs", "fs", &[&one], &[puff_v], None, 1, true),
             world: full(&w, "fs"),
             phone: full(&p, "fs"),
@@ -214,7 +220,7 @@ impl Drift {
             back: full(&k, "back"),
         };
         let mut me = Self {
-            pipes, three, uni, puff_buf, shared, none, marks: (marks.0, vec![0; (MARKS.0 * MARKS.1) as usize], vec![], (0, MARKS.1)), fades: 0, body, sized: None, flip: 0,
+            pipes, three, uni, puff_buf, shared, none, sun, marks: (marks.0, vec![0; (MARKS.0 * MARKS.1) as usize], vec![], (0, MARKS.1)), fades: 0, body, sized: None, flip: 0,
             car: Car::default(), show: Default::default(), puffs: vec![], keys: Keys::default(), hands_off: 99., owe: 0., rng: 0x2545f491,
             cam: vec3(-0.6, -0.04, 0.), cam_v: Vec3::ZERO, seen: Default::default(), guess: (1., Vec2::ZERO), mind: 0., clock: 0., zoom: 0.10, zooming: 0., aspect: 16. / 9., focus: 0., due: 0., time: 0., pictures: 0, before: (Vec3::ZERO, 0.10, Vec2::ZERO, [0.; 2]),
             beat: 0., punch: 0., wild: 0., flash: 0., blink: 0., brake: 0., fresh: false,
@@ -480,7 +486,7 @@ impl Drift {
             cam: [cam.x, cam.y, cam.z, self.zoom],
             pan: [was.0.x, was.0.y, was.0.z, self.aspect],
             phone: [pw as f32, ph as f32, self.time, self.pictures as f32],
-            look: [self.focus + 0.12 * (self.time * 0.7).sin().max(0.), 0.98 + 0.05 * (self.time * 0.43).sin(), 0.040 + 0.045 * hurry.min(1.) + if fresh { 0.006 } else { 0. }, fresh as u8 as f32],
+            look: [self.focus + 0.12 * (self.time * 0.7).sin().max(0.), 0.98 + 0.05 * (self.time * 0.43).sin(), 0.170 + 0.130 * hurry.min(1.) + if fresh { 0.05 } else { 0. }, fresh as u8 as f32],
             car: [c.at.x, c.at.y, c.yaw, c.sit[0]],
             sit: [c.sit[1], c.sit[2], c.steer, self.brake],
             roll: [c.rolled[0] % std::f32::consts::TAU, c.rolled[1] % std::f32::consts::TAU, ((c.rolled[0] - was.3[0]) / dt).abs(), ((c.rolled[1] - was.3[1]) / dt).abs()],
@@ -506,10 +512,16 @@ impl Drift {
         let to = 1 - self.flip;
         let z = self.sized.as_ref().unwrap();
         let mut enc = g.device.create_command_encoder(&Default::default());
-        {
-            let mut rp = pass(&mut enc, &z.car_ms.1, Some(&z.car.1), Some(&z.deep.1));
-            rp.set_pipeline(&self.pipes.car);
+        let n = &self.none.1;
+        let four = |t: [&wgpu::TextureView; 4]| g.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("drift in"), layout: &self.three, entries: &[(0, t[0]), (1, t[1]), (2, t[2]), (3, t[3])].map(|(i, v)| wgpu::BindGroupEntry { binding: i, resource: wgpu::BindingResource::TextureView(v) }) });
+        let lit = four([&self.sun[0].1, n, n, n]);
+        for from_sun in [true, false] {
+            let mut rp = if from_sun { pass(&mut enc, &self.sun[0].1, None, Some(&self.sun[1].1)) } else { pass(&mut enc, &z.car_ms.1, Some(&z.car.1), Some(&z.deep.1)) };
+            rp.set_pipeline(if from_sun { &self.pipes.sun } else { &self.pipes.car });
             rp.set_bind_group(0, &self.shared, &[]);
+            if !from_sun {
+                rp.set_bind_group(1, &lit, &[]);
+            }
             for (i, b) in self.body.iter().enumerate() {
                 rp.set_vertex_buffer(0, b.0.slice(..));
                 rp.set_index_buffer(b.1.slice(..), wgpu::IndexFormat::Uint32);
@@ -523,7 +535,6 @@ impl Drift {
             rp.set_vertex_buffer(0, self.puff_buf.slice(..));
             rp.draw(0..4, r);
         }
-        let n = &self.none.1;
         let old = &z.film[self.flip].1;
         for (p, a, b, c, out) in [
             (&self.pipes.world, &z.car.1, &z.dust[0].1, &z.dust[1].1, &z.world.1),
@@ -534,7 +545,7 @@ impl Drift {
             (&self.pipes.up, &z.waves[1].1, old, &z.moves.1, &z.waves[2].1),
             (&self.pipes.back, &z.waves[2].1, old, &z.moves.1, &z.film[to].1),
         ] {
-            let bg = g.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("drift in"), layout: &self.three, entries: &[(0, a), (1, b), (2, c)].map(|(i, v)| wgpu::BindGroupEntry { binding: i, resource: wgpu::BindingResource::TextureView(v) }) });
+            let bg = four([a, b, c, &self.sun[0].1]);
             let mut rp = pass(&mut enc, out, None, None);
             rp.set_pipeline(p);
             rp.set_bind_group(0, &self.shared, &[]);

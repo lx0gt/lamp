@@ -1530,6 +1530,9 @@ impl Render for Lamp {
             .capture_any_mouse_down(cx.listener(|this, _, window, cx| this.keyboard_back(window, cx)))
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| this.on_key(e, window, cx)))
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, cx| {
+                if this.pull.is_some() {
+                    this.pull_row(e, cx);
+                }
                 if e.pressed_button != Some(MouseButton::Left) {
                     this.drop_eq();
                 } else if this.drag_eq(e.position, cx) {
@@ -1549,6 +1552,8 @@ impl Render for Lamp {
                 None => {}
             }}))
             .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                this.let_go(cx);
+                this.pull = None;
                 this.drop_eq();
                 if let (Some(Knob::Seek), Some(f)) = (this.dragging.take(), this.seek_hover) {
                     if this.dur > 0. {

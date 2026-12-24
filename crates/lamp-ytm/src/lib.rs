@@ -342,6 +342,12 @@ impl YouTubeMusic {
     pub async fn playlist_tracks(&self, id: &str, limit: usize) -> anyhow::Result<Vec<Track>> {
         // private playlists only open for their owner
         let q = if self.is_signed_in() { self.rp.query().authenticated() } else { self.rp.query() };
+        // rustypipe can't read this one any more, and tries three times first
+        if id == "LM" {
+            if let Ok(t) = self.songs_on("VLLM", limit).await {
+                return Ok(t);
+            }
+        }
         let mut pl = match q.music_playlist(id).await {
             Ok(pl) if !pl.tracks.items.is_empty() => pl,
             other => {
@@ -354,7 +360,7 @@ impl YouTubeMusic {
                     }
                 }
                 for page in [format!("VL{id}"), format!("MPSP{id}")] {
-                    if let Ok(t) = self.songs_on(&page).await {
+                    if let Ok(t) = self.songs_on(&page, limit).await {
                         return Ok(t);
                     }
                 }

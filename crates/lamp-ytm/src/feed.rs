@@ -210,10 +210,30 @@ impl YouTubeMusic {
     }
 
     /// The songs on a page rustypipe can't read: shows, and some mixes.
-    pub(crate) async fn songs_on(&self, browse: &str) -> anyhow::Result<Vec<Track>> {
-        let s = self.query().raw(ClientType::DesktopMusic, "browse", &json!({ "browseId": browse })).await?;
+    pub(crate) async fn songs_on(&self, browse: &str, limit: usize) -> anyhow::Result<Vec<Track>> {
+        let q = self.query();
+        let s = q.raw(ClientType::DesktopMusic, "browse", &json!({ "browseId": browse })).await?;
         let v: Value = serde_json::from_str(&s)?;
-        let (mut out, mut left) = (Vec::new(), vec![&v]);
+        // only the list itself, not what's suggested under it
+        let list = find(&v, "musicPlaylistShelfRenderer", 0).unwrap_or(&v);
+        let mut out = self.songs_in(list);
+        let mut more = next_part(list);
+        while let Some(t) = more.take().filter(|_| out.len() < limit) {
+            let Ok(s) = q.raw(ClientType::DesktopMusic, "browse", &json!({ "continuation": t })).await else { break };
+            let v: Value = serde_json::from_str(&s)?;
+            let new = self.songs_in(&v);
+            if new.is_empty() {
+                break;
+            }
+            out.extend(new);
+            more = next_part(&v).filter(|n| *n != t);
+        }
+        out.truncate(limit);
+        anyhow::ensure!(!out.is_empty(), "there's nothing on that page lamp can play");
+        Ok(out)
+    }
+    fn songs_in(&self, v: &Value) -> Vec<Track> {
+        let (mut out, mut left) = (Vec::new(), vec![v]);
         while let Some(v) = left.pop() {
             match self.card(v) {
                 Some(Card::Song { track, .. }) => out.push(track),
@@ -225,9 +245,11 @@ impl YouTubeMusic {
                 },
             }
         }
-        anyhow::ensure!(!out.is_empty(), "there's nothing on that page lamp can play");
-        Ok(out)
+        out
     }
+}
+fn next_part(v: &Value) -> Option<String> {
+    find(v, "continuationCommand", 0).and_then(|n| n["token"].as_str()).or_else(|| find(v, "nextContinuationData", 0).and_then(|n| n["continuation"].as_str())).map(|s| s.to_string())
 }
 
 pub(crate) fn key(name: &str, artist: &str) -> String {
@@ -260,6 +282,17 @@ mod tests {
             {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"One & Two"}]}}}]}}]}}],
       "continuations":[{"nextContinuationData":{"continuation":"go on"}}]}}}"#;
 
+    /// cargo test -p lamp-ytm long_lists -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn long_lists() {
+        let y = YouTubeMusic::new(Some(&std::env::temp_dir().join("lamp-feed-test"))).unwrap();
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        for id in ["VLPL4fGSI1pDJn69On1f-8NAvX_CYlx7QyZc", "VLPLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI", "VLPLDcnymzs18LU4Kexrs91TVdfnplU3I5zs"] {
+            let t = rt.block_on(y.songs_on(id, 1000));
+            println!("{id}: {:?}", t.map(|t| (t.len(), t.first().map(|t| t.title.clone()), t.last().map(|t| t.title.clone()))));
+        }
+    }
     #[test]
     fn home_is_read() {
         let y = YouTubeMusic::new(Some(&std::env::temp_dir().join("lamp-feed-test"))).unwrap();

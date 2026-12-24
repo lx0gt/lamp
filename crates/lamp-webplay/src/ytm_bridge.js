@@ -22,8 +22,9 @@
     return {};
   };
 
-  let wantPlaying = true, endedSent = false, volume = null;
   const id = () => new URLSearchParams(location.search).get("v");
+  // only a page lamp opened on a song plays by itself: YouTube Music's front page brings back what was on last time
+  let wantPlaying = !!id(), endedSent = false, volume = null;
   // The song lamp asked for. YouTube Music has a queue of its own and sometimes moves on before a song's very end;
   // that counts as the end, and what it moved to must not play. A change right at the start is only YouTube Music
   // swapping in another version of the same song, and so is one after pressing its Song/Video switch.

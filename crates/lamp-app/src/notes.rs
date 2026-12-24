@@ -16,6 +16,10 @@ pub const NOTES: &[Update] = &[Update {
         (
             "just in",
             &[
+                "lamp no longer starts last time's song by itself when it opens.",
+                "Grab the rows on Home with the mouse and slide them.",
+                "The drift pickup has real materials now: sun and shadow, glossy paint, glass that shows the desert, dusty rubber and steel. The film is as badly compressed as it should be.",
+                "Liked Music opens faster, with all of its songs.",
                 "Drift: a white pickup on a wide road, filmed from far off with the zoom all the way in, by someone who's always a bit late or swings past it. You really drive it now: it can spin, and nothing pulls you back to the middle. WASD works, and S no longer turns shuffle on. Tyre marks are lighter and wear off.",
                 "In the sound panel (E), for every service: enhance, which fills in highs that compression cuts; tuning for 6,000 headphones; four studios; and speakers around you, with a live one.",
                 "Visuals know the song before it gets there: on YouTube Music from the first play, on the others from the second. The drop lands on the drop, and quiet parts stay quiet.",

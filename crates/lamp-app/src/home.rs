@@ -379,7 +379,7 @@ impl Lamp {
                     })
                     .collect();
                 let ours = MOODS.map(|m| tag(m, m, false, accent).on_click(cx.listener(move |this, _, _, cx| this.open_place(find::Place::Mood(m.into()), None, cx))));
-                div().id("moods").overflow_x_scroll().restrict_scroll_to_axis().flex().gap(px(9.)).py(px(4.)).children(theirs).children(ours).into_any_element()
+                self.slides("moods", div().id("moods").flex().gap(px(9.)).py(px(4.)).children(theirs).children(ours), cx).into_any_element()
             }
             Row::News => glass()
                 .rounded(px(18.))

@@ -283,7 +283,7 @@ impl Lamp {
     fn covers(&mut self, t: &Track, wordless: bool, cx: &mut Context<Self>) -> gpui::AnyElement {
         let next = self.queue.tracks().get(self.queue.current_index().unwrap_or(0) + 1).cloned();
         let s = self.voice().unwrap_or(t.service);
-        let from = format!("Playing from {}", s.name());
+        let from = format!("{} {}", if self.parked.is_some() { "From" } else { "Playing from" }, s.name());
         let artists = self.artist_links("na", t, cx);
         let album = t.album.clone().filter(|a| !a.is_empty()).map(|n| self.link("nl", n.clone(), find::Place::Album { name: n, artist: t.artists.first().cloned().unwrap_or_default() }, Some(t.service), cx));
         let ad = self.ad;

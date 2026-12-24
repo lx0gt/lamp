@@ -2,6 +2,7 @@
 @group(1) @binding(0) var car: texture_2d<f32>;
 @group(1) @binding(1) var behind: texture_2d<f32>;
 @group(1) @binding(2) var before_: texture_2d<f32>;
+@group(1) @binding(3) var sunmap: texture_2d<f32>;
 // the picture: this many dots a degree, how far up it starts, and its size
 const DEG: f32 = 75.0;
 const TOP: f32 = 8.4467;
@@ -10,12 +11,9 @@ const MID: f32 = 43.0;
 const HALF: f32 = 9.5;
 /// 1 inside the truck's shadow on the road, and how dark it is right under it.
 fn shade(g: vec2<f32>) -> vec2<f32> {
-    let c = cos(d.car.z); let s = sin(d.car.z); let q0 = g - d.car.xy; if (dot(q0, q0) > 40.0) { return vec2<f32>(0.0); } var dark = 0.0;
-    for (var k = 0; k < 8; k++) {
-        let h = 0.30 + 0.215 * f32(k); let q1 = q0 + SUN.xy / SUN.z * h; let q = vec2<f32>(q1.x * c + q1.y * s, -q1.x * s + q1.y * c); var half_ = vec2<f32>(2.55, 0.90); var mid = 0.0;
-        if (h > 1.10) { let up = (h - 1.10) / 0.72; half_ = vec2<f32>(mix(1.12, 0.82, up), mix(0.80, 0.62, up)); mid = 0.02 - 0.12 * up; }
-        let e = abs(q - vec2<f32>(mid, 0.0)) - half_; let soft = 0.05 + 0.05 * h; dark = max(dark, smoothstep(soft, -soft, e.x) * smoothstep(soft, -soft, e.y));
-    }
+    let c = cos(d.car.z); let s = sin(d.car.z); let q0 = g - d.car.xy; if (dot(q0, q0) > 40.0) { return vec2<f32>(0.0); }
+    // the edge gets softer the higher up what makes it is
+    let dark = 1.0 - sunny(sunmap, vec3<f32>(g, 0.0), 0.05, 5.0);
     let q = vec2<f32>(q0.x * c + q0.y * s, -q0.x * s + q0.y * c); let e = max(abs(q) - vec2<f32>(2.25, 0.70), vec2<f32>(0.0)); var close = 0.92 * exp(-dot(e, e) * 5.0);
     // and right under each tyre
     let t = (abs(q) - vec2<f32>(1.537, 0.80)) / vec2<f32>(0.30, 0.20); close = max(close, 1.12 * exp(-dot(t, t) * 0.9)); return vec2<f32>(dark, min(close, 1.12));
@@ -45,7 +43,7 @@ fn floor_(g: vec2<f32>, dist: f32, wide: f32, long: f32) -> vec4<f32> {
 fn place(dir: vec3<f32>, lod: f32, dot_: f32) -> vec3<f32> {
     let hazy = vec3<f32>(0.66, 0.55, 0.43); let t = d.mood.w / max(-dir.z, 1e-4); let g = dir.xy * t; let r = length(g);
     if (dir.z > -0.004 || g.y > 62.6) { return backdrop(dir, lod); }
-    let wide = r * dot_; let long = wide / max(-dir.z, 0.01); let f = floor_(g, r, wide, long); let s = shade(g); var c = f.rgb * (1.0 - 0.64 * s.x) * (1.0 - 0.82 * s.y); c = mix(c, hazy, 1.0 - exp(-r * 0.0017));
+    let wide = r * dot_; let long = wide / max(-dir.z, 0.01); let f = floor_(g, r, wide, long); let s = shade(g); var c = f.rgb * (1.0 - 0.70 * s.x) * (1.0 - 0.82 * s.y); c = mix(c, hazy, 1.0 - exp(-r * 0.0017));
     // people's feet are in the picture
     let away = max(smoothstep(60.4, 61.6, g.y + (noise(g * 1.3) - 0.5) * 0.8), smoothstep(95.0, 130.0, r)); if (away > 0.0) { c = mix(c, backdrop(dir, lod), away); } return c;
 }

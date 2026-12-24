@@ -1476,6 +1476,11 @@ impl Lamp {
             (false, "v") => self.show_visuals(window, cx),
             (false, "i") | (false, "p") => self.toggle_island(cx),
             (false, "m") => self.toggle_mute(cx),
+            (false, "w") => {
+                let on = self.settings.float.is_empty();
+                self.float_words(if on { "bottom" } else { "" }, cx);
+                self.toast(if on { "lyrics over your screen, while you're in something else" } else { "lyrics stay in lamp" }, cx);
+            }
             (false, "s") => self.toggle_shuffle(cx),
             (false, "f") => self.immerse(window, cx),
             (false, "b") if self.settings.show_film => self.size_film(!(self.settings.film_big && self.im.on), window, cx),

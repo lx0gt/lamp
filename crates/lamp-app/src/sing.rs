@@ -4,20 +4,21 @@ use crate::*;
 use lamp_shelf::verse::{Choir, Verse, Way};
 use std::sync::{mpsc, Mutex};
 
-enum Cmd {
+pub(crate) enum Cmd {
     Words(Vec<Verse>),
     /// the song was here, then; and how fast it runs, 0 when it's stopped
     Clock(f32, Instant, f32),
     Size(u32, u32, f32),
     Way(Way),
+    Deep,
     Font(&'static str),
     Light([f32; 3], f32),
     Scroll(f32),
     LetGo,
     Active(bool),
 }
-struct Sung {
-    img: Arc<gpui::RenderImage>,
+pub(crate) struct Sung {
+    pub img: Arc<gpui::RenderImage>,
     spots: Vec<(f32, f32, f32)>,
 }
 
@@ -38,7 +39,7 @@ pub(crate) struct Singing {
     light: (u32, u32),
 }
 
-fn start(rx: mpsc::Receiver<Cmd>, out: Arc<Mutex<Option<Sung>>>, on_frame: impl Fn() + Send + 'static) {
+pub(crate) fn start(rx: mpsc::Receiver<Cmd>, out: Arc<Mutex<Option<Sung>>>, on_frame: impl Fn() + Send + 'static) {
     let _ = std::thread::Builder::new().name("lamp-lyrics".into()).spawn(move || {
         let mut c = match Choir::new(&theme::FONTS) {
             Ok(c) => c,
@@ -61,6 +62,7 @@ fn start(rx: mpsc::Receiver<Cmd>, out: Arc<Mutex<Option<Sung>>>, on_frame: impl 
                         c.set_size(w, h, em);
                     }
                     Cmd::Way(w) => c.set_way(w),
+                    Cmd::Deep => c.deep = true,
                     Cmd::Font(f) => c.set_font(f),
                     Cmd::Light(l, e) => (c.colour, c.energy) = (l, e),
                     Cmd::Scroll(d) => c.scroll(d),

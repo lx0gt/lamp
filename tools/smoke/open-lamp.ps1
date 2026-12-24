@@ -109,6 +109,9 @@ $mine = [U]::WindowFromPoint($q) -eq $p.MainWindowHandle
 Write-Host "film: clicks reach lamp over the page: $mine"
 if (-not $mine) { $script:bad = $true }
 Step "8f-back" 5 { SendText "b"; SendText "2"; SendText "f" }
+# the lyrics that float over the screen: nothing sings here, but its window comes and goes
+Step "8g-float" 3 -same { SendText "w" }
+Step "8h-gone" 2 -same { SendText "w" }
 # the pocket player: a see-through layer over the right of the screen
 $scr = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 $mid = [int](246 + ($scr.Height - 492) * 0.42)

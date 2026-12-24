@@ -439,6 +439,9 @@ impl Lamp {
         let small = segments("t-under", &[("", "nothing"), ("meaning", "what it means"), ("sound", "how it's said")], &self.settings.under.clone(), move |k, _, cx| me.update(cx, |this, cx| this.set_under(k, cx)));
         look.insert(4, self.opt("Under the lyrics", "For songs in another language.", small));
         look.insert(5, self.wide("Meaning in", "translate translation language lyrics english arabic", tongue));
+        let me = cx.entity();
+        let float = segments("t-float", &[("", "off"), ("bottom", "bottom"), ("top", "top")], &self.settings.float.clone(), move |k, _, cx| me.update(cx, |this, cx| this.float_words(k, cx)));
+        look.insert(4, self.opt("Lyrics over your screen", "While you're in something else.", float));
         let immersive = vec![
             self.flip("t-edge", "Light round the edge", "In the cover's colours, with the beat.", |s| s.edge_light, |l, v, _| l.settings.edge_light = v, cx),
             self.flip("t-24", "24-hour clock", "", |s| s.clock24, |l, v, _| l.settings.clock24 = v, cx),
@@ -506,7 +509,7 @@ impl Lamp {
 
     fn key_list(&self) -> Opt {
         let c = if cfg!(target_os = "macos") { "\u{2318}" } else { "Ctrl" };
-        let k: [(String, &str); 20] = [
+        let k: [(String, &str); 21] = [
             (format!("{c} K"), "search"),
             (format!("{c} 1  2  3  4"), "home, now playing, records, your listening"),
             ("Space".into(), "play or pause"),
@@ -525,6 +528,7 @@ impl Lamp {
             ("B".into(), "the video behind everything"),
             ("V".into(), "visuals"),
             ("E".into(), "equalizer"),
+            ("W".into(), "lyrics over your screen"),
             ("Esc".into(), "close what's open"),
             ("right-click".into(), "more for any song"),
         ];

@@ -38,6 +38,20 @@ mod os {
 
         /// Take off the frame Windows gives every window, and lay the strip along the screen's right edge.
         pub fn prepare(&self, scale: f32) {
+            self.bare(|m| {
+                let w = ((STRIP * scale).round() as i32).min(m.rcMonitor.right - m.rcMonitor.left);
+                [m.rcMonitor.right - w, m.rcMonitor.top, w, m.rcMonitor.bottom - m.rcMonitor.top]
+            })
+        }
+        /// The same, but in the middle at the top or the bottom, clear of the taskbar.
+        pub fn lay(&self, scale: f32, w: f32, h: f32, top: bool) {
+            self.bare(|m| {
+                let (r, w, h, gap) = (m.rcWork, (w * scale).round() as i32, (h * scale).round() as i32, (10. * scale) as i32);
+                [(r.left + r.right - w) / 2, if top { r.top + gap } else { r.bottom - h - gap }, w, h]
+            })
+        }
+        /// `place`: left, top, width and height on the main screen.
+        fn bare(&self, place: impl Fn(&MONITORINFO) -> [i32; 4]) {
             let Some(h) = self.hwnd() else { return };
             // SAFETY: h is this program's own window (Windows refuses a dead one), and every pointer outlives its call.
             unsafe {
@@ -56,9 +70,8 @@ mod os {
                 let mut m: MONITORINFO = std::mem::zeroed();
                 m.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
                 if GetMonitorInfoW(MonitorFromWindow(std::ptr::null_mut(), MONITOR_DEFAULTTOPRIMARY), &mut m) != 0 {
-                    let r = m.rcMonitor;
-                    let w = ((STRIP * scale).round() as i32).min(r.right - r.left);
-                    SetWindowPos(h, HWND_TOPMOST, r.right - w, r.top, w, r.bottom - r.top, SWP_NOACTIVATE | SWP_FRAMECHANGED);
+                    let [x, y, w, t] = place(&m);
+                    SetWindowPos(h, HWND_TOPMOST, x, y, w, t, SWP_NOACTIVATE | SWP_FRAMECHANGED);
                 }
             }
         }
@@ -143,6 +156,9 @@ mod os {
                 }
             }
         }
+        pub fn lay(&self, scale: f32, _w: f32, _h: f32, _top: bool) {
+            self.prepare(scale);
+        }
         pub fn let_through(&self, yes: bool) {
             if let Some(w) = self.window() {
                 // SAFETY: as above.
@@ -171,6 +187,7 @@ mod os {
 #[cfg(not(any(windows, target_os = "macos")))]
 impl Ghost {
     pub fn prepare(&self, _scale: f32) {}
+    pub fn lay(&self, _scale: f32, _w: f32, _h: f32, _top: bool) {}
     pub fn let_through(&self, _yes: bool) {}
     pub fn show(&self, _yes: bool) {}
     /// Here the layer hears about the mouse like any window.

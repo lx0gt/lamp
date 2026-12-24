@@ -134,6 +134,8 @@ pub struct Choir {
     pub colour: [f32; 3],
     /// how big the music is right now, 0..1
     pub energy: f32,
+    /// over anything at all, not a picture lamp drew: dark edges round every letter
+    pub deep: bool,
     /// scrolled by hand: how far, and for how much longer
     drag: (f32, f32),
     fresh: bool,
@@ -243,6 +245,7 @@ impl Choir {
             em: 34.,
             colour: [1.; 3],
             energy: 0.,
+            deep: false,
             drag: (0., 0.),
             fresh: true,
             pos: 0.,
@@ -519,7 +522,7 @@ impl Choir {
         let em = scale;
         let over = self.way == Way::Over;
         let (dim, full) = (0.36 + 0.08 * on, 0.36 + 0.64 * on);
-        let (dim, full) = if over { (0.52, 1.) } else { (dim, full) };
+        let (dim, full) = if over { (if self.deep { 0.76 } else { 0.52 }, 1.) } else { (dim, full) };
         for l in &laid.letters {
             let (Some(w), c) = (words.get(l.word), self.cells[l.cell]) else { continue };
             // a word is all its parts: they swell together
@@ -569,7 +572,12 @@ impl Choir {
             }
             // the light runs the other way in Arabic and Hebrew: negative softness says so
             let soft = if l.rtl { -soft } else { soft };
-            if over {
+            if over && self.deep {
+                // whatever is behind, a white page too: a dark edge all round
+                for (blur_, a, down) in [(13., 0.95, 0.03), (6., 0.95, 0.02), (2.6, 0.95, 0.01)] {
+                    quads.push(Quad { at: [at[0], at[1] + down * em, at[2], at[3]], uv: c.uv, lit: [a * alpha, a * alpha, 9., 1.], look: [blur_ + blur, 0., 1., 0.] });
+                }
+            } else if over {
                 quads.push(Quad { at: [at[0], at[1] + 0.035 * em, at[2], at[3]], uv: c.uv, lit: [0.62 * alpha, 0.62 * alpha, 9., 1.], look: [6.5 + blur, 0., 1., 0.] });
             }
             quads.push(Quad { at, uv: c.uv, lit: [dim * alpha, full * alpha, fill, soft], look: [blur, glow * alpha, 0., 0.] });

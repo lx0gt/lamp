@@ -15,6 +15,7 @@ mod desk;
 mod discord;
 mod files;
 mod find;
+mod float;
 mod ghost;
 mod hear;
 mod home;
@@ -344,6 +345,7 @@ pub(crate) struct Lamp {
     discord: std::sync::mpsc::Sender<discord::Cmd>,
     hue: std::sync::mpsc::Sender<hue::Cmd>,
     island: Option<WindowHandle<island::Island>>,
+    float: Option<WindowHandle<float::Float>>,
     seek_bounds: Rc<Cell<Bounds<Pixels>>>,
     vol_bounds: Rc<Cell<Bounds<Pixels>>>,
     /// when the queue was last kept for next time
@@ -600,6 +602,7 @@ impl Lamp {
             discord,
             hue,
             island: None,
+            float: None,
             seek_bounds: Rc::default(),
             vol_bounds: Rc::default(),
             kept: now,
@@ -645,6 +648,10 @@ impl Lamp {
         if me.settings.island_on {
             me.toggle_island(cx);
             me.settings.island_on = true;
+        }
+        if !me.settings.float.is_empty() {
+            let at = me.settings.float.clone();
+            me.float_words(&at, cx);
         }
         me
     }

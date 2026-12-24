@@ -21,12 +21,13 @@ fn main() -> anyhow::Result<()> {
     ] {
         let at = t;
         let words = text.split(' ').zip(lens).map(|(x, d)| { let w = Word { text: x.trim_start_matches('*').into(), at: t, end: t + d, glue: false, key: x.starts_with('*') }; t += d; w }).collect();
-        verses.push(Verse { at, end: t, words, back: if text.contains("float") { vec![Word { text: "(float)".into(), at: t - 1.2, end: t, glue: false, key: false }] } else { vec![] }, right });
+        verses.push(Verse { at, end: t, words, under: String::new(), back: if text.contains("float") { vec![Word { text: "(float)".into(), at: t - 1.2, end: t, glue: false, key: false }] } else { vec![] }, right });
         t += if text.contains("you could") { 7.5 } else { 0.45 };
     }
     c.set_size(w, h, em as f32);
     if a.iter().any(|x| x == "over") {
         c.set_way(Way::Over);
+        c.deep = a.iter().any(|x| x == "paper");
     }
     c.set(verses);
     c.colour = [1.0, 0.62, 0.42];
@@ -36,10 +37,12 @@ fn main() -> anyhow::Result<()> {
     while (k as f32) < t * 30. {
         c.step(k as f32 / 30., 1. / 30., true);
         let mut px = c.draw()?;
+        // "paper": over a white page
+        let bg = if a.iter().any(|x| x == "paper") { [255., 255., 255.] } else { [58., 30., 40.] };
         px.chunks_mut(4).for_each(|p| {
             let a = p[3] as f32 / 255.;
             let m = |v: u8, b: f32| (v as f32 * a + b * (1. - a)) as u8;
-            (p[0], p[1], p[2], p[3]) = (m(p[2], 58.), m(p[1], 30.), m(p[0], 40.), 255);
+            (p[0], p[1], p[2], p[3]) = (m(p[2], bg[0]), m(p[1], bg[1]), m(p[0], bg[2]), 255);
         });
         image::save_buffer(format!("{}/{k:04}.png", a[1]), &px, w, h, image::ColorType::Rgba8)?;
         k += 1;

@@ -52,6 +52,8 @@ pub struct Settings {
     pub lyric_style: String,
     /// under the lyrics: "", "meaning" (in this language) or "sound"
     pub under: String,
+    /// the line being sung over everything else on the screen: "", "top" or "bottom"
+    pub float: String,
     pub under_in: String,
     pub cover_style: String,
     /// what's beside the cover, or over the picture: the words, the music video, the visuals (only full screen)
@@ -138,6 +140,7 @@ impl Default for Settings {
             easy: false,
             lyric_style: "rise".into(),
             under: String::new(),
+            float: String::new(),
             under_in: "en".into(),
             cover_style: "flow".into(),
             show_words: true,

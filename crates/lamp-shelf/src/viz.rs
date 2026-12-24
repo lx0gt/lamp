@@ -318,6 +318,9 @@ impl Show {
             }
         };
         let burst = burst && self.tender < 0.5;
+        if burst && self.leap[2] > 0.3 {
+            self.stomp = 1.; // they were in the air already
+        }
         self.fly(dt, left, lands, beat, on, known.is_some(), burst);
         if burst {
             self.energy = self.energy.max(0.92);

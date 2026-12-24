@@ -123,7 +123,8 @@ impl Says {
     fn hear(&mut self, r: &MetadataRevision) {
         let first = |s: &str| s.split(['/', ' ']).next().and_then(|n| n.trim().parse().ok()).unwrap_or(0);
         for t in r.tags() {
-            let v = t.value.to_string().trim_matches(['\0', ' ']).to_string();
+            // one line, whatever somebody pasted in there
+            let v = t.value.to_string().trim_matches('\0').split_whitespace().collect::<Vec<_>>().join(" ");
             if v.is_empty() {
                 continue;
             }

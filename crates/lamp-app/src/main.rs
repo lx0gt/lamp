@@ -1347,6 +1347,8 @@ impl Shell {
             let mut room = room::Room::default();
             let mut last = Instant::now();
             let mut rest = false;
+            // what's on the screen now
+            let mut shown: Vec<u8> = vec![];
             loop {
                 let Ok(inp) = this.update(cx, |s: &mut Shell, cx| {
                     s.lamp.update(cx, |l, _| l.listen());
@@ -1381,25 +1383,30 @@ impl Shell {
                 cx.background_executor().timer(Duration::from_millis(wait)).await;
                 let dt = last.elapsed().as_secs_f32();
                 last = Instant::now();
-                let (r, out) = cx
+                let (r, was, out) = cx
                     .background_executor()
                     .spawn(async move {
-                        let mut r = room;
+                        let (mut r, mut shown) = (room, shown);
                         let o = r.step(&inp, dt);
-                        let pics = (!o.settled || !rest).then(|| art::from_bgra(o.wall, room::W as u32, room::H as u32));
-                        (r, (pics, o.pulse, o.settled))
+                        // a difference nobody can see isn't worth drawing the window again
+                        let news = shown.len() != o.wall.len() || shown.iter().zip(&o.wall).any(|(a, b)| a.abs_diff(*b) > 1);
+                        let pics = (news && (!o.settled || !rest)).then(|| {
+                            shown.clone_from(&o.wall);
+                            art::from_bgra(o.wall, room::W as u32, room::H as u32)
+                        });
+                        (r, shown, (pics, o.pulse, o.settled))
                     })
                     .await;
-                room = r;
+                (room, shown) = (r, was);
                 let (pics, pulse, settled) = out;
                 rest = settled;
-                if let Some(Some(w)) = pics {
-                    let _ = this.update(cx, |s, cx| {
+                let _ = this.update(cx, |s, cx| {
+                    s.lamp.update(cx, |l, _| l.pulse = pulse);
+                    if let Some(Some(w)) = pics {
                         s.fresh = Some(w);
-                        s.lamp.update(cx, |l, _| l.pulse = pulse);
                         cx.notify();
-                    });
-                }
+                    }
+                });
             }
         })
         .detach();

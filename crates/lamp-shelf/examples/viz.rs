@@ -11,10 +11,12 @@ fn main() -> anyhow::Result<()> {
     v.set_colours([0xff7a3c, 0xffc861, 0xc2417a]);
     let (w, h) = (640, 360);
     let mut t = 0f32;
-    for (name, _) in SCENES {
+    // the rave is another place when there's a band
+    for name in SCENES.iter().flat_map(|s| if s.0 == "rave" { vec!["rave", "band"] } else { vec![s.0] }) {
         if only.as_deref().is_some_and(|o| !o.split(',').any(|o| o == name)) { continue; }
         let t0 = std::time::Instant::now();
-        v.show(name);
+        v.plan(std::sync::Arc::new(lamp_core::shape::Plan::default().played(name == "band")));
+        v.show(if name == "band" { "rave" } else { name });
         v.finish();
         let made = t0.elapsed();
         let mut px = vec![];

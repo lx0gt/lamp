@@ -43,8 +43,10 @@ jobs:
       # the 3D parts, drawn for real by Windows' software DirectX 12: catches shaders that only break there
       - name: Draw the record room and the pocket player
         if: always()
-        timeout-minutes: 20
+        # without a graphics card every picture takes its time, and some of these machines are half as fast as others
+        timeout-minutes: 32
         run: |
+          cargo build --release -p lamp-shelf --example small --example snap --example immerse --example viz
           cargo run --release -p lamp-shelf --example small -- shots/small
           cargo run --release -p lamp-shelf --example snap -- shots/room
           cargo run --release -p lamp-shelf --example immerse -- shots/immersive

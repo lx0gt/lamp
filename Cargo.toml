@@ -1,5 +1,4 @@
-# midnite lamp in Rust. The Tauri app in src-tauri/ is separate and keeps building from main.
-# This one is worked on in the branch rust-rewrite, which is where its builds come from.
+# midnite lamp
 [workspace]
 resolver = "2"
 members = [
@@ -13,7 +12,7 @@ members = [
     "tools/ytm-probe",
     "tools/apple-probe",
 ]
-exclude = ["src-tauri", "vendor"]
+exclude = ["vendor"]
 
 [workspace.package]
 edition = "2021"

@@ -1,10 +1,11 @@
-# Builds the Rust rewrite on every push. A rust-rewrite build that passes its tests goes into the one pre-release
-# `rust-latest`, where every lamp finds it and updates itself. The old lamp's updater only looks at build-N releases,
-# so it isn't affected.
-name: rust rewrite (Windows)
+# Builds lamp on every push. A build of main that passes its tests goes into the one release `rust-latest`, where every
+# lamp finds it and updates itself.
+# Don't rename this file: GitHub counts builds per file, and lamp only takes a build with a higher number than its own.
+name: lamp
 on:
   push:
-    branches: [rust-rewrite, chatgpt-polish]
+    branches: [main, chatgpt-polish]
+    paths-ignore: ["**.md"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -13,9 +14,8 @@ jobs:
     runs-on: windows-latest
     env:
       # only these builds update themselves; others would be replaced while someone is trying them
-      LAMP_BUILD: ${{ github.ref == 'refs/heads/rust-rewrite' && github.run_number || '' }}
-      # the Visual C++ runtime goes into lamp.exe, so it runs on a PC without it. Set here, not in .cargo/config.toml,
-      # which would change the old lamp's build in src-tauri/ too
+      LAMP_BUILD: ${{ github.ref == 'refs/heads/main' && github.run_number || '' }}
+      # the Visual C++ runtime goes into lamp.exe, so it runs on a PC without it
       CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
     steps:
       - uses: actions/checkout@v4
@@ -77,7 +77,7 @@ jobs:
   publish:
     # hand the tested build to everyone's lamp
     needs: build
-    if: github.ref == 'refs/heads/rust-rewrite'
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -92,8 +92,7 @@ jobs:
           name: for-update
       - name: Publish
         run: |
-          gh release view rust-latest >/dev/null 2>&1 || gh release create rust-latest --prerelease --latest=false --target "$GITHUB_SHA" \
-            --title "midnite lamp (Rust): newest build" --notes "lamp.exe updates itself from here."
+          gh release view rust-latest >/dev/null 2>&1 || gh release create rust-latest --target "$GITHUB_SHA" --title "midnite lamp" --notes "lamp.exe, for Windows. It keeps itself up to date."
           # a slower, older build must not replace a newer one
           have=$(gh release download rust-latest -p latest.json -O - 2>/dev/null | jq -r .build || echo 0)
           if [ "${have:-0}" -ge "$BUILD" ]; then echo "build $have is already out"; exit 0; fi
@@ -102,6 +101,7 @@ jobs:
           jq -n --argjson b "$BUILD" --arg f "lamp-$BUILD.exe" --arg s "$(sha256sum lamp.exe | cut -d' ' -f1)" --arg c "$GITHUB_SHA" '{build:$b,file:$f,sha256:$s,commit:$c}' > latest.json
           # only now does anyone hear about it
           gh release upload rust-latest latest.json lamp.exe --clobber
+          gh release edit rust-latest --prerelease=false --latest --title "midnite lamp" --notes "lamp.exe, for Windows. It keeps itself up to date."
           # keep this one and the one before, for whoever is halfway through fetching it
           gh release view rust-latest --json assets -q '.assets[].name' | grep -E '^lamp-[0-9]+\.exe$' | sort -t- -k2 -n | head -n -2 | xargs -r -I{} gh release delete-asset rust-latest {} -y
 

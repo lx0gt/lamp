@@ -1,9 +1,3 @@
-node_modules/
-src-tauri/target/
-src-tauri/gen/
-src-tauri/icons/
-ui/
-build.log
-body.md
 target/
 rustypipe_cache.json
+build.log

@@ -1,15 +1,15 @@
 # lamp: notes for the polishing pass (ChatGPT / Codex)
 
 lamp is a native music player: Rust, GPUI, a little wgpu 3D. No JavaScript UI. Claude builds the features on
-`rust-rewrite`. You look at the result, keep what's good, and polish what isn't.
+`main`. You look at the result, keep what's good, and polish what isn't.
 
 ## Each time
-1. Start from the newest `rust-rewrite`: `git fetch && git switch -C chatgpt-polish origin/rust-rewrite`
+1. Start from the newest `main`: `git fetch && git switch -C chatgpt-polish origin/main`
 2. Read `git log -5 --stat`, then run lamp and look at what changed: `cargo run --release -p lamp-app`
 3. Decide. If it's good, change nothing and say so. Don't change things just to have changed something.
 4. Otherwise polish, in small commits that each say what was wrong and what's better now.
 5. `cargo test --release -p lamp-app -p lamp-shelf`, look at it again, then push `chatgpt-polish`.
-   GitHub builds `lamp.exe` from that branch too (only `rust-rewrite` builds go out to people as updates). Never push to `rust-rewrite` or `main`, and never publish a release.
+   GitHub builds `lamp.exe` from that branch too (only `main` builds go out to people as updates). Never push to `main`, and never publish a release.
 6. Finish with a short list: kept, changed (file and why), and anything you'd like Claude to do.
 
 ## Yours to polish
@@ -40,4 +40,4 @@ Playing Spotify: librespot; if it can't, YouTube Music. All of it is silent: nev
 - Lyrics are drawn by `lamp-shelf/src/verse.rs` on their own thread (`lamp-app/src/sing.rs`). The pocket player's pictures are drawn on a thread too (`draw_apart` in `island.rs`): keep slow work out of `render`.
 - `float.rs` is the line of lyrics over the whole screen, on a see-through window of its own (`ghost.rs`, like the pocket player). `phone.rs` serves `assets/phone.html` to a phone on the same network: off by default, only with the word in the address, and only POST does anything. `solo.rs` keeps it to one lamp at a time.
 - YouTube Music's page goes from song to song by itself (`go` in `ytm_bridge.js`) and only loads again when that fails twice. lamp.log says which: "next song in the same page after ... ms".
-- Moving `main` makes lx0's workflow release his old app again, even when nothing of his changed. Move it rarely.
+- Every push to `main` that builds goes out to everyone's lamp by itself. lx0's first lamp (Tauri) is in the history, up to 5b91a9d.

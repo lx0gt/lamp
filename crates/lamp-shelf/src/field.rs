@@ -13,6 +13,10 @@ pub struct Field {
     loose: Option<f32>,
     /// somebody is there, 0..1; how much closer than at first
     there: f32,
+    back: bool,
+    /// the most light there has been since the last big moment, and for how long it has been a lot less
+    most: f32,
+    calm: f32,
     near: f32,
     kite: [f32; 2],
     v: [f32; 2],
@@ -31,7 +35,7 @@ impl Default for Field {
     fn default() -> Self {
         let kite = [0.30, 0.24];
         let rope = std::array::from_fn(|i| { let k = i as f32 / (ROPE - 1) as f32; [kite[0] + (HAND[0] - kite[0]) * k, kite[1] + (HAND[1] - kite[1]) * k - 0.05 * (k * std::f32::consts::PI).sin()] });
-        Self { light: 0., burn: 0., burn_to: 0., loose: None, there: 1., near: 0., kite, v: [0.; 2], turn: 0.5, far: 1., rope, was: rope, tail: [kite; TAIL], gust: 0., t: 0., since: 99. }
+        Self { light: 0., burn: 0., burn_to: 0., loose: None, there: 1., back: false, most: 0., calm: 0., near: 0., kite, v: [0.; 2], turn: 0.5, far: 1., rope, was: rope, tail: [kite; TAIL], gust: 0., t: 0., since: 99. }
     }
 }
 /// where the string is held, at first
@@ -57,6 +61,7 @@ impl Field {
         self.since = sho.since_drop;
         if dropped {
             self.burn_to = (0.60 + 0.50 * sho.power.min(1.)) * if sho.flashes { 1. } else { 0.45 };
+            (self.back, self.most) = (false, 0.);
             if sho.power > 0.45 && self.loose.is_none() {
                 self.loose = Some(0.);
                 self.v = [0.10, 0.22];
@@ -68,8 +73,15 @@ impl Field {
         self.gust += ((sho.stomp.max(0.35 * pulse * e)) - self.gust) * f(14.);
         if let Some(l) = &mut self.loose {
             *l += dt * on;
-            // gone by the time you can see again
-            self.there = (1. - *l / 0.5).clamp(0., 1.);
+            // gone by the time you can see again. In a quiet part long after, there's somebody after all, only standing
+            // there, and each time a little closer
+            self.most = self.most.max(self.light);
+            self.calm = if self.light < self.most * 0.66 { self.calm + dt * on } else { 0. };
+            if !self.back && *l > 20. && self.calm > 4. && self.burn < 0.05 {
+                self.back = true;
+                self.near = (self.near + 0.34).min(1.);
+            }
+            self.there = if self.back { self.there + (1. - self.there) * f(0.16) } else if *l < 0.5 { 1. - *l / 0.5 } else { self.there * (1. - f(9.)) };
         } else {
             // whenever it gets quiet and you look away, a little closer
             self.near += ((1. - self.light).powi(2) * 0.02 * on * dt * 60. / 60.).min(1. - self.near);
@@ -205,7 +217,15 @@ mod tests {
             assert!(i < 1800 || k.loose.is_some());
             assert!(i >= 1790 || k.there == 1.);
         }
-        assert!(k.there == 0. && k.burn < 0.1);
+        assert!(k.there < 0.01 && k.burn < 0.1);
+        // it goes quiet, and stays quiet
+        for _ in 0..60 * 30 {
+            sho.size = 0.1;
+            sho.step(dt, 1., 1., true);
+            sho.since_drop += dt;
+            k.step(dt, &sho, 0., false, 1.);
+        }
+        assert!(k.back && k.there > 0.8, "{} {}", k.light, k.there);
         k.again();
         assert!(k.there == 1. && k.loose.is_none());
     }

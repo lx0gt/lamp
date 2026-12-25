@@ -73,7 +73,8 @@ fn somebody(p: vec2<f32>) -> vec2<f32> {
     let hand = vec2<f32>(-0.418 + 0.05 * u.road.w, -0.052 + 0.028 * u.road.w); let h = 0.104 * (1.0 + 0.55 * u.road.w);
     let q = (p - hand) / h + vec2<f32>(0.27, 1.00);
     if (abs(q.x) > 0.8 || q.y > 1.3 || q.y < -0.2) { return vec2<f32>(0.0); }
-    let d = person(q, 1.0); let e = 1.3 / u.res.y / h;
+    // nothing to hold any more
+    let d = person(q, select(0.0, 1.0, u.hops[63].y <= 0.0)); let e = 1.3 / u.res.y / h;
     return vec2<f32>(smoothstep(e, -e, d), smoothstep(-0.05, 0.0, d) * smoothstep(-0.02, 0.10, q.x));
 }
 /// Head on: petals with the sun behind them. rgb and how much of it there is.

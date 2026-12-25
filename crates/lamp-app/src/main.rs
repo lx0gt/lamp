@@ -31,6 +31,7 @@ mod matching;
 mod media;
 mod notes;
 mod paste;
+mod phone;
 mod player;
 mod records;
 mod room;
@@ -131,6 +132,8 @@ pub(crate) enum Msg {
     Shelf(lamp_shelf::Event),
     Room(Result<together::Msg, String>),
     Say(String),
+    /// a phone on the same network asks
+    Phone(phone::Ask, std::sync::mpsc::Sender<serde_json::Value>),
     /// lamp was opened again, with these or with nothing
     Open(Vec<std::path::PathBuf>),
     Tray(tray::Cmd),
@@ -346,6 +349,9 @@ pub(crate) struct Lamp {
     hue: std::sync::mpsc::Sender<hue::Cmd>,
     island: Option<WindowHandle<island::Island>>,
     float: Option<WindowHandle<float::Float>>,
+    phone: Option<phone::Remote>,
+    /// the visuals were asked for from somewhere without a window
+    want_visuals: bool,
     seek_bounds: Rc<Cell<Bounds<Pixels>>>,
     vol_bounds: Rc<Cell<Bounds<Pixels>>>,
     /// when the queue was last kept for next time
@@ -603,6 +609,8 @@ impl Lamp {
             hue,
             island: None,
             float: None,
+            phone: None,
+            want_visuals: false,
             seek_bounds: Rc::default(),
             vol_bounds: Rc::default(),
             kept: now,
@@ -648,6 +656,9 @@ impl Lamp {
         if me.settings.island_on {
             me.toggle_island(cx);
             me.settings.island_on = true;
+        }
+        if me.settings.phone_on {
+            me.use_phone(true, cx);
         }
         if !me.settings.float.is_empty() {
             let at = me.settings.float.clone();
@@ -1134,6 +1145,7 @@ impl Lamp {
             Msg::Shelf(ev) => self.on_shelf(ev, cx),
             Msg::Room(m) => self.on_room(m, cx),
             Msg::Say(s) => self.toast(s, cx),
+            Msg::Phone(a, back) => self.on_phone(a, back, cx),
             Msg::Open(l) => {
                 self.want_front = true;
                 cx.activate(true);

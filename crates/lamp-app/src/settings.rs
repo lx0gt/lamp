@@ -99,6 +99,9 @@ pub struct Settings {
     /// x, y, width, height, maximised
     pub window: Option<(f32, f32, f32, f32, bool)>,
     pub tray: bool,
+    /// the phone remote, and the word its address has in it
+    pub phone_on: bool,
+    pub phone_word: String,
     pub hue_ip: String,
     pub hue_key: String,
     pub hue_on: bool,
@@ -172,6 +175,8 @@ impl Default for Settings {
             rail_small: false,
             window: None,
             tray: false,
+            phone_on: false,
+            phone_word: String::new(),
             hue_ip: String::new(),
             hue_key: String::new(),
             hue_on: false,

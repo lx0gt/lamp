@@ -1522,6 +1522,9 @@ impl Render for Lamp {
         if std::mem::take(&mut self.want_front) {
             window.activate_window();
         }
+        if std::mem::take(&mut self.want_visuals) {
+            self.show_visuals(window, cx);
+        }
         if std::mem::take(&mut self.want_full) {
             window.toggle_fullscreen();
         }

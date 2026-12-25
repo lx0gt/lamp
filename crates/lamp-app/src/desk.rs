@@ -468,6 +468,11 @@ impl Lamp {
             }, cx),
             self.opt("Philips Hue bridge", "Press its button, then connect within 30 seconds. Empty address: lamp looks for it.", hue),
         ];
+        links.insert(0, self.flip("t-phone", "Phone remote", "", |s| s.phone_on, |l, v, cx| l.use_phone(v, cx), cx));
+        if let Some(r) = &self.phone {
+            let code = div().flex().items_center().gap(px(22.)).child(img(r.code.clone()).size(px(188.)).rounded(px(14.))).child(div().flex().flex_col().gap(px(8.)).child(hand(26.).child("point your phone at it")).child(muted(13.5).child("On the same Wi-Fi. Add it to your home screen to keep it.")).child(muted(13.).text_color(rgb(theme::FG)).child(r.address.clone())));
+            links.insert(1, Opt("phone remote qr code address iphone android".into(), code.py(px(10.)).into_any_element()));
+        }
         if linked {
             links.push(self.flip("t-hue", "Hue lights follow the music", "", |s| s.hue_on, |l, v, _| {
                 l.settings.hue_on = v;
@@ -562,8 +567,8 @@ impl Lamp {
 struct Opt(String, AnyElement);
 
 /// What a visual looks like, taken from the real thing.
-fn visual_picture(k: &str) -> Option<Arc<gpui::Image>> {
-    let b: &'static [u8] = match k {
+pub(crate) fn visual_jpeg(k: &str) -> Option<&'static [u8]> {
+    Some(match k {
         "embers" => include_bytes!("../assets/visuals/embers.jpg"),
         "glass" => include_bytes!("../assets/visuals/glass.jpg"),
         "void" => include_bytes!("../assets/visuals/void.jpg"),
@@ -581,7 +586,10 @@ fn visual_picture(k: &str) -> Option<Arc<gpui::Image>> {
         "drift" => include_bytes!("../assets/visuals/drift.jpg"),
         "bones" => include_bytes!("../assets/visuals/bones.jpg"),
         _ => return None,
-    };
+    })
+}
+fn visual_picture(k: &str) -> Option<Arc<gpui::Image>> {
+    let b = visual_jpeg(k)?;
     static KEPT: std::sync::OnceLock<std::sync::Mutex<HashMap<usize, Arc<gpui::Image>>>> = std::sync::OnceLock::new();
     Some(KEPT.get_or_init(Default::default).lock().unwrap().entry(b.as_ptr() as usize).or_insert_with(|| Arc::new(gpui::Image::from_bytes(gpui::ImageFormat::Jpeg, b.to_vec()))).clone())
 }

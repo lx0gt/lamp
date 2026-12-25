@@ -11,7 +11,7 @@ pub struct Update {
 pub const NOTES: &[Update] = &[Update {
     version: "0.2.0",
     name: "ft. eggnite",
-    short: "Your own files, pasted links, lyrics over your screen, and a field with too much light.",
+    short: "Your phone as a remote. Lyrics over your screen. Your own files. A field with too much light.",
     parts: &[
         (
             "just in",
@@ -19,6 +19,7 @@ pub const NOTES: &[Update] = &[Update {
                 "Your own files. Add a folder in settings, account, or drop songs on the window. mp3, flac, m4a, ogg, wav and aiff, without a gap between songs, and with everything lamp does to the others: equalizer, reverb, visuals, lyrics.",
                 "Paste a link into search: a song, album or playlist from Spotify, Apple Music or YouTube. It opens even if you're not signed in there.",
                 "What a line means, or how it's said, in small letters under the lyrics. It's the A next to full screen.",
+                "Your phone as a remote: switch it on in settings, connections, and point the camera at the code. Songs, lyrics, up next, search and the visuals.",
                 "The line being sung, over whatever else is on your screen. Press W, or pick top or bottom in settings.",
                 "Turn the singer down and sing it yourself: in the sound panel (E).",
                 "Three new visuals. Void: a black hole, every ring of it a part of the sound. Sea: night on the water, with the cover for a moon. Field: sunflowers off an old tape, somebody flying the cover as a kite, and too much light at the drop.",

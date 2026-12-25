@@ -33,6 +33,7 @@ chacha20poly1305 = "0.10"
 sha2 = "0.10"
 roxmltree = "0.21"
 rand = "0.9"
+qrcode = { version = "0.14", default-features = false }
 serde.workspace = true
 serde_json.workspace = true
 discord-rich-presence = "1"

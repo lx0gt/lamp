@@ -42,4 +42,5 @@ Is "nothing left on disk" (-not (Test-Path $dir)); Is "no shortcuts left" (-not 
 Is "nothing left in the list of apps" (-not (Test-Path $un)); Is "doesn't start with Windows" (-not (Get-ItemProperty $run -ErrorAction SilentlyContinue)."midnite lamp")
 Is "not offered any more" (-not ((Get-Item "HKCU:\Software\Classes\.mp3\OpenWithProgids" -ErrorAction SilentlyContinue).Property -contains "midnite.lamp.song"))
 Get-ChildItem (Join-Path $env:APPDATA "midnite lamp") -Include crash.txt, lamp.log, lamp-before.log -Recurse -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "---- $($_.Name)"; Get-Content $_.FullName -TotalCount 40 | Out-Host }
+Remove-Item $setup -Force -ErrorAction SilentlyContinue
 if ($script:bad) { exit 1 }

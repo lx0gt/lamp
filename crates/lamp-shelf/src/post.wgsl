@@ -43,6 +43,31 @@ fn fs_blur(i: VOut) -> @location(0) vec4<f32> {
     return c;
 }
 
+/// The lens: every point out of focus spreads into a disc, those in front over what's behind them but not the other way
+/// round. blur: what distance is sharp, how fast it goes, how big at most (pixels).
+fn spread(away: f32) -> f32 {
+    return min(abs(away - p.blur.x) / away * p.blur.y, p.blur.z);
+}
+@fragment
+fn fs_lens(i: VOut) -> @location(0) vec4<f32> {
+    let mid = textureSampleLevel(scene_tex, smp, i.uv, 0.0);
+    let own = spread(max(mid.a, 0.05));
+    var c = mid.rgb;
+    var n = 1.0;
+    const N = 54;
+    for (var k = 1; k <= N; k++) {
+        let r = sqrt(f32(k) / f32(N)) * p.blur.z;
+        let a = f32(k) * 2.3999632;
+        let s = textureSampleLevel(scene_tex, smp, i.uv + vec2<f32>(cos(a), sin(a)) * r * p.res.zw, 0.0);
+        var size = spread(max(s.a, 0.05));
+        if (s.a > mid.a + 0.02) { size = min(size, own * 1.6); }
+        let m = smoothstep(r - 0.7, r + 0.7, size);
+        c += mix(c / n, min(s.rgb, vec3<f32>(6.0)), m);
+        n += 1.0;
+    }
+    return vec4<f32>(c / n, mid.a);
+}
+
 fn h(p2: vec2<f32>) -> f32 {
     return fract(sin(dot(p2, vec2<f32>(12.9898, 78.233))) * 43758.5453);
 }
@@ -75,9 +100,7 @@ fn hdr_at(uv: vec2<f32>) -> vec3<f32> {
     let sharp = textureSampleLevel(scene_tex, smp, uv, 0.0);
     let soft = textureSampleLevel(blur_tex, smp, uv, 0.0);
     let wide = textureSampleLevel(wide_tex, smp, uv, 0.0).rgb;
-    let focus = p.blur.z;
-    let coc = clamp((abs(sharp.a - focus) - p.blur.w) / focus * 1.35, 0.0, 0.7);
-    var c = mix(sharp.rgb, soft.rgb, max(coc, smoothstep(0.0, 0.5, open)));
+    var c = mix(sharp.rgb, soft.rgb, smoothstep(0.0, 0.5, open));
     c = mix(c, wide, 0.45 * smoothstep(0.3, 1.0, open));
     c *= mix(1.0, 0.50, smoothstep(0.0, 1.0, open));
     c += (max(soft.rgb - vec3<f32>(0.9), vec3<f32>(0.0)) * 0.30 + wide * 0.075) * mix(1.0, 0.5, open);

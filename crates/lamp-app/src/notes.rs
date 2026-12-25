@@ -11,11 +11,16 @@ pub struct Update {
 pub const NOTES: &[Update] = &[Update {
     version: "0.2.0",
     name: "ft. eggnite",
-    short: "A real program now, with its own installer. Visuals wait for the drop. Artist pages move.",
+    short: "The record store is done up: neon, marble, sun and dust. And lamp is a real program now.",
     parts: &[
         (
             "just in",
             &[
+                "The record store is done up: green brick, covers and posters all over the wall, stickers on the bins, the lamp in neon and midnite's logo in white marble.",
+                "The sun comes in at its window while it's out, and there's dust in the air. The camera focuses on whatever you point at.",
+                "Rest on a record and its song fades in, once it has really started, and out again when you go on.",
+                "The sections in the store hide at the bottom edge. How to get about is drawn in the corner; the ? brings it back.",
+                "Now playing: titles aren't cut off at the bottom any more, and what's next is small, in the corner. Click it to go there.",
                 "lamp is a real program now: it installs itself, sits in the start menu with its own icon, and can start with Windows. There's a new logo too.",
                 "Windows shows what's playing by its name when you change the volume, with a line to seek. Previous, play and next are on the taskbar.",
                 "A small equalizer over the visuals: press E.",

@@ -33,6 +33,8 @@ pub enum Cmd {
     Active(bool),
     Accent(u32),
     Beat(f32),
+    /// what the clock says, 0..24: it's day or night outside the store's window
+    Hour(f32),
     /// the window is behind others
     Behind(bool),
 }
@@ -103,6 +105,7 @@ fn run(rx: mpsc::Receiver<Cmd>, out: Arc<Mutex<Option<Frame>>>, on_event: impl F
                 Cmd::Deck(d) => shelf.set_on_deck(d),
                 Cmd::Accent(c) => shelf.set_accent(c),
                 Cmd::Beat(b) => shelf.set_beat(b),
+                Cmd::Hour(h) => shelf.set_hour(h),
                 Cmd::Behind(b) => behind = b,
                 Cmd::Active(a) => {
                     if a && !active {

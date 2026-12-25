@@ -315,6 +315,9 @@ impl Lamp {
     }
 
     pub(crate) fn on_clip(&mut self, ev: lamp_webplay::Event, cx: &mut Context<Self>) {
+        if let lamp_webplay::Event::Time { id, ready, ad, playing, .. } = &ev {
+            self.snippet_heard(id.as_deref(), *playing && *ready && !*ad, cx);
+        }
         if self.clip.shown.is_none() {
             return;
         }

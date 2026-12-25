@@ -68,6 +68,12 @@ fn body(name: &str) -> Option<(&'static str, f32, &'static str)> {
         "sliders" => (O, 24., r#"<path d="M5 4v7M5 15v5M12 4v3M12 11v9M19 4v9M19 17v3"/><circle cx="5" cy="13" r="2"/><circle cx="12" cy="9" r="2"/><circle cx="19" cy="15" r="2"/>"#),
         "copy" => (O, 24., r#"<rect x="8.500" y="8.500" width="11" height="11" rx="2.500"/><path d="M15.500 5.500a1 1 0 0 0-1-1h-8a2 2 0 0 0-2 2v8a1 1 0 0 0 1 1"/>"#),
         "next-up" => (O, 24., r#"<path d="M4 6h16M4 12h8M4 18h8M16 11v6l5-3z"/>"#),
+        // how the record store works: a mouse, what its hand does, and a finger that taps
+        "mouse" => (r#"fill="none" stroke="black" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round""#, 40., r#"<path d="M20.300 5.500C28 5.300 31.200 10.500 31 19.500c-.2 9.700-3.700 15.200-11.300 15C12.300 34.300 9 29 9.200 19.300 9.400 10.500 12.700 5.700 20.300 5.500z"/><path d="M9.500 17.800q10.500 1.600 21.300-.2"/>"#),
+        "sides" => (r#"fill="none" stroke="black" stroke-width="2.400" stroke-linecap="round" stroke-linejoin="round""#, 40., r#"<path d="M6.500 14.500 1.800 20.200l5 5.600M33.700 14.300l4.600 5.700-4.800 5.700"/>"#),
+        "finger" => (r#"fill="none" stroke="black" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round""#, 40., r#"<path d="M15.500 24.500V12.200c0-3.600 5-3.600 5 0v8.300l8 1.800c2.600.6 3.700 2.300 3.300 5l-1 6.200c-.4 2.300-1.800 3.500-4 3.500h-6.300c-1.700 0-2.900-.6-4-2l-6.300-7.800c-1.900-2.600 1.300-5.300 3.600-3.300z"/>"#),
+        "tap" => (r#"fill="none" stroke="black" stroke-width="2.200" stroke-linecap="round""#, 40., r#"<path d="M18 5.500V2.300M11.500 8 9 5.600M24.500 8 27 5.600M9.500 14H6.300M26.500 14h3.200"/>"#),
+        "ask" => (r#"fill="none" stroke="black" stroke-width="2.300" stroke-linecap="round" stroke-linejoin="round""#, 24., r#"<path d="M8.300 9c.1-2.800 1.800-4.200 4-4.100 2.300.1 3.800 1.500 3.700 3.600-.1 2.900-3.800 3-3.900 6.200"/><path d="M12 19.100v.1"/>"#),
         "drag" => (F, 24., r#"<circle cx="9" cy="6" r="1.500"/><circle cx="15" cy="6" r="1.500"/><circle cx="9" cy="12" r="1.500"/><circle cx="15" cy="12" r="1.500"/><circle cx="9" cy="18" r="1.500"/><circle cx="15" cy="18" r="1.500"/>"#),
         "check" => (O, 24., r#"<path d="M5 12.500l4.500 4.500L19 7.500"/>"#),
         "side" => (O, 24., r#"<rect x="3.500" y="5" width="17" height="14" rx="3"/><path d="M9.500 5v14"/>"#),

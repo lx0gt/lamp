@@ -18,12 +18,27 @@ pub const TIERS: usize = 2;
 /// How deep a sleeve sits below the rim.
 pub const RIM: f32 = 0.150;
 pub const WALL_Z: f32 = -1.52;
-/// Covers on the wall.
-pub const PICK_Y: f32 = 1.560;
+/// The wall is a grid, two covers high and as long as the aisle, and starts over every `WALL_N` columns.
+pub const ROW_Y: [f32; 2] = [1.462, 1.840];
 pub const PICK_STEP: f32 = 0.430;
-/// The sign hangs in this place on the wall; covers fill the others.
-pub const SIGN_SLOT: usize = 2;
-pub const EGG: [f32; 3] = [1.315, 1.402, WALL_Z + 0.055];
+pub const WALL_N: i32 = 12;
+/// What hangs there instead of covers: the neon lamp and midnite's marble (two columns, both rows), posters (one, both).
+pub const NEON_COL: i32 = 1;
+pub const MARBLE_COL: i32 = 5;
+pub const POSTER_COLS: [i32; 2] = [9, -1];
+/// Middle of a two-column piece, from its left column.
+pub fn pair_x(c: i32) -> f32 {
+    wall_x(c) + PICK_STEP / 2.
+}
+pub fn wall_x(c: i32) -> f32 {
+    c as f32 * PICK_STEP
+}
+/// Does a cover hang in this column?
+fn covers_at(c: i32) -> bool {
+    let k = c.rem_euclid(WALL_N);
+    ![NEON_COL, NEON_COL + 1, MARBLE_COL, MARBLE_COL + 1].contains(&k) && !POSTER_COLS.iter().any(|p| p.rem_euclid(WALL_N) == k)
+}
+pub const EGG: [f32; 3] = [1.079, ROW_Y[0] - SLEEVE / 2., WALL_Z + 0.055];
 
 /// Bottom of the records, and the inside of the bin's front board, for each tier (0 = back and higher).
 pub fn tier(t: usize) -> (f32, f32) {
@@ -81,15 +96,16 @@ pub struct Scene {
     pub playing: bool,
     /// The record that's playing: it stands a little proud of the others.
     pub on_deck: Option<usize>,
-    /// Records hung on the wall.
+    /// Records hung on the wall, and where: column and row.
     pub picks: Vec<usize>,
+    pub hooks: Vec<(i32, usize)>,
     pub cam_x: Spring,
     pub cam_target_x: f32,
     pub parallax: (Spring, Spring),
     pub time: f32,
 }
 
-fn hash(i: usize) -> f32 {
+pub fn hash(i: usize) -> f32 {
     let mut x = (i as u32).wrapping_mul(0x9E37_79B9) ^ 0x85EB_CA6B;
     x ^= x >> 13;
     x = x.wrapping_mul(0xC2B2_AE35);
@@ -128,6 +144,7 @@ impl Scene {
             playing: false,
             on_deck: None,
             picks: vec![],
+            hooks: vec![],
             cam_x: Spring::default(),
             cam_target_x: 0.,
             parallax: (Spring::default(), Spring::default()),
@@ -135,6 +152,14 @@ impl Scene {
         };
         me.cam_target_x = me.walk_range(1.7).0;
         me.cam_x.x = me.cam_target_x;
+        // the places for covers, the ones you see first at the front
+        let (from, to) = (-3, (me.cols() as f32 * COL / PICK_STEP).ceil() as i32 + 3);
+        me.hooks = (from..=to).filter(|c| covers_at(*c)).flat_map(|c| [(c, 0), (c, 1)]).collect();
+        let x = me.cam_x.x;
+        me.hooks.sort_by(|a, b| {
+            let far = |h: &(i32, usize)| (wall_x(h.0) - x).abs() + h.1 as f32 * 0.02;
+            far(a).total_cmp(&far(b))
+        });
         me
     }
 
@@ -178,13 +203,13 @@ impl Scene {
     pub fn camera(&self, aspect: f32) -> Camera {
         let x = self.cam_x.x;
         let (px, py) = (self.parallax.0.x, self.parallax.1.x);
-        let fov = 41f32.to_radians();
+        let fov = 42.5f32.to_radians();
         // held in a hand that isn't perfectly still
         let (sx, sy) = ((self.time * 0.37).sin() * 0.005 + (self.time * 0.83).sin() * 0.002, (self.time * 0.29).sin() * 0.004);
         // a narrow window steps back, so a few stacks always fit
-        let back = 1.62 + (1.45 - aspect).max(0.) * 0.8;
-        let eye = Vec3::new(x + px * 0.09 + sx, 2.02 + py * 0.05 + sy, back);
-        let target = Vec3::new(x + px * 0.03, 1.125, -0.52);
+        let back = 1.66 + (1.45 - aspect).max(0.) * 0.8;
+        let eye = Vec3::new(x + px * 0.09 + sx, 1.99 + py * 0.05 + sy, back);
+        let target = Vec3::new(x + px * 0.03, 1.235, -0.52);
         let view = Mat4::look_at_rh(eye, target, Vec3::Y);
         let proj = Mat4::perspective_rh(fov, aspect, 0.05, 30.);
         Camera { eye, target, view, proj }
@@ -252,12 +277,10 @@ impl Scene {
         (sleeve, disc)
     }
 
-    pub fn wall_x(slot: usize) -> f32 {
-        slot as f32 * PICK_STEP + 0.24
-    }
-    /// Where pick `k` hangs.
-    pub fn pick_mat(k: usize) -> Mat4 {
-        Mat4::from_translation(Vec3::new(Self::wall_x(if k < SIGN_SLOT { k } else { k + 1 }), PICK_Y, WALL_Z + 0.055)) * Mat4::from_rotation_x(-0.10) * Mat4::from_rotation_y(-std::f32::consts::FRAC_PI_2)
+    /// Where pick `k` stands on its ledge, leaning back on the wall.
+    pub fn pick_mat(&self, k: usize) -> Mat4 {
+        let (c, row) = self.hooks[k];
+        Mat4::from_translation(Vec3::new(wall_x(c), ROW_Y[row], WALL_Z + 0.040)) * Mat4::from_rotation_x(-0.10) * Mat4::from_rotation_y(-std::f32::consts::FRAC_PI_2)
     }
 
     fn ray(&self, ndc: (f32, f32), aspect: f32) -> (Vec3, Vec3) {
@@ -288,7 +311,7 @@ impl Scene {
             }
         }
         for (k, &i) in self.picks.iter().enumerate() {
-            hit(Self::pick_mat(k), i);
+            hit(self.pick_mat(k), i);
         }
         best.map(|(_, i)| i)
     }

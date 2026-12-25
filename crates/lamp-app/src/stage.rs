@@ -271,9 +271,9 @@ impl Lamp {
                 });
                 page.flex().flex_col().gap(px(6.)).child(div().w_full().flex_1().min_h_0().flex().gap(px(22.)).children(beside).child(div().flex_1().min_w_0().h_full().child(self.video(cx)))).when_some(line, |d, l| d.child(div().flex_none().h(px(104.)).w_full().child(l)))
             }
-            (false, w) if !w || none => page.child(self.covers(&t, none, cx)),
+            (false, w) if !w || none => page.child(self.covers(&t, cx)),
             _ if tight => page.child(self.words(false, cx)),
-            _ => page.flex().gap(px(20.)).child(div().h_full().flex_1().min_w_0().child(self.covers(&t, false, cx))).child(div().h_full().flex_1().min_w_0().child(self.words(false, cx))),
+            _ => page.flex().gap(px(20.)).child(div().h_full().flex_1().min_w_0().child(self.covers(&t, cx))).child(div().h_full().flex_1().min_w_0().child(self.words(false, cx))),
         };
         page.children(grow).into_any_element()
     }
@@ -317,7 +317,7 @@ impl Lamp {
             }))
     }
 
-    fn covers(&mut self, t: &Track, wordless: bool, cx: &mut Context<Self>) -> gpui::AnyElement {
+    fn covers(&mut self, t: &Track, cx: &mut Context<Self>) -> gpui::AnyElement {
         let next = self.queue.tracks().get(self.queue.current_index().unwrap_or(0) + 1).cloned();
         let s = self.voice().unwrap_or(t.service);
         let mut from = format!("{} {}", if self.parked.is_some() { "From" } else { "Playing from" }, s.name());
@@ -329,25 +329,41 @@ impl Lamp {
         let ad = self.ad;
         div()
             .size_full()
+            .relative()
             .flex()
             .flex_col()
             .justify_center()
             .child(
                 self.cover_row(cx).max_h(px(560.)),
             )
+            .children(next.map(|n| {
+                div()
+                    .id("up-next")
+                    .absolute()
+                    .left(px(10.))
+                    .bottom(px(4.))
+                    .max_w(px(220.))
+                    .truncate()
+                    .text_size(px(12.5))
+                    .line_height(px(20.))
+                    .text_color(rgb(theme::DIM))
+                    .cursor_pointer()
+                    .hover(|s| s.text_color(rgb(theme::FG)))
+                    .on_click(cx.listener(|this, _, _, cx| this.next(false, cx)))
+                    .child(format!("next: {}", n.title))
+            }))
             .child(
                 div()
                     .flex()
                     .flex_col()
+                    .flex_none()
                     .items_center()
-                    .gap(px(3.))
+                    .gap(px(1.))
                     .px(px(24.))
-                    .pb(px(18.))
-                    .child(div().max_w_full().truncate().text_size(px(29.)).font_weight(FontWeight::BOLD).line_height(relative(1.15)).when(ad.is_some(), |d| d.text_color(rgb(0xffc861))).child(ad.map(|l| format!("Advert · {} left", view::clock(l))).unwrap_or(t.title.clone())))
-                    .child(div().text_size(px(16.)).text_color(rgb(theme::MUTED)).max_w_full().flex().justify_center().gap(px(8.)).min_w_0().child(artists).when_some(album, |d, a| d.child(div().flex_none().child("·")).child(a)))
-                    .child(div().pt(px(7.)).max_w_full().flex().items_center().gap(px(7.)).text_size(px(13.5)).text_color(rgb(theme::FG)).child(view::badge("now-badge", s, 17.)).child(div().min_w_0().truncate().child(from)))
-                    .children(next.map(|n| div().pt(px(2.)).max_w_full().truncate().text_size(px(13.)).text_color(rgb(theme::MUTED)).child(if n.artists.is_empty() { format!("Next: {}", n.title) } else { format!("Next: {} · {}", n.title, n.artist_line()) })))
-                    .when(wordless, |d| d.child(hand(19.).pt(px(8.)).text_color(rgb(theme::MUTED)).child("no lyrics for this one"))),
+                    .pb(px(28.))
+                    .child(div().flex_none().max_w_full().truncate().text_size(px(29.)).font_weight(FontWeight::BOLD).line_height(px(42.)).when(ad.is_some(), |d| d.text_color(rgb(0xffc861))).child(ad.map(|l| format!("Advert · {} left", view::clock(l))).unwrap_or(t.title.clone())))
+                    .child(div().flex_none().text_size(px(16.)).line_height(px(26.)).text_color(rgb(theme::MUTED)).max_w_full().flex().justify_center().gap(px(8.)).min_w_0().child(artists).when_some(album, |d, a| d.child(div().flex_none().child("·")).child(a)))
+                    .child(div().flex_none().pt(px(6.)).max_w_full().flex().items_center().gap(px(7.)).text_size(px(13.5)).text_color(rgb(theme::FG)).child(view::badge("now-badge", s, 17.)).child(div().min_w_0().truncate().child(from))),
             )
             .into_any_element()
     }

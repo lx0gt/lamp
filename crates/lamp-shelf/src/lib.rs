@@ -22,6 +22,7 @@ mod dance;
 pub mod drive;
 mod drift;
 mod skin;
+mod marble;
 
 use anyhow::anyhow;
 use bytemuck::{Pod, Zeroable};
@@ -87,8 +88,10 @@ const SPINE_H: u32 = 128;
 const LABELS: u32 = 64;
 const SPINE_MIPS: u32 = 7;
 const MAX_RECORDS: u32 = 240;
-/// one more picture: the neon sign on the wall
+/// four more pictures: the neon sign's two tubes, stickers, posters
 const SIGN: u32 = MAX_RECORDS;
+const STICKERS: u32 = SIGN + 2;
+const POSTERS: u32 = SIGN + 3;
 const SHADOW: u32 = 2048;
 const MSAA: u32 = 4;
 const HDR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
@@ -128,6 +131,12 @@ struct Globals {
     lamp_col: [f32; 4],
     sign_pos: [f32; 4],
     sign_col: [f32; 4],
+    marble: [f32; 4],
+    lens: [f32; 4],
+    puff: [f32; 4],
+    right: [f32; 4],
+    up: [f32; 4],
+    ahead: [f32; 4],
 }
 
 #[repr(C)]
@@ -143,6 +152,10 @@ struct Targets {
     h: u32,
     scene_ms: wgpu::TextureView,
     scene_v: wgpu::TextureView,
+    /// the room through the lens
+    seen_v: wgpu::TextureView,
+    lens_bg: wgpu::BindGroup,
+    dust_bg: wgpu::BindGroup,
     depth: wgpu::TextureView,
     fg_ms: wgpu::TextureView,
     fg_v: wgpu::TextureView,
@@ -169,11 +182,14 @@ pub struct Shelf {
     shadow_pipe: wgpu::RenderPipeline,
     blur_pipe: wgpu::RenderPipeline,
     post_pipe: wgpu::RenderPipeline,
+    lens_pipe: wgpu::RenderPipeline,
+    dust_pipe: [wgpu::RenderPipeline; 2],
+    dust_bgl: wgpu::BindGroupLayout,
     post_bgl: wgpu::BindGroupLayout,
     vb: wgpu::Buffer,
     ib: wgpu::Buffer,
     /// index range and base vertex of each mesh
-    meshes: [(std::ops::Range<u32>, i32); 4],
+    meshes: [(std::ops::Range<u32>, i32); 5],
     inst: wgpu::Buffer,
     globals: wgpu::Buffer,
     scene_bg: wgpu::BindGroup,
@@ -182,7 +198,7 @@ pub struct Shelf {
     art: wgpu::Texture,
     spines: wgpu::Texture,
     lin: wgpu::Sampler,
-    post_u: [wgpu::Buffer; 5],
+    post_u: [wgpu::Buffer; 6],
     t: Targets,
 
     pub scene: Scene,
@@ -201,6 +217,13 @@ pub struct Shelf {
     accent: ([f32; 3], [f32; 3]),
     beat: f32,
     lamp_on: Spring,
+    /// what comes in at the window: linear colour
+    sun: [f32; 3],
+    /// how far away things are sharp
+    focus: Spring,
+    focus_on: f32,
+    /// where dust was shaken off a record, and how long ago
+    puff: [f32; 4],
     egg: (Spring, u32),
 }
 
@@ -323,10 +346,32 @@ impl Shelf {
         };
         let blur_pipe = mk_full("fs_blur", HDR);
         let post_pipe = mk_full("fs_post", OUT);
+        let lens_pipe = mk_full("fs_lens", HDR);
+        // dust: no meshes, only light added on top of the room
+        let dust_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("dust"), entries: &[tex2(0, wgpu::TextureSampleType::Float { filterable: false }, wgpu::TextureViewDimension::D2)] });
+        let dust_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: None, bind_group_layouts: &[&scene_bgl, &dust_bgl], push_constant_ranges: &[] });
+        let add = wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Add };
+        let mk_dust = |vs, fs| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("dust"),
+            layout: Some(&dust_layout),
+            vertex: wgpu::VertexState { module: &scene_sm, entry_point: Some(vs), compilation_options: Default::default(), buffers: &[] },
+            fragment: Some(wgpu::FragmentState {
+                module: &scene_sm,
+                entry_point: Some(fs),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState { format: HDR, blend: Some(wgpu::BlendState { color: add, alpha: add }), write_mask: wgpu::ColorWrites::COLOR })],
+            }),
+            primitive: Default::default(),
+            depth_stencil: None,
+            multisample: Default::default(),
+            multiview: None,
+            cache: None,
+        });
+        let dust_pipe = [mk_dust("vs_haze", "fs_haze"), mk_dust("vs_dust", "fs_dust")];
 
         // --- meshes ---
         let (mut verts, mut idx) = (Vec::new(), Vec::new());
-        let meshes = [cube_mesh(), disc_mesh(96), lathe(72, &SHADE), lathe(64, &ball(0.78, 32))].map(|(v, i)| {
+        let meshes = [cube_mesh(), disc_mesh(96), lathe(72, &SHADE), lathe(64, &ball(0.78, 32)), marble::mesh()].map(|(v, i)| {
             let r = (idx.len() as u32..(idx.len() + i.len()) as u32, verts.len() as i32);
             verts.extend(v);
             idx.extend(i);
@@ -357,7 +402,7 @@ impl Shelf {
         let mips = ART.ilog2() + 1;
         let art = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("art"),
-            size: wgpu::Extent3d { width: ART, height: ART, depth_or_array_layers: MAX_RECORDS + 1 },
+            size: wgpu::Extent3d { width: ART, height: ART, depth_or_array_layers: POSTERS + 1 },
             mip_level_count: mips,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -408,8 +453,8 @@ impl Shelf {
         });
         let shadow_bg = device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("shadow"), layout: &shadow_bgl, entries: &[wgpu::BindGroupEntry { binding: 0, resource: globals.as_entire_binding() }] });
         let mk_u = || device.create_buffer(&wgpu::BufferDescriptor { label: Some("post u"), size: std::mem::size_of::<PostU>() as u64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
-        let post_u = [mk_u(), mk_u(), mk_u(), mk_u(), mk_u()];
-        let t = make_targets(device, &post_bgl, &post_u, &lin, w.max(16), h.max(16));
+        let post_u = [mk_u(), mk_u(), mk_u(), mk_u(), mk_u(), mk_u()];
+        let t = make_targets(device, &post_bgl, &post_u, &dust_bgl, &lin, w.max(16), h.max(16));
 
         let mut me = Self {
             g,
@@ -418,6 +463,9 @@ impl Shelf {
             shadow_pipe,
             blur_pipe,
             post_pipe,
+            lens_pipe,
+            dust_pipe,
+            dust_bgl,
             post_bgl,
             vb,
             ib,
@@ -446,9 +494,17 @@ impl Shelf {
             accent: ([1.0, 0.45, 0.14], [1.0, 0.45, 0.14]),
             beat: 0.,
             lamp_on: Spring::default(),
+            sun: daylight(15.),
+            focus: Spring { x: REST, v: 0. },
+            focus_on: REST,
+            puff: [0., 0., 0., 99.],
             egg: Default::default(),
         };
-        me.upload_art(SIGN as usize, &spine::sign(ART));
+        for k in 0..2 {
+            me.upload_art(SIGN as usize + k, &spine::neon(k, ART));
+        }
+        me.upload_art(STICKERS as usize, &spine::stickers(ART));
+        me.upload_art(POSTERS as usize, &spine::posters(ART));
         me.set_albums(Vec::new());
         Ok(me)
     }
@@ -460,7 +516,7 @@ impl Shelf {
     pub fn resize(&mut self, w: u32, h: u32) {
         let (w, h) = (w.clamp(16, 4096), h.clamp(16, 4096));
         if (w, h) != (self.t.w, self.t.h) {
-            self.t = make_targets(&self.g.device, &self.post_bgl, &self.post_u, &self.lin, w, h);
+            self.t = make_targets(&self.g.device, &self.post_bgl, &self.post_u, &self.dust_bgl, &self.lin, w, h);
         }
     }
 
@@ -478,6 +534,10 @@ impl Shelf {
     pub fn set_accent(&mut self, c: u32) {
         let f = |s: u32| (((c >> s) & 0xff) as f32 / 255.).powf(2.2);
         self.accent.1 = [f(16), f(8), f(0)];
+    }
+    /// The time outside, 0..24: sun, evening or street light through the window.
+    pub fn set_hour(&mut self, h: f32) {
+        self.sun = daylight(h);
     }
     /// 0..1, straight from the music.
     pub fn set_beat(&mut self, b: f32) {
@@ -515,9 +575,10 @@ impl Shelf {
     /// The wall shows what's playing, then records from all over the store that have a cover.
     fn hang_picks(&mut self) {
         let n = self.albums.len();
-        let want = ((self.scene.cols() as f32 * COL / PICK_STEP) as usize).clamp(3, 26);
+        let want = self.scene.hooks.len().min(n);
         let mut l: Vec<usize> = self.scene.on_deck.into_iter().filter(|i| *i < n).collect();
-        let step = (n / want.max(1)).max(1);
+        // from all over the store, not the first few letters
+        let step = (n / want.max(1)).max(1) | 1;
         for i in (0..n).step_by(step).chain(0..n) {
             if l.len() >= want {
                 break;
@@ -525,10 +586,6 @@ impl Shelf {
             if self.has_art[i] && !l.contains(&i) {
                 l.push(i);
             }
-        }
-        // the one playing hangs beside the sign, where you see it first
-        if self.scene.on_deck.is_some() && l.len() > SIGN_SLOT {
-            l[..=SIGN_SLOT].rotate_left(1);
         }
         self.scene.picks = l;
     }
@@ -562,7 +619,7 @@ impl Shelf {
         let img = spine::resize_rgba(rgba, w, h, ART, ART);
         self.upload_art(i, &img);
         self.has_art[i] = true;
-        if self.scene.picks.len() < 26 {
+        if self.scene.picks.len() < self.scene.hooks.len() {
             self.hang_picks();
         }
     }
@@ -616,6 +673,8 @@ impl Shelf {
                         if d.abs() >= 0.9 {
                             st.want = st.want.round();
                         }
+                        let i = st.first + st.target() as usize;
+                        self.dust_off(i);
                         self.hover_since = 0.;
                     }
                 }
@@ -652,6 +711,7 @@ impl Shelf {
                             self.egg.1 += 1;
                             self.events.push(Event::Egg(self.egg.1));
                         } else if let Some(i) = self.scene.pick(n, aspect) {
+                            self.dust_off(i);
                             self.scene.opened = Some(i);
                             self.scene.hovered = None;
                             self.events.push(Event::Opened(i));
@@ -685,6 +745,14 @@ impl Shelf {
         (u * 2. - 1., 1. - v * 2.)
     }
 
+    /// A little dust comes off a record that's moved, not every time.
+    fn dust_off(&mut self, i: usize) {
+        if self.puff[3] > 0.7 {
+            let cam = self.scene.camera(self.t.w as f32 / self.t.h as f32);
+            let top = self.scene.record_mats(i, &cam).0.transform_point3(Vec3::new(0., SLEEVE / 2., 0.));
+            self.puff = [top.x, top.y, top.z + 0.02, 0.];
+        }
+    }
     fn close(&mut self) {
         if self.scene.opened.take().is_some() {
             self.events.push(Event::Closed);
@@ -746,7 +814,7 @@ impl Shelf {
             } else {
                 self.hover_since += dt;
             }
-            let settled = if self.hover_since > 0.28 { self.scene.hovered } else { self.hover_sent.filter(|_| self.scene.hovered.is_some() && self.hover_sent == self.scene.hovered) };
+            let settled = if self.hover_since > 0.55 { self.scene.hovered } else { self.hover_sent.filter(|_| self.scene.hovered.is_some() && self.hover_sent == self.scene.hovered) };
             let want = if self.scene.hovered.is_none() { None } else { settled };
             if want != self.hover_sent && (want.is_some() || self.scene.hovered.is_none()) {
                 self.hover_sent = want;
@@ -763,6 +831,27 @@ impl Shelf {
         self.scene.step(dt, aspect);
 
         let cam = self.scene.camera(aspect);
+        // the lens looks for whatever you point at, and stays there until you point at something else
+        if let (None, Some((x, y))) = (self.scene.opened, self.mouse) {
+            let n = self.ndc(x, y);
+            let on = match self.scene.hovered {
+                Some(i) if !self.scene.picks.contains(&i) || n.1 < 0.3 => Some(self.scene.record_mats(i, &cam).0.w_axis.truncate()),
+                _ if n.1 > 0.28 => Some(Vec3::new(cam.eye.x, MIDDLE, WALL_Z + 0.05)),
+                _ => self.scene.stack_at(n, aspect).map(|s| {
+                    let (c, t) = Scene::place(s);
+                    let (y, z) = tier(t);
+                    Vec3::new(c as f32 * COL, y + 0.15, z - 0.05)
+                }),
+            };
+            if let Some(p) = on {
+                self.focus_on = (p - cam.eye).dot((cam.target - cam.eye).normalize());
+            }
+        }
+        if self.mouse.is_none() {
+            self.focus_on = REST;
+        }
+        self.focus.step(self.focus_on, 4.6, dt.min(0.05));
+        self.puff[3] += dt.min(0.05);
         self.lamp_on.step(if self.scene.playing { 1. } else { 0.42 }, 3.2, dt.min(0.05));
         for k in 0..3 {
             self.accent.0[k] += (self.accent.1[k] - self.accent.0[k]) * (1. - (-dt * 2.4).exp());
@@ -776,30 +865,40 @@ impl Shelf {
                 e.x += e.v * h;
             }
         }
-        // the shop's front window, high and behind you; the pendant lamps do the rest
-        let key_dir = Vec3::new(-0.34, 0.92, 0.62).normalize();
+        // the shop's front window, high and behind you; spots up at the ceiling do the rest
+        let key_dir = Vec3::new(-0.50, 0.66, 0.62).normalize();
         let focus = Vec3::new(self.scene.cam_x.x, 1.0, -0.55);
         let lv = Mat4::look_at_rh(focus + key_dir * 4.0, focus, Vec3::Y);
         let half_w = 1.35 * aspect.max(1.3);
         let lp = Mat4::orthographic_rh(-half_w, half_w, -1.35, 1.35, 0.5, 8.0);
         let ac = self.accent.0;
-        let on = self.lamp_on.x * (1. + 0.10 * self.beat);
-        // lamplight: always warm, leaning toward the song's colour
-        let lamp = [0.55 * 1.00 + 0.45 * ac[0], 0.55 * 0.55 + 0.45 * ac[1], 0.55 * 0.24 + 0.45 * ac[2]];
-        let sign_on = (0.10 + 0.90 * ((self.lamp_on.x - 0.42) / 0.58).clamp(0., 1.)) * (1. + 0.45 * self.beat);
+        let sun = self.sun;
+        // spots: warm white, a touch of the song's colour, a little lower while the sun is out
+        let on = (0.88 + 0.12 * self.lamp_on.x) * (1.16 - 0.10 * sun[0].min(4.6));
+        let lamp = [0.92 + 0.08 * ac[0], 0.92 * 0.76 + 0.08 * ac[1], 0.92 * 0.50 + 0.08 * ac[2]];
+        let sign_on = (0.35 + 0.65 * ((self.lamp_on.x - 0.42) / 0.58).clamp(0., 1.)) * (1. + 0.45 * self.beat);
+        let ahead = (cam.target - cam.eye).normalize();
+        let right = ahead.cross(Vec3::Y).normalize();
+        let (up, tan) = (right.cross(ahead), 1. / cam.proj.y_axis.y);
         let gl = Globals {
             view_proj: (cam.proj * cam.view).to_cols_array_2d(),
             light_vp: (lp * lv).to_cols_array_2d(),
             eye: [cam.eye.x, cam.eye.y, cam.eye.z, 1.],
             key_dir: [key_dir.x, key_dir.y, key_dir.z, 0.],
-            key_col: [2.05, 1.78, 1.52, 0.],
+            key_col: [sun[0], sun[1], sun[2], 0.],
             fill_dir: [0.80, 0.42, 0.60, 0.],
-            fill_col: [0.40, 0.30, 0.22, 0.],
+            fill_col: [0.36, 0.31, 0.25, 0.],
             misc: [self.scene.time, self.beat, self.scene.cols() as f32, self.scene.cam_x.x],
-            lamp_pos: [LAMP_STEP, 0., 0., on],
+            lamp_pos: [PICK_STEP * 2., pair_x(NEON_COL), 0., on],
             lamp_col: [lamp[0], lamp[1], lamp[2], 0.],
-            sign_pos: [Scene::wall_x(SIGN_SLOT), PICK_Y + 0.03, WALL_Z + 0.02, 0.40],
+            sign_pos: [pair_x(NEON_COL), MIDDLE, WALL_Z + 0.02, 0.60],
             sign_col: [ac[0], ac[1], ac[2], sign_on],
+            marble: [pair_x(MARBLE_COL), MIDDLE, WALL_N as f32 * PICK_STEP, 0.],
+            lens: [self.focus.x, h as f32 * BLUR, w as f32, h as f32],
+            puff: self.puff,
+            right: (right * tan * aspect).extend(0.).into(),
+            up: (up * tan).extend(0.).into(),
+            ahead: ahead.extend(0.).into(),
         };
         self.g.queue.write_buffer(&self.globals, 0, bytemuck::bytes_of(&gl));
 
@@ -817,7 +916,6 @@ impl Shelf {
         let near = |x: f32, r: f32| (x - cx).abs() < r;
         let reach = 1.15 * aspect.max(1.2) + 0.5;
         const BRASS: [f32; 3] = [0.58, 0.38, 0.16];
-        const DARK: [f32; 3] = [0.030, 0.026, 0.023];
         macro_rules! satin {
             ($mesh:expr, $m:expr, $half:expr, $rough:expr, $metal:expr, $c:expr, $bevel:expr) => {
                 put(Room, $mesh, $m, $half, 5., [$rough, $metal, 0., $bevel], [$c[0], $c[1], $c[2], 1.])
@@ -847,17 +945,52 @@ impl Shelf {
                     }
                 }
             }
-            // the rail the wall's covers stand on
-            board(Vec3::new(mid, PICK_Y - 0.168, WALL_Z + 0.040), Vec3::new(half + 0.3, 0.010, 0.040), 0., 0.);
-            board(Vec3::new(mid, PICK_Y - 0.150, WALL_Z + 0.082), Vec3::new(half + 0.3, 0.014, 0.004), 0., 0.);
+            // ledges on the wall, wherever covers stand
+            let mut cols: Vec<i32> = self.scene.hooks.iter().filter(|h| h.1 == 0).map(|h| h.0).collect();
+            cols.sort();
+            for run in cols.chunk_by(|a, b| a + 1 == *b) {
+                let (a, b) = (wall_x(run[0]) - PICK_STEP / 2. - 0.03, wall_x(run[run.len() - 1]) + PICK_STEP / 2. + 0.03);
+                for y in ROW_Y {
+                    let y = y - SLEEVE / 2. - 0.010;
+                    board(Vec3::new((a + b) / 2., y, WALL_Z + 0.036), Vec3::new((b - a) / 2., 0.008, 0.036), 0., 0.);
+                    board(Vec3::new((a + b) / 2., y + 0.010, WALL_Z + 0.075), Vec3::new((b - a) / 2., 0.018, 0.004), 0., 0.);
+                }
+            }
         }
-        // pendant lamps along the aisle
-        let lamps = (cols as f32 * COL / LAMP_STEP).ceil() as i32 + 1;
-        for k in -1..=lamps {
-            let x = (k as f32 + 0.5) * LAMP_STEP;
+        // what's on the wall besides records, over and over along the aisle
+        let round = WALL_N as f32 * PICK_STEP;
+        for lap in -1..=(cols as f32 * COL / round).ceil() as i32 {
+            let off = lap as f32 * round;
+            let x = pair_x(MARBLE_COL) + off;
             if near(x, reach + 0.4) {
-                put(Room, Shade, Mat4::from_translation(Vec3::new(x, 1.825, -1.03)), Vec3::new(0.105, 0.062, 0.105), 6., [0.; 4], [0.; 4]);
-                satin!(Disc, Mat4::from_translation(Vec3::new(x, 2.10, -1.03)), Vec3::new(0.0022, 0.22, 0.0022), 0.6, 0.0, DARK, 0.);
+                put(Room, Marble, Mat4::from_translation(Vec3::new(x, MIDDLE, WALL_Z + 0.012)), Vec3::ONE, 12., [0.; 4], [0.; 4]);
+            }
+            for (k, c) in POSTER_COLS.iter().enumerate() {
+                let x = wall_x(*c) + off;
+                if near(x, reach) {
+                    let m = Mat4::from_translation(Vec3::new(x, MIDDLE, WALL_Z + 0.006)) * Mat4::from_rotation_z([0.012, -0.016][k]);
+                    put(Room, Cube, m, Vec3::new(0.198, 0.297, 0.0008), 11., [POSTERS as f32, 0.5 * k as f32, 0., 0.], [0.5, 0.75, 1., 0.]);
+                }
+            }
+        }
+        // stickers on the front boards of the bins
+        for t in 0..TIERS {
+            let (y, z) = tier(t);
+            let mut x = -0.11 + 0.21 * t as f32;
+            let mut k = t * 5;
+            let mut near_by = 0;
+            while x < (cols as f32 - 0.6) * COL {
+                let h = scene::hash(k * 7 + t * 31 + 3);
+                if near(x, reach) {
+                    let which = (k * 5 + t * 3) % 16;
+                    let m = Mat4::from_translation(Vec3::new(x, y + 0.012 + (h - 0.5) * 0.030, z + 0.0226)) * Mat4::from_rotation_z((scene::hash(k * 13 + 1) - 0.5) * 0.55);
+                    let size = 0.043 + 0.012 * scene::hash(k * 3 + 2);
+                    put(Room, Cube, m, Vec3::new(size, size, 0.0004), 11., [STICKERS as f32, (which % 4) as f32 * 0.25, (which / 4) as f32 * 0.25, 0.], [0.25, 0.25, 0., 0.]);
+                }
+                // in twos and threes, then a while nothing
+                near_by = if h > 0.42 && near_by < 2 { near_by + 1 } else { 0 };
+                x += if near_by > 0 { 0.085 + 0.055 * h } else { 0.40 + 0.70 * h };
+                k += 1;
             }
         }
         // the night egg, in its little brass cup, on the rail by the sign
@@ -889,9 +1022,15 @@ impl Shelf {
             [l(a.color[0]), l(a.color[1]), l(a.color[2]), 1.]
         };
         for (k, &i) in self.scene.picks.iter().enumerate() {
-            let m = Scene::pick_mat(k);
+            let m = self.scene.pick_mat(k);
             if near(m.w_axis.x, reach) {
                 put(Room, Cube, m, sleeve_half, 3., [layer(i), 0., 0., 0.1], col(&self.albums[i]));
+                // some of them show their record
+                let (c, row) = self.scene.hooks[k];
+                if (c * 2 + row as i32).rem_euclid(5) < 2 {
+                    let d = m * Mat4::from_translation(Vec3::new(-0.001, 0.002, -0.078)) * Mat4::from_rotation_x(c as f32) * Mat4::from_rotation_z(std::f32::consts::FRAC_PI_2);
+                    put(Room, Disc, d, Vec3::new(DISC_R, 0.0009, DISC_R), 4., [layer(i), 0., 0., 0.], col(&self.albums[i]));
+                }
             }
         }
         // records in your hand, or on their way back, are drawn on the sharp layer in front
@@ -946,6 +1085,7 @@ impl Shelf {
         self.g.queue.write_buffer(&self.post_u[2], 0, bytemuck::bytes_of(&pu([0., 0., 2.45, 0.80])));
         let (ww, wh) = ((w / 8).max(1) as f32, (h / 8).max(1) as f32);
         self.g.queue.write_buffer(&self.post_u[3], 0, bytemuck::bytes_of(&pu([1.4 / ww, 0., 0., 0.])));
+        self.g.queue.write_buffer(&self.post_u[5], 0, bytemuck::bytes_of(&pu([self.focus.x, h as f32 * BLUR, h as f32 * 0.0100, 0.])));
         self.g.queue.write_buffer(&self.post_u[4], 0, bytemuck::bytes_of(&pu([0., 1.4 / wh, 0., 0.])));
 
         let mut enc = self.g.device.create_command_encoder(&Default::default());
@@ -1011,6 +1151,22 @@ impl Shelf {
             rp.set_bind_group(0, bg, &[]);
             rp.draw(0..3, 0..1);
         };
+        full(&mut enc, &self.t.seen_v, &self.t.lens_bg, &self.lens_pipe);
+        {
+            let mut rp = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("dust"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: &self.t.seen_v, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store } })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+            });
+            rp.set_bind_group(0, &self.scene_bg, &[]);
+            rp.set_bind_group(1, &self.t.dust_bg, &[]);
+            rp.set_pipeline(&self.dust_pipe[0]);
+            rp.draw(0..3, 0..1);
+            rp.set_pipeline(&self.dust_pipe[1]);
+            rp.draw(0..6, 0..if self.puff[3] < 5.5 { DUST } else { AIR });
+        }
         full(&mut enc, &self.t.half_a, &self.t.blur_h_bg, &self.blur_pipe);
         full(&mut enc, &self.t.half_b, &self.t.blur_v_bg, &self.blur_pipe);
         full(&mut enc, &self.t.wide_a, &self.t.wide_h_bg, &self.blur_pipe);
@@ -1049,7 +1205,7 @@ impl Shelf {
     }
 }
 
-fn make_targets(device: &wgpu::Device, post_bgl: &wgpu::BindGroupLayout, post_u: &[wgpu::Buffer; 5], lin: &wgpu::Sampler, w: u32, h: u32) -> Targets {
+fn make_targets(device: &wgpu::Device, post_bgl: &wgpu::BindGroupLayout, post_u: &[wgpu::Buffer; 6], dust_bgl: &wgpu::BindGroupLayout, lin: &wgpu::Sampler, w: u32, h: u32) -> Targets {
     let tex = |label, w, h, fmt, samples, usage| {
         device.create_texture(&wgpu::TextureDescriptor {
             label: Some(label),
@@ -1067,6 +1223,7 @@ fn make_targets(device: &wgpu::Device, post_bgl: &wgpu::BindGroupLayout, post_u:
     let scene_ms = tex("scene ms", w, h, HDR, MSAA, ra).create_view(&Default::default());
     let scene = tex("scene", w, h, HDR, 1, rt);
     let scene_v = scene.create_view(&Default::default());
+    let seen_v = tex("seen", w, h, HDR, 1, rt).create_view(&Default::default());
     let depth = tex("depth", w, h, DEPTH_FMT, MSAA, ra).create_view(&Default::default());
     let fg_ms = tex("fg ms", w, h, HDR, MSAA, ra).create_view(&Default::default());
     let fg_v = tex("fg", w, h, HDR, 1, rt).create_view(&Default::default());
@@ -1095,12 +1252,14 @@ fn make_targets(device: &wgpu::Device, post_bgl: &wgpu::BindGroupLayout, post_u:
             ],
         })
     };
-    let blur_h_bg = bg(&post_u[0], &scene_v, &fg_v, &fg_v, &fg_v);
+    let lens_bg = bg(&post_u[5], &scene_v, &fg_v, &fg_v, &fg_v);
+    let dust_bg = device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("dust"), layout: dust_bgl, entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&scene_v) }] });
+    let blur_h_bg = bg(&post_u[0], &seen_v, &fg_v, &fg_v, &fg_v);
     let blur_v_bg = bg(&post_u[1], &half_a, &fg_v, &fg_v, &fg_v);
     let wide_h_bg = bg(&post_u[3], &half_b, &fg_v, &fg_v, &fg_v);
     let wide_v_bg = bg(&post_u[4], &wide_a, &fg_v, &fg_v, &fg_v);
-    let post_bg = bg(&post_u[2], &scene_v, &half_b, &fg_v, &wide_b);
-    Targets { w, h, scene_ms, scene_v, depth, fg_ms, fg_v, fg_depth, half_a, half_b, out, out_v, readback, padded_row, wide_a, wide_b, wide_h_bg, wide_v_bg, blur_h_bg, blur_v_bg, post_bg }
+    let post_bg = bg(&post_u[2], &seen_v, &half_b, &fg_v, &wide_b);
+    Targets { w, h, scene_ms, scene_v, seen_v, lens_bg, dust_bg, depth, fg_ms, fg_v, fg_depth, half_a, half_b, out, out_v, readback, padded_row, wide_a, wide_b, wide_h_bg, wide_v_bg, blur_h_bg, blur_v_bg, post_bg }
 }
 
 /// A unit cube (-1..1) with per-face UVs. Faces: 0 +X, 1 -X, 2 +Y, 3 -Y, 4 +Z, 5 -Z.
@@ -1132,9 +1291,10 @@ fn cube_mesh() -> (Vec<Vertex>, Vec<u32>) {
 enum Mesh {
     Cube,
     Disc,
-    /// an open cone: the lamp's shade, a flower pot
+    /// an open cone: the egg's cup
     Shade,
     Egg,
+    Marble,
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Layer {
@@ -1144,8 +1304,34 @@ enum Layer {
     Hand,
 }
 
-/// Between two pendant lamps.
-const LAMP_STEP: f32 = 0.86;
+/// What's sharp when you point at nothing: the back row, with the rest a little soft on either side of it.
+const REST: f32 = 2.62;
+/// How fast things go out of focus, in heights of the picture.
+const BLUR: f32 = 0.0145;
+/// Motes in the air (as scene.wgsl counts them), and in a puff off a record.
+const DUST: u32 = AIR + 90;
+const AIR: u32 = 3600;
+/// The middle of what's two covers high on the wall.
+const MIDDLE: f32 = (ROW_Y[0] + ROW_Y[1]) / 2.;
+
+/// What comes in at the shop's window at this hour, linear.
+fn daylight(h: f32) -> [f32; 3] {
+    const DAY: [(f32, [f32; 3]); 8] = [
+        (0., [0.34, 0.42, 0.62]),
+        (5.2, [0.34, 0.42, 0.62]),
+        (6.8, [3.6, 2.3, 1.4]),
+        (9.0, [6.4, 5.4, 4.0]),
+        (15.0, [7.0, 5.7, 3.9]),
+        (17.4, [6.6, 3.7, 1.7]),
+        (19.0, [0.62, 0.46, 0.60]),
+        (20.0, [0.34, 0.42, 0.62]),
+    ];
+    let h = h.rem_euclid(24.);
+    let i = DAY.iter().rposition(|d| d.0 <= h).unwrap_or(0);
+    let (a, b) = (DAY[i], *DAY.get(i + 1).unwrap_or(&(24., DAY[0].1)));
+    let t = smoothstep(a.0, b.0, h);
+    std::array::from_fn(|k| a.1[k] + (b.1[k] - a.1[k]) * t)
+}
 
 const SHADE: [(f32, f32); 5] = [(1.0, -1.0), (0.905, -0.5), (0.81, 0.0), (0.715, 0.5), (0.62, 1.0)];
 

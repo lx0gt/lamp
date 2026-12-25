@@ -11,9 +11,13 @@ $lamp = Join-Path $dir "lamp.exe"
 Copy-Item $Exe $lamp
 # one byte more, so it can't be mistaken for the published file
 $f = [IO.File]::Open($lamp, "Append"); $f.WriteByte(0); $f.Close()
-$news = Invoke-RestMethod "https://github.com/lx0gt/lamp/releases/download/rust-latest/latest.json"
-if ($news -is [byte[]]) { $news = [Text.Encoding]::UTF8.GetString($news) | ConvertFrom-Json }
-if ($news -is [string]) { $news = $news | ConvertFrom-Json }
+function News {
+  $n = Invoke-RestMethod "https://github.com/lx0gt/lamp/releases/download/rust-latest/latest.json"
+  if ($n -is [byte[]]) { $n = [Text.Encoding]::UTF8.GetString($n) | ConvertFrom-Json }
+  if ($n -is [string]) { $n = $n | ConvertFrom-Json }
+  $n
+}
+$news = News
 Write-Host "newest: build $($news.build)"
 function Shot($name) {
   $s = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $b = New-Object System.Drawing.Bitmap $s.Width, $s.Height
@@ -24,12 +28,13 @@ $ok = $false; $n = 0
 for ($i = 0; $i -lt 240; $i++) {
   Start-Sleep -Milliseconds 500
   if ($i -lt 40 -and $i % 2 -eq 0) { Shot ("u{0:d2}" -f $n); $n++ }
-  $now = Get-CimInstance Win32_Process -Filter "Name='lamp.exe'" | Where-Object { $_.CommandLine -match "--updated=$($news.build)" }
+  $now = Get-CimInstance Win32_Process -Filter "Name='lamp.exe'" | Where-Object { $_.CommandLine -match "--updated=\d+" }
   if ($now -and $p.HasExited) { $ok = $true; break }
 }
 Start-Sleep 8; Shot "updated"
 $sum = (Get-FileHash $lamp -Algorithm SHA256).Hash
-$same = $sum -eq $news.sha256
+# another build may have come out while this one was looking
+$same = $sum -eq $news.sha256 -or $sum -eq (News).sha256
 $clean = -not (Test-Path (Join-Path $dir "lamp.old.exe")) -and -not (Test-Path (Join-Path $dir "lamp.new.exe"))
 $one = @(Get-Process lamp -ErrorAction SilentlyContinue).Count
 Write-Host "update: restarted by itself: $ok | the published file: $same | cleaned up: $clean | running: $one"

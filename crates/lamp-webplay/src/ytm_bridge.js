@@ -38,7 +38,7 @@
   // The next song without loading the whole page again: the way YouTube Music itself goes from song to song when you
   // click one, which takes a fraction of the time. If it doesn't come up, the page is loaded after all; and if that
   // happens twice in a row, this isn't tried again for a day.
-  let going = null;
+  let going = null, came = null, went = 0;
   const SLOW = "lamp.wholePages", reload = (x) => location.assign("https://music.youtube.com/watch?v=" + encodeURIComponent(x));
   const fails = () => { try { const [n, t] = (localStorage.getItem(SLOW) || "0 0").split(" ").map(Number); return Date.now() - t < 86400000 ? n : 0; } catch (e) { return 0; } };
   const failed = (n) => { try { n ? localStorage.setItem(SLOW, n + " " + Date.now()) : localStorage.removeItem(SLOW); } catch (e) {} };
@@ -46,9 +46,10 @@
   const refused = () => { try { const s = player().getPlayerResponse().playabilityStatus.status; return !!s && s !== "OK"; } catch (e) { return false; } };
   function step(x, way) { try { const a = document.querySelector("ytmusic-app"); if (a) WAYS[way](a, x); } catch (e) { return String(e && e.message || e); } return ""; }
   function go(x) {
-    if (fails() > 1 || !player() || !document.querySelector("ytmusic-app") || adNow() || onNow() === x) { reload(x); return; }
+    // a page that has been open for a whole evening gets a fresh start now and then
+    if (++went > 40 || fails() > 1 || !player() || !document.querySelector("ytmusic-app") || adNow() || onNow() === x) { reload(x); return; }
     const g = going = { id: x, at: Date.now(), way: 0, why: "", old: video() && video().currentSrc };
-    mine = x; real = null; at = 0; endedSent = false; wantPlaying = true; switched = 0; follow = null; window.__lampQuiet = false;
+    mine = x; real = null; came = null; at = 0; endedSent = false; wantPlaying = true; switched = 0; follow = null; window.__lampQuiet = false;
     { const v = video(); if (v) v.pause(); }
     g.why = step(x, 0);
     if (g.why) { g.way = 1; g.why += " / " + step(x, 1); }
@@ -56,7 +57,7 @@
       if (going !== g) { clearInterval(look); return; }
       const v = video(), t = Date.now() - g.at;
       if (onNow() === x && v && v.currentSrc !== g.old && v.readyState >= 2 && !adNow()) {
-        clearInterval(look); going = null; failed(0);
+        clearInterval(look); going = null; failed(0); came = { id: x, at: Date.now() };
         send({ ev: "page", id: x, took: t, way: g.way });
         if (!wantPlaying) v.pause(); else if (v.paused) v.play().catch(() => click("#play-pause-button"));
         if (volume !== null) applyVolume(volume);
@@ -72,6 +73,8 @@
   function ranAhead(v) {
     const n = onNow();
     if (!n || !mine || going || window.__lampQuiet) return false;
+    // YouTube Music was on its way to a song of its own and got there after lamp's
+    if (came && n !== came.id && Date.now() - came.at < 4000 && !switched) { const x = came.id; came = null; v.pause(); reload(x); return true; }
     if (real === null) { real = n; return false; }
     if (n === real) { if (!endedSent) at = v.currentTime || 0; return endedSent; }
     if (!endedSent && (at < 15 || Date.now() - switched < 10000)) { real = n; at = 0; return false; }

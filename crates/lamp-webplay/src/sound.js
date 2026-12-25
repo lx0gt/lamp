@@ -93,7 +93,7 @@ const lampSound = (send, onDeaf, patience = 6000) => {
     try { ctx = ctx || new AudioContext(); } catch (e) { return false; }
     if (ctx.state !== "running") { ctx.resume().catch(() => {}); return false; }
     let src; try { src = ctx.createMediaElementSource(v); } catch (e) { tapped = v; return false; }
-    tapped = v; silent = 0;
+    tapped = v; silent = 0; gone = 0;
     try {
       an = ctx.createAnalyser(); an.fftSize = 1024; an.smoothingTimeConstant = 0.5;
       big = ctx.createAnalyser(); big.fftSize = 4096; big.smoothingTimeConstant = 0.62;

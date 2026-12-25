@@ -1,7 +1,7 @@
 //! A song as a picture, to paste anywhere.
 
 use crate::*;
-use lamp_shelf::canvas::{song_card, year_card, Picture, Year};
+use lamp_shelf::canvas::{song_card, verse_card, year_card, Picture, Year};
 
 /// 1234567 as 1,234,567
 fn commas(n: u64) -> String {
@@ -38,6 +38,20 @@ fn year_png(s: &store::Stats, title: &str, accent: u32) -> anyhow::Result<Vec<u8
     png(year_card(wall.as_ref(), &Year { title, minutes: &commas(s.minutes), plays: &commas(s.plays as u64), artists: &artists, songs: &songs }, accent))
 }
 
+/// The line at this moment and up to three after it, as long as they're sung in one go.
+fn together(l: &[lyrics::Line], at: f64) -> Vec<String> {
+    let from = l.iter().position(|x| (x.at - at).abs() < 0.05).unwrap_or(0);
+    let mut out: Vec<String> = vec![];
+    for (i, x) in l.iter().enumerate().skip(from).take(4) {
+        let late = i > from && x.at - l[i - 1].end.unwrap_or(l[i - 1].at + 4.) > 2.5;
+        if x.text.trim().is_empty() || late {
+            break;
+        }
+        out.push(x.text.trim().to_string());
+    }
+    out
+}
+
 impl Lamp {
     pub(crate) fn copy_card(&mut self, t: Track, cx: &mut Context<Self>) {
         let Some(u) = t.artwork.clone() else { return self.toast("this one has no cover", cx) };
@@ -45,6 +59,18 @@ impl Lamp {
             let art = art::square(&art::bytes(&art::sized(&u, 1200))?, 900)?;
             let pic = Picture::from_rgba(art.as_raw(), 900, 900).ok_or_else(|| anyhow::anyhow!("the cover can't be read"))?;
             png(song_card(&pic, &far(&art)?, &t.title, &t.artist_line()))
+        });
+        self.hand_out(job, cx);
+    }
+    /// These words and the ones that belong to them, as a picture. `at`: when they're sung.
+    pub(crate) fn copy_words(&mut self, at: f64, cx: &mut Context<Self>) {
+        let (Some(t), Some((_, lyrics::Lyrics::Synced(l)))) = (self.queue.current().cloned(), &self.lyrics) else { return };
+        let lines = together(l, at);
+        let Some(u) = t.artwork.clone().filter(|_| !lines.is_empty()) else { return self.toast("this one has no cover", cx) };
+        let job = rt().spawn_blocking(move || -> anyhow::Result<Vec<u8>> {
+            let art = art::square(&art::bytes(&art::sized(&u, 400))?, 300)?;
+            let pic = Picture::from_rgba(art.as_raw(), 300, 300).ok_or_else(|| anyhow::anyhow!("the cover can't be read"))?;
+            png(verse_card(&pic, &far(&art)?, &lines, &t.title, &t.artist_line()))
         });
         self.hand_out(job, cx);
     }
@@ -78,6 +104,17 @@ impl Lamp {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// cargo test -p lamp-app --bins verse_picture -- --ignored: writes /tmp/out/verse*.png
+    #[test]
+    #[ignore]
+    fn verse_picture() {
+        let art = art::square(&std::fs::read("/tmp/show/c.png").unwrap(), 300).unwrap();
+        let p = Picture::from_rgba(art.as_raw(), 300, 300).unwrap();
+        for (i, l) in [vec!["I left the kitchen light on", "so you could find your way home"], vec!["نسم علينا الهوى", "من مفرق الوادي"], vec!["a line of words so long that nobody could ever hope to fit it", "short", "and then another one that goes on and on", "and the end"]].iter().enumerate() {
+            let l: Vec<String> = l.iter().map(|s| s.to_string()).collect();
+            std::fs::write(format!("/tmp/out/verse{i}.png"), png(verse_card(&p, &far(&art).unwrap(), &l, "Night Drive", "Midnite, LX22")).unwrap()).unwrap();
+        }
+    }
     /// cargo test -p lamp-app --bins year_picture -- --ignored: needs the internet, writes /tmp/out/year.png
     #[test]
     #[ignore]
@@ -92,6 +129,10 @@ mod tests {
     }
     #[test]
     fn big_numbers_are_readable() {
+        let l = |at: f64, text: &str| lyrics::Line { at, text: text.into(), end: Some(at + 2.), words: vec![], back: vec![], right: false, under: String::new() };
+        let song = [l(1., "a"), l(4., "b"), l(12., "c"), l(14.5, ""), l(16., "d")];
+        assert_eq!(together(&song, 1.), ["a", "b"]);
+        assert_eq!(together(&song, 12.), ["c"]);
         assert_eq!([0, 999, 1000, 1234567].map(commas), ["0", "999", "1,000", "1,234,567"]);
     }
 }

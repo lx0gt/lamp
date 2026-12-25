@@ -26,6 +26,7 @@ pub const NOTES: &[Update] = &[Update {
                 "Rave: if it takes a slow song for a loud one, or the other way round, right-click the song while it plays and say so.",
                 "The next song on YouTube Music starts a lot sooner: lamp no longer loads the whole page again for it.",
                 "Skip a song and its last beat echoes away, like a DJ would do it. The switch is in settings, playback.",
+                "Right-click a line of the lyrics for a picture of it, with the ones that follow. Paste it anywhere.",
                 "Your year as a picture: on your listening, next to the dates. Paste it anywhere.",
                 "The drop lands on the drop with Spotify too, from the first play.",
                 "Opening lamp twice no longer gives you two of them. Open a song with lamp and it plays.",

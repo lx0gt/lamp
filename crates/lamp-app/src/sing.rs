@@ -209,6 +209,13 @@ impl Lamp {
                             let _ = t.send(Cmd::Scroll(f32::from(e.delta.pixel_delta(px(46.)).y) * this.sing.k.max(0.1)));
                         }
                     }))
+                    .on_mouse_down(gpui::MouseButton::Right, cx.listener(|this, e: &gpui::MouseDownEvent, _, cx| {
+                        cx.stop_propagation();
+                        let y = f32::from(e.position.y - this.sing.bounds.get().origin.y) * this.sing.k;
+                        if let Some(at) = this.sing.now.as_ref().and_then(|s| s.spots.iter().find(|s| y >= s.0 && y <= s.1)).map(|s| s.2 as f64) {
+                            this.copy_words(at, cx);
+                        }
+                    }))
                     .on_click(cx.listener(|this, e: &gpui::ClickEvent, _, cx| {
                         let y = f32::from(e.position().y - this.sing.bounds.get().origin.y) * this.sing.k;
                         let Some(at) = this.sing.now.as_ref().and_then(|s| s.spots.iter().find(|s| y >= s.0 && y <= s.1)).map(|s| s.2 as f64) else { return };

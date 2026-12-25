@@ -411,11 +411,12 @@ impl Lamp {
         let eq = vec![Opt("equalizer eq bass treble presets sound".into(), eq), Opt("speed slowed reverb sped up nightcore slow fast pitch karaoke singer voice vocals instrumental".into(), speed)];
 
         let visual = self.pick_visual(cx);
-        let secs = self.settings.visual_secs.to_string();
+        let (secs, late) = (self.settings.visual_secs.to_string(), self.settings.sound_late.to_string());
         let visuals = vec![
             self.wide("Visual", "visuals visualizer milkdrop shuffle", visual),
             self.opt("When shuffling, change every", "And with every new song.", pick("v-secs", &[("15", "15 s"), ("25", "25 s"), ("60", "1 min"), ("0", "song")], &secs, |s, k| s.visual_secs = k.parse().unwrap_or(25))),
             self.flip("v-flash", "Flashing lights", "For the rave, when a song goes hard. Turn it off if flashing bothers you.", |s| s.flashes, |l, v, _| l.settings.flashes = v, cx),
+            self.opt("Timing", "Later, for wireless headphones that play late.", pick("v-late", &[("-60", "−60"), ("0", "auto"), ("60", "+60"), ("120", "+120"), ("180", "+180"), ("240", "+240 ms")], &late, |s, k| s.sound_late = k.parse().unwrap_or(0))),
         ];
 
         let (room, glow, covers, words, film) = (self.pick_room(cx), self.pick_glow(cx), self.pick_covers(cx), self.pick_words(142., cx), self.pick_film(cx));
@@ -522,7 +523,7 @@ impl Lamp {
 
     fn key_list(&self) -> Opt {
         let c = if cfg!(target_os = "macos") { "\u{2318}" } else { "Ctrl" };
-        let k: [(String, &str); 21] = [
+        let k: [(String, &str); 23] = [
             (format!("{c} K"), "search"),
             (format!("{c} 1  2  3  4"), "home, now playing, records, your listening"),
             ("Space".into(), "play or pause"),
@@ -540,6 +541,8 @@ impl Lamp {
             ("1  2  3  4".into(), "in there: lyrics, music video, visuals, cover"),
             ("B".into(), "the video behind everything"),
             ("V".into(), "visuals"),
+            ("T".into(), "in visuals: sliders for everything"),
+            ("J".into(), "in visuals: the beat drops here"),
             ("E".into(), "equalizer"),
             ("W".into(), "lyrics over your screen"),
             ("Esc".into(), "close what's open"),

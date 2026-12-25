@@ -3,6 +3,7 @@
 //! lens, hand and video coding.
 use crate::drive::{self, Car, Keys, ROAD};
 use crate::gpu::Gpu;
+use crate::tune;
 use crate::viz::Show;
 use bytemuck::{Pod, Zeroable};
 use glam::{vec2, vec3, Vec2, Vec3};
@@ -18,7 +19,7 @@ const RATE: f32 = 30.;
 const EYE: f32 = 2.8;
 /// The marks on the road: how finely, and which part of the ground (from x, from y, long, wide).
 const MARKS: (u32, u32) = (4096, 1024);
-const GROUND: (f32, f32, f32, f32) = (-65., 26., 130., 32.);
+const GROUND: (f32, f32, f32, f32) = (-90., 26., 180., 32.);
 const PUFFS: usize = 260;
 
 #[repr(C)]
@@ -33,6 +34,8 @@ struct D {
     roll: [f32; 4],
     mood: [f32; 4],
     was: [f32; 4],
+    /// set by hand: the truck's contrast and brightness
+    tune: [f32; 4],
 }
 #[derive(Clone, Copy)]
 struct Puff {
@@ -88,6 +91,9 @@ pub struct Drift {
     pub car: Car,
     show: drive::Show,
     puffs: Vec<Puff>,
+    knobs: tune::Knobs,
+    /// how fast time goes
+    pace: f32,
     keys: Keys,
     /// since somebody touched the keys
     hands_off: f32,
@@ -221,7 +227,7 @@ impl Drift {
         };
         let mut me = Self {
             pipes, three, uni, puff_buf, shared, none, sun, marks: (marks.0, vec![0; (MARKS.0 * MARKS.1) as usize], vec![], (0, MARKS.1)), fades: 0, body, sized: None, flip: 0,
-            car: Car::default(), show: Default::default(), puffs: vec![], keys: Keys::default(), hands_off: 99., owe: 0., rng: 0x2545f491,
+            car: Car::default(), show: Default::default(), puffs: vec![], knobs: tune::usual(), pace: 1., keys: Keys::default(), hands_off: 99., owe: 0., rng: 0x2545f491,
             cam: vec3(-0.6, -0.04, 0.), cam_v: Vec3::ZERO, seen: Default::default(), guess: (1., Vec2::ZERO), mind: 0., clock: 0., zoom: 0.10, zooming: 0., aspect: 16. / 9., focus: 0., due: 0., time: 0., pictures: 0, before: (Vec3::ZERO, 0.10, Vec2::ZERO, [0.; 2]),
             beat: 0., punch: 0., wild: 0., flash: 0., blink: 0., brake: 0., fresh: false,
         };
@@ -305,6 +311,7 @@ impl Drift {
     }
     /// `on`: how much the song is playing. `landed`: a beat did just now.
     pub fn step(&mut self, dt: f32, sho: &Show, landed: bool, on: f32) {
+        self.knobs = sho.knobs;
         let f = |k: f32| 1. - (-dt * k).exp();
         let s = |a: f32, b: f32, x: f32| { let t = ((x - a) / (b - a)).clamp(0., 1.); t * t * (3. - 2. * t) };
         self.hands_off += dt;
@@ -321,8 +328,11 @@ impl Drift {
         // the hazard lights go with the beat
         self.blink += (if sho.phase < 0.5 { 1. } else { 0. } * self.wild.max(mine as u8 as f32 * 0.5) - self.blink) * f(30.);
         // cut like these films are: quick on the beat, slow until the next. Less of it with somebody at the wheel
-        let ramp = 1. + (1.35 * self.beat - 0.55) * self.wild * if mine { 0.08 } else { 0.75 };
-        let t = dt * going * ramp.clamp(0.35, 2.);
+        // (it takes its time to get slow, and is quick to go on)
+        let p = sho.phase.rem_euclid(1.);
+        let ramp = 1. + (0.42 - 0.80 * s(0.22, 0.96, p) * (1. - s(0.96, 1., p))) * self.wild * if mine { 0.08 } else { 1. };
+        self.pace += (ramp - self.pace) * f(if ramp > self.pace { 22. } else { 9. });
+        let t = dt * going * self.pace.clamp(0.35, 2.);
         self.time += dt * (0.2 + 0.8 * going);
         if t > 1e-5 {
             if mine {
@@ -403,7 +413,8 @@ impl Drift {
         if self.mind < 0. {
             self.mind = 0.35 + 0.75 * self.dice();
             let (a, b, c) = (self.dice(), self.dice() - 0.5, self.dice() - 0.5);
-            self.guess = (0.35 + 1.00 * a, vec2(b * 0.52, c * 0.24 + 0.08));
+            // a steadier hand when the car goes by itself
+            self.guess = if self.driven() { (0.35 + 1.00 * a, vec2(b * 0.52, c * 0.24 + 0.08)) } else { (0.70 + 0.45 * a, vec2(b * 0.34, c * 0.16 + 0.08)) };
         }
         let aim = see + v * LATE * self.guess.0 + self.guess.1 * half;
         let n = (dt * 120.).ceil().max(1.);
@@ -439,6 +450,7 @@ impl Drift {
         // all of it as part of the picture: that's what a long zoom does
         let z = self.zoom;
         let hit = self.punch * self.wild * 0.05;
+        let z = z * if self.driven() { 1. } else { 0.7 };
         self.cam + vec3(z * (n(1.7, 0.) * 0.055 + n(9.3, 4.) * 0.016 + n(31., 1.) * hit), z * (n(1.3, 2.) * 0.05 + n(8.1, 1.) * 0.017 + n(27., 3.) * hit), n(0.9, 5.) * 0.022 + self.cam_v.x * 0.05)
     }
     /// For the shader that puts it on the screen: road and gait.
@@ -472,26 +484,29 @@ impl Drift {
         }
         self.due = (self.due + 1. / RATE).max(-1. / RATE);
         let cam = self.held();
+        let k = self.knobs;
+        let zoom = self.zoom / k[tune::ZOOM];
         let (pw, ph) = self.sized.as_ref().unwrap().phone;
         let first = self.pictures == 0;
-        let was = if first { (cam, self.zoom, self.car.at, self.car.rolled) } else { self.before };
+        let was = if first { (cam, zoom, self.car.at, self.car.rolled) } else { self.before };
         let dt = 1. / RATE;
         let c = &self.car;
         // where the car's middle was in the last picture and is in this one
         let spot = |cam: Vec3, zoom: f32, at: Vec2| { let k = ph as f32 / (2. * zoom); vec2((at.x.atan2(at.y) - cam.x) * k, -((0.9 - EYE).atan2(at.length()) - cam.y) * k) };
-        let went = spot(was.0, was.1, was.2) - spot(cam, self.zoom, c.at);
-        let hurry = (cam - was.0).length() / self.zoom * 9.;
+        let went = spot(was.0, was.1, was.2) - spot(cam, zoom, c.at);
+        let hurry = (cam - was.0).length() / zoom * 9.;
         let fresh = self.pictures % 96 == 0;
         let u = D {
-            cam: [cam.x, cam.y, cam.z, self.zoom],
+            cam: [cam.x, cam.y, cam.z, zoom],
             pan: [was.0.x, was.0.y, was.0.z, self.aspect],
             phone: [pw as f32, ph as f32, self.time, self.pictures as f32],
-            look: [self.focus + 0.12 * (self.time * 0.7).sin().max(0.), 0.98 + 0.05 * (self.time * 0.43).sin(), 0.170 + 0.130 * hurry.min(1.) + if fresh { 0.05 } else { 0. }, fresh as u8 as f32],
+            look: [self.focus + 0.12 * (self.time * 0.7).sin().max(0.), 0.98 + 0.05 * (self.time * 0.43).sin(), (0.170 + 0.130 * hurry.min(1.) + if fresh { 0.05 } else { 0. }) * k[tune::ROUGH], fresh as u8 as f32],
             car: [c.at.x, c.at.y, c.yaw, c.sit[0]],
             sit: [c.sit[1], c.sit[2], c.steer, self.brake],
             roll: [c.rolled[0] % std::f32::consts::TAU, c.rolled[1] % std::f32::consts::TAU, ((c.rolled[0] - was.3[0]) / dt).abs(), ((c.rolled[1] - was.3[1]) / dt).abs()],
             mood: [self.blink, self.wild, self.beat, EYE],
             was: [went.x, went.y, 0., 0.],
+            tune: [k[tune::CAR], k[tune::PAINT], 0., 0.],
         };
         g.queue.write_buffer(&self.uni, 0, bytemuck::bytes_of(&u));
         self.wear_off();
@@ -505,7 +520,7 @@ impl Drift {
         let deep = |p: &Puff| p.at.truncate().dot(ahead);
         self.puffs.sort_by(|a, b| deep(b).total_cmp(&deep(a)));
         let split = self.puffs.iter().position(|p| deep(p) < self.car.at.dot(ahead)).unwrap_or(self.puffs.len()) as u32;
-        let list: Vec<[f32; 8]> = self.puffs.iter().map(|p| { let l = p.age / p.life; [p.at.x, p.at.y, p.at.z, p.size, p.thick * (p.age * 9.).min(1.) * (1. - l) * (1. - l * 0.5) / (0.55 + 0.55 * p.size), p.sand, p.seed, p.age] }).collect();
+        let list: Vec<[f32; 8]> = self.puffs.iter().map(|p| { let l = p.age / p.life; [p.at.x, p.at.y, p.at.z, p.size, p.thick * k[tune::DUST] * (p.age * 9.).min(1.) * (1. - l) * (1. - l * 0.5) / (0.55 + 0.55 * p.size), p.sand, p.seed, p.age] }).collect();
         if !list.is_empty() {
             g.queue.write_buffer(&self.puff_buf, 0, bytemuck::cast_slice(&list));
         }
@@ -555,7 +570,7 @@ impl Drift {
         g.queue.submit(Some(enc.finish()));
         self.flip = to;
         self.pictures += 1;
-        self.before = (cam, self.zoom, self.car.at, self.car.rolled);
+        self.before = (cam, zoom, self.car.at, self.car.rolled);
     }
     /// The last picture, as the others get theirs: one layer of many.
     pub fn view(&self) -> Option<wgpu::TextureView> {

@@ -86,7 +86,7 @@ pub enum AppleEvent {
     /// the sign-in didn't happen
     Refused(String),
     /// how loud, a beat, and (while the visuals are on) bands and wave, as from YouTube Music
-    Levels { e: f32, b: bool, s: Vec<u8>, w: Vec<u8>, p: Option<f32> },
+    Levels { e: f32, b: bool, s: Vec<u8>, w: Vec<u8>, p: Option<f32>, l: f32 },
     /// this PC doesn't let the page hear Apple's songs: no equalizer. `restarting`: the page starts over to get the sound back
     Deaf { restarting: bool },
     /// The page can hear the songs, or changed how it unlocks them, and why.
@@ -107,7 +107,7 @@ enum Raw {
     Ended { id: Option<String>, #[serde(default)] next: Option<String> },
     Trouble { id: Option<String>, error: String },
     Refused { error: String },
-    Levels { e: f32, b: bool, #[serde(default)] s: Vec<u8>, #[serde(default)] w: Vec<u8>, #[serde(default)] p: Option<f32> },
+    Levels { e: f32, b: bool, #[serde(default)] s: Vec<u8>, #[serde(default)] w: Vec<u8>, #[serde(default)] p: Option<f32>, #[serde(default)] l: f32 },
     Deaf { #[serde(default)] restarting: bool },
     Heard { way: String, #[serde(default)] why: String },
     Want { id: u32 },
@@ -167,7 +167,7 @@ impl ApplePlayer {
                     Raw::Note { text } => on_event(AppleEvent::Note(text)),
                     Raw::Trouble { id, error } => on_event(AppleEvent::Trouble { id, error }),
                     Raw::Refused { error } => on_event(AppleEvent::Refused(error)),
-                    Raw::Levels { e, b, s, w, p } => on_event(AppleEvent::Levels { e, b, s, w, p }),
+                    Raw::Levels { e, b, s, w, p, l } => on_event(AppleEvent::Levels { e, b, s, w, p, l }),
                     Raw::Deaf { restarting } => on_event(AppleEvent::Deaf { restarting }),
                     Raw::Last { rate, t, pcm } => on_event(AppleEvent::Last { rate, t, pcm }),
                     Raw::Want { id } => on_event(AppleEvent::Want { id }),

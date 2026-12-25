@@ -4,9 +4,9 @@
 use glam::{vec2, Vec2};
 
 pub const ROAD: (f32, f32) = (43.0, 9.5); // middle and half its width
-const END: f32 = 38.0;
+const END: f32 = 60.0;
 /// As far as anyone gets: along the road both ways, and towards and away from the phone. People stand at 62.
-const EDGE: (f32, f32, f32) = (58., 20., 58.5);
+const EDGE: (f32, f32, f32) = (84., 20., 58.5);
 /// From the middle of the car to the axles, half the track, wheel radius.
 pub const AXLE: f32 = 1.537;
 pub const TRACK: f32 = 0.80;
@@ -253,7 +253,7 @@ impl Car {
             path + wrap(w.angle - now) * 2.9
         };
         let slow = smooth(0.0, 2.5, speed + 2.5 * w.gas * (w.angle != 0.) as i32 as f32);
-        self.turn += ((target.clamp(-4.2, 4.2) * slow - self.turn) * 7.5).clamp(-15., 15.) * dt;
+        self.turn += ((target.clamp(-4.0, 4.0) * slow - self.turn) * 5.6).clamp(-10., 10.) * dt;
         self.yaw = wrap(self.yaw + self.turn * dt);
         self.v += a * dt;
         self.at += self.v * dt;
@@ -276,16 +276,20 @@ pub struct Show {
     beats: i32,
     way: f32,
     round: f32,
+    /// the same, but nobody turns a wheel from one side to the other at once
+    lean: [f32; 2],
+    gas: f32,
+    into: f32,
 }
 impl Show {
     /// `beat`: one just landed. `wild`: 0..1.
     pub fn drive(&mut self, car: &mut Car, beat: bool, wild: f32, dt: f32) {
         if beat {
             self.beats += 1;
-            if self.beats % 4 == 0 {
+            if self.beats % 8 == 0 {
                 self.way = if self.way > 0. { -1. } else { 1. };
                 // now and then all the way round, while there's room for it
-                if wild > 0.55 && self.beats % 8 == 0 && car.at.x.abs() < 24. {
+                if wild > 0.55 && self.beats % 16 == 0 && car.at.x.abs() < 44. {
                     self.round = 0.95 * std::f32::consts::TAU;
                 }
             }
@@ -293,9 +297,14 @@ impl Show {
         if self.way == 0. {
             self.way = 1.;
         }
-        let round = if self.round > 0. { self.way } else { 0. };
+        let f = |k: f32| 1. - (-dt * k).exp();
+        self.lean[0] += (self.way * (0.42 + 0.45 * wild) - self.lean[0]) * f(3.4);
+        self.lean[1] += (self.lean[0] - self.lean[1]) * f(3.4);
+        self.gas += (0.62 + 0.38 * wild - self.gas) * f(2.);
+        self.into += ((self.round > 0.) as u8 as f32 - self.into) * f(4.);
+        let round = if self.round > 0. { self.way * (0.25 + 0.75 * self.into) } else { 0. };
         self.round -= car.turn.abs() * dt;
-        let w = Want { angle: self.way * (0.42 + 0.45 * wild), gas: 0.62 + 0.38 * wild, round, back: false };
+        let w = Want { angle: self.lean[1], gas: self.gas, round, back: false };
         car.step(w, dt);
     }
 }

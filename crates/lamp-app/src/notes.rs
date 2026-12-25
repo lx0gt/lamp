@@ -16,6 +16,13 @@ pub const NOTES: &[Update] = &[Update {
         (
             "just in",
             &[
+                "Visuals wait for the real drop. When the bass comes in first and the rest sixteen bars later, the second one is it. They also know how long the sound takes to reach your ears.",
+                "Got it wrong anyway? Press J when the beat drops, and lamp knows for next time.",
+                "Sliders for the visuals: press T while one is on.",
+                "Lyrics over visuals and videos are sharp on big screens, and a line is gone before the next one comes.",
+                "The truck looks as real as the cars behind it, on a much longer road. By itself it slides wide and easy, slows down before a flash and goes on it.",
+                "LX22 nods when the drum hits, not just before, and holds still while there are no drums.",
+                "The music video button shows the video, whatever YouTube Music was showing.",
                 "Artist pages open on the artist's own film, with their name the way they write it. Album covers move too. For every service.",
                 "Music videos are sharp from the start, and black bars that are part of a video are gone. Closer, sooner or later: in looks, kept for each video.",
                 "Save a look, and have it on whenever an artist plays. Or press surprise me.",

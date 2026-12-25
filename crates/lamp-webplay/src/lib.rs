@@ -89,6 +89,9 @@ pub enum Event {
         /// seconds into the song
         #[serde(default)]
         p: Option<f32>,
+        /// how long until this is heard, in seconds
+        #[serde(default)]
+        l: f32,
         #[serde(default)]
         w: Vec<u8>,
     },

@@ -19,10 +19,13 @@ fn shade(g: vec2<f32>) -> vec2<f32> {
     let t = (abs(q) - vec2<f32>(1.537, 0.80)) / vec2<f32>(0.30, 0.20); close = max(close, 1.12 * exp(-dot(t, t) * 0.9)); return vec2<f32>(dark, min(close, 1.12));
 }
 fn backdrop(dir: vec3<f32>, lod: f32) -> vec3<f32> {
-    let az = atan2(dir.x, dir.y) * 180.0 / PI; let el = asin(clamp(dir.z, -1.0, 1.0)) * 180.0 / PI; var u = az * DEG / SIZE.x + 0.5; let v = (TOP - el) * DEG / SIZE.y;
+    // they stand in a line along the road: the further along it, the further away, so the smaller they are, and the closer
+    // their feet are to the horizon. Turned to the phone, all of them.
+    let side = length(dir.xy) / max(dir.y, 0.05); let along = asinh(dir.x / max(dir.y, 0.05)) * 180.0 / PI; let el = atan(dir.z / max(length(dir.xy), 0.01) * side) * 180.0 / PI;
+    var u = along * DEG / SIZE.x + 0.5; let v = (TOP - el) * DEG / SIZE.y;
     // past its ends it comes back the other way
     u = 1.0 - abs(1.0 - abs(u));
-    return sq(textureSampleLevel(far_, smp, vec2<f32>(u, clamp(v, 0.002, 0.998)), lod).rgb) * 1.04;
+    return sq(textureSampleLevel(far_, smp, vec2<f32>(u, clamp(v, 0.002, 0.998)), lod + log2(side)).rgb) * 1.04;
 }
 /// A picture of the ground, seen from very low: wide dots across, long ones away from the phone.
 fn tile(g: vec2<f32>, ahead: vec2<f32>, wide: f32, long: f32, metres: f32, layer: i32) -> vec3<f32> {
@@ -37,7 +40,7 @@ fn floor_(g: vec2<f32>, dist: f32, wide: f32, long: f32) -> vec4<f32> {
     a *= 1.0 + 0.16 * smoothstep(0.5, 1.0, cos((y - 1.6) * PI / 1.58)); a = mix(a, vec3<f32>(0.42, 0.315, 0.21), 0.60 * smoothstep(0.50, 0.80, fbm(g * vec2<f32>(0.16, 0.8) + 9.0)) * (0.35 + 0.65 * smoothstep(5.0, 9.2, abs(y))) + 0.09);
     let w = 0.075 + long * 0.25; let paint = 0.15 / max(0.15, w * 2.0); let line = smoothstep(w + 0.03, w - 0.03, abs(abs(y) - 9.0)) * paint; let dash = smoothstep(w + 0.03, w - 0.03, abs(abs(y) - 3.05)) * step(fract(g.x / 12.0), 0.34) * paint; let worn = 0.35 + 0.65 * smoothstep(0.30, 0.62, fbm(g * vec2<f32>(0.8, 3.1)));
     a = mix(a, vec3<f32>(0.62, 0.42, 0.09), line * worn); a = mix(a, vec3<f32>(0.66), dash * worn);
-    let m = textureSampleLevel(marks, smp, vec2<f32>((g.x + 65.0) / 130.0, (g.y - 26.0) / 32.0), 0.0).r; a *= 1.0 - 0.78 * m;
+    let m = textureSampleLevel(marks, smp, vec2<f32>((g.x + 90.0) / 180.0, (g.y - 26.0) / 32.0), 0.0).r; a *= 1.0 - 0.78 * m;
     var sand = tile(g, ahead, wide, long, 6.0, 1); sand = mix(vec3<f32>(dot(sand, vec3<f32>(0.33))), sand, 0.62) * vec3<f32>(1.12, 0.98, 0.84) * (0.74 + 0.46 * fbm(g * 0.31)); sand *= mix(1.0, 0.80, m); return vec4<f32>(mix(sand, a, on), on);
 }
 fn place(dir: vec3<f32>, lod: f32, dot_: f32) -> vec3<f32> {
@@ -45,7 +48,7 @@ fn place(dir: vec3<f32>, lod: f32, dot_: f32) -> vec3<f32> {
     if (dir.z > -0.004 || g.y > 62.6) { return backdrop(dir, lod); }
     let wide = r * dot_; let long = wide / max(-dir.z, 0.01); let f = floor_(g, r, wide, long); let s = shade(g); var c = f.rgb * (1.0 - 0.70 * s.x) * (1.0 - 0.82 * s.y); c = mix(c, hazy, 1.0 - exp(-r * 0.0017));
     // people's feet are in the picture
-    let away = max(smoothstep(60.4, 61.6, g.y + (noise(g * 1.3) - 0.5) * 0.8), smoothstep(95.0, 130.0, r)); if (away > 0.0) { c = mix(c, backdrop(dir, lod), away); } return c;
+    let away = max(smoothstep(60.4, 61.6, g.y + (noise(g * 1.3) - 0.5) * 0.8), smoothstep(170.0, 240.0, r)); if (away > 0.0) { c = mix(c, backdrop(dir, lod), away); } return c;
 }
 @fragment
 fn fs(i: FullOut) -> @location(0) vec4<f32> {

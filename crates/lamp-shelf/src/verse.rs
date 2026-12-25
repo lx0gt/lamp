@@ -133,6 +133,8 @@ struct Line {
     y: f32,
     vy: f32,
     on: f32,
+    /// over a picture: on its way out
+    leaving: bool,
     blur: f32,
     dots: f32,
 }
@@ -293,7 +295,7 @@ impl Choir {
             .map(|v| {
                 let rest = (v.at - was > 6.).then_some((was + 0.4, v.at - 0.3));
                 was = v.end.max(was);
-                Line { v, main: Laid::default(), back: Laid::default(), under: Laid::default(), rest, y: 0., vy: 0., on: 0., blur: 0., dots: 0. }
+                Line { v, main: Laid::default(), back: Laid::default(), under: Laid::default(), rest, y: 0., vy: 0., on: 0., leaving: false, blur: 0., dots: 0. }
             })
             .collect();
         self.drag = (0., 0.);
@@ -497,6 +499,10 @@ impl Choir {
         let mut moving = playing || free;
         let mut y = 0.;
         let mut want = Vec::with_capacity(self.lines.len());
+        // over a picture there's room for one: it's gone before the next one comes
+        let starts: Vec<f32> = self.lines.iter().map(|l| l.v.at).collect();
+        let alone = |i: usize, all: &[Line]| !all.iter().enumerate().any(|(j, l)| j != i && l.on > 0.02);
+        let free_: Vec<bool> = if self.way == Way::Over { (0..self.lines.len()).map(|i| Some(i) == now && alone(i, &self.lines)).collect() } else { vec![] };
         for (i, l) in self.lines.iter_mut().enumerate() {
             let dots = l.rest.is_some_and(|(a, b)| pos > a && pos < b) as u8 as f32;
             l.dots += (dots - l.dots) * (1. - (-dt * if dots > l.dots { 6. } else { 9. }).exp());
@@ -504,7 +510,15 @@ impl Choir {
             want.push(y);
             let singing = l.v.at - 0.12 <= pos && (Some(i) == now || pos < l.v.end + 0.15);
             let on = singing as u8 as f32 * if Some(i) == now && pos > l.v.end + 2.5 { 0. } else { 1. };
-            l.on += (on - l.on) * (1. - (-dt * if on > l.on || self.way == Way::Over { 9. } else { 4.5 }).exp());
+            if self.way == Way::Over {
+                let next = starts.get(i + 1).map_or(f32::MAX, |n| (n - 0.17).max(l.v.at + 0.25));
+                let on = on > 0. && Some(i) == now && pos < next;
+                l.leaving = !on;
+                l.on = if !on { (l.on - dt / 0.14).max(0.) } else if free_[i] { (l.on + dt / 0.20).min(1.) } else { l.on };
+                moving |= l.on > 0. && l.on < 1.;
+            }
+            let on = if self.way == Way::Over { l.on } else { on };
+            l.on += (on - l.on) * (1. - (-dt * if on > l.on { 9. } else { 4.5 }).exp());
             moving |= (on - l.on).abs() > 0.01 || (dots - l.dots).abs() > 0.01;
             // behind it, sung lines need more room than waiting ones
             y += l.main.h * k + l.under.h * k * UNDER + if l.back.letters.is_empty() { 0. } else { l.back.h * k * 0.62 * l.on.max(0.0) } + gap;
@@ -661,8 +675,8 @@ impl Choir {
                         continue;
                     }
                     // comes up out of a blur, and leaves the same way
-                    let gone = self.pos > l.v.end;
-                    let off = (1. - l.on) * self.em * if gone { -0.45 } else { 0.45 };
+                    let gone = l.leaving;
+                    let off = (1. - out(l.on)) * self.em * if gone { -0.30 } else { 0.30 };
                     let x = (self.size.0 as f32 - self.size.0 as f32 * 0.88) * 0.5;
                     let low = l.under.h * k * UNDER;
                     if low > 0. {
@@ -738,5 +752,29 @@ impl Choir {
         out.2.copy(&mut enc, &out.0);
         g.queue.submit(Some(enc.finish()));
         out.2.read(g)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn over_a_picture_theres_only_ever_one_line() {
+        let font: &'static [u8] = include_bytes!("../../lamp-app/assets/fonts/Inter_700Bold.ttf");
+        let Ok(mut c) = Choir::new(&[font]) else { return };
+        c.set_size(900, 200, 40.);
+        c.set_way(Way::Over);
+        let line = |at: f32, end: f32| Verse { at, end, words: vec![Word { text: "round".into(), at, end, glue: false, key: false }], under: String::new(), back: vec![], right: false };
+        // one after another, one before the last is over, and a very quick one
+        c.set(vec![line(1., 3.), line(3., 6.), line(5., 8.), line(8., 8.4), line(8.4, 11.)]);
+        let mut seen = [0f32; 5];
+        for i in 0..(12 * 60) {
+            c.step(i as f32 / 60., 1. / 60., true);
+            assert!(c.lines.iter().filter(|l| l.on > 0.02).count() < 2, "at {}", i as f32 / 60.);
+            for (s, l) in seen.iter_mut().zip(&c.lines) {
+                *s = s.max(l.on);
+            }
+        }
+        assert!(seen.iter().all(|s| *s > 0.6), "{seen:?}");
     }
 }

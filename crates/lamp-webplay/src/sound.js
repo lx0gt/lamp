@@ -118,7 +118,12 @@ const lampSound = (send, onDeaf, patience = 6000) => {
       const sp = ctx.createScriptProcessor(512, 1, 1), hush = ctx.createGain(); hush.gain.value = 0;
       const kick = ctx.createAnalyser(); kick.fftSize = 512; kick.smoothingTimeConstant = 0;
       an.connect(sp); sp.connect(hush); hush.connect(ctx.destination); an.connect(kick);
-      const kb = new Uint8Array(kick.frequencyBinCount); let prev = 0, avg = 0, beatAt = 0;
+      const kb = new Uint8Array(kick.frequencyBinCount); let prev = 0, avg = 0, beatAt = 0, lag = 0;
+      // what's measured here still has to go through the sound card: how long until it's heard
+      const late = () => {
+        let s = 0; try { const o = ctx.getOutputTimestamp(); s = o && o.contextTime > 0 ? ctx.currentTime - o.contextTime - (performance.now() - o.performanceTime) / 1000 : ctx.outputLatency || 0; } catch (e) {}
+        if (s >= 0 && s < 0.6) lag += (s - lag) * (lag ? 0.05 : 1); return Math.round(lag * 1000) / 1000;
+      };
       sp.onaudioprocess = () => {
         const now = performance.now(); kick.getByteFrequencyData(kb);
         const e = (kb[0] + kb[1] * 1.2 + kb[2]) / 3.2, rise = e - prev; prev = e; avg += (e - avg) * 0.06;
@@ -126,7 +131,7 @@ const lampSound = (send, onDeaf, patience = 6000) => {
         if (!beat && now - sent < (look ? 15 : 40)) return; sent = now;
         an.getByteFrequencyData(bins);
         let sum = 0; for (let i = 1; i < 160; i++) sum += bins[i];
-        const o = { ev: "levels", e: Math.min(1, sum / 159 / 255 * 2.4), b: beat, p: v.currentTime };
+        const o = { ev: "levels", e: Math.min(1, sum / 159 / 255 * 2.4), b: beat, p: v.currentTime, l: late() };
         big.getByteFrequencyData(fine);
         o.s = []; for (let k = 0; k < 32; k++) { const a = Math.max(1, Math.floor(edge(k) / hz)), b = Math.max(a + 1, Math.ceil(edge(k + 1) / hz)); let m = 0; for (let i = a; i < b && i < fine.length; i++) m = Math.max(m, fine[i]); o.s.push(m); }
         if (look) {

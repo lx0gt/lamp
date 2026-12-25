@@ -60,6 +60,8 @@ fn body(name: &str) -> Option<(&'static str, f32, &'static str)> {
         "more" => (F, 24., r#"<circle cx="5.500" cy="12" r="1.800"/><circle cx="12" cy="12" r="1.800"/><circle cx="18.500" cy="12" r="1.800"/>"#),
         "radio" => (O, 24., r#"<circle cx="12" cy="12" r="2"/><path d="M7.800 16.200a6 6 0 0 1 0-8.400M16.200 7.800a6 6 0 0 1 0 8.400M5 19a10 10 0 0 1 0-14M19 5a10 10 0 0 1 0 14"/>"#),
         "picture" => (O, 24., r#"<rect x="4" y="5" width="16" height="14" rx="2.500"/><circle cx="9" cy="10" r="1.300"/><path d="M5 17l4.500-4 3 2.500 3-3.500 4 4.500"/>"#),
+        "undo" => (O, 24., r#"<path d="M8.500 13.500l-5-5 5-5"/><path d="M3.500 8.500H14a5.500 5.500 0 0 1 0 11h-3"/>"#),
+        "sliders" => (O, 24., r#"<path d="M5 4v7M5 15v5M12 4v3M12 11v9M19 4v9M19 17v3"/><circle cx="5" cy="13" r="2"/><circle cx="12" cy="9" r="2"/><circle cx="19" cy="15" r="2"/>"#),
         "copy" => (O, 24., r#"<rect x="8.500" y="8.500" width="11" height="11" rx="2.500"/><path d="M15.500 5.500a1 1 0 0 0-1-1h-8a2 2 0 0 0-2 2v8a1 1 0 0 0 1 1"/>"#),
         "next-up" => (O, 24., r#"<path d="M4 6h16M4 12h8M4 18h8M16 11v6l5-3z"/>"#),
         "drag" => (F, 24., r#"<circle cx="9" cy="6" r="1.500"/><circle cx="15" cy="6" r="1.500"/><circle cx="9" cy="12" r="1.500"/><circle cx="15" cy="12" r="1.500"/><circle cx="9" cy="18" r="1.500"/><circle cx="15" cy="18" r="1.500"/>"#),

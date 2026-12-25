@@ -1,4 +1,4 @@
-struct F { k: vec4<f32>, a: vec4<f32>, a2: vec4<f32>, b: vec4<f32>, b2: vec4<f32> };
+struct F { k: vec4<f32>, a: vec4<f32>, a2: vec4<f32>, b: vec4<f32>, b2: vec4<f32>, t: vec4<f32> };
 // k: fade from the old one, width, height, 0; then two panes of glass: left, top, width, height, and corners, how much
 @group(0) @binding(0) var<uniform> f: F;
 @group(0) @binding(1) var a: texture_2d<f32>;
@@ -8,7 +8,7 @@ struct F { k: vec4<f32>, a: vec4<f32>, a2: vec4<f32>, b: vec4<f32>, b2: vec4<f32
 fn look(uv: vec2<f32>) -> vec3<f32> {
     var c = textureSampleLevel(a, s, uv, 0.0).rgb;
     // light spills round bright things
-    c += textureSampleLevel(glow, s, uv, 0.0).rgb * 0.8;
+    c += textureSampleLevel(glow, s, uv, 0.0).rgb * 0.8 * f.t.w;
     if (f.k.x < 1.0) { c = mix(textureSampleLevel(b, s, uv, 0.0).rgb, c, smoothstep(0.0, 1.0, f.k.x)); }
     let v = uv - 0.5;
     c *= 1.0 - 0.55 * dot(v, v);
@@ -16,7 +16,11 @@ fn look(uv: vec2<f32>) -> vec3<f32> {
     let m = max(max(c.r, c.g), max(c.b, 1e-4));
     let q = 1.0 - exp(-m * 1.25);
     let o = mix(c / m * q, vec3<f32>(q), 0.35 * smoothstep(1.2, 6.0, m));
-    return pow(max(o, vec3<f32>(0.0)), vec3<f32>(1.0 / 2.2));
+    let g = pow(max(o, vec3<f32>(0.0)), vec3<f32>(1.0 / 2.2));
+    if (all(f.t.xyz == vec3<f32>(1.0))) { return g; }
+    // set by hand: how bright, how far apart light and dark are, how colourful
+    let l = dot(g, vec3<f32>(0.3, 0.59, 0.11));
+    return clamp((mix(vec3<f32>(l), g, f.t.z) * f.t.x - 0.42) * f.t.y + 0.42, vec3<f32>(0.0), vec3<f32>(1.0));
 }
 /// How far outside a pane this is, in pixels, and which way is out.
 fn edge(p: vec2<f32>, r: vec4<f32>, c: f32) -> vec3<f32> {

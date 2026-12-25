@@ -12,6 +12,8 @@ use crate::field::Field;
 use crate::beast::Beast;
 use crate::walker::Walker;
 use bytemuck::{Pod, Zeroable};
+use crate::tune::{self, Knobs};
+use lamp_core::drums::{Drums, Playing};
 use lamp_core::shape::Plan;
 use lamp_core::tempo::{Beat, Size, Tempo};
 use std::collections::HashMap;
@@ -79,6 +81,8 @@ struct U {
     /// the leap before a drop: how high, how tender the song is, how far into the move, how much of it is on. For the walk:
     /// how far into the zone he is, seconds in it
     more: [f32; 4],
+    /// set by hand: smoke, lights
+    tune: [f32; 4],
     /// how far everyone in the crowd moves from one of their pictures to the next
     hops: [[f32; 4]; 64],
     c: [[f32; 4]; 3],
@@ -191,6 +195,13 @@ pub struct Show {
     thin: f32,
     usual: f32,
     guessed: f32,
+    /// how much earlier than it's heard everything is drawn, in seconds
+    ahead: f32,
+    /// set by hand, see tune.rs
+    pub knobs: Knobs,
+    /// is somebody drumming? And how much of it is in how he moves
+    pub drums: Playing,
+    drumming: f32,
     guess: Option<f32>,
     pub flashes: bool,
     gaps: Vec<f32>,
@@ -199,7 +210,7 @@ pub struct Show {
 }
 impl Default for Show {
     fn default() -> Self {
-        Self { energy: 0., phase: 0., bpm: 110., flash: 0., dark: 0., drop: 0., count: 0., iris: 1., since_drop: 99., warm: 0., lights: 0., crowd: 0., size: 0.3, lift: 0., slow: 0., locked: false, double: false, hit: false, plan: Default::default(), at: 0., rate: 1., past: 0., build: 0., power: 1., groove: 0., hits: 0., low: 0., deep: 0., stomp: 0., party: 0., crest: 0., wind: 0., gust: 0., top: None, beast: 0., beast_for: 999., tender: 0., slow_song: false, leap: [0.; 3], thin: 0., usual: 0., guessed: 99., guess: None, flashes: true, gaps: vec![], since: 9., last_flash: 9. }
+        Self { energy: 0., phase: 0., bpm: 110., flash: 0., dark: 0., drop: 0., count: 0., iris: 1., since_drop: 99., warm: 0., lights: 0., crowd: 0., size: 0.3, lift: 0., slow: 0., locked: false, double: false, hit: false, plan: Default::default(), at: 0., rate: 1., past: 0., build: 0., power: 1., groove: 0., hits: 0., low: 0., deep: 0., stomp: 0., party: 0., crest: 0., wind: 0., gust: 0., top: None, beast: 0., beast_for: 999., tender: 0., slow_song: false, leap: [0.; 3], thin: 0., usual: 0., guessed: 99., guess: None, ahead: SCREEN, knobs: tune::usual(), drums: Default::default(), drumming: 0., flashes: true, gaps: vec![], since: 9., last_flash: 9. }
     }
 }
 impl Show {
@@ -216,7 +227,7 @@ impl Show {
         let bpm = b.bpm * n;
         self.bpm = if (bpm / self.bpm).ln().abs() > 0.08 { bpm } else { self.bpm + (bpm - self.bpm) * 0.15 };
         // where it should be by the time the picture is on the screen
-        let want = (b.phase + SCREEN * b.bpm / 60.) * n;
+        let want = (b.phase + self.ahead * b.bpm / 60.) * n;
         let mut d = (want - self.count - self.phase).rem_euclid(n);
         if d > n / 2. {
             d -= n;
@@ -278,10 +289,10 @@ impl Show {
         let s = |a: f32, b: f32, x: f32| { let t = ((x - a) / (b - a)).clamp(0., 1.); t * t * (3. - 2. * t) };
         self.at += dt * self.rate * on;
         // by the time the picture is on the screen
-        let t = self.at + SCREEN * self.rate;
+        let t = self.at + self.ahead * self.rate;
         let known = self.plan.size(t + 0.10);
         let next = self.plan.next(self.past + 1.).filter(|_| known.is_some());
-        let left = next.map(|d| (d.at - t) / self.rate.max(0.1));
+        let left = next.map(|d| (d.at + self.knobs[tune::SHIFT] / 1000. - t) / self.rate.max(0.1));
         let beat = 60. / self.bpm;
         let coming = left.map(|l| s(0., 1., 1. - l / (beat * 16.).clamp(5., 9.))).unwrap_or(0.);
         self.build += (coming * on - self.build) * f(if coming > self.build { 6. } else { 14. });
@@ -307,7 +318,9 @@ impl Show {
         let burst = match (left, next) {
             // it's written down: on the beat closest to it
             (Some(l), Some(d)) => {
-                let now = on > 0.5 && (l < if self.locked { -0.14 } else { 0.01 } || lands && l < 0.20);
+                // (none close to it? then what's written down is right)
+                let wait = self.locked && !lands && l + CLOSE > 0. && ((1. - self.phase) * beat - l).abs() < CLOSE;
+                let now = on > 0.5 && (lands && l < CLOSE || l < 0.01 && !wait);
                 if now {
                     (self.past, self.power) = (d.at, d.power);
                 }
@@ -364,7 +377,13 @@ impl Show {
         }
         stomp *= 1. - self.tender;
         self.stomp += (stomp - self.stomp) * f(if stomp > self.stomp { 14. } else { 2.6 });
-        let groove = s(0.30, 0.62, self.energy).max(0.45 * s(0.10, 0.26, self.energy)) * s(0.10, 0.34, self.hits) * on;
+        // nobody nods to a voice and a pad: only while there are drums, and a beat to nod to
+        self.drums.step((self.phase - self.ahead * self.bpm / 60.).rem_euclid(1.));
+        // (in a wall of sound a single drum can't be made out any more: there the bass says enough)
+        let wall = self.deep > self.usual * 0.80 && self.energy > 0.55;
+        let drumming = (self.locked && (self.drums.on || wall)) as u8 as f32;
+        self.drumming += (drumming - self.drumming) * f(if drumming > self.drumming { 9. } else { 5. });
+        let groove = s(0.30, 0.62, self.energy).max(0.45 * s(0.10, 0.26, self.energy)) * s(0.10, 0.34, self.hits) * on * self.drumming;
         self.groove += (groove - self.groove) * f(if groove > self.groove { 5. } else { 1.8 });
         let e = self.energy;
         let p = self.phase + dt * self.bpm / 60. * on;
@@ -386,7 +405,7 @@ impl Show {
             self.last_flash = 0.;
         }
         let light = if self.last_flash < 0.03 { self.last_flash / 0.03 } else { (-(self.last_flash - 0.03) * 7.5).exp() };
-        self.flash = light * hard;
+        self.flash = light * hard * self.knobs[tune::FLASH];
         self.warm = (self.warm * (-dt * 5.).exp()).max(self.flash * self.flash);
         let want = 1.30 / (0.80 + 0.42 * self.energy + 1.7 * self.flash * self.flash + 0.5 * self.warm);
         self.iris += (want - self.iris) * f(if want < self.iris { 9. } else { 2.6 });
@@ -394,19 +413,19 @@ impl Show {
         let bar = ((self.count / 8.) as i32) % 2 == 0 && self.since_drop > beat * 4.;
         let breath = left.is_some_and(|l| (0. ..beat * 0.9).contains(&l)) && flashes && !burst;
         self.dark += ((hard * (bar as i32 as f32) * 0.95).max(breath as u8 as f32 * (1. - 0.55 * self.leap[2])) - self.dark) * f(if breath { 22. } else { 12. });
-        self.lights += dt * still * (0.10 + 0.90 * on) * (0.35 + 2.5 * e * e * self.bpm / 120.);
-        self.crowd += dt * still * (0.15 + 0.85 * on) * (0.8 + 1.5 * e);
+        self.lights += dt * still * self.knobs[tune::SPEED] * (0.10 + 0.90 * on) * (0.35 + 2.5 * e * e * self.bpm / 120.);
+        self.crowd += dt * still * self.knobs[tune::SPEED] * (0.15 + 0.85 * on) * (0.8 + 1.5 * e);
     }
     /// Seconds until the next drop, when it's written down.
     pub fn next_drop(&self) -> Option<f32> {
-        let t = self.at + SCREEN * self.rate;
+        let t = self.at + self.ahead * self.rate;
         self.plan.size(t + 0.10)?;
-        self.plan.next(self.past + 1.).map(|d| (d.at - t) / self.rate.max(0.1)).filter(|l| *l > 0. && self.tender < 0.5)
+        self.plan.next(self.past + 1.).map(|d| (d.at + self.knobs[tune::SHIFT] / 1000. - t) / self.rate.max(0.1)).filter(|l| *l > 0. && self.tender < 0.5)
     }
     /// How fast time goes for the lights, the smoke and the dust.
     pub fn still(&self) -> f32 {
         let s = |a: f32, b: f32| { let t = ((self.leap[1] - a) / (b - a)).clamp(0., 1.); t * t * (3. - 2. * t) };
-        1. - 0.90 * s(0.26, 0.42) * (1. - s(0.62, 0.86)) * (self.leap[2] > 0.) as u8 as f32
+        1. - self.knobs[tune::SLOW] * s(0.26, 0.42) * (1. - s(0.62, 0.86)) * (self.leap[2] > 0.) as u8 as f32
     }
     /// The leap. A drop that's written down is met to the tenth of a second. One that isn't may still be expected: in dance
     /// music the lows leave for sixteen beats or more, and come back with the next sixteenth.
@@ -425,9 +444,10 @@ impl Show {
                 return at;
             }
             let first = (1. - self.phase) * beat;
-            first + ((at - 0.20 - first) / beat).ceil().max(0.) * beat
+            let near = first + ((at - first) / beat).round().max(0.) * beat;
+            if (near - at).abs() < CLOSE { near } else { at }
         };
-        let long = (beat * 4.).clamp(1.5, 2.3);
+        let long = (beat * 4.).clamp(1.5, 2.3) * self.knobs[tune::BEFORE] / 4.;
         let sure = left.filter(|l| *l > -0.2 && *l < long + 0.5).map(to_beat);
         if !known && self.locked && self.guess.is_none() && self.thin >= 12. && self.thin % 16. == 12. && lands && self.hits > 0.40 && self.usual > 0.45 && self.bpm > 104. && self.guessed > 20. {
             self.guess = Some(beat * 4.);
@@ -447,7 +467,7 @@ impl Show {
         let c = |a: f32, b: f32| ((x - a) / (b - a)).clamp(0., 1.);
         let up = 1. - (1. - c(0.17, 0.44)).powi(3);
         let hang = 0.94 + 0.06 * (c(0.44, 0.84) * std::f32::consts::PI).sin();
-        self.leap = [up * hang * (1. - c(0.84, 1.).powi(2)), x, c(0., 0.06)];
+        self.leap = [up * hang * (1. - c(0.84, 1.).powi(2)) * self.knobs[tune::HIGH], x, c(0., 0.06)];
     }
 }
 
@@ -455,9 +475,11 @@ type Made = (wgpu::RenderPipeline, Option<Sheet>, Option<Walker>, Option<Cat>, O
 
 /// How long a picture takes to reach the screen.
 const SCREEN: f32 = 0.035;
+/// How far a beat may be from a drop that's written down and still be the one it falls on.
+const CLOSE: f32 = 0.10;
 
-fn panes(fade: f32, w: u32, h: u32, p: &[[f32; 6]; 2]) -> [[f32; 4]; 5] {
-    let mut u = [[fade, w as f32, h as f32, 0.], [0.; 4], [0.; 4], [0.; 4], [0.; 4]];
+fn panes(fade: f32, w: u32, h: u32, p: &[[f32; 6]; 2], k: &Knobs) -> [[f32; 4]; 6] {
+    let mut u = [[fade, w as f32, h as f32, 0.], [0.; 4], [0.; 4], [0.; 4], [0.; 4], [k[tune::BRIGHT], k[tune::CONTRAST], k[tune::COLOUR], k[tune::GLOW]]];
     for (k, p) in p.iter().enumerate() {
         u[1 + k * 2] = [p[0] * w as f32, p[1] * h as f32, p[2] * w as f32, p[3] * h as f32];
         u[2 + k * 2] = [p[4] * h as f32, p[5], 0., 0.];
@@ -496,7 +518,8 @@ impl Walk {
         self.half = sho.double || sho.bpm > if self.half { 126. } else { 134. };
         // his neck follows the beat, it doesn't snap to it: when the count is put right he hurries or takes his time
         let k = if self.half { 0.5 } else { 1. };
-        let at = sho.count + sho.phase;
+        // down when the drum is down, not when the drummer lifts his arm
+        let at = sho.count + sho.phase - sho.knobs[tune::LANDS] / 1000. * sho.bpm / 60.;
         if sho.since <= dt * 1.01 {
             // slow songs are counted double, and only every other count has something to nod to
             self.odd = self.odd * 0.85 + if at.round() as i64 % 2 != 0 { 1. } else { -1. };
@@ -509,9 +532,9 @@ impl Walk {
         let off = off - off.round();
         self.nods += dt * on * (sho.bpm / 60. * k * (1. + (off * 1.8).clamp(-0.6, 0.7)));
         self.long = 60. / (sho.bpm * k).max(30.);
-        self.amp += (sho.groove.min(1.) - self.amp) * (1. - (-dt * 4.).exp());
+        self.amp += (sho.groove.min(1.) * sho.knobs[tune::NOD] - self.amp) * (1. - (-dt * 4.).exp());
         let want = ((sho.energy - 0.22) / 0.5).clamp(0., 1.);
-        self.rain += (want - self.rain) * (1. - (-dt * 0.5).exp());
+        self.rain += (want * sho.knobs[tune::RAIN] - self.rain) * (1. - (-dt * 0.5).exp());
         // it takes the last second before a drop to pull the street in, or a moment when the song just got huge
         let left = sho.next_drop().filter(|l| *l < 1.3);
         self.deep = on > 0.3 && (sho.since_drop < 4. || sho.energy > if self.deep { 0.56 } else { 0.76 } && sho.party > 0.35);
@@ -548,6 +571,7 @@ pub struct Viz {
     keys: Keys,
     landed: bool,
     tempo: Tempo,
+    drums: Drums,
     size: Size,
     /// since the last time something was heard
     quiet: f32,
@@ -699,12 +723,13 @@ impl Viz {
         let use_ = wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST;
         let c = [lin(0xffb86b), lin(0xff7a5c), lin(0x9b6bff)];
         Ok(Self {
+            drums: Default::default(),
             end,
             down,
             up,
             scenes: HashMap::new(),
             uni: buf(std::mem::size_of::<U>()),
-            funi: buf(80),
+            funi: buf(96),
             cover: texture(d, COVER, COVER, 6, wgpu::TextureFormat::Rgba8Unorm, use_),
             walker: None,
             cat: None,
@@ -859,6 +884,18 @@ impl Viz {
         self.sho.top = p.peak();
         self.sho.plan = p;
     }
+    /// What was set by hand.
+    pub fn tune(&mut self, k: Knobs) {
+        self.sho.knobs = k;
+    }
+    pub fn live(&self) -> tune::Live {
+        let s = &self.sho;
+        tune::Live { at: s.at, bpm: s.bpm, sure: s.locked, left: s.next_drop(), size: s.energy, beats: s.count + s.phase, since_drop: s.since_drop }
+    }
+    /// Everything this many seconds earlier than it's heard.
+    pub fn ahead(&mut self, s: f32) {
+        self.sho.ahead = SCREEN + s;
+    }
     /// Seconds into the song, and how fast they go by.
     pub fn place(&mut self, at: f32, rate: f32) {
         self.sho.rate = rate;
@@ -869,6 +906,10 @@ impl Viz {
         self.sho.follow(self.tempo.hear(&s.spec, dt), self.size.hear(&s.spec, dt));
         self.sho.lift = self.size.lift;
         self.sho.low = lamp_core::shape::thirds(&s.spec)[0];
+        if self.drums.hear(&s.spec, dt) {
+            let p = self.sho.phase - self.sho.ahead * self.sho.bpm / 60.;
+            self.sho.drums.hit(p.rem_euclid(1.));
+        }
         self.want = s;
         if beat {
             self.sho.beat();
@@ -886,7 +927,7 @@ impl Viz {
     /// Another song: what was normal for the last one means nothing now.
     pub fn new_song(&mut self) {
         self.field.again();
-        (self.tempo, self.size) = Default::default();
+        (self.tempo, self.size, self.drums, self.sho.drums) = Default::default();
         self.sho.plan = Default::default();
         (self.sho.at, self.sho.past, self.sho.build) = (0., 0., 0.);
         (self.sho.slow_song, self.sho.party, self.sho.guess, self.sho.usual, self.sho.thin, self.sho.crest) = (false, 0., None, 0., 0., 0.);
@@ -928,13 +969,13 @@ impl Viz {
         g(&mut self.s.high, self.want.high);
         g(&mut self.s.level, self.want.level);
         let s = &self.s;
-        let slow = (0.10 + 0.90 * on) * self.sho.still();
+        let slow = (0.10 + 0.90 * on) * self.sho.still() * self.sho.knobs[tune::SPEED];
         self.run[0] += dt * slow * (0.55 + 0.75 * s.level + 0.35 * self.pulse);
         self.run[1] += dt * slow * s.bass;
         self.run[2] += dt * slow * s.mid;
         self.run[3] += dt * slow * s.high;
         self.walk.step(dt, &self.sho, on);
-        self.spin.step(dt, &self.sho, self.pulse, on);
+        self.spin.step(dt * self.sho.knobs[tune::SPIN], &self.sho, self.pulse, on);
         self.dance.step(dt, &self.sho, on);
         let landed = std::mem::take(&mut self.landed);
         self.field.step(dt, &self.sho, self.pulse, landed, on);
@@ -999,30 +1040,31 @@ impl Viz {
             d.numbers(self.sho.drop)
         } else if matches!(self.scene.as_str(), "rave" | "bones") {
             let s = &self.sho;
-            [[s.stomp, s.build, s.power, s.low], [s.wind, s.beast, s.gust, s.party * s.flashes as u8 as f32]]
+            [[s.stomp * s.knobs[tune::STOMP], s.build, s.power, s.low], [s.wind, s.beast, s.gust * s.knobs[tune::POWER], s.party * s.flashes as u8 as f32]]
         } else {
             [[0., self.walk.metres, self.walk.rain, self.walk.secs], [now.first_layer, now.between, now.go[0], now.go[1]]]
         };
         let c = if self.scene == "walk" { self.skin.0 } else { self.colours.0 }.map(|c| [c[0], c[1], c[2], 1.]);
-        let s = &self.s;
+        let (s, k) = (&self.s, self.sho.knobs);
         let u = U {
             res: [w as f32, h as f32, w as f32 / h as f32, self.time],
-            now: [s.bass, s.mid, s.high, s.level],
-            beat: [self.pulse.clamp(0., 1.), self.beats, dt.clamp(0.001, 0.05), self.on],
+            now: [s.bass * k[tune::BASS], s.mid, s.high, s.level],
+            beat: [(self.pulse * k[tune::BASS]).clamp(0., 1.5), self.beats, dt.clamp(0.001, 0.05), self.on],
             run: self.run,
             rave: [self.sho.energy, self.sho.phase, self.sho.lights, self.sho.flash],
-            show: [self.sho.dark, self.sho.count, self.sho.drop, self.sho.crowd],
+            show: [self.sho.dark * k[tune::DARK], self.sho.count, self.sho.drop * k[tune::POWER], self.sho.crowd],
             cam: [self.sho.iris, self.sho.since_drop, self.sho.warm, if self.scene == "walk" { let x = crate::walker::snap(self.walk.nods.rem_euclid(1.), self.walk.fall()); 0.5 + (x - 0.5) * self.walk.amp } else { (self.sho.bpm > 165.) as u8 as f32 }],
             road,
             gait,
             more: if self.scene == "walk" { [self.walk.zone, self.walk.inside, 0., 0.] } else { [self.sho.leap[0], self.sho.tender, self.sho.leap[1], self.sho.leap[2]] },
+            tune: [k[tune::SMOKE], k[tune::BEAMS], 0., 0.],
             hops: if self.scene == "bones" { let mut h = [[0.; 4]; 64]; h[..56].copy_from_slice(&self.dance.joints()); h } else if self.scene == "field" { self.field.lines() } else { HOPS },
             c,
             spec: s.spec,
             wave: s.wave,
         };
         g.queue.write_buffer(&self.uni, 0, bytemuck::bytes_of(&u));
-        g.queue.write_buffer(&self.funi, 0, bytemuck::cast_slice(&panes(self.fade, w, h, &self.panes)));
+        g.queue.write_buffer(&self.funi, 0, bytemuck::cast_slice(&panes(self.fade, w, h, &self.panes, &k)));
         g.queue.write_texture(
             self.past.0.as_image_copy(),
             &self.rows,
@@ -1187,6 +1229,7 @@ mod tests {
     fn he_nods_on_the_beat_without_jerking() {
         for bpm in [70., 80., 92., 104., 120., 150., 172.] {
             let (mut s, mut w) = (Show::default(), Walk::default());
+            s.knobs[tune::LANDS] = 0.;
             let (dt, mut due, mut n, mut far, mut hits) = (1. / 60., 0f32, 0, 0f32, 0);
             for i in 0..60 * 40 {
                 due -= dt;
@@ -1214,6 +1257,26 @@ mod tests {
             println!("{bpm}: {:.3} off, counted at {:.0}", far / hits as f32, s.bpm);
             assert!(hits > 15 && far / (hits as f32) < 0.12, "{} off at {bpm}, {hits}", far / hits as f32);
         }
+    }
+    #[test]
+    fn he_only_nods_to_drums() {
+        let (mut s, mut w) = (Show::default(), Walk::default());
+        s.locked = true;
+        s.bpm = 120.;
+        let mut amp = vec![];
+        for i in 0..60 * 24 {
+            (s.locked, s.hits, s.size, s.low) = (true, 0.5, 0.5, 0.1);
+            // drums from second 8 to 16
+            if i % 30 == 0 && (8 * 60..16 * 60).contains(&i) {
+                let p = s.phase;
+                s.drums.hit(p);
+            }
+            s.usual = 0.9; // the rest of the song has bass
+            s.step(1. / 60., 1., 1., true);
+            w.step(1. / 60., &s, 1.);
+            amp.push(w.amp);
+        }
+        assert!(amp[7 * 60] < 0.02 && amp[14 * 60] > 0.5 && amp[20 * 60] < 0.05, "{} {} {}", amp[7 * 60], amp[14 * 60], amp[20 * 60]);
     }
     #[test]
     fn never_flashes_more_than_three_times_a_second() {

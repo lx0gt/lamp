@@ -159,7 +159,11 @@ impl Lamp {
         let b = self.sing.bounds.get();
         let (w, h) = (f32::from(b.size.width), f32::from(b.size.height));
         if w > 20. && h > 20. {
-            let k = window.scale_factor().min(1500. / w).min(1400. / h);
+            // a pixel for every one of the screen's: anything less is stretched, and shows it
+            let k = window.scale_factor().min(match way {
+                Way::Over => 4096. / w,
+                Way::Page => (2400. / w).min(2200. / h),
+            });
             let em = match way {
                 Way::Page => (w * 0.066).clamp(23., 56.),
                 Way::Over => h / 3.3,
@@ -195,12 +199,15 @@ impl Lamp {
     pub(crate) fn sung_words(&mut self, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
         let b = self.sing.bounds.clone();
         let page = self.sing.way == Some(Way::Page);
+        // exactly as big as it was drawn, and starting on a whole pixel
+        let (at, k, size) = (b.get().origin, self.sing.k.max(0.01), self.sing.size);
+        let snap = move |v: f32| ((v * k).round() - v * k) / k;
         div()
             .id("sung")
             .relative()
             .size_full()
             .child(canvas(move |r, _, _| b.set(r), |_, _, _, _| {}).absolute().size_full())
-            .when_some(self.sing.now.as_ref().map(|s| s.img.clone()), |d, i| d.child(img(i).absolute().size_full().object_fit(gpui::ObjectFit::Fill)))
+            .when_some(self.sing.now.as_ref().map(|s| s.img.clone()), |d, i| d.child(img(i).absolute().left(px(snap(f32::from(at.x)))).top(px(snap(f32::from(at.y)))).w(px(size.0 as f32 / k)).h(px(size.1 as f32 / k)).object_fit(gpui::ObjectFit::Fill)))
             .when(page, |d| {
                 d.cursor_pointer()
                     .on_scroll(cx.listener(|this, e: &gpui::ScrollEvent, _, cx| {

@@ -207,7 +207,7 @@ impl Dance {
         self.was = self.clock;
         self.clock += dt * on * sho.bpm / 60. * k * (1. + (off * 1.8).clamp(-0.6, 0.7));
         // the bass is what makes him dance; without it he only sways, and in a break he stands and waits
-        let e = sho.stomp.max(0.45 * sho.groove);
+        let e = sho.stomp.max(0.45 * sho.groove) * sho.knobs[crate::tune::WILD];
         self.energy = e;
         self.into += (on * (0.12 + 0.88 * ease(0.05, 0.40, e)) - self.into) * f(if e > self.into { 9. } else { 2.4 });
         if self.clock.floor() > self.was.floor() {

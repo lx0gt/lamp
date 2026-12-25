@@ -55,8 +55,8 @@ fn fs(i: Car) -> @location(0) vec4<f32> {
         // windows are the only blueish thing up there
         let glass = smoothstep(0.02, 0.06, t.b - t.r) * smoothstep(1.12, 1.20, p.z) * smoothstep(0.62, 0.50, lum); let paint = smoothstep(0.62, 0.80, lum) * (1.0 - glass); let red = max(t.r - max(t.g, t.b) * 1.5, 0.0); let lamp = smoothstep(0.10, 0.24, red) * step(0.70, p.z); let lens = max(lamp, step(2.05, p.x) * smoothstep(0.80, 0.84, p.z) * smoothstep(1.16, 1.12, p.z) * smoothstep(0.50, 0.54, abs(p.y)) * (1.0 - paint));
         // a day in the desert: dust low down, behind the wheels, in corners and on what lies flat
-        let wind = fbm(vec2<f32>(p.x * 2.1 + p.y, p.z * 4.0 + p.y * 1.7)); let dust = clamp((0.62 * smoothstep(1.02, 0.40, p.z) + 0.05 + 0.10 * max(n.z, 0.0) + 0.20 * smoothstep(-1.9, -2.3, p.x)) * (0.40 + 1.0 * wind) + 0.16 * smoothstep(0.75, 0.25, open) * smoothstep(1.3, 0.7, p.z), 0.0, 0.62) * (1.0 - 0.60 * glass) * (1.0 - 0.45 * lens);
-        c = mix(c, vec3<f32>(0.62, 0.615, 0.60), paint * 0.85); rough = mix(rough, 0.55, paint); metal *= 1.0 - paint; coat_ = paint; smooth_ = 0.09;
+        let wind = fbm(vec2<f32>(p.x * 2.1 + p.y, p.z * 4.0 + p.y * 1.7)); let dust = clamp((0.62 * smoothstep(1.02, 0.40, p.z) + 0.05 + 0.10 * max(n.z, 0.0) + 0.20 * smoothstep(-1.9, -2.3, p.x)) * (0.40 + 1.0 * wind) + 0.16 * smoothstep(0.75, 0.25, open) * smoothstep(1.3, 0.7, p.z), 0.0, 0.62) * 0.55 * (1.0 - 0.60 * glass) * (1.0 - 0.45 * lens);
+        c = mix(c, vec3<f32>(0.76, 0.755, 0.74), paint * 0.9); rough = mix(rough, 0.55, paint); metal *= 1.0 - paint; coat_ = paint; smooth_ = 0.09;
         // black plastic has gone a bit grey in the sun
         let plastic = (1.0 - paint) * (1.0 - glass) * (1.0 - lens) * (1.0 - smoothstep(0.3, 0.6, metal)); c = mix(c, c * 0.75 + 0.008, plastic); rough = mix(rough, 0.58, plastic);
         c = mix(c, vec3<f32>(0.012, 0.015, 0.016) + c * 0.10, glass); rough = mix(rough, 0.9, glass); metal *= 1.0 - glass; coat_ = max(coat_, max(glass, lens * 0.9)); smooth_ = mix(smooth_, 0.035, max(glass, lens)); f0 = mix(f0, 0.055, glass); metal = mix(metal, 0.0, lens);
@@ -78,5 +78,7 @@ fn fs(i: Car) -> @location(0) vec4<f32> {
     let r = reflect(v, w); let see = max(dot(-v, w), 0.0); let hidden = clamp(pow(see + ao, 1.0 + 6.0 * (1.0 - rough)) - 1.0 + ao, 0.0, 1.0);
     let base = mix(vec3<f32>(0.04), c, metal); let f = base + (max(vec3<f32>(1.0 - rough), base) - base) * pow(1.0 - see, 5.0); o += f * (around(i.wp, r, rough) * hidden * mix(1.0, 0.6, rough) + direct * glint(w, v, rough));
     let g = turned(n, who); let wc = normalize(mix(w, select(g, w, dot(g, v) > 0.0), 0.35)); let rc = reflect(v, wc); let fc = (f0 + (1.0 - f0) * pow(1.0 - max(dot(-v, wc), 0.0), 5.0)) * coat_; o = o * (1.0 - fc) + fc * around(i.wp, rc, smooth_) * mix(hidden, 1.0, 0.25) + coat_ * direct * glint(wc, v, smooth_ + 0.05) * (f0 + 0.02);
-    o = mix(o, vec3<f32>(0.66, 0.55, 0.43), 0.05); return vec4<f32>(min(o, vec3<f32>(14.0)) + glow, 1.0);
+    // the same sun and the same phone as the cars behind it: white paint nearly burns out, glass and rubber are nearly black
+    let was = max(dot(o, vec3<f32>(0.3, 0.59, 0.11)), 1e-4); let now = 0.34 * pow(was / 0.34, d.tune.x) * d.tune.y; o *= min(now / was, 2.4);
+    o = mix(o, vec3<f32>(0.66, 0.55, 0.43), 0.012); return vec4<f32>(min(o, vec3<f32>(14.0)) + glow, 1.0);
 }

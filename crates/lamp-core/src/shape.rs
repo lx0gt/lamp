@@ -51,6 +51,15 @@ impl Shape {
     pub fn seconds(&self) -> f32 {
         self.known as f32 * STEP
     }
+    /// Someone tapped at `at`, about when something started: when that was.
+    pub fn snap(&self, at: f32) -> f32 {
+        let drive = |i: i32| self.cells.get(i.max(0) as usize).filter(|c| c[0] != 255).map(|c| { let c = c.map(|v| v as f32 / 254.); 0.62 * c[0] + 0.38 * weight(c) });
+        let mean = |a: i32, b: i32| (a..b).map(drive).sum::<Option<f32>>().map(|s| s / (b - a) as f32);
+        let i = (at / STEP).round() as i32;
+        let best = (i - 5..=i + 3).filter_map(|k| Some(((mean(k, k + 3)? - mean(k - 3, k)?) * 0.5 + mean(k, k + 10)? - mean(k - 10, k)?, k))).max_by(|a, b| a.0.total_cmp(&b.0));
+        // nothing that starts there: a hand is a little late
+        best.filter(|b| b.0 > 0.05).map_or(at - 0.05, |b| b.1 as f32 * STEP + 0.03)
+    }
     /// Enough new since the last plan for another one?
     pub fn news(&self) -> bool {
         self.known > self.planned + 20
@@ -92,24 +101,47 @@ impl Shape {
 
         // a drop: from here on it's clearly bigger than it just was, most of all in the lows, and it stays that way
         let drive: Vec<Option<f32>> = (0..n).map(|i| cell(i).map(|c| 0.62 * c[0] + 0.38 * weight(c))).collect();
-        let mean = |a: i32, b: i32| -> Option<f32> {
+        let some = |a: i32, b: i32| -> Option<Vec<f32>> {
             if a < 0 || b as usize > n {
                 return None;
             }
             let p = &drive[a as usize..b as usize];
             let k: Vec<f32> = p.iter().flatten().copied().collect();
-            (k.len() * 10 >= p.len() * 8 && !k.is_empty()).then(|| k.iter().sum::<f32>() / k.len() as f32)
+            (k.len() * 10 >= p.len() * 8 && !k.is_empty()).then_some(k)
+        };
+        let mean = |a: i32, b: i32| some(a, b).map(|k| k.iter().sum::<f32>() / k.len() as f32);
+        // the same without the ups and downs of single beats
+        let calm: Vec<Option<f32>> = (0..n as i32).map(|i| mean((i - 5).max(0), (i + 6).min(n as i32))).collect();
+        let share = |a: i32, b: i32, f: f32| -> Option<f32> {
+            if a < 0 || b as usize > n || b <= a {
+                return None;
+            }
+            let mut k: Vec<f32> = calm[a as usize..b as usize].iter().flatten().copied().collect();
+            k.sort_by(f32::total_cmp);
+            (k.len() as i32 * 10 >= (b - a) * 8).then(|| k[((k.len() - 1) as f32 * f) as usize])
         };
         let mut d: Vec<f32> = drive.iter().flatten().copied().collect();
         d.sort_by(f32::total_cmp);
         let (dlo, dhi) = (d[d.len() / 10], d[(d.len() - 1) * 92 / 100]);
         let dspan = (dhi - dlo).max(0.10);
+        // how far up between this song's quiet and its loud
+        let high = |v: f32| (v - dlo) / dspan;
         let mut found: Vec<(f32, usize)> = vec![];
         for i in 25..n as i32 {
             let (Some(after), Some(before)) = (mean(i, i + 32).or_else(|| mean(i, i + 14)), mean(i - 28, i - 2)) else { continue };
             let rise = (after - before) / dspan;
             if rise > 0.40 && after - before > 0.075 && after > dlo + dspan * 0.55 {
                 found.push((rise, i as usize));
+                continue;
+            }
+            // or a smaller step, but one that's never taken back: the quieter moments of the eight seconds after it are
+            // still over the louder ones of the eight before, and it goes all the way up
+            if rise > 0.20 && after - before > 0.09 {
+                if let (Some(under), Some(over), Some(then), Some(was)) = (share(i + 5, i + 80, 0.2), share(i - 80, i - 7, 0.8), share(i + 5, i + 80, 0.5), share(i - 80, i - 7, 0.5)) {
+                    if under > over && high(then) > 0.84 && high(then) - high(was) > 0.15 {
+                        found.push((rise, i as usize));
+                    }
+                }
             }
         }
         found.sort_by(|a, b| b.0.total_cmp(&a.0));
@@ -118,12 +150,42 @@ impl Shape {
             if drops.iter().any(|x| (x.at - i as f32 * STEP).abs() < 7.) {
                 continue;
             }
-            // the very moment: where the step itself is steepest
-            let steep = |k: i32| Some(mean(k, k + 3)? - mean(k - 3, k)?);
+            // the very moment: where the step itself is steepest, and it's not just one more beat of the build
+            let steep = |k: i32| Some((mean(k, k + 3)? - mean(k - 3, k)?) * 0.5 + mean(k, k + 12)? - mean(k - 12, k).or_else(|| mean(k - 3, k))?);
             let k = (i as i32 - 9..=i as i32 + 9).filter_map(|k| Some((steep(k)?, k))).max_by(|a, b| a.0.total_cmp(&b.0)).map(|x| x.1).unwrap_or(i as i32);
-            drops.push(Drop { at: k as f32 * STEP, power: (0.45 + 0.55 * rise).clamp(0., 1.) });
+            // a tenth counts as loud when something starts anywhere in most of it; one that's only half loud started late in it
+            let part = match (mean(k - 3, k), cell(k as usize).and(mean(k, k + 1)), mean(k + 1, k + 4)) {
+                (Some(a), Some(b), Some(c)) if c - a > 0.05 => (1. - (b - a) / (c - a)).clamp(0., 1.) * 0.06,
+                _ => 0.,
+            };
+            drops.push(Drop { at: k as f32 * STEP + 0.025 + part, power: (0.45 + 0.55 * rise).clamp(0., 1.) });
         }
         drops.sort_by(|a, b| a.at.total_cmp(&b.at));
+        // A song often goes up in stairs: the bass comes in, that goes on for a while, and only then everything does. The
+        // drop is the last step. What's on the way there is the build, however big a step it was. (Not when everything
+        // stopped for a breath just before it: that's a drop.)
+        let level = |t: f32, long: i32| { let i = (t / STEP).round() as i32; share(i + 2, i + long, 0.5) };
+        let stairs: Vec<bool> = (0..drops.len())
+            .map(|k| {
+                let (Some(next), Some(here)) = (drops.get(k + 1), level(drops[k].at, 60)) else { return false };
+                let at = (drops[k].at / STEP) as i32;
+                let breath = matches!((share(at - 120, at - 40, 0.5), share(at - 14, at - 6, 0.2)), (Some(long), Some(just)) if high(long) - high(just) > 0.25);
+                let (Some(there), Some(least)) = (level(next.at, 80), share(at + 5, (next.at / STEP) as i32 - 12, 0.12)) else { return false };
+                !breath && next.at - drops[k].at < 45. && high(there) - high(here) > 0.18 && high(least) > high(here) - 0.22
+            })
+            .collect();
+        let mut up = 0.;
+        let mut k = 0;
+        drops.retain_mut(|d| {
+            let on_the_way = stairs[k];
+            k += 1;
+            if on_the_way {
+                up = f32::max(up, d.power); // the step it belongs to gets the credit
+                return false;
+            }
+            d.power = d.power.max(std::mem::take(&mut up));
+            true
+        });
         let whole = n > 600 && size.iter().filter(|v| **v < 0.).count() * 12 < n;
         Plan { size, drops, whole, mood: None }
     }
@@ -146,6 +208,17 @@ pub struct Plan {
     pub mood: Option<f32>,
 }
 impl Plan {
+    /// Someone who listens knows better: a drop here, or none there.
+    pub fn said(mut self, marks: &[(f32, bool)]) -> Self {
+        for (at, real) in marks {
+            self.drops.retain(|d| (d.at - at).abs() > if *real { 9. } else { 3. });
+            if *real {
+                self.drops.push(Drop { at: *at, power: 0.95 });
+            }
+        }
+        self.drops.sort_by(|a, b| a.at.total_cmp(&b.at));
+        self
+    }
     pub fn felt(self, mood: Option<f32>) -> Self {
         Self { mood, ..self }
     }
@@ -212,6 +285,34 @@ mod tests {
         // the biggest moment is one of the drops, and only said once all of it is known
         assert!(p.whole && p.drops.iter().any(|d| Some(d.at) == p.peak()));
         assert_eq!(Plan { whole: false, ..p }.peak(), None);
+    }
+    /// The bass comes in, sixteen bars later everything does: only the second is the drop.
+    #[test]
+    fn the_last_stair_is_the_drop() {
+        let mut s = Shape::default();
+        for i in 0..1800 {
+            let t = i as f32 * STEP;
+            let w = (i as f32 * 1.7).sin() * 0.03;
+            s.put(t + 0.05, match t {
+                t if t < 38.4 => [0.02, 0.41 + w, 0.40],
+                t if t < 55.4 => [0.56 + w, 0.54, 0.50],
+                t if t < 104. => [0.71 + w, 0.62, 0.51],
+                t if t < 105.5 => [0.42, 0.60, 0.54], // a fill, nothing more
+                t if t < 160. => [0.72 + w, 0.66, 0.60],
+                _ => [0.05, 0.3, 0.2],
+            });
+        }
+        let p = s.plan();
+        assert_eq!(p.drops.len(), 1, "{:?}", p.drops);
+        assert!((p.drops[0].at - 55.4).abs() < 0.11 && p.drops[0].power > 0.7, "{:?}", p.drops);
+    }
+    #[test]
+    fn you_know_best() {
+        let (mut s, want) = song();
+        let p = s.plan();
+        assert!((s.snap(want[1] + 0.25) - want[1]).abs() < 0.11, "{}", s.snap(want[1] + 0.25));
+        let q = p.clone().said(&[(want[0], false), (60., true)]);
+        assert_eq!(q.drops.iter().map(|d| d.at.round()).collect::<Vec<_>>(), [60., want[1].round()]);
     }
     #[test]
     fn a_steady_song_never_drops() {

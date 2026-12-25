@@ -28,9 +28,18 @@ enum Cmd {
     Cover(u64, image::RgbaImage),
     Lines(u64, Vec<Line>, u32, bool),
     Now(Now),
-    /// how the music sounds right now, how far into the song that is, how fast it goes, and what's known of the song
-    Heard(Box<lamp_core::sound::Heard>, f32, f32, Arc<lamp_core::shape::Plan>),
+    Heard(Heard),
     Active(bool),
+}
+/// How the music sounds, how far into the song that is, how fast it goes, and what's known of the song.
+struct Heard {
+    how: Box<lamp_core::sound::Heard>,
+    at: f32,
+    rate: f32,
+    plan: Arc<lamp_core::shape::Plan>,
+    /// when it's heard, and how much earlier than that the visuals should be
+    due: Instant,
+    ahead: f32,
 }
 #[derive(Clone, PartialEq)]
 struct Now {
@@ -44,6 +53,7 @@ struct Now {
     colours: [u32; 3],
     visual: &'static str,
     flashes: bool,
+    knobs: lamp_shelf::tune::Knobs,
     /// the song, so the visuals start listening afresh with every new one
     song: String,
     /// where the controls and their list are, for the glass behind them
@@ -58,10 +68,12 @@ struct Now {
     sf: f32,
 }
 
+/// What the visual on screen thinks of the music.
+type Alive = Arc<Mutex<lamp_shelf::tune::Live>>;
 type Frames = Arc<Mutex<[Option<Arc<gpui::RenderImage>>; 4]>>;
 
 /// Everything here is drawn on its own thread, each part only as often as it changes.
-fn start(rx: mpsc::Receiver<Cmd>, out: Frames, on_frame: impl Fn() + Send + 'static) {
+fn start(rx: mpsc::Receiver<Cmd>, out: Frames, alive: Alive, on_frame: impl Fn() + Send + 'static) {
     let _ = std::thread::Builder::new().name("lamp-immersive".into()).spawn(move || {
         let mut m = Immerse::new();
         let (mut now, mut on, mut n, mut last, mut moving) = (None::<Now>, false, 0u32, Instant::now(), true);
@@ -70,6 +82,10 @@ fn start(rx: mpsc::Receiver<Cmd>, out: Frames, on_frame: impl Fn() + Send + 'sta
         let mut pretend = 0f32;
         let mut heard = Instant::now() - Duration::from_secs(9);
         let mut again = [true; 4];
+        // how many pixels wide the visuals are drawn, how many they may be, and how long that has been taking
+        let (mut wide, mut tall, mut took, mut spent) = (1440f32, 1920f32, 1f32, Vec::with_capacity(90));
+        // measured, but still on its way to the speakers
+        let mut coming: std::collections::VecDeque<Heard> = Default::default();
         loop {
             let first = if on && moving { rx.try_recv().ok() } else { rx.recv().ok() };
             if first.is_none() && !(on && moving) {
@@ -103,9 +119,11 @@ fn start(rx: mpsc::Receiver<Cmd>, out: Frames, on_frame: impl Fn() + Send + 'sta
                             v.set_colours(w.colours);
                             v.show(w.visual);
                             v.flashes = w.flashes;
+                            v.tune(w.knobs);
                             v.panes = w.panes;
                             if now.as_ref().is_some_and(|o| o.song != w.song) {
                                 v.new_song();
+                                coming.clear();
                             }
                         }
                         m.beat(w.beats);
@@ -121,12 +139,10 @@ fn start(rx: mpsc::Receiver<Cmd>, out: Frames, on_frame: impl Fn() + Send + 'sta
                         now = Some(w);
                         Ok(())
                     }
-                    Cmd::Heard(h, at, rate, plan) => {
+                    Cmd::Heard(h) => {
                         heard = Instant::now();
-                        if let Some(v) = &mut viz {
-                            v.plan(plan);
-                            v.place(at, rate);
-                            v.hear(Sound { spec: h.spec, wave: h.wave, bass: h.bass, mid: h.mid, high: h.high, level: h.level }, h.beat);
+                        if viz.is_some() && coming.len() < 200 {
+                            coming.push_back(h);
                         }
                         Ok(())
                     }
@@ -147,6 +163,15 @@ fn start(rx: mpsc::Receiver<Cmd>, out: Frames, on_frame: impl Fn() + Send + 'sta
             let t0 = Instant::now();
             let dt = if woke { 0.016 } else { last.elapsed().as_secs_f32() };
             last = t0;
+            while coming.front().is_some_and(|c| c.due <= t0) {
+                if let (Some(c), Some(v)) = (coming.pop_front(), &mut viz) {
+                    let h = c.how;
+                    v.plan(c.plan);
+                    v.ahead(c.ahead);
+                    v.place(c.at, c.rate);
+                    v.hear(Sound { spec: h.spec, wave: h.wave, bass: h.bass, mid: h.mid, high: h.high, level: h.level }, h.beat);
+                }
+            }
             moving = m.step(dt);
             n = n.wrapping_add(1);
             let turning = m.turning();
@@ -172,6 +197,7 @@ fn start(rx: mpsc::Receiver<Cmd>, out: Frames, on_frame: impl Fn() + Send + 'sta
                             v.set_colours(w.colours);
                             v.show(w.visual);
                             v.flashes = w.flashes;
+                            v.tune(w.knobs);
                             v.panes = w.panes;
                             if let Some(p) = &pic {
                                 v.set_cover(p.as_raw(), p.width(), p.height());
@@ -195,13 +221,30 @@ fn start(rx: mpsc::Receiver<Cmd>, out: Frames, on_frame: impl Fn() + Send + 'sta
                     moving = true;
                     continue;
                 }
-                moving = v.step(dt, w.playing);
+                moving = v.step(dt, w.playing) || !coming.is_empty();
+                *alive.lock().unwrap() = v.live();
                 if moving || due[VISUAL] || due[WALL] {
-                    let k = (w.sf.max(1.)).min(if w.easy { 800. } else { 1440. } / w.win.0);
+                    // sharper on a big screen, for a graphics card that has time for it
+                    if !w.easy && w.win.0 * w.sf >= wide {
+                        spent.push(took);
+                        if spent.len() == 90 {
+                            spent.sort_by(f32::total_cmp);
+                            let usual = spent[60];
+                            (wide, tall) = match () {
+                                _ if usual > 0.013 && wide > 1440. => (1440., 1440.),
+                                _ if usual < 0.007 && wide < tall => (1920., 1920.),
+                                _ => (wide, tall),
+                            };
+                            spent.clear();
+                        }
+                    }
+                    let k = (w.sf.max(1.)).min(if w.easy { 800. } else { wide } / w.win.0);
                     let s = (((w.win.0 * k) as u32).max(64) & !1, ((w.win.1 * k) as u32).max(64) & !1);
+                    let from = Instant::now();
                     if !put(VISUAL, v.draw(s.0, s.1, dt), s) {
                         return;
                     }
+                    took = from.elapsed().as_secs_f32();
                 }
                 if let Some(rest) = Duration::from_micros(if w.easy { 33_000 } else { 16_400 }).checked_sub(t0.elapsed()) {
                     std::thread::sleep(rest);
@@ -265,6 +308,7 @@ pub(crate) struct Immersive {
     made_full: bool,
     tx: Option<mpsc::Sender<Cmd>>,
     out: Frames,
+    alive: Alive,
     img: [Option<Arc<gpui::RenderImage>>; 4],
     told: Option<Now>,
     seq: u64,
@@ -305,6 +349,7 @@ impl Immersive {
             made_full: false,
             tx: None,
             out: Frames::default(),
+            alive: Default::default(),
             img: Default::default(),
             told: None,
             seq: 0,
@@ -332,10 +377,18 @@ impl Immersive {
             turned: None,
         }
     }
-    /// The visuals hear the music the moment lamp does.
-    pub(crate) fn hear(&self, h: lamp_core::sound::Heard, at: f32, rate: f32, plan: Arc<lamp_core::shape::Plan>) {
+    pub(crate) fn live(&self) -> lamp_shelf::tune::Live {
+        *self.alive.lock().unwrap()
+    }
+    /// The visual that's on screen.
+    pub(crate) fn showing(&self) -> &'static str {
+        self.told.as_ref().map_or("", |t| t.visual)
+    }
+    /// The visuals hear the music the moment you do. `late`: how long that is from now, in seconds.
+    pub(crate) fn hear(&self, h: lamp_core::sound::Heard, at: f32, rate: f32, plan: Arc<lamp_core::shape::Plan>, late: f32) {
         if let (Some(tx), true) = (&self.tx, self.told.as_ref().is_some_and(|t| t.scene == "visuals")) {
-            let _ = tx.send(Cmd::Heard(Box::new(h), at, rate, plan));
+            let due = Instant::now() + Duration::from_secs_f32(late.clamp(0., 1.));
+            let _ = tx.send(Cmd::Heard(Heard { how: Box::new(h), at, rate, plan, due, ahead: (-late).clamp(0., 0.3) }));
         }
     }
     fn hide_mouse(&mut self, hide: bool) {
@@ -520,7 +573,7 @@ impl Lamp {
         if self.im.tx.is_none() {
             let (tx, rx) = mpsc::channel();
             let f = self.msg_tx.clone();
-            start(rx, self.im.out.clone(), move || {
+            start(rx, self.im.out.clone(), self.im.alive.clone(), move || {
                 let _ = f.try_send(Msg::Frame);
             });
             self.im.tx = Some(tx);
@@ -549,6 +602,7 @@ impl Lamp {
             colours: pal,
             visual: self.visual(),
             flashes: self.settings.flashes,
+            knobs: self.knobs(),
             song: self.queue.current().map(|t| t.id.clone()).unwrap_or_default(),
             panes: self.panes((v.width.into(), v.height.into())),
             keys: self.im.keys,
@@ -1040,12 +1094,12 @@ impl Lamp {
     }
 
     fn immersive_bar(&mut self, w: (f32, f32), window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let accent = theme::mix(self.accent, 0xffffff, 0.25);
+        let accent = self.accent;
         let scene = self.scene();
         let roomy = w.0 > 1180.; // the wheel is the volume too
-        let scenes = div().flex().items_center().gap(px(2.)).children(LOOKS.map(|(k, i, name)| {
+        let scenes = div().flex().items_center().gap(px(5.)).children(LOOKS.map(|(k, i, name)| {
             let on = self.has_look(k);
-            round(("scene", i.len() * 31 + k.len()), i, 36., Some(if on { accent } else { theme::FG }), name).when(on, |d| d.bg(rgba(0xffffff1c))).on_click(cx.listener(move |this, _, _, cx| {
+            lit(("scene", i.len() * 31 + k.len()), i, 36., on, accent, name).on_click(cx.listener(move |this, _, _, cx| {
                 this.flip_look(k);
                 cx.notify();
             }))
@@ -1111,7 +1165,7 @@ impl Lamp {
             .items_center()
             .gap(px(if roomy { 18. } else { 10. }))
             .child(self.transport(cx).flex_none())
-            .child(self.keepers(36., accent, cx).flex_none().child(round("im-find", "search", 36., Some(if self.im.finding { accent } else { theme::FG }), "Find something to play next").on_click(cx.listener(|this, _, window, cx| this.explore(!this.im.finding, window, cx)))))
+            .child(self.keepers(36., accent, cx).flex_none().child(lit("im-find", "search", 36., self.im.finding, accent, "Find something to play next").on_click(cx.listener(|this, _, window, cx| this.explore(!this.im.finding, window, cx)))))
             .child(self.time_row(cx).flex_1().min_w_0())
             .when(roomy, |d| d.child(self.loudness(true, cx).flex_none()))
             .child(div().w(px(1.)).h(px(26.)).bg(rgba(0xffffff24)))
@@ -1147,8 +1201,9 @@ impl Lamp {
                                 .child(icon(if open { "down" } else { "up" }, 13.).flex_none().text_color(rgba(0xffffffb0))),
                         )
                     })
+                    .when(scene == "visuals", |d| d.child(lit("im-tune", "sliders", 36., self.tuning.open, accent, "Sliders for this visual").on_click(cx.listener(|this, _, _, cx| this.flip_tuning(cx)))))
                     .when(scene != "visuals", |d| {
-                        d.child(round("im-light", "glow", 36., Some(if light { accent } else { theme::FG }), "Light round the edge").on_click(cx.listener(|this, _, _, cx| {
+                        d.child(lit("im-light", "glow", 36., light, accent, "Light round the edge").on_click(cx.listener(|this, _, _, cx| {
                             this.settings.edge_light = !this.settings.edge_light;
                             this.save_soon = true;
                             cx.notify();
@@ -1194,6 +1249,7 @@ impl Lamp {
                 div().flex().items_center().gap(px(12.)).child(icon(if v <= 0.001 { "mute" } else if v < 0.5 { "volume1" } else { "volume" }, 18.)).child(div().w(px(190.)).h(px(4.)).rounded(px(2.)).bg(rgba(0xffffff38)).child(div().h_full().w(relative(v)).rounded(px(2.)).bg(rgb(0xffffff)))),
             )
         });
+        let tuning = (self.tuning.open && SCENES[scene] == "visuals").then(|| self.tune_panel(h, cx));
         let menu = self.menu.is_some().then(|| self.menu_view(window, cx));
         let drag = self.im.dial.clone();
         div()
@@ -1240,6 +1296,7 @@ impl Lamp {
                     (Some(On::Time(_)), _) => this.im.drag = Some(On::Time(this.im.aim.around(x, y, DIAL).0)),
                     (_, Some(view::Knob::Seek)) => this.seek_hover = Some(view::along(this.seek_bounds.get(), e.position)),
                     (_, Some(view::Knob::Volume)) => this.set_volume(view::along(this.vol_bounds.get(), e.position)),
+                    (_, Some(view::Knob::Tune(i))) => this.turn_tune(i, e.position, cx),
                     _ => return,
                 }
                 cx.notify();
@@ -1259,6 +1316,7 @@ impl Lamp {
             .children(self.im.img[VISUAL].clone().filter(|_| SCENES[scene] == "visuals").or(self.im.img[WALL].clone()).filter(|_| !self.film_top).map(|i| img(i).absolute().size_full().object_fit(gpui::ObjectFit::Fill)))
             .child(arrive(("scene-in", scene), div().absolute().size_full().child(body)))
             .child(bar)
+            .children(tuning)
             .children(turned)
             .child(div().absolute().top(px(40.)).w_full().flex().flex_col().items_center().gap(px(8.)).children(self.toasts.iter().map(|t| div().px(px(18.)).py(px(9.)).max_w(px(620.)).rounded(px(15.)).bg(rgba(theme::GLASS_DEEP)).font_family(theme::HAND).text_size(px(19.)).child(t.0.clone()))))
             .children(menu)

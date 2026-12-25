@@ -49,6 +49,7 @@ mod theme;
 mod tick;
 mod together;
 mod tray;
+mod tune;
 mod ui;
 mod under;
 mod upnext;
@@ -373,6 +374,7 @@ pub(crate) struct Lamp {
     /// how loud the singer is, 0..1
     singer: f32,
     warp_bounds: [Rc<Cell<Bounds<Pixels>>>; 5],
+    pub(crate) tuning: tune::Tuning,
     /// how wide the music video is for its height
     film_shape: f32,
     seek_hover: Option<f64>,
@@ -637,6 +639,7 @@ impl Lamp {
             warp: (1., 0.),
             singer: 1.,
             warp_bounds: Default::default(),
+            tuning: Default::default(),
             film_shape: 16. / 9.,
             seek_hover: None,
             dragging: None,
@@ -914,7 +917,7 @@ impl Lamp {
         let voice = self.voice();
         match msg {
             // no redraw here: the light picks this up on its own beat
-            Msg::Web(lamp_webplay::Event::Levels { e, b, s, w, p }) if voice == Some(Service::YouTubeMusic) => self.on_levels(e, b, &s, &w, p),
+            Msg::Web(lamp_webplay::Event::Levels { e, b, s, w, p, l }) if voice == Some(Service::YouTubeMusic) => self.on_levels(e, b, &s, &w, p, l),
             Msg::Web(lamp_webplay::Event::Levels { .. }) => {}
             Msg::Web(lamp_webplay::Event::Last { rate, t, pcm }) | Msg::Am(lamp_webplay::AppleEvent::Last { rate, t, pcm }) => self.echo_page(rate, t, pcm),
             Msg::Web(lamp_webplay::Event::Ahead { id, at, s }) => {
@@ -1017,9 +1020,9 @@ impl Lamp {
                 }
                 self.tell_sound(); // every page starts out knowing nothing
             }
-            Msg::Am(lamp_webplay::AppleEvent::Levels { e, b, s, w, p }) => {
+            Msg::Am(lamp_webplay::AppleEvent::Levels { e, b, s, w, p, l }) => {
                 if voice == Some(Service::AppleMusic) {
-                    self.on_levels(e, b, &s, &w, p);
+                    self.on_levels(e, b, &s, &w, p, l);
                 }
             }
             Msg::Am(ev) => {

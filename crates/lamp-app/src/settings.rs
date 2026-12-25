@@ -89,6 +89,8 @@ pub struct Settings {
     pub visual_secs: u32,
     /// the rave visual goes dark and bursts on the beat
     pub flashes: bool,
+    /// how much later the visuals should be, in thousandths of a second: for headphones that play late
+    pub sound_late: i32,
     /// the equalizer: on, its bands in dB, and your own presets
     pub eq_on: bool,
     pub eq: [f32; 10],
@@ -120,6 +122,10 @@ pub struct Settings {
     pub clip_zoom: std::collections::HashMap<String, f32>,
     /// songs you said are slow ones, or aren't, for the rave
     pub slow_ones: std::collections::HashMap<String, bool>,
+    /// where the beat drops in a song and where it doesn't, says whoever listens: seconds, and which of the two
+    pub drops: std::collections::HashMap<String, Vec<(f32, bool)>>,
+    /// what was changed about the visuals with the sliders
+    pub tune: std::collections::HashMap<String, f32>,
     pub rail_small: bool,
     /// x, y, width, height, maximised
     pub window: Option<(f32, f32, f32, f32, bool)>,
@@ -182,6 +188,7 @@ impl Default for Settings {
             visual: "shuffle".into(),
             visual_secs: 25,
             flashes: true,
+            sound_late: 0,
             eq_on: false,
             eq: [0.; 10],
             eq_own: Vec::new(),
@@ -202,6 +209,8 @@ impl Default for Settings {
             artist_looks: Default::default(),
             own_look: None,
             slow_ones: Default::default(),
+            drops: Default::default(),
+            tune: Default::default(),
             rail_small: false,
             window: None,
             tray: false,

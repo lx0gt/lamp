@@ -9,6 +9,7 @@ struct D {
     roll: vec4<f32>,     // front wheels, rear wheels, how fast each turns
     mood: vec4<f32>,     // hazard lights, how wild, beat, eye height
     was: vec4<f32>,      // the car on the picture before (across, up), nothing
+    tune: vec4<f32>,     // set by hand: the truck's contrast and brightness
 };
 @group(0) @binding(0) var<uniform> d: D;
 @group(0) @binding(1) var smp: sampler;             // clamps

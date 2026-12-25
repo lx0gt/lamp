@@ -140,6 +140,7 @@
     if (!v) { send({ ev: "time", id: id(), pos: 0, dur: 0, playing: false, ready: false, ...account() }); return; }
     const ad = adNow(); // an advert has a video of its own: it says nothing about lamp's song
     smooth.watch(!ad && !v.paused && (follow ? follow.rate || 1 : sound.speed()) < 0.97 && document.documentElement.classList.contains("lamp-video") ? v : null);
+    if (document.documentElement.classList.contains("lamp-video")) clearWay(true);
     if (!ad) picture.watch(document.documentElement.classList.contains("lamp-video"), player(), v, onNow());
     if (!ad && ranAhead(v)) { if (!v.paused) v.pause(); return; }
     // ads: skip when YouTube allows, and keep them silent either way
@@ -164,12 +165,31 @@
     html.lamp-video .ytp-gradient-bottom, html.lamp-video ytmusic-player .song-media-controls { display:none !important; }
     html.lamp-video ytmusic-player-page { position:fixed !important; inset:0 !important; padding:0 !important; margin:0 !important; z-index:2147483646 !important; background:#000 !important; }
     html.lamp-video ytmusic-player { position:fixed !important; inset:0 !important; width:100vw !important; height:100vh !important; max-width:none !important; max-height:none !important; margin:0 !important; z-index:2147483647 !important; }
+    html.lamp-video body *:not(#movie_player):not(#movie_player *):not(#lamp-grow):not(#lamp-grow *) { visibility:hidden !important; }
+    html.lamp-video #movie_player, html.lamp-video #lamp-grow { visibility:visible !important; }
+    html.lamp-video #movie_player { position:fixed !important; inset:0 !important; }
     html.lamp-video #movie_player, html.lamp-video .html5-video-container { width:100vw !important; height:100vh !important; }
     html.lamp-video #movie_player video { width:100vw !important; height:100vh !important; left:0 !important; top:0 !important; object-fit:contain !important; }
     html.lamp-video canvas.lamp-smooth { position:absolute; left:0; top:0; width:100vw; height:100vh; object-fit:contain; pointer-events:none; }
     #lamp-grow { display:none; position:fixed; right:12px; top:12px; width:38px; height:38px; padding:9px; box-sizing:border-box; border:0; border-radius:50%; background:rgba(0,0,0,.62); color:#fff; cursor:pointer; opacity:0; transition:opacity .16s; z-index:2147483647; }
     html.lamp-video:not(.lamp-whole) #lamp-grow { display:block; } html.lamp-video:hover #lamp-grow { opacity:.85; } #lamp-grow:hover { opacity:1 !important; background:rgba(0,0,0,.85); }
     html.lamp-video #song-image, html.lamp-video #thumbnail { display:none !important; }`;
+  // Whatever page YouTube Music is on, its front page too with the player folded away: everything round the picture that
+  // moves it, hides it or fades it is put right, and put back afterwards.
+  let cleared = [];
+  function clearWay(on) {
+    if (!on) { for (const [e, k, was, how] of cleared) was ? e.style.setProperty(k, was, how) : e.style.removeProperty(k); cleared = []; return; }
+    const p = player(); if (!p) return;
+    const set = (e, k, x) => { cleared.push([e, k, e.style.getPropertyValue(k), e.style.getPropertyPriority(k)]); e.style.setProperty(k, x, "important"); };
+    for (let e = p.parentElement; e && e !== document.documentElement; e = e.parentElement) {
+      const s = getComputedStyle(e);
+      if (s.display === "none") set(e, "display", "block");
+      for (const k of ["transform", "translate", "scale", "filter", "backdrop-filter", "perspective", "clip-path", "contain"]) { const x = s.getPropertyValue(k); if (x && x !== "none") set(e, k, "none"); }
+      if (s.opacity !== "1") set(e, "opacity", "1");
+      if (s.willChange !== "auto") set(e, "will-change", "auto");
+      if (s.contentVisibility && s.contentVisibility !== "visible") set(e, "content-visibility", "visible");
+    }
+  }
   function videoMode(on) {
     let st = document.getElementById("lamp-video-css");
     if (!st) { st = document.createElement("style"); st.id = "lamp-video-css"; st.textContent = VIDEO_CSS; (document.head || document.documentElement).appendChild(st); }
@@ -180,6 +200,7 @@
       g.appendChild(p); b.appendChild(g); b.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); send({ ev: "grow" }); }); document.body.appendChild(b);
     }
     document.documentElement.classList.toggle("lamp-video", !!on);
+    clearWay(!!on);
     window.dispatchEvent(new Event("resize")); // the player re-fits itself
   }
   // the picture's own look (lamp frames it; the page can only colour it)
@@ -228,11 +249,14 @@
     if (c.cmd === "clip") {
       window.__lampQuiet = true; wantPlaying = true; endedSent = false;
       follow = { pos: +c.value || 0, playing: true, at: Date.now() }; jumped = 0;
+      const whole = () => location.assign("https://music.youtube.com/watch?v=" + encodeURIComponent(c.id) + "&lampclip=" + Math.max(0, follow.pos + (follow.playing ? (Date.now() - follow.at) / 1000 : 0)).toFixed(2));
       if (mine !== c.id || onNow() !== c.id) {
         mine = c.id;
         const p = player();
         if (p && p.loadVideoById) { if (p.mute) p.mute(); p.loadVideoById(c.id, Math.max(0, follow.pos)); }
-        else location.assign("https://music.youtube.com/watch?v=" + encodeURIComponent(c.id) + "&lampclip=" + follow.pos.toFixed(2));
+        else whole();
+        // it never came up: the video's own page, then
+        setTimeout(() => { const v = video(); if (follow && mine === c.id && !adNow() && id() !== c.id && (onNow() !== c.id || !v || v.readyState < 2)) whole(); }, 6000);
       }
       videoMode(true);
     }

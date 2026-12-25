@@ -36,6 +36,8 @@ pub(crate) enum Knob {
     Voice,
     /// a music video, closer
     Zoom,
+    /// one of the visuals' own, see tune.rs
+    Tune(usize),
     /// and sooner or later
     Timing,
 }
@@ -378,7 +380,7 @@ impl Lamp {
             .flex()
             .items_center()
             .gap(px(8.))
-            .child(round("shuf", "shuffle", 34., Some(if self.shuffled { accent } else { theme::DIM }), "Shuffle").on_click(cx.listener(|this, _, _, cx| this.toggle_shuffle(cx))))
+            .child(if self.im.on && self.shuffled { lit("shuf", "shuffle", 34., true, accent, "Shuffle") } else { round("shuf", "shuffle", 34., Some(if self.shuffled { accent } else { theme::DIM }), "Shuffle") }.on_click(cx.listener(|this, _, _, cx| this.toggle_shuffle(cx))))
             .child(round("prev", "prev", 36., None, "Previous").on_click(cx.listener(|this, _, _, cx| this.previous(cx))))
             .child(
                 div()
@@ -398,7 +400,10 @@ impl Lamp {
             )
             .child(round("next", "next", 36., None, "Next").on_click(cx.listener(|this, _, _, cx| this.next(false, cx))))
             .child(
-                round("rep", if self.queue.repeat == Repeat::One { "repeat1" } else { "repeat" }, 34., Some(if self.queue.repeat == Repeat::Off { theme::DIM } else { accent }), "Repeat")
+                match if self.queue.repeat == Repeat::One { "repeat1" } else { "repeat" } {
+                    i if self.im.on && self.queue.repeat != Repeat::Off => lit("rep", i, 34., true, accent, "Repeat"),
+                    i => round("rep", i, 34., Some(if self.queue.repeat == Repeat::Off { theme::DIM } else { accent }), "Repeat"),
+                }
                     .on_click(cx.listener(|this, _, _, cx| this.cycle_repeat(cx))),
             )
     }
@@ -1498,6 +1503,8 @@ impl Lamp {
                 self.toast(if on { "lyrics over your screen, while you're in something else" } else { "lyrics stay in lamp" }, cx);
             }
             (false, "s") => self.toggle_shuffle(cx),
+            (false, "t") if self.im.on && self.settings.show_vis => self.flip_tuning(cx),
+            (false, "j") if self.im.on && self.settings.show_vis => self.mark_drop(true, cx),
             (false, "f") => self.immerse(window, cx),
             (false, "b") if self.settings.show_film => self.size_film(!(self.settings.film_big && self.im.on), window, cx),
             (false, k @ ("1" | "2" | "3" | "4")) if self.im.on => self.flip_look(immerse::LOOKS[k.parse::<usize>().unwrap() - 1].0),

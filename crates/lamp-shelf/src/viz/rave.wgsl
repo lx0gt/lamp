@@ -69,7 +69,7 @@ fn head(i: i32) -> Beam {
         let you = smoothstep(1.8, 3.2, f) * smoothstep(5.9, 4.6, f) * hard;
         b.d = normalize(mix(b.d, normalize(vec3<f32>(0.05 * sin(t * 3.0), 0.04 * cos(t * 2.3), 0.0) - normalize(b.o)), you)); b.i = mix(b.i, (0.9 + 1.0 * e) * (1.0 - 0.9 * u.show.x), you);
     }
-    b.c = mix(b.c, mix(vec3<f32>(0.62, 0.70, 1.0), vec3<f32>(1.0, 0.74, 0.50), step(0.5, fract(fi * 0.5))), 0.65 * u.more.y); b.i *= 1.0 - 0.45 * u.more.y;
+    b.c = mix(b.c, mix(vec3<f32>(0.62, 0.70, 1.0), vec3<f32>(1.0, 0.74, 0.50), step(0.5, fract(fi * 0.5))), 0.65 * u.more.y); b.i *= (1.0 - 0.45 * u.more.y) * u.tune.y;
     b.c = mix(b.c, select(vec3<f32>(1.0, 0.03, 0.02), vec3<f32>(1.0, 0.55, 0.38), i % 3 == 0), u.gait.y);
     return b;
 }
@@ -78,7 +78,7 @@ fn smoke(q: vec3<f32>) -> f32 {
     let t = u.show.w;
     let a = fbm(vec2<f32>(q.x * 0.42 + q.z * 0.31 - t * 0.085, q.y * 0.52 - q.z * 0.17 - t * 0.05));
     let b = noise(vec2<f32>(q.x * 1.9 - q.z * 0.8 - t * 0.21, q.y * 2.2 + q.z * 0.6 + t * 0.10));
-    return clamp(0.22 + 1.45 * a * a * 1.7 + 0.35 * (b - 0.5) * a, 0.05, 1.8);
+    return clamp(0.22 + 1.45 * a * a * 1.7 + 0.35 * (b - 0.5) * a, 0.05, 1.8) * u.tune.x;
 }
 /// Light a straight beam sends to the eye along `rd`: x how much, y how far away.
 fn see(rd: vec3<f32>, o: vec3<f32>, d: vec3<f32>, w0: f32, spread: f32) -> vec2<f32> {

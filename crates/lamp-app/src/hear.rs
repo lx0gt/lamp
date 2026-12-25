@@ -14,14 +14,14 @@ pub(crate) struct Hearing {
     normal: Normal,
     last: Option<Instant>,
     /// how loud this song is all along, as far as it's known, and which one that is
-    shape: Shape,
+    pub(crate) shape: Shape,
     shape_of: String,
     /// is it one to hold up a light to?
     mood: Mood,
     mood_kept: f32,
     /// how much of it was known when it was last put away
     kept: f32,
-    plan: Arc<Plan>,
+    pub(crate) plan: Arc<Plan>,
     /// what Spotify says about a song lamp hasn't heard all of: which one, and the plan from it
     told: Option<(String, Plan)>,
     /// Apple's songs can't be heard, or equalized, on this PC
@@ -63,7 +63,7 @@ fn spec_of(bytes: &[u8]) -> [f32; SPEC] {
 
 impl Lamp {
     /// A page said how the music sounds.
-    pub(crate) fn on_levels(&mut self, e: f32, beat: bool, spec: &[u8], wave: &[u8], at: Option<f32>) {
+    pub(crate) fn on_levels(&mut self, e: f32, beat: bool, spec: &[u8], wave: &[u8], at: Option<f32>, late: f32) {
         self.level = Some(e);
         self.level_at = Instant::now();
         if beat {
@@ -86,7 +86,8 @@ impl Lamp {
             let dt = self.snd.last.replace(Instant::now()).map(|t| t.elapsed().as_secs_f32().min(0.1)).unwrap_or(0.016);
             let w = std::array::from_fn(|k| (wave[k] as f32 / 128. - 1.) * 1.5);
             let h = self.snd.normal.read(bands, w, dt, Some(beat));
-            self.show_sound(h, at);
+            // it took a moment to get here as well
+            self.show_sound(h, at, (late - 0.012).max(0.));
         }
     }
     /// The song's shape: this much of it is known now.
@@ -132,11 +133,25 @@ impl Lamp {
     }
     fn plan_again(&mut self) {
         if self.snd.shape.news() {
+            self.plan_now();
+        }
+    }
+    pub(crate) fn plan_now(&mut self) {
+        {
             let own = self.snd.shape.plan();
             let p = match &self.snd.told {
                 Some((id, p)) if *id == self.snd.shape_of && !own.whole => p.clone(),
                 _ => own,
             };
+            // you know best
+            let p = match self.queue.current().and_then(|t| self.settings.drops.get(&matching::key(t))) {
+                Some(said) => p.said(said),
+                None => p,
+            };
+            let at = |p: &lamp_core::shape::Plan| p.drops.iter().map(|d| format!("{:.2}", d.at)).collect::<Vec<_>>().join(" ");
+            if at(&p) != at(&self.snd.plan) {
+                tracing::info!("{}: drops at {}", self.snd.shape_of, at(&p));
+            }
             self.snd.plan = Arc::new(p.felt(self.feels()));
         }
     }
@@ -246,11 +261,12 @@ impl Lamp {
         }
         let at = Some(self.clock() as f32);
         self.remember_sound(at, &h.spec);
-        self.show_sound(h, at);
+        self.show_sound(h, at, 0.);
     }
-    fn show_sound(&mut self, h: Heard, at: Option<f32>) {
+    /// `late`: how long until this comes out of the speakers.
+    fn show_sound(&mut self, h: Heard, at: Option<f32>, late: f32) {
         let at = at.unwrap_or(self.clock() as f32);
-        self.im.hear(h, at, self.rate() as f32, self.snd.plan.clone());
+        self.im.hear(h, at, self.rate() as f32, self.snd.plan.clone(), late + self.settings.sound_late as f32 / 1000.);
     }
 
     /// Everyone who makes sound hears how it should sound.

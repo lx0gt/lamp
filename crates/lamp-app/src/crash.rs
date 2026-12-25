@@ -8,7 +8,7 @@ pub fn watch() {
     let log = dir.join("lamp.log");
     // keep the run before this one too: it may be the one that crashed
     let _ = std::fs::rename(&log, dir.join("lamp-before.log"));
-    let filter = tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "warn".into());
+    let filter = tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "warn,lamp=info".into());
     let start = tracing_subscriber::fmt().with_env_filter(filter).with_ansi(false);
     match std::fs::File::create(&log) {
         Ok(f) if cfg!(not(debug_assertions)) => start.with_writer(std::sync::Mutex::new(f)).init(),

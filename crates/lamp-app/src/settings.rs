@@ -130,6 +130,8 @@ pub struct Settings {
     /// x, y, width, height, maximised
     pub window: Option<(f32, f32, f32, f32, bool)>,
     pub tray: bool,
+    /// lamp was only to be opened, not put on this PC
+    pub portable: bool,
     /// the phone remote, and the word its address has in it
     pub phone_on: bool,
     pub phone_word: String,
@@ -214,6 +216,7 @@ impl Default for Settings {
             rail_small: false,
             window: None,
             tray: false,
+            portable: false,
             phone_on: false,
             phone_word: String::new(),
             hue_ip: String::new(),

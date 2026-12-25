@@ -336,6 +336,8 @@ pub(crate) struct Immersive {
     pub picking: bool,
     /// looking for what to play next
     pub finding: bool,
+    /// the little equalizer is open
+    pub tuned: bool,
     /// the volume was just turned with the wheel
     turned: Option<Instant>,
     pub keys: Keys,
@@ -374,8 +376,12 @@ impl Immersive {
             bag: vec![],
             picking: false,
             finding: false,
+            tuned: false,
             turned: None,
         }
+    }
+    pub(crate) fn moved_now(&mut self) {
+        self.moved = Instant::now();
     }
     pub(crate) fn live(&self) -> lamp_shelf::tune::Live {
         *self.alive.lock().unwrap()
@@ -1201,7 +1207,7 @@ impl Lamp {
                                 .child(icon(if open { "down" } else { "up" }, 13.).flex_none().text_color(rgba(0xffffffb0))),
                         )
                     })
-                    .when(scene == "visuals", |d| d.child(lit("im-tune", "sliders", 36., self.tuning.open, accent, "Sliders for this visual").on_click(cx.listener(|this, _, _, cx| this.flip_tuning(cx)))))
+                    .when(scene == "visuals", |d| d.child(lit("im-tune", "knob", 36., self.tuning.open, accent, "Sliders for this visual").on_click(cx.listener(|this, _, _, cx| this.flip_tuning(cx)))))
                     .when(scene != "visuals", |d| {
                         d.child(lit("im-light", "glow", 36., light, accent, "Light round the edge").on_click(cx.listener(|this, _, _, cx| {
                             this.settings.edge_light = !this.settings.edge_light;
@@ -1209,6 +1215,11 @@ impl Lamp {
                             cx.notify();
                         })))
                     })
+                    .child(lit("im-eq", "eq", 36., self.im.tuned, accent, "Equalizer").on_click(cx.listener(|this, _, _, cx| {
+                        this.im.tuned = !this.im.tuned;
+                        (this.im.picking, this.im.finding) = (false, false);
+                        cx.notify();
+                    })))
                     .child(round("im-x", "x", 36., None, "Close").on_click(cx.listener(|this, _, _, cx| {
                         this.leave_immersive();
                         cx.notify();
@@ -1220,7 +1231,13 @@ impl Lamp {
             let d = glassy(div(), 24., true).absolute().left(px(r[0])).top(px(r[1])).w(px(r[2])).h(px(r[3])).occlude().overflow_hidden().on_scroll(|_, _, cx| cx.stop_propagation()).child(body);
             hold(d.id("im-explore"), cx)
         });
-        div().absolute().size_full().opacity(o).child(hold(bar.id("im-bar"), cx)).children(list).children(found)
+        let eq = self.im.tuned.then(|| {
+            const W: f32 = 430.;
+            let body = self.mini_eq(cx);
+            let d = div().absolute().left(px((r[0] + r[2] - W).max(12.))).bottom(px(w.1 - r[1] + 12.)).w(px(W)).px(px(18.)).pt(px(14.)).pb(px(12.)).rounded(px(22.)).bg(rgba(0x101012ee)).border_1().border_color(rgba(0xffffff1f)).occlude().on_scroll(|_, _, cx| cx.stop_propagation()).child(body);
+            hold(d.id("im-equalizer"), cx)
+        });
+        div().absolute().size_full().opacity(o).child(hold(bar.id("im-bar"), cx)).children(list).children(found).children(eq)
     }
 
     pub(crate) fn immersive_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -1282,8 +1299,14 @@ impl Lamp {
                     }
                 }
                 this.im.tilt = (f32::from(e.position.x) / f32::from(v.width).max(1.) * 2. - 1., f32::from(e.position.y) / f32::from(v.height).max(1.) * 2. - 1.);
+                if this.pull.is_some() {
+                    this.pull_row(e, cx);
+                }
                 if e.pressed_button != Some(MouseButton::Left) {
                     (this.im.drag, this.dragging) = (None, None);
+                    this.drop_eq();
+                } else if this.drag_eq(e.position, cx) {
+                    return;
                 }
                 let (x, y) = frac(drag.get(), e.position);
                 match (this.im.drag, this.dragging) {
@@ -1302,6 +1325,9 @@ impl Lamp {
                 cx.notify();
             }))
             .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                this.let_go(cx);
+                this.pull = None;
+                this.drop_eq();
                 let to = match (this.im.drag.take(), this.dragging.take()) {
                     (Some(On::Time(f)), _) => Some(f as f64),
                     (_, Some(view::Knob::Seek)) => this.seek_hover,

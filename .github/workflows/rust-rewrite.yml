@@ -40,6 +40,10 @@ jobs:
         timeout-minutes: 8
         shell: pwsh
         run: ./tools/smoke/open-lamp.ps1 target/release/lamp.exe shots/app
+      - name: Put it on this PC, run it, take it off again
+        timeout-minutes: 5
+        shell: pwsh
+        run: ./tools/smoke/install-lamp.ps1 target/release/lamp.exe shots/install
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -121,8 +125,9 @@ jobs:
           gh release upload rust-latest "lamp-$BUILD.exe" --clobber
           jq -n --argjson b "$BUILD" --arg f "lamp-$BUILD.exe" --arg s "$(sha256sum lamp.exe | cut -d' ' -f1)" --arg c "$GITHUB_SHA" '{build:$b,file:$f,sha256:$s,commit:$c}' > latest.json
           # only now does anyone hear about it
-          gh release upload rust-latest latest.json lamp.exe --clobber
-          gh release edit rust-latest --prerelease=false --latest --title "midnite lamp" --notes "lamp.exe, for Windows. It keeps itself up to date."
+          cp lamp.exe midnite-lamp-setup.exe
+          gh release upload rust-latest latest.json lamp.exe midnite-lamp-setup.exe --clobber
+          gh release edit rust-latest --prerelease=false --latest --title "midnite lamp" --notes "For Windows: midnite-lamp-setup.exe. lamp keeps itself up to date."
           # keep this one and the one before, for whoever is halfway through fetching it
           gh release view rust-latest --json assets -q '.assets[].name' | grep -E '^lamp-[0-9]+\.exe$' | sort -t- -k2 -n | head -n -2 | xargs -r -I{} gh release delete-asset rust-latest {} -y
 

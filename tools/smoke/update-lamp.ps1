@@ -3,7 +3,7 @@ param([string]$Exe, [string]$Out)
 New-Item -ItemType Directory -Force $Out | Out-Null
 $Out = (Resolve-Path $Out).Path
 $env:APPDATA = Join-Path $Out "profile"; New-Item -ItemType Directory -Force $env:APPDATA | Out-Null
-$env:LAMP_QUIET = "1"; $env:RUST_LOG = "warn,lamp=info"
+$env:LAMP_QUIET = "1"; $env:LAMP_NO_SETUP = "1"; $env:RUST_LOG = "warn,lamp=info"
 $env:LAMP_PRETEND_BUILD = "1"
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 $dir = Join-Path ([IO.Path]::GetTempPath()) "my lamp"; New-Item -ItemType Directory -Force $dir | Out-Null

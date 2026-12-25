@@ -11,11 +11,14 @@ pub struct Update {
 pub const NOTES: &[Update] = &[Update {
     version: "0.2.0",
     name: "ft. eggnite",
-    short: "Artist pages move. Cassettes and TVs. Lyrics in chrome, neon and spray paint. Sharp music videos.",
+    short: "A real program now, with its own installer. Visuals wait for the drop. Artist pages move.",
     parts: &[
         (
             "just in",
             &[
+                "lamp is a real program now: it installs itself, sits in the start menu with its own icon, and can start with Windows. There's a new logo too.",
+                "Windows shows what's playing by its name when you change the volume, with a line to seek. Previous, play and next are on the taskbar.",
+                "A small equalizer over the visuals: press E.",
                 "Visuals wait for the real drop. When the bass comes in first and the rest sixteen bars later, the second one is it. They also know how long the sound takes to reach your ears.",
                 "Got it wrong anyway? Press J when the beat drops, and lamp knows for next time.",
                 "Sliders for the visuals: press T while one is on.",

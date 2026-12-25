@@ -2,7 +2,7 @@
 
 A music player for YouTube Music, Spotify, Apple Music and your own files. Native, in Rust and GPUI. lx0's idea and look, first made as a Tauri app (in the history up to 5b91a9d).
 
-**Get it:** [lamp.exe for Windows](https://github.com/lx0gt/lamp/releases/download/rust-latest/lamp.exe). It keeps itself up to date.
+**Get it:** [midnite-lamp-setup.exe for Windows](https://github.com/lx0gt/lamp/releases/download/rust-latest/midnite-lamp-setup.exe). It keeps itself up to date.
 
 | Service | How it plays |
 |---|---|

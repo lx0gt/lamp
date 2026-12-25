@@ -8,6 +8,9 @@ pub enum Key {
     Pause,
     Next,
     Previous,
+    /// to this many seconds, or this many further
+    To(f64),
+    By(f64),
 }
 
 #[cfg(any(windows, target_os = "macos"))]
@@ -39,6 +42,9 @@ impl MediaKeys {
                 E::Pause => send(Key::Pause),
                 E::Next => send(Key::Next),
                 E::Previous => send(Key::Previous),
+                E::Stop => send(Key::Pause),
+                E::SetPosition(p) => send(Key::To(p.0.as_secs_f64())),
+                E::Seek(d) => send(Key::By(if matches!(d, souvlaki::SeekDirection::Forward) { 10. } else { -10. })),
                 _ => {}
             })
             .ok()?;

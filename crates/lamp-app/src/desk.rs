@@ -489,7 +489,40 @@ impl Lamp {
             }, cx));
         }
 
-        vec![("account", account), ("playback", playback), ("equalizer", eq), ("visuals", visuals), ("look", look), ("immersive", immersive), ("pocket player", pocket), ("connections", links), ("shortcuts", vec![self.key_list()]), ("what's new", vec![self.news()])]
+        let lamp = {
+            let (home, there) = (lamp_win::is_home(), cfg!(windows));
+            let runs = lamp_win::starts_with_windows();
+            let n = update::build();
+            let mut l = vec![self.opt(
+                "Version",
+                "",
+                div().flex().items_center().gap(px(12.)).child(muted(13.5).child(if n > 0 { format!("{}, build {n}", update::CURRENT) } else { format!("{}, made here", update::CURRENT) })).when(n > 0, |d| {
+                    d.child(button("a-look", if self.looking_up { "looking\u{2026}" } else if update::ready() { "restart into the new one" } else { "look for an update" }).on_click(cx.listener(|this, _, _, cx| this.look_for_update(cx))))
+                }),
+            )];
+            if there {
+                l.push(self.opt("Start with Windows", "Quietly, by the clock.", switch("a-run", runs, self.accent).on_click(cx.listener(move |this, _, _, cx| {
+                    if let Err(e) = lamp_win::start_with_windows(!runs) {
+                        this.toast(&format!("{e:#}"), cx);
+                    }
+                    // started that way it waits by the clock, so closing it should put it there as well
+                    this.settings.tray |= !runs;
+                    this.settings.save();
+                    cx.notify();
+                }))));
+            }
+            if there && !home {
+                l.push(self.opt("Install lamp", "In the start menu, with its own icon.", button("a-in", "install").on_click(cx.listener(|_, _, _, cx| setup::ask_for("--install", cx)))));
+            }
+            let folder = YouTubeMusic::default_storage_dir().parent().map(|p| p.to_path_buf());
+            l.push(self.opt("lamp's folder", "Settings, covers and the log.", button("a-dir", "open").on_click(cx.listener(move |_, _, _, _| if let Some(f) = &folder { lamp_win::show_folder(f) }))));
+            if home {
+                l.push(self.opt("Remove lamp", "", button("a-out", "remove").on_click(cx.listener(|_, _, _, cx| setup::ask_for("--uninstall", cx)))));
+            }
+            l
+        };
+
+        vec![("account", account), ("playback", playback), ("equalizer", eq), ("visuals", visuals), ("look", look), ("immersive", immersive), ("pocket player", pocket), ("connections", links), ("this lamp", lamp), ("shortcuts", vec![self.key_list()]), ("what's new", vec![self.news()])]
     }
 
     /// The visuals, each with its name and what it is.
@@ -543,7 +576,7 @@ impl Lamp {
             ("V".into(), "visuals"),
             ("T".into(), "in visuals: sliders for everything"),
             ("J".into(), "in visuals: the beat drops here"),
-            ("E".into(), "equalizer"),
+            ("E".into(), "equalizer, over the visuals too"),
             ("W".into(), "lyrics over your screen"),
             ("Esc".into(), "close what's open"),
             ("right-click".into(), "more for any song"),

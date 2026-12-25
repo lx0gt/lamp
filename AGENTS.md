@@ -44,3 +44,5 @@ Playing Spotify: librespot; if it can't, YouTube Music. All of it is silent: nev
 - `moving.rs` and `lamp-motion`: the film and the lettering on top of an artist's page, and album covers that move. They come from the data in Apple Music's public pages, and simply don't show when that changes. The film's thread waits when nobody takes its pictures.
 - `picture.js` keeps music videos sharp and takes the black bars off. lamp.log says how sharp: "the video ... is 1080 lines tall".
 - `saved.rs`: looks you keep. `own_look` holds yours while an artist's look is on.
+- `setup.rs` is the installer: lamp.exe installs itself (`lamp-win/src/place.rs`), for one user, into `%LOCALAPPDATA%\Programs\midnite lamp`. `lamp-win` holds everything that asks Windows for something, so it can be checked from any machine: `cargo check --target x86_64-pc-windows-msvc -p lamp-win`. The logo is drawn by `tools/icon/make.py`.
+- `tune.rs`: the sliders for the visuals (T), and J for "the beat drops here". A new knob is one line in `lamp-shelf/src/tune.rs`. When the owner sends values, they become the new `usual`.

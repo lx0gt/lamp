@@ -178,7 +178,7 @@ impl ApplePlayer {
         #[cfg(windows)]
         let builder = {
             use wry::WebViewBuilderExtWindows;
-            builder.with_theme(wry::Theme::Dark).with_additional_browser_args("--autoplay-policy=no-user-gesture-required --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion")
+            builder.with_theme(wry::Theme::Dark).with_additional_browser_args("--autoplay-policy=no-user-gesture-required --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion,HardwareMediaKeyHandling")
         };
         let webview = builder.build_as_child(window)?;
         let me = Self { webview, pending, next_req: std::cell::Cell::new(1) };

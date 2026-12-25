@@ -4,6 +4,7 @@ description = "midnite lamp, the GPUI app"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
+build = "build.rs"
 
 [[bin]]
 name = "lamp"
@@ -17,6 +18,7 @@ lamp-spotify.workspace = true
 lamp-audio.workspace = true
 lamp-shelf.workspace = true
 lamp-motion.workspace = true
+lamp-win.workspace = true
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 cpal = "0.15"
 anyhow.workspace = true
@@ -50,3 +52,7 @@ tray-icon = { version = "0.21", default-features = false }
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
 objc2-foundation = { version = "0.3", features = ["NSGeometry"] }
+
+# only on Windows itself: gives lamp.exe its icon and name
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"

@@ -40,6 +40,7 @@ mod rope;
 mod saved;
 mod services;
 mod settings;
+mod setup;
 mod sing;
 mod shelf;
 mod solo;
@@ -121,6 +122,8 @@ pub(crate) struct Open {
 }
 
 pub(crate) enum Msg {
+    /// take the pocket player out, or put it away
+    Pocket,
     Web(lamp_webplay::Event),
     /// the second page, showing a music video
     Clip(lamp_webplay::Event),
@@ -375,6 +378,12 @@ pub(crate) struct Lamp {
     singer: f32,
     warp_bounds: [Rc<Cell<Bounds<Pixels>>>; 5],
     pub(crate) tuning: tune::Tuning,
+    taskbar: Option<Rc<lamp_win::Taskbar>>,
+    on_taskbar: (bool, bool),
+    /// the screen is kept on
+    awake: bool,
+    /// looking for an update because you asked
+    pub(crate) looking_up: bool,
     /// how wide the music video is for its height
     film_shape: f32,
     seek_hover: Option<f64>,
@@ -394,7 +403,50 @@ pub(crate) struct Lamp {
     art_seen: HashMap<String, Instant>,
 }
 
+/// Previous, play and next under lamp's picture on the taskbar. Windows is asked for them outside of anything lamp is in
+/// the middle of: it may want an answer from lamp's window meanwhile.
+fn taskbar(window: &Window, tx: async_channel::Sender<Msg>, cx: &mut Context<Lamp>) {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    let Ok(RawWindowHandle::Win32(h)) = HasWindowHandle::window_handle(window).map(|h| h.as_raw()) else { return };
+    let h = h.hwnd.get();
+    cx.spawn(async move |this, cx| {
+        cx.background_executor().timer(Duration::from_millis(900)).await;
+        let icons = ["prev", "play", "pause", "next"].map(|n| {
+            let mut c = lamp_shelf::canvas::Canvas::new(32., 32., 1.);
+            if let Some((b, v)) = icons::shapes(n) {
+                c.icon(&b, v, 3., 3., 26., 0xffffff, 1.);
+            }
+            (c.rgba(), 32)
+        });
+        let bar = lamp_win::Taskbar::new(h, icons, move |b| {
+            let _ = tx.try_send(Msg::Key(match b {
+                lamp_win::Button::Previous => media::Key::Previous,
+                lamp_win::Button::Toggle => media::Key::Toggle,
+                lamp_win::Button::Next => media::Key::Next,
+            }));
+        });
+        match bar {
+            Ok(b) => {
+                let b = Rc::new(b);
+                let _ = this.update(cx, |l, cx| {
+                    l.taskbar = Some(b);
+                    l.tell_taskbar(cx);
+                });
+            }
+            Err(e) => tracing::warn!("no buttons on the taskbar: {e:#}"),
+        }
+    })
+    .detach();
+}
+
 impl Lamp {
+    pub(crate) fn tell_taskbar(&mut self, cx: &mut Context<Self>) {
+        let now = (self.playing, !self.queue.is_empty());
+        if let Some(b) = self.taskbar.clone().filter(|_| self.on_taskbar != now) {
+            self.on_taskbar = now;
+            cx.spawn(async move |_, _| b.playing(now.0, now.1)).detach();
+        }
+    }
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let storage = YouTubeMusic::default_storage_dir();
         let ytm = Arc::new(YouTubeMusic::new(Some(&storage)).expect("starting YouTube Music"));
@@ -441,6 +493,18 @@ impl Lamp {
         // the next lamp to be opened comes here instead
         let door = tx.clone();
         solo::stay(move |l| {
+            // asked to do something from the taskbar, not to come to the front
+            if let Some(d) = l.first().and_then(|p| p.to_str()).and_then(|p| p.strip_prefix("--do=")) {
+                let _ = door.try_send(match d {
+                    "toggle" => Msg::Key(media::Key::Toggle),
+                    "next" => Msg::Key(media::Key::Next),
+                    "previous" => Msg::Key(media::Key::Previous),
+                    "pocket" => Msg::Pocket,
+                    "quit" => Msg::Tray(tray::Cmd::Quit),
+                    _ => return,
+                });
+                return;
+            }
             tray::show();
             let _ = door.try_send(Msg::Open(l));
         });
@@ -449,6 +513,7 @@ impl Lamp {
             let _ = tx.try_send(Msg::Open(mine));
         }
         tray::know(window);
+        self::taskbar(window, tx.clone(), cx);
         let tray_tx = tx.clone();
         tray::start(move |c| {
             let _ = tray_tx.try_send(Msg::Tray(c));
@@ -640,6 +705,10 @@ impl Lamp {
             singer: 1.,
             warp_bounds: Default::default(),
             tuning: Default::default(),
+            taskbar: None,
+            on_taskbar: (false, false),
+            awake: false,
+            looking_up: false,
             film_shape: 16. / 9.,
             seek_hover: None,
             dragging: None,
@@ -745,6 +814,31 @@ impl Lamp {
             }
         })
         .detach();
+    }
+
+    /// Asked for: look now, fetch it, and offer to start it.
+    pub(crate) fn look_for_update(&mut self, cx: &mut Context<Self>) {
+        if update::ready() {
+            self.restart_updated(false, cx);
+            return;
+        }
+        if std::mem::replace(&mut self.looking_up, true) {
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            let got = rt().spawn_blocking(|| update::check().map(|n| update::fetch(&n).map(|_| n.build))).await;
+            let _ = this.update(cx, |l, cx| {
+                l.looking_up = false;
+                match got {
+                    Ok(Some(Ok(n))) => l.toast(&format!("build {n} is here"), cx),
+                    Ok(Some(Err(e))) => l.toast(&format!("it didn't arrive: {e:#}"), cx),
+                    _ => l.toast("this is the newest one", cx),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
     }
 
     fn restart_updated(&mut self, hidden: bool, cx: &mut Context<Self>) -> bool {
@@ -1208,6 +1302,13 @@ impl Lamp {
                     self.remember();
                 }
                 self.look_ahead(cx);
+                self.tell_taskbar(cx);
+                // something to watch: the screen stays on
+                let watch = self.playing && !tray::hidden() && (self.im.on || self.watching());
+                if watch != self.awake {
+                    self.awake = watch;
+                    lamp_win::stay_awake(watch);
+                }
                 self.tell_clip();
                 self.run_sleep(cx);
                 if self.sleep != player::Sleep::Off {
@@ -1221,12 +1322,15 @@ impl Lamp {
                     self.level = None;
                 }
             }
+            Msg::Pocket => self.toggle_island(cx),
             Msg::Key(k) => match k {
                 media::Key::Toggle => self.toggle(cx),
                 media::Key::Play if !self.playing => self.toggle(cx),
                 media::Key::Pause if self.playing => self.toggle(cx),
                 media::Key::Next => self.next(false, cx),
                 media::Key::Previous => self.previous(cx),
+                media::Key::To(s) if self.dur > 0. => self.seek(s.clamp(0., self.dur)),
+                media::Key::By(s) if self.dur > 0. => self.seek((self.clock() + s).clamp(0., self.dur)),
                 _ => {}
             },
         }
@@ -1513,10 +1617,20 @@ impl Render for Shell {
 }
 
 fn main() {
-    crash::watch();
+    if let Some(job) = setup::wanted() {
+        crash::watch();
+        return setup::run(job);
+    }
+    // handing over comes before the log is started: it belongs to the lamp that's open
+    if let Some(what) = std::env::args_os().skip(1).find(|a| a.to_string_lossy().starts_with("--do=")) {
+        if solo::hand_over(&[what.into()]) {
+            return;
+        }
+    }
     if !update::just_updated() && solo::hand_over(&solo::asked()) {
         return;
     }
+    crash::watch();
     update::settle_in();
     let hidden = update::start_hidden();
     application().with_assets(icons::Assets).run(move |cx: &mut App| {
@@ -1524,6 +1638,11 @@ fn main() {
             tracing::warn!("lamp's fonts didn't load: {e:#}");
         }
         input::bind_keys(cx);
+        cx.set_app_identity(lamp_win::ID, lamp_win::NAME);
+        std::thread::spawn(|| {
+            lamp_win::freshen(&setup::version());
+            lamp_win::jump_list();
+        });
         let saved = settings::Settings::load().window;
         // only go back to the old place if a screen is still there
         let seen = |x: f32, y: f32, w: f32| cx.displays().iter().any(|d| {
@@ -1546,7 +1665,7 @@ fn main() {
                 window_min_size: Some(size(px(960.), px(620.))),
                 show: !hidden,
                 focus: !update::just_updated(),
-                app_id: Some("com.midnite.lamp".into()),
+                app_id: Some(lamp_win::ID.into()),
                 ..Default::default()
             },
             |window, cx| {

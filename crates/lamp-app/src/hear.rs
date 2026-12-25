@@ -474,12 +474,11 @@ impl Lamp {
         cx.notify();
     }
 
-    /// The equalizer: drag the curve itself, or pick a sound.
-    pub(crate) fn equalizer(&mut self, w: f32, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    /// The curve, to drag, and what's low and high on it.
+    fn eq_graph(&mut self, h: f32, cx: &mut Context<Self>) -> gpui::Div {
         let (on, g) = (self.settings.eq_on, self.settings.eq);
         let accent = theme::mix(self.accent, 0xffffff, 0.12);
         let ink = if on { accent } else { theme::DIM };
-        let h = if w > 500. { 210. } else { 168. };
         let held = self.snd.held;
         let bounds = self.snd.graph.clone();
         let real = sound::settle(&g);
@@ -556,6 +555,40 @@ impl Lamp {
                 this.drag_eq(e.position, cx);
             }));
         let labels = div().flex().w_full().px(px(0.)).children(["32", "64", "125", "250", "500", "1k", "2k", "4k", "8k", "16k"].map(|l| div().flex_1().text_center().text_size(px(11.)).text_color(rgb(theme::DIM)).child(l)));
+        div().flex().flex_col().gap(px(5.)).child(graph).child(labels)
+    }
+    /// The one over the visuals: the curve and the sounds, nothing else.
+    pub(crate) fn mini_eq(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let (on, g, accent) = (self.settings.eq_on, self.settings.eq, self.accent);
+        let same = |p: &[f32; 10]| p.iter().zip(&g).all(|(a, b)| (a - b).abs() < 0.05);
+        let all: Vec<(SharedString, [f32; 10])> = self.settings.eq_own.iter().map(|(n, p)| (n.clone().into(), *p)).chain(PRESETS.iter().map(|(n, p)| (SharedString::from(*n), *p))).collect();
+        let row = div().id("mini-eq-sounds").flex().gap(px(7.)).children(all.into_iter().enumerate().map(|(i, (n, p))| tag(("mini-eq", i), n, on && same(&p), accent).on_click(cx.listener(move |this, _, _, cx| this.set_eq(p, cx)))));
+        let graph = self.eq_graph(150., cx);
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(12.))
+            .child(
+                div().flex().items_center().gap(px(10.)).child(hand(24.).flex_1().child("equalizer")).child(switch("mini-eq-on", on, accent).on_click(cx.listener(|this, _, _, cx| {
+                    this.settings.eq_on = !this.settings.eq_on;
+                    this.settings.save();
+                    this.tell_sound();
+                    cx.notify();
+                }))).child(round("mini-eq-x", "x", 30., None, "Close").on_click(cx.listener(|this, _, _, cx| {
+                    this.im.tuned = false;
+                    cx.notify();
+                }))),
+            )
+            .child(graph)
+            .child(self.slides("mini-eq-row", row, cx))
+            .into_any_element()
+    }
+
+    /// The equalizer: drag the curve itself, or pick a sound.
+    pub(crate) fn equalizer(&mut self, w: f32, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let (on, g) = (self.settings.eq_on, self.settings.eq);
+        let accent = theme::mix(self.accent, 0xffffff, 0.12);
+        let graph = self.eq_graph(if w > 500. { 210. } else { 168. }, cx);
         let same = |p: &[f32; 10]| p.iter().zip(&g).all(|(a, b)| (a - b).abs() < 0.05);
         let any = PRESETS.iter().any(|p| same(&p.1)) || self.settings.eq_own.iter().any(|p| same(&p.1));
         let presets = div().flex().flex_wrap().gap(px(7.)).children(PRESETS.iter().map(|(n, p)| tag(*n, *n, on && same(p), accent).on_click(cx.listener(move |this, _, _, cx| this.set_eq(*p, cx))))).children(self.settings.eq_own.clone().into_iter().enumerate().map(|(i, (n, p))| {
@@ -585,7 +618,7 @@ impl Lamp {
                     cx.notify();
                 }))),
             )
-            .child(div().flex().flex_col().gap(px(5.)).child(graph).child(labels))
+            .child(graph)
             .child(presets)
             .when(on && !any, |d| d.child(div().flex().items_center().gap(px(8.)).child(div().flex_1().min_w_0().max_w(px(280.)).child(name)).child(button("eq-keep", "save").on_click(cx.listener(|this, _, _, cx| this.keep_eq(cx))))))
             .when(apple, |d| d.child(muted(12.5).child("Windows keeps Apple Music's sound to itself on this PC, so Apple songs play as they are.")))

@@ -209,7 +209,7 @@ impl YtmWebPlayer {
         let builder = {
             use wry::WebViewBuilderExtWindows;
             builder.with_additional_browser_args(
-                "--autoplay-policy=no-user-gesture-required --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion",
+                "--autoplay-policy=no-user-gesture-required --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion,HardwareMediaKeyHandling",
             )
         };
         let builder = builder.with_bounds(wry::Rect {

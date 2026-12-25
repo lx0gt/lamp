@@ -6,7 +6,7 @@ $Out = (Resolve-Path $Out).Path
 # its own empty profile, so nobody's settings are touched
 $env:APPDATA = Join-Path $Out "profile"
 New-Item -ItemType Directory -Force $env:APPDATA | Out-Null
-$env:LAMP_QUIET = "1"; $env:LAMP_TRY_FILM = "1"; $env:LAMP_TRY_GO = "1"; $env:RUST_BACKTRACE = "1"; $env:RUST_LOG = "warn,lamp=info,lamp_webplay=debug"
+$env:LAMP_QUIET = "1"; $env:LAMP_NO_SETUP = "1"; $env:LAMP_TRY_FILM = "1"; $env:LAMP_TRY_GO = "1"; $env:RUST_BACKTRACE = "1"; $env:RUST_LOG = "warn,lamp=info,lamp_webplay=debug"
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 Add-Type @"
 using System; using System.Runtime.InteropServices;

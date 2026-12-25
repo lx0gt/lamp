@@ -1493,6 +1493,10 @@ impl Lamp {
             (false, "q") => self.flip_side(Side::Queue, cx),
             (false, "r") => self.go(Page::Records, cx),
             (false, "h") => self.go(Page::Home, cx),
+            (false, "e") if self.im.on => {
+                self.im.tuned = !self.im.tuned;
+                self.im.moved_now();
+            }
             (false, "e") => self.flip_side(Side::Sound, cx),
             (false, "v") => self.show_visuals(window, cx),
             (false, "i") | (false, "p") => self.toggle_island(cx),

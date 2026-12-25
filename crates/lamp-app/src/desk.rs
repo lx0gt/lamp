@@ -289,6 +289,12 @@ impl Lamp {
     pub(crate) fn settings_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let accent = theme::mix(self.accent, 0xffffff, 0.12);
         let q = self.f.option.read(cx).text().trim().to_lowercase();
+        if q != self.set_q {
+            // what was typed is found at the top
+            self.set_q = q.clone();
+            self.set_scroll.set_offset(gpui::point(px(0.), px(0.)));
+            self.set_at = None;
+        }
         let parts: Vec<(&'static str, Vec<Opt>)> = self
             .all_options(window, cx)
             .into_iter()

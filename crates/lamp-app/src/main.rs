@@ -264,6 +264,8 @@ pub(crate) struct Lamp {
     /// a part of the settings page to scroll to
     jump: Option<&'static str>,
     set_scroll: ScrollHandle,
+    /// what the settings were last searched for
+    set_q: String,
     /// the part of settings that was picked at the top
     set_at: Option<usize>,
     /// the library's search box is open
@@ -547,6 +549,7 @@ impl Lamp {
             jump: None,
             set_at: None,
             set_scroll: ScrollHandle::new(),
+            set_q: String::new(),
             lib_find: false,
             snd: Default::default(),
             side: None,

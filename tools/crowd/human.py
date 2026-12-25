@@ -24,11 +24,11 @@ class Fig:
         s.E=lambda d:s.S(d)+V([d*math.cos(up),0,math.sin(up)])*s.arm; s.W=lambda d:s.E(d)+V([d*math.cos(up),0,math.sin(up)])*s.fore
         s.H=lambda d:V([d*s.hip,0,.92]); s.K=lambda d:V([d*.095,.012,.49]); s.A=lambda d:V([d*.10,-.012,.085])
     def torso(s,P,x=0.):
-        g=s.f;b=s.w.get('build',1.)
-        d=ell(P,[0,.0,1.28],[(.158-.014*g)*b+x,.108*b+x,.215+x]); d=smin(d,ell(P,[0,-.005,1.06],[(.132-.012*g)*b+x,.095*b+x,.14+x]),.07); d=smin(d,ell(P,[0,-.012,.94],[(.158+.012*g)*b+x,.112+x,.125+x]),.06)
+        g=s.f;b=s.w.get('build',1.); bw=s.w.get('waist',b)
+        d=ell(P,[0,.0,1.28],[(.158-.014*g)*b+x,.108*b+x,.215+x]); d=smin(d,ell(P,[0,-.005,1.06],[(.132-.012*g)*bw+x,.095*bw+x,.14+x]),.07); d=smin(d,ell(P,[0,-.012,.94],[(.158+.012*g)*bw+x,.112+x,.125+x]),.06)
         for k in(-1,1):
             d=smin(d,ell(P,[k*.075,-.055,1.30],[.075*b+x,.055+x,.13+x]),.035)      # shoulder blades, lats
-            d=smin(d,cone(P,[k*.02,-.012,1.53],s.S(k)+V([-k*.02,0,.012]),.045+x,.045+x),.045)
+            t=s.w.get('delts',1.); d=smin(d,cone(P,[k*.02,-.012,1.53],s.S(k)+V([-k*.02,0,.012]),.045*t+x,.045*t+x),.045)
             d=smin(d,ell(P,[k*.075,-.075,.90],[.078+x,.065+x,.085+x]),.03)
             if g: d=smin(d,ell(P,[k*.07,.085,1.27],[.06+x,.05+x,.06+x]),.03)
         return d
@@ -36,7 +36,7 @@ class Fig:
         d=np.full(len(P),9.); b=s.w.get('build',1.)*(1-.13*s.f)
         for k in(-1,1):
             S,E,W=s.S(k),s.E(k),s.W(k); u=(W-S)/np.linalg.norm(W-S)
-            a=smin(ell(P,S+u*.015,[.062*b+x,.060*b+x,.060*b+x]),cone(P,S,E,.047*b+x,.039*b+x),.03); a=smin(a,ell(P,S+u*.15+V([0,.012,0]),[.085+x,.045*b+x,.043*b+x]),.03)
+            a=smin(ell(P,S+u*.015,[.062*b*s.w.get('delts',1.)+x,.060*b*s.w.get('delts',1.)+x,.060*b*s.w.get('delts',1.)+x]),cone(P,S,E,.047*b+x,.039*b+x),.03); a=smin(a,ell(P,S+u*.15+V([0,.012,0]),[.085+x,.045*b+x,.043*b+x]),.03)
             a=smin(a,cone(P,E,E+u*.09,.039*b+x,.042*b+x),.02); a=smin(a,cone(P,E+u*.09,W,.042*b+x,.026*b+x),.02)
             if hand:
                 a=smin(a,ell(P,W+u*.055,[.052,.040,.017]),.015)

@@ -28,6 +28,10 @@ use anyhow::anyhow;
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3};
 pub use scene::{Scene, Spring};
+/// For the tools: the arrow keys, up, down, left, right.
+pub fn viz_keys(up: bool, down: bool, left: bool, right: bool) -> drive::Keys {
+    drive::Keys { up, down, left, right }
+}
 use scene::*;
 use wgpu::util::DeviceExt;
 
@@ -77,8 +81,6 @@ pub enum Event {
     Opened(usize),
     /// It went back.
     Closed,
-    /// Somebody poked the egg.
-    Egg(u32),
 }
 
 const ART: u32 = 512;
@@ -88,9 +90,10 @@ const SPINE_H: u32 = 128;
 const LABELS: u32 = 64;
 const SPINE_MIPS: u32 = 7;
 const MAX_RECORDS: u32 = 240;
-/// four more pictures: the neon sign's two tubes, stickers, posters
+/// five more pictures: the neon sign's two tubes, stickers, posters, signs painted by hand
 const SIGN: u32 = MAX_RECORDS;
 const STICKERS: u32 = SIGN + 2;
+const SIGNS: u32 = SIGN + 4;
 const POSTERS: u32 = SIGN + 3;
 const SHADOW: u32 = 2048;
 const MSAA: u32 = 4;
@@ -189,7 +192,7 @@ pub struct Shelf {
     vb: wgpu::Buffer,
     ib: wgpu::Buffer,
     /// index range and base vertex of each mesh
-    meshes: [(std::ops::Range<u32>, i32); 5],
+    meshes: [(std::ops::Range<u32>, i32); 3],
     inst: wgpu::Buffer,
     globals: wgpu::Buffer,
     scene_bg: wgpu::BindGroup,
@@ -224,7 +227,6 @@ pub struct Shelf {
     focus_on: f32,
     /// where dust was shaken off a record, and how long ago
     puff: [f32; 4],
-    egg: (Spring, u32),
 }
 
 impl Shelf {
@@ -371,7 +373,7 @@ impl Shelf {
 
         // --- meshes ---
         let (mut verts, mut idx) = (Vec::new(), Vec::new());
-        let meshes = [cube_mesh(), disc_mesh(96), lathe(72, &SHADE), lathe(64, &ball(0.78, 32)), marble::mesh()].map(|(v, i)| {
+        let meshes = [cube_mesh(), disc_mesh(96), marble::mesh()].map(|(v, i)| {
             let r = (idx.len() as u32..(idx.len() + i.len()) as u32, verts.len() as i32);
             verts.extend(v);
             idx.extend(i);
@@ -381,7 +383,7 @@ impl Shelf {
         let ib = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("mesh indices"), contents: bytemuck::cast_slice(&idx), usage: wgpu::BufferUsages::INDEX });
         let inst = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("instances"),
-            size: (std::mem::size_of::<Instance>() * (MAX_RECORDS as usize + 700)) as u64,
+            size: (std::mem::size_of::<Instance>() * (MAX_RECORDS as usize + 1100)) as u64,
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -402,7 +404,7 @@ impl Shelf {
         let mips = ART.ilog2() + 1;
         let art = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("art"),
-            size: wgpu::Extent3d { width: ART, height: ART, depth_or_array_layers: POSTERS + 1 },
+            size: wgpu::Extent3d { width: ART, height: ART, depth_or_array_layers: SIGNS + 1 },
             mip_level_count: mips,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -498,13 +500,13 @@ impl Shelf {
             focus: Spring { x: REST, v: 0. },
             focus_on: REST,
             puff: [0., 0., 0., 99.],
-            egg: Default::default(),
         };
         for k in 0..2 {
             me.upload_art(SIGN as usize + k, &spine::neon(k, ART));
         }
         me.upload_art(STICKERS as usize, &spine::stickers(ART));
         me.upload_art(POSTERS as usize, &spine::posters(ART));
+        me.upload_art(SIGNS as usize, &spine::signs(ART));
         me.set_albums(Vec::new());
         Ok(me)
     }
@@ -534,6 +536,10 @@ impl Shelf {
     pub fn set_accent(&mut self, c: u32) {
         let f = |s: u32| (((c >> s) & 0xff) as f32 / 255.).powf(2.2);
         self.accent.1 = [f(16), f(8), f(0)];
+    }
+    /// Somebody comes in: from the door over to the bins.
+    pub fn enter(&mut self) {
+        self.scene.door = Spring { x: 1., v: 0. };
     }
     /// The time outside, 0..24: sun, evening or street light through the window.
     pub fn set_hour(&mut self, h: f32) {
@@ -706,11 +712,7 @@ impl Shelf {
                         }
                     }
                     None => {
-                        if self.scene.on_egg(n, aspect) {
-                            self.egg.0.v += 9.;
-                            self.egg.1 += 1;
-                            self.events.push(Event::Egg(self.egg.1));
-                        } else if let Some(i) = self.scene.pick(n, aspect) {
+                        if let Some(i) = self.scene.pick(n, aspect) {
                             self.dust_off(i);
                             self.scene.opened = Some(i);
                             self.scene.hovered = None;
@@ -797,7 +799,7 @@ impl Shelf {
             || moving(&self.scene.cam_x, self.scene.cam_target_x)
             || self.scene.stacks.iter().any(|s| moving(&s.front, s.target()))
             || self.scene.records.iter().any(|r| r.pull.v.abs() > 1e-3 || r.open.v.abs() > 1e-3 || r.disc_out.v.abs() > 1e-3)
-            || moving(&self.lamp_on, if self.scene.playing { 1. } else { 0.42 }) || moving(&self.egg.0, 0.)
+            || moving(&self.lamp_on, if self.scene.playing { 1. } else { 0.42 }) || moving(&self.scene.door, 0.)
     }
 
     /// Step the animation by `dt` seconds and draw a frame: BGRA, width×height×4 bytes, sRGB.
@@ -856,25 +858,16 @@ impl Shelf {
         for k in 0..3 {
             self.accent.0[k] += (self.accent.1[k] - self.accent.0[k]) * (1. - (-dt * 2.4).exp());
         }
-        // the egg wobbles on its round end when poked
-        {
-            let e = &mut self.egg.0;
-            for _ in 0..4 {
-                let h = dt.min(0.05) / 4.;
-                e.v += (-e.x * 190. - e.v * 3.2) * h;
-                e.x += e.v * h;
-            }
-        }
-        // the shop's front window, high and behind you; spots up at the ceiling do the rest
-        let key_dir = Vec3::new(-0.50, 0.66, 0.62).normalize();
+        // the sun, low, from the window on the right; the spots on their track do the rest
+        let key_dir = Vec3::new(0.84, 0.42, 0.34).normalize();
         let focus = Vec3::new(self.scene.cam_x.x, 1.0, -0.55);
-        let lv = Mat4::look_at_rh(focus + key_dir * 4.0, focus, Vec3::Y);
+        let lv = Mat4::look_at_rh(focus + key_dir * 5.0, focus, Vec3::Y);
         let half_w = 1.35 * aspect.max(1.3);
-        let lp = Mat4::orthographic_rh(-half_w, half_w, -1.35, 1.35, 0.5, 8.0);
+        let lp = Mat4::orthographic_rh(-half_w, half_w, -1.35, 1.35, 0.5, 10.0);
         let ac = self.accent.0;
         let sun = self.sun;
         // spots: warm white, a touch of the song's colour, a little lower while the sun is out
-        let on = (0.88 + 0.12 * self.lamp_on.x) * (1.16 - 0.10 * sun[0].min(4.6));
+        let on = (0.88 + 0.12 * self.lamp_on.x) * (1.10 - 0.04 * sun[0].min(8.));
         let lamp = [0.92 + 0.08 * ac[0], 0.92 * 0.76 + 0.08 * ac[1], 0.92 * 0.50 + 0.08 * ac[2]];
         let sign_on = (0.35 + 0.65 * ((self.lamp_on.x - 0.42) / 0.58).clamp(0., 1.)) * (1. + 0.45 * self.beat);
         let ahead = (cam.target - cam.eye).normalize();
@@ -886,14 +879,14 @@ impl Shelf {
             eye: [cam.eye.x, cam.eye.y, cam.eye.z, 1.],
             key_dir: [key_dir.x, key_dir.y, key_dir.z, 0.],
             key_col: [sun[0], sun[1], sun[2], 0.],
-            fill_dir: [0.80, 0.42, 0.60, 0.],
-            fill_col: [0.36, 0.31, 0.25, 0.],
+            fill_dir: [0.70, 0.36, 0.62, 0.],
+            fill_col: [0.10 + sun[0] * 0.018, 0.095 + sun[1] * 0.021, 0.10 + sun[2] * 0.027, 0.],
             misc: [self.scene.time, self.beat, self.scene.cols() as f32, self.scene.cam_x.x],
             lamp_pos: [PICK_STEP * 2., pair_x(NEON_COL), 0., on],
             lamp_col: [lamp[0], lamp[1], lamp[2], 0.],
             sign_pos: [pair_x(NEON_COL), MIDDLE, WALL_Z + 0.02, 0.60],
             sign_col: [ac[0], ac[1], ac[2], sign_on],
-            marble: [pair_x(MARBLE_COL), MIDDLE, WALL_N as f32 * PICK_STEP, 0.],
+            marble: [pair_x(MARBLE_COL), MIDDLE, WALL_N as f32 * PICK_STEP, SUN_X],
             lens: [self.focus.x, h as f32 * BLUR, w as f32, h as f32],
             puff: self.puff,
             right: (right * tan * aspect).extend(0.).into(),
@@ -910,12 +903,13 @@ impl Shelf {
         use Layer::*;
         use Mesh::*;
         let cx = self.scene.cam_x.x;
-        put(Back, Cube, Mat4::from_translation(Vec3::new(cx, 1.6, WALL_Z - 0.02)), Vec3::new(8.0, 1.8, 0.02), 0., [0.; 4], [0.; 4]);
-        put(Back, Cube, Mat4::from_translation(Vec3::new(cx, -0.02, 1.0)), Vec3::new(8.0, 0.02, 3.5), 1., [0.; 4], [0.; 4]);
+        put(Back, Cube, Mat4::from_translation(Vec3::new(cx, 1.6, WALL_Z - 0.02)), Vec3::new(9.0, 1.8, 0.02), 0., [0.; 4], [0.; 4]);
+        put(Back, Cube, Mat4::from_translation(Vec3::new(cx, -0.02, 1.0)), Vec3::new(9.0, 0.02, 3.5), 1., [0.; 4], [0.; 4]);
+        // a cream ceiling
+        put(Back, Cube, Mat4::from_translation(Vec3::new(cx, 2.74, 1.0)), Vec3::new(9.0, 0.02, 3.5), 5., [0.9, 0., 0., 0.], [0.46, 0.38, 0.27, 1.]);
         const BEVEL: f32 = 0.0026;
         let near = |x: f32, r: f32| (x - cx).abs() < r;
         let reach = 1.15 * aspect.max(1.2) + 0.5;
-        const BRASS: [f32; 3] = [0.58, 0.38, 0.16];
         macro_rules! satin {
             ($mesh:expr, $m:expr, $half:expr, $rough:expr, $metal:expr, $c:expr, $bevel:expr) => {
                 put(Room, $mesh, $m, $half, 5., [$rough, $metal, 0., $bevel], [$c[0], $c[1], $c[2], 1.])
@@ -923,8 +917,8 @@ impl Shelf {
         }
         let cols = self.scene.cols();
         {
-            // params: how deep inside a bin the board is (it darkens there), unused, grain, bevel
-            let mut board = |c: Vec3, half: Vec3, axis: f32, inside: f32| put(Room, Cube, Mat4::from_translation(c), half, 2., [inside, 0., axis, BEVEL], [0.; 4]);
+            // params: how deep inside a bin the board is (it darkens there), left as wood, grain, bevel
+            let mut board = |c: Vec3, half: Vec3, axis: f32, inside: f32| put(Room, Cube, Mat4::from_translation(c), half, 2., [inside.min(1.), (inside > 1.5) as u8 as f32, axis, BEVEL], [0.; 4]);
             let (x0, x1) = (-COL / 2., (cols as f32 - 0.5) * COL);
             let (mid, half) = ((x0 + x1) / 2., (x1 - x0) / 2.);
             for t in 0..TIERS {
@@ -935,6 +929,16 @@ impl Shelf {
                 board(Vec3::new(mid, y + 0.010, z + 0.011), Vec3::new(half + 0.022, 0.062, 0.011), 0., 0.);
                 board(Vec3::new(mid, y + 0.076, z + 0.010), Vec3::new(half + 0.026, 0.006, 0.017), 0., 0.);
                 board(Vec3::new(mid, y - 0.052 - skirt / 2., z - 0.006), Vec3::new(half + 0.018, skirt / 2., 0.010), 0., 0.);
+                // the panel is in fields, with a plinth under them
+                for c in (0..=cols).step_by(2) {
+                    let x = x0 + c as f32 * COL;
+                    if t == 1 && near(x, reach + 1.) {
+                        board(Vec3::new(x.clamp(x0 + 0.02, x1 - 0.02), y - 0.052 - skirt / 2., z + 0.007), Vec3::new(0.030, skirt / 2., 0.006), 1., 0.);
+                    }
+                }
+                if t == 1 {
+                    board(Vec3::new(mid, 0.045, z + 0.009), Vec3::new(half + 0.022, 0.045, 0.009), 0., 0.);
+                }
                 board(Vec3::new(mid, y - 0.010, zc), Vec3::new(half, 0.008, BIN_D / 2.), 0., 1.);
                 board(Vec3::new(mid, y + 0.115, z - BIN_D - 0.008), Vec3::new(half + 0.022, 0.125, 0.009), 0., 0.5);
                 for c in 0..=cols {
@@ -958,19 +962,71 @@ impl Shelf {
             }
         }
         // what's on the wall besides records, over and over along the aisle
+        let wood = |inside: f32, axis: f32| [inside, 1., axis, BEVEL];
+        put(Room, Cube, Mat4::from_translation(Vec3::new(cx, 2.665, WALL_Z + 0.035)), Vec3::new(9., 0.055, 0.035), 2., wood(0., 0.), [0.; 4]);
+        put(Room, Cube, Mat4::from_translation(Vec3::new(cx, 2.600, WALL_Z + 0.018)), Vec3::new(9., 0.012, 0.018), 2., wood(0., 0.), [0.; 4]);
+        const BLACK: [f32; 3] = [0.010, 0.010, 0.011];
+        // the track the spots hang from
+        satin!(Cube, Mat4::from_translation(Vec3::new(cx, TRACK.1 + 0.165, TRACK.0)), Vec3::new(9., 0.012, 0.016), 0.45, 0.2, BLACK, 0.002);
+        let first = ((cx - reach - pair_x(NEON_COL)) / (PICK_STEP * 2.)).floor() as i32;
+        for k in first..=first + (2. * reach / (PICK_STEP * 2.)).ceil() as i32 + 1 {
+            let x = pair_x(NEON_COL) + k as f32 * PICK_STEP * 2.;
+            let can = Mat4::from_translation(Vec3::new(x, TRACK.1 + 0.052, TRACK.0 + 0.050)) * Mat4::from_rotation_x(0.82);
+            satin!(Disc, can, Vec3::new(0.034, 0.058, 0.034), 0.42, 0.3, BLACK, 0.);
+            satin!(Cube, Mat4::from_translation(Vec3::new(x, TRACK.1 + 0.115, TRACK.0 + 0.020)), Vec3::new(0.005, 0.045, 0.005), 0.42, 0.3, BLACK, 0.);
+            // the lamp in it, seen from the side
+            put(Room, Disc, can * Mat4::from_translation(Vec3::new(0., -0.0585, 0.)), Vec3::new(0.027, 0.0006, 0.027), 14., [0.; 4], [0.; 4]);
+        }
         let round = WALL_N as f32 * PICK_STEP;
-        for lap in -1..=(cols as f32 * COL / round).ceil() as i32 {
+        for lap in -2..=(cols as f32 * COL / round).ceil() as i32 {
             let off = lap as f32 * round;
             let x = pair_x(MARBLE_COL) + off;
             if near(x, reach + 0.4) {
                 put(Room, Marble, Mat4::from_translation(Vec3::new(x, MIDDLE, WALL_Z + 0.012)), Vec3::ONE, 12., [0.; 4], [0.; 4]);
             }
-            for (k, c) in POSTER_COLS.iter().enumerate() {
-                let x = wall_x(*c) + off;
-                if near(x, reach) {
-                    let m = Mat4::from_translation(Vec3::new(x, MIDDLE, WALL_Z + 0.006)) * Mat4::from_rotation_z([0.012, -0.016][k]);
-                    put(Room, Cube, m, Vec3::new(0.198, 0.297, 0.0008), 11., [POSTERS as f32, 0.5 * k as f32, 0., 0.], [0.5, 0.75, 1., 0.]);
+            let x = wall_x(POSTER_COL) + off;
+            if near(x, reach) {
+                let k = lap.rem_euclid(2) as usize;
+                let m = Mat4::from_translation(Vec3::new(x, MIDDLE, WALL_Z + 0.006)) * Mat4::from_rotation_z([0.012, -0.016][k]);
+                put(Room, Cube, m, Vec3::new(0.198, 0.297, 0.0008), 11., [POSTERS as f32, 0.5 * k as f32, 0., 0.], [0.5, 0.75, 1., 0.]);
+            }
+            // a window with wooden blinds, half open
+            let x = pair_x(WINDOW_COL) + off;
+            if near(x, reach + 0.5) {
+                let (y, w, h) = (1.835, 0.335, 0.575);
+                let mut part = |c: Vec3, half: Vec3, axis: f32| put(Room, Cube, Mat4::from_translation(Vec3::new(x, y, WALL_Z) + c), half, 2., wood(0., axis), [0.; 4]);
+                part(Vec3::new(-w - 0.036, 0., 0.024), Vec3::new(0.036, h + 0.002, 0.024), 1.);
+                part(Vec3::new(w + 0.036, 0., 0.024), Vec3::new(0.036, h + 0.002, 0.024), 1.);
+                part(Vec3::new(0., h + 0.042, 0.029), Vec3::new(w + 0.090, 0.040, 0.029), 0.);
+                part(Vec3::new(0., -h - 0.020, 0.050), Vec3::new(w + 0.096, 0.018, 0.050), 0.);
+                part(Vec3::new(0., h - 0.030, 0.042), Vec3::new(w - 0.004, 0.028, 0.026), 0.);
+                put(Room, Cube, Mat4::from_translation(Vec3::new(x, y, WALL_Z + 0.004)), Vec3::new(w, h, 0.001), 7., [0.; 4], [0.; 4]);
+                let n = 26;
+                for k in 0..n {
+                    let sy = y - h + 0.012 + (k as f32 + 0.5) * (2. * h - 0.085) / n as f32;
+                    let tilt = 0.50 + 0.05 * (scene::hash(k + 40) - 0.5);
+                    put(Room, Cube, Mat4::from_translation(Vec3::new(x, sy, WALL_Z + 0.044)) * Mat4::from_rotation_x(tilt), Vec3::new(w - 0.006, 0.0014, 0.0245), 13., [0.; 4], [0.; 4]);
                 }
+                for s in [-1f32, 1.] {
+                    satin!(Cube, Mat4::from_translation(Vec3::new(x + s * w * 0.62, y - 0.02, WALL_Z + 0.0705)), Vec3::new(0.0035, h - 0.035, 0.0006), 0.8, 0., [0.16, 0.085, 0.040], 0.);
+                }
+            }
+        }
+        // white boards somebody lettered by hand
+        for t in 0..TIERS {
+            let (y, z) = tier(t);
+            let mut k = 0;
+            loop {
+                let x = [0.62, 1.55][t] + k as f32 * 2.05;
+                if x > (cols as f32 - 1.) * COL {
+                    break;
+                }
+                if near(x, reach) {
+                    let which = (k * 2 + t) % 8;
+                    let m = Mat4::from_translation(Vec3::new(x, y + 0.010, z + 0.0232)) * Mat4::from_rotation_z((scene::hash(k * 5 + t) - 0.5) * 0.030);
+                    put(Room, Cube, m, Vec3::new(0.232, 0.029, 0.0008), 11., [SIGNS as f32, 0., which as f32 * 0.125, 0.], [1., 0.125, 0.6, 0.]);
+                }
+                k += 1;
             }
         }
         // stickers on the front boards of the bins
@@ -981,24 +1037,19 @@ impl Shelf {
             let mut near_by = 0;
             while x < (cols as f32 - 0.6) * COL {
                 let h = scene::hash(k * 7 + t * 31 + 3);
-                if near(x, reach) {
-                    let which = (k * 5 + t * 3) % 16;
+                let clear = (x - [0.62, 1.55][t]).rem_euclid(2.05);
+                if near(x, reach) && clear > 0.31 && clear < 1.74 {
+                    let which = [0, 1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15][(k * 4 + t * 3) % 15];
                     let m = Mat4::from_translation(Vec3::new(x, y + 0.012 + (h - 0.5) * 0.030, z + 0.0226)) * Mat4::from_rotation_z((scene::hash(k * 13 + 1) - 0.5) * 0.55);
                     let size = 0.043 + 0.012 * scene::hash(k * 3 + 2);
                     put(Room, Cube, m, Vec3::new(size, size, 0.0004), 11., [STICKERS as f32, (which % 4) as f32 * 0.25, (which / 4) as f32 * 0.25, 0.], [0.25, 0.25, 0., 0.]);
                 }
                 // in twos and threes, then a while nothing
                 near_by = if h > 0.42 && near_by < 2 { near_by + 1 } else { 0 };
-                x += if near_by > 0 { 0.085 + 0.055 * h } else { 0.40 + 0.70 * h };
+                x += if near_by > 0 { 0.085 + 0.055 * h } else { 0.60 + 0.80 * h };
                 k += 1;
             }
         }
-        // the night egg, in its little brass cup, on the rail by the sign
-        let ex = Vec3::from(EGG);
-        satin!(Shade, Mat4::from_translation(ex + Vec3::new(0., 0.012, 0.)), Vec3::new(0.026, 0.012, 0.026), 0.25, 1.0, BRASS, 0.);
-        let wob = self.egg.0.x;
-        let egg = Mat4::from_translation(ex + Vec3::new(0., 0.018, 0.)) * Mat4::from_rotation_z(wob * 0.55) * Mat4::from_rotation_x(wob * 0.25) * Mat4::from_translation(Vec3::new(0., 0.034, 0.));
-        put(Room, Egg, egg, Vec3::new(0.026, 0.035, 0.026), 7., [wob.abs().min(1.), 0., 0., 0.], [0.; 4]);
         // divider cards stand at the back of every stack, a head above the records
         for (k, st) in self.scene.stacks.iter().enumerate().take(LABELS as usize) {
             let (c, t) = Scene::place(k);
@@ -1291,9 +1342,6 @@ fn cube_mesh() -> (Vec<Vertex>, Vec<u32>) {
 enum Mesh {
     Cube,
     Disc,
-    /// an open cone: the egg's cup
-    Shade,
-    Egg,
     Marble,
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1305,69 +1353,37 @@ enum Layer {
 }
 
 /// What's sharp when you point at nothing: the back row, with the rest a little soft on either side of it.
-const REST: f32 = 2.62;
+const REST: f32 = 2.90;
 /// How fast things go out of focus, in heights of the picture.
 const BLUR: f32 = 0.0145;
 /// Motes in the air (as scene.wgsl counts them), and in a puff off a record.
 const DUST: u32 = AIR + 90;
-const AIR: u32 = 3600;
-/// The middle of what's two covers high on the wall.
-const MIDDLE: f32 = (ROW_Y[0] + ROW_Y[1]) / 2.;
+const AIR: u32 = 5200;
+/// The spots' track: how far from the wall, and how high the lamps are.
+const TRACK: (f32, f32) = (-0.66, 2.44);
+/// Where the sun crosses the aisle.
+const SUN_X: f32 = 2.30;
+/// The middle of the wall.
+const MIDDLE: f32 = ROW_Y[1];
 
 /// What comes in at the shop's window at this hour, linear.
 fn daylight(h: f32) -> [f32; 3] {
+    // at night it's the street lamp
     const DAY: [(f32, [f32; 3]); 8] = [
-        (0., [0.34, 0.42, 0.62]),
-        (5.2, [0.34, 0.42, 0.62]),
-        (6.8, [3.6, 2.3, 1.4]),
-        (9.0, [6.4, 5.4, 4.0]),
-        (15.0, [7.0, 5.7, 3.9]),
-        (17.4, [6.6, 3.7, 1.7]),
-        (19.0, [0.62, 0.46, 0.60]),
-        (20.0, [0.34, 0.42, 0.62]),
+        (0., [3.6, 2.05, 1.02]),
+        (5.2, [3.4, 2.0, 1.1]),
+        (6.8, [8.0, 4.9, 2.7]),
+        (9.0, [12.0, 9.4, 6.4]),
+        (15.0, [12.6, 9.4, 5.9]),
+        (17.4, [11.5, 6.0, 2.5]),
+        (19.0, [3.8, 2.1, 1.15]),
+        (20.0, [3.6, 2.05, 1.02]),
     ];
     let h = h.rem_euclid(24.);
     let i = DAY.iter().rposition(|d| d.0 <= h).unwrap_or(0);
     let (a, b) = (DAY[i], *DAY.get(i + 1).unwrap_or(&(24., DAY[0].1)));
     let t = smoothstep(a.0, b.0, h);
     std::array::from_fn(|k| a.1[k] + (b.1[k] - a.1[k]) * t)
-}
-
-const SHADE: [(f32, f32); 5] = [(1.0, -1.0), (0.905, -0.5), (0.81, 0.0), (0.715, 0.5), (0.62, 1.0)];
-
-/// Half a circle from pole to pole; `tip` < 1 narrows the top, like an egg.
-fn ball(tip: f32, n: usize) -> Vec<(f32, f32)> {
-    (0..=n)
-        .map(|i| {
-            let a = std::f32::consts::PI * (i as f32 / n as f32 - 0.5);
-            let y = a.sin();
-            (a.cos().max(0.) * (1. - (1. - tip) * smoothstep(-0.2, 1., y)), y)
-        })
-        .collect()
-}
-
-/// Spin a profile (radius, height) around the Y axis.
-fn lathe(seg: u32, prof: &[(f32, f32)]) -> (Vec<Vertex>, Vec<u32>) {
-    let mut v = Vec::new();
-    let mut idx = Vec::new();
-    let n = prof.len();
-    for (k, &(r, y)) in prof.iter().enumerate() {
-        let (p, q) = (prof[k.saturating_sub(1)], prof[(k + 1).min(n - 1)]);
-        let (dr, dy) = (q.0 - p.0, q.1 - p.1);
-        let l = (dr * dr + dy * dy).sqrt().max(1e-6);
-        for s in 0..=seg {
-            let a = s as f32 / seg as f32 * std::f32::consts::TAU;
-            v.push(Vertex { pos: [r * a.cos(), y, r * a.sin()], nrm: [dy / l * a.cos(), -dr / l, dy / l * a.sin()], uv: [s as f32 / seg as f32, (y + 1.) / 2.], face: 4. });
-        }
-    }
-    for k in 0..n as u32 - 1 {
-        for s in 0..seg {
-            let a = k * (seg + 1) + s;
-            let b = a + seg + 1;
-            idx.extend_from_slice(&[a, b, b + 1, a, b + 1, a + 1]);
-        }
-    }
-    (v, idx)
 }
 
 /// A unit disc: radius 1, y from -1 to 1. Caps are faces 2 (top) / 3 (bottom), the rim is face 4.

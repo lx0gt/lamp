@@ -455,7 +455,7 @@ impl Island {
         c.icon(canvas::LAMP_MARK, 64., s.w / 2. - m / 2., y, m, 0, 1.);
         if s.h >= 160. {
             c.text("lamp", 0., y + m + 4., s.w, hand(36.), canvas::rgb(0, 1.), Align::Center, 0.);
-            c.text("by midnite, ft. eggnite", 0., s.h - 56., s.w, bold(10.5), canvas::rgb(0, 1.), Align::Center, 0.);
+            c.text("by midnite", 0., s.h - 56., s.w, bold(10.5), canvas::rgb(0, 1.), Align::Center, 0.);
         }
         c.text("made of light. do not open.", 0., s.h - 38., s.w, bold(9.), canvas::rgb(0, 1.), Align::Center, 0.);
         p.set_back(&c.rgba());

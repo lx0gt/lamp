@@ -18,14 +18,15 @@ pub const TIERS: usize = 2;
 /// How deep a sleeve sits below the rim.
 pub const RIM: f32 = 0.150;
 pub const WALL_Z: f32 = -1.52;
-/// The wall is a grid, two covers high and as long as the aisle, and starts over every `WALL_N` columns.
-pub const ROW_Y: [f32; 2] = [1.462, 1.840];
+/// The wall is a grid, three covers high and as long as the aisle, and starts over every `WALL_N` columns.
+pub const ROW_Y: [f32; 3] = [1.462, 1.840, 2.218];
 pub const PICK_STEP: f32 = 0.430;
 pub const WALL_N: i32 = 12;
-/// What hangs there instead of covers: the neon lamp and midnite's marble (two columns, both rows), posters (one, both).
+/// What's there instead of covers: the neon lamp, midnite's marble and a window (two columns each), a poster (one).
 pub const NEON_COL: i32 = 1;
-pub const MARBLE_COL: i32 = 5;
-pub const POSTER_COLS: [i32; 2] = [9, -1];
+pub const MARBLE_COL: i32 = 4;
+pub const WINDOW_COL: i32 = 7;
+pub const POSTER_COL: i32 = -1;
 /// Middle of a two-column piece, from its left column.
 pub fn pair_x(c: i32) -> f32 {
     wall_x(c) + PICK_STEP / 2.
@@ -36,10 +37,8 @@ pub fn wall_x(c: i32) -> f32 {
 /// Does a cover hang in this column?
 fn covers_at(c: i32) -> bool {
     let k = c.rem_euclid(WALL_N);
-    ![NEON_COL, NEON_COL + 1, MARBLE_COL, MARBLE_COL + 1].contains(&k) && !POSTER_COLS.iter().any(|p| p.rem_euclid(WALL_N) == k)
+    ![NEON_COL, MARBLE_COL, WINDOW_COL].iter().any(|p| k == *p || k == p + 1) && k != POSTER_COL.rem_euclid(WALL_N)
 }
-pub const EGG: [f32; 3] = [1.079, ROW_Y[0] - SLEEVE / 2., WALL_Z + 0.055];
-
 /// Bottom of the records, and the inside of the bin's front board, for each tier (0 = back and higher).
 pub fn tier(t: usize) -> (f32, f32) {
     if t == 0 { (0.965, -0.670) } else { (0.655, 0.0) }
@@ -102,6 +101,8 @@ pub struct Scene {
     pub cam_x: Spring,
     pub cam_target_x: f32,
     pub parallax: (Spring, Spring),
+    /// 1: just through the door, a few steps away from the bins
+    pub door: Spring,
     pub time: f32,
 }
 
@@ -148,13 +149,14 @@ impl Scene {
             cam_x: Spring::default(),
             cam_target_x: 0.,
             parallax: (Spring::default(), Spring::default()),
+            door: Spring { x: 1., v: 0. },
             time: 0.,
         };
         me.cam_target_x = me.walk_range(1.7).0;
         me.cam_x.x = me.cam_target_x;
         // the places for covers, the ones you see first at the front
         let (from, to) = (-3, (me.cols() as f32 * COL / PICK_STEP).ceil() as i32 + 3);
-        me.hooks = (from..=to).filter(|c| covers_at(*c)).flat_map(|c| [(c, 0), (c, 1)]).collect();
+        me.hooks = (from..=to).filter(|c| covers_at(*c)).flat_map(|c| (0..ROW_Y.len()).map(move |r| (c, r))).collect();
         let x = me.cam_x.x;
         me.hooks.sort_by(|a, b| {
             let far = |h: &(i32, usize)| (wall_x(h.0) - x).abs() + h.1 as f32 * 0.02;
@@ -183,6 +185,7 @@ impl Scene {
         let (a, b) = self.walk_range(aspect);
         self.cam_target_x = self.cam_target_x.clamp(a, b.max(a));
         self.cam_x.step(self.cam_target_x, 7.0, dt);
+        self.door.step(0., 2.3, dt);
         for s in &mut self.stacks {
             let t = s.target();
             s.front.step(t, 11., dt);
@@ -203,13 +206,14 @@ impl Scene {
     pub fn camera(&self, aspect: f32) -> Camera {
         let x = self.cam_x.x;
         let (px, py) = (self.parallax.0.x, self.parallax.1.x);
-        let fov = 42.5f32.to_radians();
+        let fov = 46f32.to_radians();
         // held in a hand that isn't perfectly still
         let (sx, sy) = ((self.time * 0.37).sin() * 0.005 + (self.time * 0.83).sin() * 0.002, (self.time * 0.29).sin() * 0.004);
         // a narrow window steps back, so a few stacks always fit
-        let back = 1.66 + (1.45 - aspect).max(0.) * 0.8;
-        let eye = Vec3::new(x + px * 0.09 + sx, 1.99 + py * 0.05 + sy, back);
-        let target = Vec3::new(x + px * 0.03, 1.235, -0.52);
+        let door = self.door.x.clamp(0., 1.);
+        let back = 1.90 + (1.45 - aspect).max(0.) * 0.8 + 1.75 * door;
+        let eye = Vec3::new(x + px * 0.09 + sx + 0.25 * door, 1.90 + py * 0.05 + sy, back);
+        let target = Vec3::new(x + px * 0.03, 1.365 - 0.52 * door, -0.52);
         let view = Mat4::look_at_rh(eye, target, Vec3::Y);
         let proj = Mat4::perspective_rh(fov, aspect, 0.05, 30.);
         Camera { eye, target, view, proj }
@@ -338,15 +342,6 @@ impl Scene {
         let Some(r) = self.records.get(i) else { return };
         self.cam_target_x = Self::place(r.stack).0 as f32 * COL;
         self.stacks[r.stack].want = r.slot as f32;
-    }
-
-    /// Is the mouse on the egg?
-    pub fn on_egg(&self, ndc: (f32, f32), aspect: f32) -> bool {
-        let cam = self.camera(aspect);
-        let c = Vec3::from(EGG) + Vec3::new(0., 0.05, 0.);
-        let vp = cam.proj * cam.view;
-        let (a, b) = (vp.project_point3(c), vp.project_point3(c + Vec3::new(0., 0.045, 0.)));
-        ((ndc.0 - a.x) * aspect).hypot(ndc.1 - a.y) < (b.y - a.y).abs()
     }
 
     /// Where the held record's cover sits on screen (ndc rect), so the app can put its buttons beside it.

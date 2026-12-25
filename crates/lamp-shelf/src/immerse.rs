@@ -8,8 +8,8 @@ use bytemuck::{Pod, Zeroable};
 
 const BACK: u32 = 1024;
 const SHEET: (u32, u32) = (832, 1344);
-/// how much of its picture the card takes (matches panel.wgsl)
-const CARD: f32 = 0.111;
+/// Its picture's pixels for each of those.
+const FINE: f32 = 1.5;
 /// rows on the sheet, the song now among them
 pub const ROWS: usize = 9;
 /// strips round the dial
@@ -96,7 +96,6 @@ pub struct Immerse {
     /// the dial's cover rolling in, and whether there was one before
     roll: Spring,
     had: bool,
-    lift: Spring,
     tilt: (Spring, Spring),
     pub tilt_to: (f32, f32),
     pub hover: Option<usize>,
@@ -140,7 +139,6 @@ impl Immerse {
             slide: Spring::default(),
             roll: Spring::default(),
             had: false,
-            lift: Spring::default(),
             tilt: Default::default(),
             tilt_to: (0., 0.),
             hover: None,
@@ -156,7 +154,7 @@ impl Immerse {
     }
     fn panel(&mut self) -> anyhow::Result<&mut Painter> {
         if self.panel.is_none() {
-            self.panel = Some(Painter::new("immersive queue", concat!(include_str!("full.wgsl"), include_str!("panel.wgsl")), std::mem::size_of::<PanelU>() as u64, (SHEET.0, SHEET.1, 2))?);
+            self.panel = Some(Painter::new("immersive queue", concat!(include_str!("full.wgsl"), include_str!("panel.wgsl")), std::mem::size_of::<PanelU>() as u64, ((SHEET.0 as f32 * FINE) as u32, (SHEET.1 as f32 * FINE) as u32, 1))?);
         }
         Ok(self.panel.as_mut().unwrap())
     }
@@ -189,7 +187,6 @@ impl Immerse {
     pub fn turning(&self) -> bool {
         self.slide.x.abs() > 1e-3
             || self.roll.x > 1e-3
-            || (self.lift.x - 1.).abs() > 1e-3
             || (self.tilt.0.x - self.tilt_to.0).abs() > 2e-3
             || (self.tilt.1.x - self.tilt_to.1).abs() > 2e-3
             || (0..3).any(|k| (self.c.0[k] - self.c_to.0[k]).abs() > 2e-3)
@@ -200,16 +197,14 @@ impl Immerse {
     }
 
     /// The queue from the song now on. `stepped`: it moved on by one, so the rows glide up instead of jumping.
-    pub fn set_lines(&mut self, l: &[Line], accent: u32, stepped: bool) -> anyhow::Result<()> {
-        let (sheet, card) = sheet(l, accent);
-        let strips = strips(&l[1.min(l.len())..]);
-        let p = self.panel()?;
-        p.set_layer(0, &sheet);
-        p.set_layer(1, &card);
+    pub fn set_lines(&mut self, l: &[Line], stepped: bool) -> anyhow::Result<()> {
+        // the song now is in the middle of the room already: the sheet is what comes after it
+        let next = &l[1.min(l.len())..];
+        let (sheet, strips) = (sheet(next), strips(next));
+        self.panel()?.set_layer(0, &sheet);
         self.dial()?.set_layer(2, &strips);
         if stepped {
             self.slide = Spring { x: -1., v: 0. }; // everything starts one row lower
-            self.lift = Spring { x: 0.25, v: 0. };
         }
         Ok(())
     }
@@ -246,7 +241,6 @@ impl Immerse {
         }
         self.slide.step(0., 9., dt);
         self.roll.step(0., 5.2, dt);
-        self.lift.step(1., 9., dt);
         self.tilt.0.step(self.tilt_to.0, 4., dt);
         self.tilt.1.step(self.tilt_to.1, 4., dt);
         self.playing || self.fade < 1. || self.energy.x > 0.01 || self.turning() || (self.light_x.x - self.light as u8 as f32).abs() > 2e-3
@@ -275,13 +269,13 @@ impl Immerse {
         let c = srgb(self.c.0);
         let u = PanelU {
             res: [w as f32, h as f32, SHEET_VIEW / h as f32, 1.],
-            turn: [a, b, self.slide.x, self.lift.x.clamp(0., 1.2)],
+            turn: [a, b, self.slide.x, 0.],
             glass: [c[0], c[1], c[2], self.pulse.x.clamp(0., 1.)],
-            row: [ROW_H, FIRST, self.hover.filter(|h| *h > 0).map(|h| h as f32).unwrap_or(-1.), HALF_W],
+            row: [ROW_H, FIRST, self.hover.map(|h| h as f32).unwrap_or(-1.), HALF_W],
         };
         self.panel()?.draw(bytemuck::bytes_of(&u), w, h)
     }
-    /// Which row is under this point of the sheet's picture (0..1): 0 is the song now.
+    /// Which row is under this point of the sheet's picture (0..1): 0 is the next song.
     pub fn row_at(&self, x: f32, y: f32, aspect: f32) -> Option<usize> {
         let q = ((x - 0.5) * aspect * SHEET_VIEW, (0.5 - y) * SHEET_VIEW);
         let (a, b) = self.turn();
@@ -336,43 +330,27 @@ impl Immerse {
 const INK: u32 = 0xffffff;
 
 /// The list, and the song now on a card of its own.
-fn sheet(l: &[Line], accent: u32) -> (Vec<u8>, Vec<u8>) {
+fn sheet(l: &[Line]) -> Vec<u8> {
     let (w, h) = (SHEET.0 as f32, SHEET.1 as f32);
-    let mut c = Canvas::new(w, h, 1.);
+    let mut c = Canvas::new(w, h, FINE);
     let unit = h / 2.;
-    let row = |c: &mut Canvas, t: &Line, y: f32, rh: f32, big: f32, ink: u32| {
-        let pic = rh * 0.76;
-        let x = 24.;
+    c.text("up next", 26., 22., 500., hand(72.), canvas::rgb(INK, 1.), Align::Left, 0.);
+    let rh = ROW_H * unit;
+    let top = (1. - FIRST) * unit - rh / 2.;
+    for (i, t) in l.iter().enumerate().take(ROWS) {
+        let (y, big, pic, x) = (top + rh * i as f32, 38., rh * 0.76, 24.);
         match &t.cover {
             Some(p) => c.image(p, x, y + (rh - pic) / 2., pic, pic, 14.),
             None => c.rect(x, y + (rh - pic) / 2., pic, pic, 14., canvas::rgb(INK, 0.12)),
         }
         let tx = x + pic + 24.;
-        c.text(&t.title, tx, y + rh * 0.5 - big * 1.18, w - tx - 30., bold(big), canvas::rgb(ink, 1.), Align::Left, 0.);
+        c.text(&t.title, tx, y + rh * 0.5 - big * 1.18, w - tx - 30., bold(big), canvas::rgb(INK, 1.), Align::Left, 0.);
         c.text(&t.artist, tx, y + rh * 0.5 + big * 0.10, w - tx - 30., sans(big * 0.80), canvas::rgb(INK, 0.74), Align::Left, 0.);
-    };
-    c.text("up next", 30., 4., 500., hand(72.), canvas::rgb(INK, 1.), Align::Left, 0.);
-    let rh = ROW_H * unit;
-    let top = (1. - FIRST) * unit - rh / 2.;
-    for (i, t) in l.iter().enumerate().take(ROWS).skip(1) {
-        row(&mut c, t, top + rh * i as f32, rh, 38., INK);
     }
-    if l.len() < 2 {
-        c.text("nothing after this", 30., top + rh * 1.25, 700., sans(36.), canvas::rgb(INK, 0.6), Align::Left, 0.);
+    if l.is_empty() {
+        c.text("nothing after this", 30., top + rh * 0.25, 700., sans(36.), canvas::rgb(INK, 0.6), Align::Left, 0.);
     }
-    let mut k = Canvas::new(w, h, 1.);
-    if let Some(t) = l.first() {
-        row(&mut k, t, 0., h * CARD, 45., canvas_light(accent)); // the card uses the top of its picture
-    }
-    (c.rgba(), k.rgba())
-}
-/// The song's colour, light enough to read on dark glass.
-fn canvas_light(c: u32) -> u32 {
-    let f = |s: u32| {
-        let v = ((c >> s) & 0xff) as f32;
-        ((v + (255. - v) * 0.45) as u32) << s
-    };
-    f(16) | f(8) | f(0)
+    c.rgba()
 }
 
 fn strips(l: &[Line]) -> Vec<u8> {

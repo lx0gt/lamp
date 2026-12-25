@@ -10,14 +10,15 @@ fn sprung(p0: vec3<f32>, move_: f32) -> vec3<f32> {
 fn placed(p: vec3<f32>, move_: f32) -> vec3<f32> { let q = turn2(p.xy, d.car.z); return vec3<f32>(q + d.car.xy * move_, p.z); }
 /// Which way something on the body (0) or a wheel (1..4) faces, in the world.
 fn turned(n0: vec3<f32>, i: u32) -> vec3<f32> {
-    var n = n0; if (i == 0u) { return placed(sprung(n, 0.0), 0.0); }
-    let w = i - 1u; let front = w < 2u; n.y *= select(-1.0, 1.0, w % 2u == 0u); let q = turn2(n.xz, -select(d.roll.y, d.roll.x, front)); n = vec3<f32>(q.x, n.y, q.y); if (front) { n = vec3<f32>(turn2(n.xy, d.sit.z), n.z); } return placed(n, 0.0);
+    var n = n0; let over = d.was.z > 0.5; if (i == 0u) { return placed(sprung(n, 0.0), 0.0); }
+    let w = i - 1u; let front = w < 2u; n.y *= select(-1.0, 1.0, w % 2u == 0u); let q = turn2(n.xz, -select(d.roll.y, d.roll.x, front)); n = vec3<f32>(q.x, n.y, q.y); if (front) { n = vec3<f32>(turn2(n.xy, d.sit.z), n.z); } if (over) { n = sprung(n, 0.0); } return placed(n, 0.0);
 }
 fn there(p0: vec3<f32>, i: u32) -> vec3<f32> {
     var p = p0; if (i == 0u) { return placed(sprung(p, 1.0), 1.0); }
     // the wheel's face looks outwards on both sides
     let w = i - 1u; let front = w < 2u; let s = select(-1.0, 1.0, w % 2u == 0u); p.y *= s; let q = turn2(p.xz, -select(d.roll.y, d.roll.x, front)); p = vec3<f32>(q.x, p.y, q.y); if (front) { p = vec3<f32>(turn2(p.xy, d.sit.z), p.z); }
-    return placed(p + vec3<f32>(select(-1.537, 1.537, front), 0.80 * s, 0.392), 1.0);
+    p += vec3<f32>(select(-1.537, 1.537, front), 0.80 * s, 0.392); if (d.was.z > 0.5) { p = sprung(p, 1.0); } // over it goes, and the wheels with it
+    return placed(p, 1.0);
 }
 @vertex
 fn vs(@location(0) p0: vec4<f32>, @location(1) n0: vec4<f32>, @location(2) uv: vec2<f32>, @builtin(instance_index) i: u32) -> Car {

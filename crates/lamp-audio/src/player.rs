@@ -5,6 +5,7 @@ use crate::chain::{Chain, Sound, RATE};
 use crate::resample::Resample;
 use anyhow::{anyhow, Context};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use lamp_core::fine::Sieve;
 use lamp_core::sound::{Ear, Eq, SPEC};
 use std::collections::VecDeque;
 use std::path::Path;
@@ -30,7 +31,7 @@ pub enum Event {
     Ended { id: String },
     Failed { id: String, why: String },
     /// how the song sounds further on, sixty times a second from `at`
-    Ahead { id: String, at: f32, bands: Vec<[f32; SPEC]> },
+    Ahead { id: String, at: f32, bands: Vec<[f32; SPEC]>, fine: (f32, Vec<u8>) },
 }
 
 enum Cmd {
@@ -488,6 +489,7 @@ impl Engine {
             let (mut ear, mut re, mut from) = (Ear::new(RATE as f32), Resample::new(1, 1), 0);
             let (mut raw, mut ours, mut bands, mut n, mut start) = (vec![], vec![], Vec::with_capacity(600), 0u64, 0f32);
             let mut frames = 0u64;
+            let (mut sieve, mut close, mut grains) = (Sieve::new(RATE), vec![], 0u64);
             loop {
                 if look.load(Relaxed) != turn {
                     return;
@@ -501,6 +503,9 @@ impl Engine {
                     ours.clear();
                     re.run(&raw, &mut ours);
                     let flat: Vec<f64> = ours.iter().flat_map(|f| [f[0] as f64, f[1] as f64]).collect();
+                    for c in ours.iter().filter_map(|f| sieve.push((f[0] as f64 + f[1] as f64) / 2.)) {
+                        close.extend(c);
+                    }
                     ear.listen(&flat, 1., |_, h| {
                         bands.push(h.spec);
                         n += 1;
@@ -509,7 +514,10 @@ impl Engine {
                 }
                 if bands.len() >= 600 || !more {
                     let b = std::mem::replace(&mut bands, Vec::with_capacity(600));
-                    say(Event::Ahead { id: id.clone(), at: start, bands: b });
+                    let f = std::mem::take(&mut close);
+                    let from = grains as f32 * lamp_core::fine::GRAIN;
+                    grains += f.len() as u64 / 3;
+                    say(Event::Ahead { id: id.clone(), at: start, bands: b, fine: (from, f) });
                     start = (n as f64 * (RATE / 60.).floor() / RATE) as f32;
                     std::thread::sleep(Duration::from_millis(4));
                 }

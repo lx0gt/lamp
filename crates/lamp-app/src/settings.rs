@@ -124,6 +124,9 @@ pub struct Settings {
     pub slow_ones: std::collections::HashMap<String, bool>,
     /// where the beat drops in a song and where it doesn't, says whoever listens: seconds, and which of the two
     pub drops: std::collections::HashMap<String, Vec<(f32, bool)>>,
+    /// The build the sliders and marks were set in. From before drops were found exactly, they'd only pull them off again.
+    #[serde(default)]
+    pub tuned_in: u32,
     /// what was changed about the visuals with the sliders
     pub tune: std::collections::HashMap<String, f32>,
     pub rail_small: bool,
@@ -212,6 +215,7 @@ impl Default for Settings {
             own_look: None,
             slow_ones: Default::default(),
             drops: Default::default(),
+            tuned_in: TUNED,
             tune: Default::default(),
             rail_small: false,
             window: None,
@@ -234,14 +238,23 @@ fn path() -> std::path::PathBuf {
     lamp_ytm::YouTubeMusic::default_storage_dir().with_file_name("settings.json")
 }
 
+const TUNED: u32 = 82;
 impl Settings {
     pub fn load() -> Self {
         let mut s = std::fs::read_to_string(path()).ok().map(|s| Self::read(&s)).unwrap_or_default();
+        s.fresh_sliders();
         // closed while an artist's look was on
         if let Some(l) = s.own_look.take() {
             s.put_on(l);
         }
         s
+    }
+    fn fresh_sliders(&mut self) {
+        if self.tuned_in < TUNED {
+            self.tuned_in = TUNED;
+            self.tune.clear();
+            self.drops.clear();
+        }
     }
     pub fn put_on(&mut self, l: Look) {
         (self.cover_style, self.lyric_style, self.film, self.visual, self.room, self.room_glow, self.tone) = (l.covers, l.words, l.film, l.visual, l.room, l.glow, l.tone);
@@ -285,5 +298,16 @@ mod tests {
         assert!(s.spotify_linked);
         assert_eq!(s.volume, Settings::default().volume);
         assert_eq!(s.visual_secs, Settings::default().visual_secs);
+    }
+    #[test]
+    fn old_sliders_go_once() {
+        let mut s = Settings::read(r#"{"tune":{"shift":-290.0},"drops":{"a":[[69.5,false]]}}"#);
+        s.fresh_sliders();
+        assert!(s.tune.is_empty() && s.drops.is_empty());
+        s.tune.insert("shift".into(), 10.);
+        let mut s = Settings::read(&serde_json::to_string(&s).unwrap());
+        s.fresh_sliders();
+        assert_eq!(s.tune.len(), 1);
+        assert_eq!(Settings::default().tuned_in, TUNED);
     }
 }

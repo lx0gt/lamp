@@ -7,6 +7,7 @@ pub mod mood;
 pub mod sound;
 pub mod space;
 pub mod drums;
+pub mod fine;
 pub mod shape;
 pub mod tempo;
 pub mod voice;

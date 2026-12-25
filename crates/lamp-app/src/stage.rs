@@ -149,7 +149,7 @@ impl Lamp {
         if let Some(u) = self.queue.current().and_then(|t| t.artwork.clone()) {
             self.cover(Some(&u), view::BIG, cx);
         }
-        let on = !self.queue.is_empty() && if self.im.on { matches!(self.scene(), "flow" | "words") && self.settings.cover_style != "dial" } else { self.page == Page::Now && !self.settings.show_film };
+        let on = !self.queue.is_empty() && if self.im.on { matches!(self.scene(), "flow" | "words") && self.settings.cover_style != "dial" } else { self.page == Page::Now && !self.film_on() };
         if on != self.st.on {
             self.st.on = on;
             if on && self.st.thread.is_none() {
@@ -237,7 +237,7 @@ impl Lamp {
         };
         // little room, as with a panel open: the words get the page to themselves
         let tight = self.wide < 520.;
-        let (words, film) = (self.settings.show_words, self.settings.show_film);
+        let (words, film) = (self.settings.show_words, self.film_on());
         let none = words && self.wordless();
         // over a video it's on the video
         let has_words = words && self.can_sing();

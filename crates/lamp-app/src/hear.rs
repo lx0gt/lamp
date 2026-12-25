@@ -4,6 +4,7 @@ use crate::theme::a;
 use crate::ui::*;
 use crate::*;
 use gpui::{AnyElement, FontWeight};
+use lamp_core::fine::Fine;
 use lamp_core::mood::Mood;
 use lamp_core::shape::{thirds, Plan, Shape, STEP};
 use lamp_core::space::{self, Phones, Wish};
@@ -16,6 +17,9 @@ pub(crate) struct Hearing {
     /// how loud this song is all along, as far as it's known, and which one that is
     pub(crate) shape: Shape,
     shape_of: String,
+    /// the same up close, to know exactly when it drops, and how much of it was known when it was last put away
+    pub(crate) fine: Fine,
+    fine_kept: f32,
     /// is it one to hold up a light to?
     mood: Mood,
     mood_kept: f32,
@@ -100,21 +104,23 @@ impl Lamp {
         self.plan_again();
     }
     /// The page has more of the song than it has played.
-    pub(crate) fn hear_ahead(&mut self, at: f32, bands: &[u8]) {
+    pub(crate) fn hear_ahead(&mut self, at: f32, bands: &[u8], from: f32, fine: &[u8]) {
         self.shape_for_now();
+        self.snd.fine.put(from, fine);
         for (i, b) in bands.chunks_exact(SPEC).enumerate() {
             let (at, b) = (at + (i as f32 + 0.5) * STEP, spec_of(b));
-            self.snd.shape.put(at, thirds(&b));
+            self.snd.shape.know(at, thirds(&b));
             self.snd.mood.hear(at, &b);
         }
         self.plan_again();
     }
     /// The same from a file: `every` seconds, already on lamp's own scale.
-    pub(crate) fn know_ahead(&mut self, at: f32, every: f32, bands: &[[f32; SPEC]]) {
+    pub(crate) fn know_ahead(&mut self, at: f32, every: f32, bands: &[[f32; SPEC]], fine: &(f32, Vec<u8>)) {
         self.shape_for_now();
+        self.snd.fine.put(fine.0, &fine.1);
         for (i, b) in bands.iter().enumerate() {
             let at = at + i as f32 * every;
-            self.snd.shape.put(at, thirds(b));
+            self.snd.shape.know(at, thirds(b));
             self.snd.mood.hear(at, b);
         }
         self.plan_again();
@@ -138,7 +144,7 @@ impl Lamp {
     }
     pub(crate) fn plan_now(&mut self) {
         {
-            let own = self.snd.shape.plan();
+            let own = self.snd.shape.plan().sharpen(&self.snd.fine);
             let p = match &self.snd.told {
                 Some((id, p)) if *id == self.snd.shape_of && !own.whole => p.clone(),
                 _ => own,
@@ -165,11 +171,17 @@ impl Lamp {
             return;
         }
         self.keep_shape();
-        self.snd.shape = store::get_bytes("shape", &is).map(|b| Shape::from_bytes(&b)).unwrap_or_default();
+        self.snd.shape = store::get_bytes("shape2", &is).map(|b| Shape::from_bytes(&b)).unwrap_or_default();
         self.snd.kept = self.snd.shape.seconds();
+        self.snd.fine = store::get_bytes("fine", &is).map(|b| Fine::from_bytes(&b)).unwrap_or_default();
+        self.snd.fine_kept = self.snd.fine.seconds();
         self.snd.mood = store::get_bytes("mood", &is).and_then(|b| Mood::from_bytes(&b)).unwrap_or_default();
         self.snd.mood_kept = self.snd.mood.seconds();
-        let plan = if self.snd.kept > 0. { self.snd.shape.plan() } else { Plan::default() };
+        let plan = if self.snd.kept > 0. { self.snd.shape.plan().sharpen(&self.snd.fine) } else { Plan::default() };
+        let plan = match self.queue.current().and_then(|t| self.settings.drops.get(&matching::key(t))) {
+            Some(said) => plan.said(said),
+            None => plan,
+        };
         self.snd.plan = Arc::new(plan.felt(self.feels()));
         self.snd.shape_of = is.clone();
         // the first time around, somebody else has to say where it drops
@@ -198,7 +210,11 @@ impl Lamp {
         let s = &self.snd;
         if s.shape.seconds() > (s.kept + 15.).max(40.) {
             let (k, b) = (s.shape_of.clone(), s.shape.bytes());
-            rt().spawn_blocking(move || store::put_bytes("shape", &k, &b));
+            rt().spawn_blocking(move || store::put_bytes("shape2", &k, &b));
+        }
+        if s.fine.seconds() > (s.fine_kept + 15.).max(40.) {
+            let (k, b) = (s.shape_of.clone(), s.fine.bytes());
+            rt().spawn_blocking(move || store::put_bytes("fine", &k, &b));
         }
         if s.mood.seconds() > (s.mood_kept + 15.).max(40.) {
             let (k, b) = (s.shape_of.clone(), s.mood.bytes());
@@ -569,7 +585,7 @@ impl Lamp {
             .flex_col()
             .gap(px(12.))
             .child(
-                div().flex().items_center().gap(px(10.)).child(hand(24.).flex_1().child("equalizer")).child(switch("mini-eq-on", on, accent).on_click(cx.listener(|this, _, _, cx| {
+                div().flex().items_center().gap(px(10.)).child(hand(24.).flex_1().child("mixer")).child(switch("mini-eq-on", on, accent).on_click(cx.listener(|this, _, _, cx| {
                     this.settings.eq_on = !this.settings.eq_on;
                     this.settings.save();
                     this.tell_sound();
@@ -581,6 +597,7 @@ impl Lamp {
             )
             .child(graph)
             .child(self.slides("mini-eq-row", row, cx))
+            .when(self.room.is_none(), |d| d.child(div().h(px(1.)).bg(rgba(0xffffff1c))).child(self.speeds("mini-speeds", cx)))
             .into_any_element()
     }
 

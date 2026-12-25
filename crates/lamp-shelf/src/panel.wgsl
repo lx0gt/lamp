@@ -1,8 +1,8 @@
-// The queue as a sheet of glass, turned toward the middle of the room, with the song now lifted off it.
+// What's coming, on a sheet of glass turned toward the middle of the room.
 struct U {
     res: vec4<f32>,     // width, height, units per pixel, opacity
-    turn: vec4<f32>,    // yaw, pitch, slide (rows), lift
-    glass: vec4<f32>,   // colour, beat
+    turn: vec4<f32>,    // yaw, pitch, slide (rows)
+    glass: vec4<f32>,   // colour
     row: vec4<f32>,     // row height, first row's middle (both in sheet units), hovered row (-1: none), half width
 };
 @group(0) @binding(0) var<uniform> u: U;
@@ -53,33 +53,6 @@ fn fs(i: FullOut) -> @location(0) vec4<f32> {
             o = over(o, vec3<f32>(0.0), 0.34 * smoothstep(0.03, 0.5, t.a) * fade);
             o = over(o, t.rgb, t.a * fade);
         }
-    }
-    // the song now: a thick pane in front of it
-    let lift = u.turn.w;
-    let half = vec2<f32>(hw * 1.04, rh * 0.60);
-    let mid = vec2<f32>(0.0, u.row.y);
-    let s0 = sd_rect(meet(q, lift * 0.2) - mid + vec2<f32>(0.0, 0.03), half, 0.05);
-    o = over(o, vec3<f32>(0.0), 0.5 * exp(-max(s0, 0.0) * 16.0) * lift);
-    for (var k = 0; k < 5; k++) {
-        // its edge, seen from the side
-        let z = 0.10 * lift * (f32(k) + 1.0) / 6.0;
-        let d = sd_rect(meet(q, z) - mid, half, 0.05);
-        o = over(o, mix(u.glass.rgb, vec3<f32>(1.0), 0.25) * 0.75, 0.85 * smoothstep(0.004, -0.004, d) * lift);
-    }
-    let p = meet(q, 0.10 * lift) - mid;
-    let d = sd_rect(p, half, 0.05);
-    let in_ = smoothstep(0.004, -0.004, d);
-    let up = p.y / half.y;
-    let uv = vec2<f32>(p.x / half.x * 0.5 + 0.5, (0.5 - up * 0.5) * 0.111);
-    let gx = dpdx(uv);
-    let gy = dpdy(uv);
-    if (in_ > 0.0) {
-        let face = mix(u.glass.rgb * 0.30 + vec3<f32>(0.05), u.glass.rgb * 0.55 + vec3<f32>(0.10), 0.5 + 0.5 * up + 0.25 * p.x / half.x);
-        o = over(o, face, 0.93 * in_);
-        let t = textureSampleGrad(tex, smp, uv, 1, gx, gy);
-        o = over(o, t.rgb, t.a * in_);
-        let rim = smoothstep(0.012, 0.0, abs(d + 0.006));
-        o = over(o, mix(u.glass.rgb, vec3<f32>(1.0), 0.6), rim * in_ * (0.35 + 0.5 * smoothstep(-0.6, 1.0, up) + 0.2 * u.glass.w));
     }
     if (o.a < 0.003) { return vec4<f32>(0.0); }
     return vec4<f32>(o.rgb / o.a, o.a * u.res.w);

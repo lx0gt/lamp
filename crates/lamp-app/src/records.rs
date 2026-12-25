@@ -110,6 +110,7 @@ fn run(rx: mpsc::Receiver<Cmd>, out: Arc<Mutex<Option<Frame>>>, on_event: impl F
                 Cmd::Active(a) => {
                     if a && !active {
                         last = Instant::now();
+                        shelf.enter();
                     }
                     active = a;
                 }

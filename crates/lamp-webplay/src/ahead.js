@@ -13,6 +13,21 @@ const lampAhead = (send) => {
     for (let s = 1; s < N; s <<= 1) for (let j = 0, w = N / 2 / s; j < s; j++) { const c = cs[j * w], d = -sn[j * w]; for (let i = j; i < N; i += s << 1) { const x = re[i + s] * c - im[i + s] * d, y = re[i + s] * d + im[i + s] * c; re[i + s] = re[i] - x; im[i + s] = im[i] - y; re[i] += x; im[i] += y; } }
     for (let k = 0; k < 32; k++) { let m = 0; for (let i = bands[k][0]; i < bands[k][1]; i++) m = Math.max(m, re[i] * re[i] + im[i] * im[i]); out[k] = Math.max(out[k], Math.max(0, Math.min(255, Math.round(((10 * Math.log10(m / N / N + 1e-20) + 100) / 70) * 255)))); }
   }
+  // and up close, a hundred times a second: how strong the kick, the middle and the hiss are (the same filters as lamp-core's fine.rs)
+  function poles(hz, q, high) {
+    const w = 2 * Math.PI * hz / RATE, a = Math.sin(w) / 2 / q, c = Math.cos(w), k = high ? 1 + c : 1 - c, n = 1 + a;
+    return [k / 2 / n, (high ? -k : k) / n, k / 2 / n, -2 * c / n, (1 - a) / n, 0, 0];
+  }
+  function close(pcm, skip) {
+    const G = RATE / 100, n = Math.floor((pcm.length - skip) / G), out = new Array(Math.max(0, n) * 3), lead = Math.min(4800, pcm.length);
+    [[poles(110, 0.541, false), poles(110, 1.307, false)], [poles(300, 0.707, true), poles(2500, 0.707, false)], [poles(5000, 0.707, true)]].forEach((fs, b) => {
+      const run = (x) => { for (let j = 0; j < fs.length; j++) { const f = fs[j], y = f[0] * x + f[5]; f[5] = f[1] * x - f[3] * y + f[6]; f[6] = f[2] * x - f[4] * y; x = y; } return x; };
+      for (let i = lead - 1; i > 0; i--) run(pcm[i]); // so it doesn't start with a jolt
+      for (let i = 0; i < skip; i++) run(pcm[i]);
+      for (let c = 0; c < n; c++) { let s = 0; for (let i = skip + c * G, e = i + G; i < e; i++) { const y = run(pcm[i]); s += y * y; } out[c * 3 + b] = Math.max(0, Math.min(250, Math.round((10 * Math.log10(s / G + 1e-12) + 80) / 0.4))); }
+    });
+    return out;
+  }
   // where the next piece of the song starts, and when it's played: WebM's clusters, or MP4's fragments
   const u32 = (b, i) => ((b[i] << 24) | (b[i + 1] << 16) | (b[i + 2] << 8) | b[i + 3]) >>> 0;
   function piece(b, from, mp4) {
@@ -48,7 +63,8 @@ const lampAhead = (send) => {
           hear(pcm, Math.round((t + STEP * 0.6) * RATE), out); hear(pcm, Math.round((t + STEP * 1.1) * RATE), out);
           s.push(...out); if (c % 25 === 24) await new Promise((r) => setTimeout(r, 0)); // never in the page's way
         }
-        if (s.length) shelf.ready.push({ at: first * STEP, s });
+        const from = Math.ceil(at * 100 - 1e-6) / 100, f = close(pcm, Math.round((from - at) * RATE));
+        if (s.length) shelf.ready.push({ at: first * STEP, s, n: from, f });
       } catch (e) { shelf.bad = (shelf.bad || 0) + 1; }
     });
   }

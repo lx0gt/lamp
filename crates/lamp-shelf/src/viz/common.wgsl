@@ -5,11 +5,12 @@ struct V {
     run: vec4<f32>,      // clocks that run faster with: everything, bass, mid, high
     rave: vec4<f32>, show: vec4<f32>, cam: vec4<f32>,   // for scenes that follow the song's highs and lows (see rave.wgsl)
     road: vec4<f32>, gait: vec4<f32>, more: vec4<f32>,
-    tune: vec4<f32>,     // set by hand: smoke, lights
+    tune: vec4<f32>,     // set by hand: smoke, lights; how many only jump on every other beat
     hops: array<vec4<f32>, 64>,
     c0: vec4<f32>, c1: vec4<f32>, c2: vec4<f32>,
     spec: array<vec4<f32>, 8>,
     wave: array<vec4<f32>, 32>,
+    odds: array<vec4<f32>, 32>, // like hops, for the third sheet of people
 };
 @group(0) @binding(0) var<uniform> u: V;
 @group(0) @binding(1) var last: texture_2d<f32>;    // the picture before this one

@@ -372,6 +372,8 @@ impl Lamp {
 
     /// `from`: the service the name came from; otherwise your own best one.
     pub(crate) fn open_place(&mut self, place: Place, from: Option<Service>, cx: &mut Context<Self>) {
+        self.leave_immersive(); // its page is out there
+        cx.notify();
         if self.page == Page::Place && self.spot.as_ref().is_some_and(|s| s.place == place) {
             return;
         }

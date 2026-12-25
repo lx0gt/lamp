@@ -16,7 +16,7 @@ fn shade(g: vec2<f32>) -> vec2<f32> {
     let dark = 1.0 - sunny(sunmap, vec3<f32>(g, 0.0), 0.05, 5.0);
     let q = vec2<f32>(q0.x * c + q0.y * s, -q0.x * s + q0.y * c); let e = max(abs(q) - vec2<f32>(2.25, 0.70), vec2<f32>(0.0)); var close = 0.92 * exp(-dot(e, e) * 5.0);
     // and right under each tyre
-    let t = (abs(q) - vec2<f32>(1.537, 0.80)) / vec2<f32>(0.30, 0.20); close = max(close, 1.12 * exp(-dot(t, t) * 0.9)); return vec2<f32>(dark, min(close, 1.12));
+    let t = (abs(q) - vec2<f32>(1.537, 0.80)) / vec2<f32>(0.30, 0.20); close = max(close, 1.12 * exp(-dot(t, t) * 0.9)); if (d.was.z > 0.5) { close = 0.85 * exp(-dot(e, e) * 2.0) * smoothstep(1.4, 0.0, d.car.w); } return vec2<f32>(dark, min(close, 1.12));
 }
 fn backdrop(dir: vec3<f32>, lod: f32) -> vec3<f32> {
     // they stand in a line along the road: the further along it, the further away, so the smaller they are, and the closer
@@ -40,7 +40,7 @@ fn floor_(g: vec2<f32>, dist: f32, wide: f32, long: f32) -> vec4<f32> {
     a *= 1.0 + 0.16 * smoothstep(0.5, 1.0, cos((y - 1.6) * PI / 1.58)); a = mix(a, vec3<f32>(0.42, 0.315, 0.21), 0.60 * smoothstep(0.50, 0.80, fbm(g * vec2<f32>(0.16, 0.8) + 9.0)) * (0.35 + 0.65 * smoothstep(5.0, 9.2, abs(y))) + 0.09);
     let w = 0.075 + long * 0.25; let paint = 0.15 / max(0.15, w * 2.0); let line = smoothstep(w + 0.03, w - 0.03, abs(abs(y) - 9.0)) * paint; let dash = smoothstep(w + 0.03, w - 0.03, abs(abs(y) - 3.05)) * step(fract(g.x / 12.0), 0.34) * paint; let worn = 0.35 + 0.65 * smoothstep(0.30, 0.62, fbm(g * vec2<f32>(0.8, 3.1)));
     a = mix(a, vec3<f32>(0.62, 0.42, 0.09), line * worn); a = mix(a, vec3<f32>(0.66), dash * worn);
-    let m = textureSampleLevel(marks, smp, vec2<f32>((g.x + 90.0) / 180.0, (g.y - 26.0) / 32.0), 0.0).r; a *= 1.0 - 0.78 * m;
+    let m = textureSampleLevel(marks, smp, vec2<f32>((g.x + 170.0) / 340.0, (g.y - 8.0) / 52.0), 0.0).r; a *= 1.0 - 0.78 * m;
     var sand = tile(g, ahead, wide, long, 6.0, 1); sand = mix(vec3<f32>(dot(sand, vec3<f32>(0.33))), sand, 0.62) * vec3<f32>(1.12, 0.98, 0.84) * (0.74 + 0.46 * fbm(g * 0.31)); sand *= mix(1.0, 0.80, m); return vec4<f32>(mix(sand, a, on), on);
 }
 fn place(dir: vec3<f32>, lod: f32, dot_: f32) -> vec3<f32> {

@@ -554,24 +554,32 @@ impl Lamp {
                             .items_center()
                             .justify_end()
                             .gap(px(2.))
-                            .child(round("words", "words", 34., Some(if self.page == Page::Now && self.settings.show_words { accent } else { theme::FG }), "Lyrics").on_click(cx.listener(|this, _, _, cx| {
-                                if this.page == Page::Now {
-                                    this.flip_look("words");
-                                } else {
-                                    this.settings.show_words = true;
-                                    this.go(Page::Now, cx)
-                                }
-                                cx.notify();
-                            })))
-                            .child(round("film", "video", 34., Some(if self.page == Page::Now && self.settings.show_film { accent } else { theme::FG }), "Music video").on_click(cx.listener(|this, _, _, cx| {
-                                if this.page == Page::Now {
-                                    this.flip_look("film");
-                                } else {
-                                    (this.settings.show_film, this.settings.show_vis) = (true, false);
-                                    this.go(Page::Now, cx)
-                                }
-                                cx.notify();
-                            })))
+                            .child(if self.wordless() {
+                                off("words", "words", 34., "No lyrics for this song")
+                            } else {
+                                round("words", "words", 34., Some(if self.page == Page::Now && self.settings.show_words { accent } else { theme::FG }), "Lyrics").on_click(cx.listener(|this, _, _, cx| {
+                                    if this.page == Page::Now {
+                                        this.flip_look("words");
+                                    } else {
+                                        this.settings.show_words = true;
+                                        this.go(Page::Now, cx)
+                                    }
+                                    cx.notify();
+                                }))
+                            })
+                            .child(if self.filmless() {
+                                off("film", "video", 34., "No music video for this song")
+                            } else {
+                                round("film", "video", 34., Some(if self.page == Page::Now && self.settings.show_film { accent } else { theme::FG }), "Music video").on_click(cx.listener(|this, _, _, cx| {
+                                    if this.page == Page::Now {
+                                        this.flip_look("film");
+                                    } else {
+                                        (this.settings.show_film, this.settings.show_vis) = (true, false);
+                                        this.go(Page::Now, cx)
+                                    }
+                                    cx.notify();
+                                }))
+                            })
                             .child(round("visuals", "bars", 34., None, "Visualizer").on_click(cx.listener(|this, _, window, cx| this.show_visuals(window, cx))))
                             .child(round("queue", "queue", 34., Some(if self.side == Some(Side::Queue) { accent } else { theme::FG }), "Up next").on_click(cx.listener(|this, _, _, cx| this.flip_side(Side::Queue, cx))))
                             .child(
@@ -666,7 +674,7 @@ impl Lamp {
             }
             Side::Styles => {
                 let (covers, words) = (self.pick_covers(cx), self.pick_words(142., cx));
-                let film = self.settings.show_film.then(|| div().flex_none().flex().flex_col().gap(px(12.)).child(hand(20.).child("music video")).child(self.pick_film(cx)).children(self.film_knobs(cx)));
+                let film = self.film_on().then(|| div().flex_none().flex().flex_col().gap(px(12.)).child(hand(20.).child("music video")).child(self.pick_film(cx)).children(self.film_knobs(cx)));
                 let (own, tones) = (self.own_looks(window, cx), self.pick_tone(cx));
                 let with = self.settings.show_cover;
                 panel.child(
@@ -1495,6 +1503,7 @@ impl Lamp {
             (false, "h") => self.go(Page::Home, cx),
             (false, "e") if self.im.on => {
                 self.im.tuned = !self.im.tuned;
+                self.tuning.open = false;
                 self.im.moved_now();
             }
             (false, "e") => self.flip_side(Side::Sound, cx),
@@ -1510,7 +1519,7 @@ impl Lamp {
             (false, "t") if self.im.on && self.settings.show_vis => self.flip_tuning(cx),
             (false, "j") if self.im.on && self.settings.show_vis => self.mark_drop(true, cx),
             (false, "f") => self.immerse(window, cx),
-            (false, "b") if self.settings.show_film => self.size_film(!(self.settings.film_big && self.im.on), window, cx),
+            (false, "b") if self.film_on() => self.size_film(!(self.settings.film_big && self.im.on), window, cx),
             (false, k @ ("1" | "2" | "3" | "4")) if self.im.on => self.flip_look(immerse::LOOKS[k.parse::<usize>().unwrap() - 1].0),
             (false, "up") if self.im.on => self.set_volume(self.volume + 0.05),
             (false, "down") if self.im.on => self.set_volume(self.volume - 0.05),

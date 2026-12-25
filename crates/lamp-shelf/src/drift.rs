@@ -18,8 +18,8 @@ const RATE: f32 = 30.;
 /// He stands on a car.
 const EYE: f32 = 2.8;
 /// The marks on the road: how finely, and which part of the ground (from x, from y, long, wide).
-const MARKS: (u32, u32) = (4096, 1024);
-const GROUND: (f32, f32, f32, f32) = (-90., 26., 180., 32.);
+const MARKS: (u32, u32) = (8192, 1024);
+const GROUND: (f32, f32, f32, f32) = (-170., 8., 340., 52.);
 const PUFFS: usize = 260;
 
 #[repr(C)]
@@ -121,8 +121,19 @@ pub struct Drift {
     flash: f32,
     blink: f32,
     brake: f32,
-    pub fresh: bool,
+    /// it went over: for how long, by the clock on the wall
+    over: Option<f32>,
+    /// how grey the film is, how black, and how long the truck has been back
+    grey: f32,
+    black: f32,
+    since: f32,
+    /// the exhaust: how many more bangs, how long until the next, and how long until it may again
+    bangs: (u32, f32, f32),
+    gas: bool,
+    dropped: bool,
 }
+/// How long the truck lies there before the film goes black.
+const OVER: f32 = 8.;
 
 fn mips(g: &Gpu, layers: &[&[u8]], f: wgpu::TextureFormat) -> Option<Tex> {
     let mut all = vec![];
@@ -229,7 +240,7 @@ impl Drift {
             pipes, three, uni, puff_buf, shared, none, sun, marks: (marks.0, vec![0; (MARKS.0 * MARKS.1) as usize], vec![], (0, MARKS.1)), fades: 0, body, sized: None, flip: 0,
             car: Car::default(), show: Default::default(), puffs: vec![], knobs: tune::usual(), pace: 1., keys: Keys::default(), hands_off: 99., owe: 0., rng: 0x2545f491,
             cam: vec3(-0.6, -0.04, 0.), cam_v: Vec3::ZERO, seen: Default::default(), guess: (1., Vec2::ZERO), mind: 0., clock: 0., zoom: 0.10, zooming: 0., aspect: 16. / 9., focus: 0., due: 0., time: 0., pictures: 0, before: (Vec3::ZERO, 0.10, Vec2::ZERO, [0.; 2]),
-            beat: 0., punch: 0., wild: 0., flash: 0., blink: 0., brake: 0., fresh: false,
+            beat: 0., punch: 0., wild: 0., flash: 0., blink: 0., brake: 0., over: None, grey: 0., black: 0., since: 99., bangs: (0, 0., 0.), gas: false, dropped: false,
         };
         me.history();
         Some(me)
@@ -307,7 +318,7 @@ impl Drift {
         self.pictures < 24
     }
     pub fn driven(&self) -> bool {
-        self.hands_off < 6.
+        self.hands_off < 6. || self.over.is_some() || self.black > 0.
     }
     /// `on`: how much the song is playing. `landed`: a beat did just now.
     pub fn step(&mut self, dt: f32, sho: &Show, landed: bool, on: f32) {
@@ -332,23 +343,123 @@ impl Drift {
         let p = sho.phase.rem_euclid(1.);
         let ramp = 1. + (0.42 - 0.80 * s(0.22, 0.96, p) * (1. - s(0.96, 1., p))) * self.wild * if mine { 0.08 } else { 1. };
         self.pace += (ramp - self.pace) * f(if ramp > self.pace { 22. } else { 9. });
-        let t = dt * going * self.pace.clamp(0.35, 2.);
+        self.go_over(dt, sho, mine);
+        // on its way over time nearly stops, and it goes on faster once the worst is seen
+        let slow = self.over.map(|o| 0.16 + 0.26 * s(2.2, 5.5, o));
+        let t = dt * if let Some(k) = slow { k } else { going * self.pace.clamp(0.35, 2.) * if mine { 1.10 } else { 1. } };
         self.time += dt * (0.2 + 0.8 * going);
         if t > 1e-5 {
             if mine {
-                let k = self.keys;
+                let k = if self.over.is_some() { Keys::default() } else { self.keys };
                 self.car.drive(k, t);
+            } else if self.over.is_some() {
+                self.car.drive(Keys::default(), t);
             } else {
                 let mut show = std::mem::take(&mut self.show);
                 show.drive(&mut self.car, landed, self.wild, t);
                 self.show = show;
             }
+            self.exhaust(landed, mine, t);
             self.tyres(t);
             self.air(t);
         }
         self.brake += ((mine && self.keys.down) as u8 as f32 - self.brake) * f(20.);
         self.hand(dt);
         self.due -= dt;
+    }
+    /// The truck went over: the colour goes, and after a while the film goes black and starts again.
+    fn go_over(&mut self, dt: f32, sho: &Show, mine: bool) {
+        self.since += dt;
+        // by itself it only ever does that on a drop, and not on every one
+        let drop = sho.since_drop < 0.10 && sho.power > 0.7;
+        if drop && !self.dropped && !mine && self.wild > 0.6 && self.since > 75. && self.car.v.length() > 8. && self.car.angle().abs() > 0.40 && self.dice() < 0.5 {
+            self.car.flip();
+        }
+        self.dropped = drop;
+        if self.car.tumble.is_some() && self.over.is_none() {
+            self.over = Some(0.);
+        }
+        if let Some(o) = &mut self.over {
+            *o += dt;
+            let o = *o;
+            self.grey += (1. - self.grey) * (1. - (-dt * 12.).exp());
+            self.black = s01((o - OVER) / 0.9);
+            if o > OVER + 1.25 {
+                self.again();
+            }
+        } else {
+            self.grey *= (-dt * 1.6).exp();
+            self.black = (self.black - dt / 1.1).max(0.);
+        }
+    }
+    /// A new take: the road swept, the truck where it starts.
+    fn again(&mut self) {
+        self.car = Car::default();
+        self.show = Default::default();
+        self.puffs.clear();
+        self.marks.1.copy_from_slice(&self.marks.2);
+        self.marks.3 = (0, MARKS.1);
+        self.seen.clear();
+        let at = self.car.at;
+        (self.cam, self.cam_v) = (vec3(at.x.atan2(at.y), (0.95 - EYE).atan2(at.length()), 0.), Vec3::ZERO);
+        (self.over, self.grey, self.black, self.since, self.pace, self.pictures) = (None, 0., 1., 0., 1., 0);
+    }
+    /// How black the film is.
+    pub fn black(&self) -> f32 {
+        self.black
+    }
+    /// Tuff, tuff: when the foot comes off, now and then with the foot down, and with the beat when it drives by itself.
+    /// No fire, but the dust behind it gets out of the way.
+    fn exhaust(&mut self, landed: bool, mine: bool, t: f32) {
+        let gas = mine && self.keys.up;
+        let (left, wait, rest) = &mut self.bangs;
+        *wait -= t;
+        *rest -= t;
+        let fast = self.car.v.length();
+        let off = !gas && self.gas && fast > 6.;
+        self.gas = gas;
+        let want = if self.car.tumble.is_some() { 0 } else if off { 3 } else if mine && gas && *rest < -1.6 && fast > 9. { 2 } else if !mine && landed && *rest < -0.9 && self.wild > 0.35 { 2 } else { 0 };
+        if want > 0 && *rest < 0. {
+            (*left, *wait, *rest) = (want, 0., 0.75);
+        }
+        if *left == 0 || *wait > 0. {
+            return;
+        }
+        *left -= 1;
+        let more = 0.085 + 0.055 * self.dice();
+        self.bangs.1 = more;
+        let c = self.car.clone();
+        let (h, l) = (c.nose(), c.nose().perp());
+        let pipe = c.at - h * 2.45 - l * 0.55;
+        let from = vec3(pipe.x, pipe.y, 0.34);
+        // what hangs there already is blown aside
+        for p in &mut self.puffs {
+            let d = p.at - from;
+            let away = d.length().max(0.3);
+            if away < 4.5 {
+                let k = (1. - away / 4.5).powi(2);
+                let back = vec3(-h.x, -h.y, 0.10);
+                p.v += (d / away * 0.7 + back) * 11. * k;
+                p.size += 0.35 * k;
+                p.thick *= 1. - 0.35 * k;
+            }
+        }
+        // and what lay on the road goes up in a ring
+        for _ in 0..7 {
+            let (a, b, e, seed) = (self.dice(), self.dice(), self.dice(), self.dice());
+            let side = (a - 0.5) * 1.5;
+            let v = -h * (5.0 + 6.5 * b) + l * side * 5.0 + c.v * 0.35;
+            self.puff(Puff { at: from + vec3(-h.x, -h.y, -0.5) * 0.3 * e, v: vec3(v.x, v.y, 0.5 + 1.5 * e), size: 0.16 + 0.12 * e, thick: 0.34, sand: 0.55 + 0.35 * b, seed, age: 0., life: 1.1 + 0.8 * a });
+        }
+        self.punch = self.punch.max(0.35);
+        self.car.kick(0.55);
+    }
+    fn puff(&mut self, p: Puff) {
+        if self.puffs.len() >= PUFFS {
+            let old = (0..self.puffs.len()).max_by(|&a, &b| (self.puffs[a].age / self.puffs[a].life).total_cmp(&(self.puffs[b].age / self.puffs[b].life))).unwrap();
+            self.puffs.swap_remove(old);
+        }
+        self.puffs.push(p);
     }
     /// Marks on the road, smoke and sand from the tyres.
     fn tyres(&mut self, t: f32) {
@@ -357,12 +468,26 @@ impl Drift {
             let p = c.wheel(i);
             let rub = if i < 2 { (c.angle().sin() * c.v.length() * 0.35).abs() } else { c.rub };
             let dark = s01((rub - 2.2) / 9.) * if i < 2 { 0.10 } else { 0.36 };
-            if dark > 0.03 && (p.y - ROAD.0).abs() < ROAD.1 + 3. {
+            if dark > 0.03 && c.tumble.is_none() {
                 let n = ((c.v.length() * t / 0.05).ceil() as i32).clamp(1, 12);
                 for k in 0..n {
                     self.mark(p - c.v * t * k as f32 / n as f32, dark, 0.125);
                 }
             }
+        }
+        // it comes down on its side, its roof: sand everywhere, and the one who films ducks
+        if let Some(b) = c.tumble.filter(|b| b.hit > 1.2) {
+            let hard = s01((b.hit - 1.2) / 6.);
+            self.punch = self.punch.max(0.4 + 0.6 * hard);
+            self.owe += (30. + 260. * hard) * t;
+            while self.owe > 1. {
+                self.owe -= 1.;
+                let (x, y, e, seed) = (self.dice() - 0.5, self.dice() - 0.5, self.dice(), self.dice());
+                let p = c.at + c.nose() * x * 4.6 + c.nose().perp() * y * 2.2;
+                let v = c.v * (0.25 + 0.4 * e) + vec2(x, y) * (3. + 6. * hard);
+                self.puff(Puff { at: vec3(p.x, p.y, 0.15), v: vec3(v.x, v.y, 0.8 + 2.6 * hard * e), size: 0.30 + 0.35 * e, thick: 0.26 + 0.24 * hard, sand: 0.75, seed, age: 0., life: 2.0 + 2.2 * e });
+            }
+            return;
         }
         self.owe += c.rub.min(11.) * 4.6 * t;
         while self.owe > 1. {
@@ -373,12 +498,8 @@ impl Drift {
             let sand = if on_sand { 1. } else { 0.10 + 0.45 * self.dice() };
             let throw = -c.nose() * (1.2 + 2.2 * self.dice()) + c.v * 0.22 + vec2(self.dice() - 0.5, self.dice() - 0.5) * 1.6;
             let (a, b, e, seed) = (self.dice(), self.dice(), self.dice(), self.dice());
-            if self.puffs.len() >= PUFFS {
-                let old = (0..self.puffs.len()).max_by(|&a, &b| (self.puffs[a].age / self.puffs[a].life).total_cmp(&(self.puffs[b].age / self.puffs[b].life))).unwrap();
-                self.puffs.swap_remove(old);
-            }
             let hard = s01(c.rub / 10.);
-            self.puffs.push(Puff { at: vec3(p.x, p.y, 0.12 + 0.1 * a), v: vec3(throw.x, throw.y, 0.35 + 0.7 * b), size: 0.30 + 0.30 * e, thick: (0.14 + 0.28 * hard) * if on_sand { 1.2 } else { 1. }, sand, seed, age: 0., life: 2.8 + 3.4 * a });
+            self.puff(Puff { at: vec3(p.x, p.y, 0.12 + 0.1 * a), v: vec3(throw.x, throw.y, 0.35 + 0.7 * b), size: 0.30 + 0.30 * e, thick: (0.14 + 0.28 * hard) * if on_sand { 1.2 } else { 1. }, sand, seed, age: 0., life: 2.8 + 3.4 * a });
         }
     }
     fn air(&mut self, t: f32) {
@@ -397,7 +518,7 @@ impl Drift {
     fn hand(&mut self, dt: f32) {
         let at = self.car.at;
         let far = at.length().max(6.);
-        let spot = vec2(at.x.atan2(at.y), (0.95 - EYE).atan2(far));
+        let spot = vec2(at.x.atan2(at.y), (0.95 + self.car.tumble.map_or(0., |t| t.up * 0.6) - EYE).atan2(far));
         self.seen.push_back((self.clock, spot));
         self.clock += dt;
         const LATE: f32 = 0.25;
@@ -459,7 +580,7 @@ impl Drift {
         let t = self.time;
         [
             [1. + 0.16 * k + 0.10 * drop * self.wild, (t * 61.).sin() * 0.012 * k, (t * 53.).cos() * 0.010 * k, (t * 2.3).sin() * 0.030 * k],
-            [0.30 * self.flash * self.wild, 0.006 * k, (0.35 + 0.65 * k) * self.wild, 0.],
+            [0.30 * self.flash * self.wild, 0.006 * k, (0.35 + 0.65 * k) * self.wild * (1. - self.grey), self.grey],
         ]
     }
     fn size(&mut self, g: &Gpu, aspect: f32) {
@@ -501,11 +622,11 @@ impl Drift {
             pan: [was.0.x, was.0.y, was.0.z, self.aspect],
             phone: [pw as f32, ph as f32, self.time, self.pictures as f32],
             look: [self.focus + 0.12 * (self.time * 0.7).sin().max(0.), 0.98 + 0.05 * (self.time * 0.43).sin(), (0.170 + 0.130 * hurry.min(1.) + if fresh { 0.05 } else { 0. }) * k[tune::ROUGH], fresh as u8 as f32],
-            car: [c.at.x, c.at.y, c.yaw, c.sit[0]],
-            sit: [c.sit[1], c.sit[2], c.steer, self.brake],
+            car: [c.at.x, c.at.y, c.yaw, c.tumble.map_or(c.sit[0], |t| t.up)],
+            sit: [c.tumble.map_or(c.sit[1], |t| t.roll), c.tumble.map_or(c.sit[2], |t| t.pitch), c.steer, self.brake],
             roll: [c.rolled[0] % std::f32::consts::TAU, c.rolled[1] % std::f32::consts::TAU, ((c.rolled[0] - was.3[0]) / dt).abs(), ((c.rolled[1] - was.3[1]) / dt).abs()],
             mood: [self.blink, self.wild, self.beat, EYE],
-            was: [went.x, went.y, 0., 0.],
+            was: [went.x, went.y, c.tumble.is_some() as u8 as f32, 0.],
             tune: [k[tune::CAR], k[tune::PAINT], 0., 0.],
         };
         g.queue.write_buffer(&self.uni, 0, bytemuck::bytes_of(&u));

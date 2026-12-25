@@ -97,23 +97,6 @@ pub fn shapes(name: &str) -> Option<(String, f32)> {
     body(name).map(|(attr, v, b)| (format!("<g {}>{}</g>", attr.replace("black", "currentColor"), b.replace("black", "currentColor")), v))
 }
 
-/// The immersive clock's own numbers: tall, narrow, drawn with one round pen.
-fn digit(c: char) -> Option<&'static str> {
-    Some(match c {
-        '0' => r#"<rect x="8" y="8" width="28" height="104" rx="14"/>"#,
-        '1' => r#"<path d="M14 24L25 9V112"/>"#,
-        '2' => r#"<path d="M8 30V22a14 14 0 0 1 28 0v14c0 9-3 15-7 23L8 112H36"/>"#,
-        '3' => r#"<path d="M8 27v-5a14 14 0 0 1 28 0v20a14 14 0 0 1-14 14h-2M22 56a14 14 0 0 1 14 14v28a14 14 0 0 1-28 0v-5"/>"#,
-        '4' => r#"<path d="M26 9L8 82H37M29 58V112"/>"#,
-        '5' => r#"<path d="M34 8H10V54c3-4 7-6 12-6a14 14 0 0 1 14 14V98a14 14 0 0 1-28 0v-5"/>"#,
-        '6' => r#"<path d="M36 26v-4a14 14 0 0 0-28 0V98a14 14 0 0 0 28 0V66a14 14 0 0 0-28 0"/>"#,
-        '7' => r#"<path d="M8 8H36L18 112"/>"#,
-        '8' => r#"<rect x="9.500" y="8" width="25" height="46" rx="12.500"/><rect x="8" y="54" width="28" height="58" rx="14"/>"#,
-        '9' => r#"<path d="M8 94v4a14 14 0 0 0 28 0V22a14 14 0 0 0-28 0V54a14 14 0 0 0 28 0"/>"#,
-        _ => return None,
-    })
-}
-
 /// Hands icons to GPUI as "i/<name>.svg".
 pub struct Assets;
 impl AssetSource for Assets {
@@ -129,10 +112,6 @@ impl AssetSource for Assets {
         };
         if !mark.is_empty() {
             return Ok(Some(Cow::Borrowed(mark.as_bytes())));
-        }
-        if let Some(d) = name.strip_prefix("digit-").and_then(|n| n.chars().next()).and_then(digit) {
-            let s = format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 120" width="44" height="120"><g fill="none" stroke="black" stroke-width="9" stroke-linecap="round" stroke-linejoin="round">{d}</g></svg>"#);
-            return Ok(Some(Cow::Owned(s.into_bytes())));
         }
         Ok(body(name).map(|(attr, v, b)| {
             let (y, h) = if name == "squiggle" { (88., 26.) } else { (0., v) };

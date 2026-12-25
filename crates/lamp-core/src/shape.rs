@@ -27,9 +27,33 @@ pub struct Shape {
     /// how many are known, and how many were when the last plan was made
     known: usize,
     planned: usize,
+    /// worked out from the song itself, not while it played: what's heard later doesn't change it any more
+    sure: Vec<bool>,
 }
 impl Shape {
+    /// The song itself says so, before it's played.
+    pub fn know(&mut self, at: f32, t: [f32; 3]) {
+        let i = (at.max(0.) / STEP) as usize;
+        if self.sure.get(i) != Some(&true) {
+            if let Some(c) = self.cells.get_mut(i).filter(|c| c[0] != 255) {
+                *c = [0; 3]; // what was heard while it played was only about right
+            }
+        }
+        self.take(at, t);
+        if self.sure.len() < self.cells.len() {
+            self.sure.resize(self.cells.len(), false);
+        }
+        if let Some(s) = self.sure.get_mut(i) {
+            *s = true;
+        }
+    }
+    /// Heard while it plays.
     pub fn put(&mut self, at: f32, t: [f32; 3]) {
+        if self.sure.get((at.max(0.) / STEP) as usize) != Some(&true) {
+            self.take(at, t);
+        }
+    }
+    fn take(&mut self, at: f32, t: [f32; 3]) {
         if !(0. ..60. * 60.).contains(&at) {
             return;
         }
@@ -69,7 +93,7 @@ impl Shape {
     }
     pub fn from_bytes(b: &[u8]) -> Self {
         let cells: Vec<[u8; 3]> = b.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect();
-        Self { known: cells.iter().filter(|c| c[0] != 255).count(), planned: 0, cells }
+        Self { known: cells.iter().filter(|c| c[0] != 255).count(), planned: 0, sure: cells.iter().map(|c| c[0] != 255).collect(), cells }
     }
 
     pub fn plan(&mut self) -> Plan {
@@ -158,7 +182,7 @@ impl Shape {
                 (Some(a), Some(b), Some(c)) if c - a > 0.05 => (1. - (b - a) / (c - a)).clamp(0., 1.) * 0.06,
                 _ => 0.,
             };
-            drops.push(Drop { at: k as f32 * STEP + 0.025 + part, power: (0.45 + 0.55 * rise).clamp(0., 1.) });
+            drops.push(Drop { at: k as f32 * STEP + 0.025 + part, power: (0.45 + 0.55 * rise).clamp(0., 1.), exact: false });
         }
         drops.sort_by(|a, b| a.at.total_cmp(&b.at));
         // A song often goes up in stairs: the bass comes in, that goes on for a while, and only then everything does. The
@@ -196,6 +220,8 @@ pub struct Drop {
     pub at: f32,
     /// 0..1
     pub power: f32,
+    /// known to the hundredth of a second: it isn't moved to the nearest beat
+    pub exact: bool,
 }
 #[derive(Clone, Default, Debug)]
 pub struct Plan {
@@ -208,12 +234,22 @@ pub struct Plan {
     pub mood: Option<f32>,
 }
 impl Plan {
+    /// Exactly when, from the same song up close.
+    pub fn sharpen(mut self, f: &crate::fine::Fine) -> Self {
+        for d in &mut self.drops {
+            if let Some(at) = f.drop(d.at) {
+                (d.at, d.exact) = (at, true);
+            }
+        }
+        self.drops.dedup_by(|b, a| (b.at - a.at).abs() < 3.);
+        self
+    }
     /// Someone who listens knows better: a drop here, or none there.
     pub fn said(mut self, marks: &[(f32, bool)]) -> Self {
         for (at, real) in marks {
             self.drops.retain(|d| (d.at - at).abs() > if *real { 9. } else { 3. });
             if *real {
-                self.drops.push(Drop { at: *at, power: 0.95 });
+                self.drops.push(Drop { at: *at, power: 0.95, exact: true });
             }
         }
         self.drops.sort_by(|a, b| a.at.total_cmp(&b.at));
@@ -241,6 +277,11 @@ impl Plan {
         }
         let after = |d: &Drop| (0..8).filter_map(|k| self.size(d.at + 0.5 + k as f32)).sum::<f32>() / 8.;
         self.drops.iter().map(|d| (d.power * 0.5 + after(d), d.at)).max_by(|a, b| a.0.total_cmp(&b.0)).map(|d| d.1)
+    }
+    /// The second real drop of the song, if it has one: not something in its first moments, and not the same one again.
+    pub fn second(&self) -> Option<f32> {
+        let first = self.drops.first()?.at;
+        self.drops.iter().skip(1).map(|d| d.at).find(|a| *a > 40. && a - first > 15.)
     }
     /// The next drop at or after `at`.
     pub fn next(&self, at: f32) -> Option<Drop> {

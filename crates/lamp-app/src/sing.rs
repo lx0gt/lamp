@@ -31,6 +31,8 @@ pub(crate) struct Singing {
     /// picture pixels for each of the window's
     k: f32,
     on: bool,
+    /// no lyrics for this song
+    none: bool,
     words: (String, usize, bool, usize),
     clock: Option<(f64, Instant, f64)>,
     size: (u32, u32, u32),
@@ -103,8 +105,11 @@ pub(crate) fn start(rx: mpsc::Receiver<Cmd>, out: Arc<Mutex<Option<Sung>>>, on_f
 impl Lamp {
     /// Nobody has written this one's words down.
     pub(crate) fn wordless(&self) -> bool {
-        let id = self.queue.current().map(|t| t.id.as_str());
-        self.ad.is_none() && matches!(&self.lyrics, Some((i, lyrics::Lyrics::None)) if Some(i.as_str()) == id)
+        self.ad.is_none() && match (&self.lyrics, self.queue.current()) {
+            (Some((i, l)), Some(t)) if *i == t.id => matches!(l, lyrics::Lyrics::None),
+            // not known yet: as it was for the song before, so nothing jumps there and back
+            _ => self.sing.none,
+        }
     }
     /// Words with times are there, and wanted.
     pub(crate) fn can_sing(&self) -> bool {
@@ -114,6 +119,9 @@ impl Lamp {
 
     /// Once per redraw: tell the lyrics what they need to know, and take their newest picture.
     pub(crate) fn run_sing(&mut self, window: &mut Window) {
+        if self.ad.is_none() {
+            self.sing.none = self.wordless();
+        }
         let on = self.can_sing() && (self.im.on || self.page == Page::Now) && self.connect.is_none();
         if on != self.sing.on {
             self.sing.on = on;
@@ -138,7 +146,7 @@ impl Lamp {
             return;
         }
         let Some(tx) = self.sing.tx.clone() else { return };
-        let way = if self.settings.show_film || (self.im.on && self.settings.show_vis) { Way::Over } else { Way::Page };
+        let way = if self.film_on() || (self.im.on && self.settings.show_vis) { Way::Over } else { Way::Page };
         if self.sing.way.replace(way) != Some(way) {
             let _ = tx.send(Cmd::Way(way));
         }

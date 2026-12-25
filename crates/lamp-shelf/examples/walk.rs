@@ -13,9 +13,12 @@ fn main() -> anyhow::Result<()> {
     let (w, h, fps, bpm, mut n) = (side(1280), side(720), 30., 104., 0);
     let long = 18.;
     // SONG: a real one (44.1 kHz stereo floats, raw), from START seconds in; all of it before that is heard, not drawn
+    let mut fine = lamp_core::fine::Fine::default();
     let song: Vec<lamp_core::sound::Heard> = std::env::var("SONG").map(|f| {
         let raw = std::fs::read(f).unwrap();
         let s: Vec<f64> = raw.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]) as f64).collect();
+        let mut sieve = lamp_core::fine::Sieve::new(44_100.);
+        fine.put(0., &s.chunks_exact(2).filter_map(|c| sieve.push((c[0] + c[1]) / 2.)).flatten().collect::<Vec<u8>>());
         let mut all = vec![];
         lamp_core::sound::Ear::new(44_100.).listen(&s, 1., |_, h| all.push(h));
         all
@@ -28,7 +31,7 @@ fn main() -> anyhow::Result<()> {
         song.iter().enumerate().for_each(|(i, h)| s.put(i as f32 / 60., lamp_core::shape::thirds(&h.spec)));
         let mut mood = lamp_core::mood::Mood::default();
         song.iter().enumerate().for_each(|(i, h)| mood.hear(i as f32 / 60., &h.spec));
-        let mut p = if std::env::var("PLAN").is_ok() { s.plan() } else { Default::default() };
+        let mut p = if std::env::var("PLAN").is_ok() { s.plan().sharpen(&fine) } else { Default::default() };
         // MOOD: tender or not, whatever it sounds like
         p.mood = std::env::var("MOOD").ok().and_then(|m| m.parse().ok()).or(mood.tender());
         p
@@ -56,6 +59,8 @@ fn main() -> anyhow::Result<()> {
         v.step(1. / 60., true);
         give(&mut v, k);
     }
+    // KEYS: who's driving, "0 U 2.5 UL 4 -": from when, which arrows
+    let keys: Vec<(f32, String)> = std::env::var("KEYS").map(|s| s.split(' ').collect::<Vec<_>>().chunks_exact(2).map(|k| (k[0].parse().unwrap(), k[1].to_string())).collect()).unwrap_or_default();
     let covers: Vec<_> = a.filter_map(|f| image::open(f).ok()).map(|p| p.into_rgba8()).collect();
     let mut worn = usize::MAX;
     let t0 = std::time::Instant::now();
@@ -67,6 +72,10 @@ fn main() -> anyhow::Result<()> {
         if wear != worn && wear < covers.len() {
             worn = wear;
             v.set_cover(covers[wear].as_raw(), covers[wear].width(), covers[wear].height());
+        }
+        if let Some(k) = keys.iter().filter(|k| k.0 <= t).last() {
+            let on = |c: char| k.1.contains(c);
+            v.keys(lamp_shelf::viz_keys(on('U'), on('D'), on('L'), on('R')));
         }
         let kick = (-at.fract() * 4.).exp();
         let mut s = Sound::pretend(t);
@@ -100,7 +109,7 @@ fn main() -> anyhow::Result<()> {
         v.step(1. / fps, true);
         if std::env::var("SAY").is_ok() && i % 15 == 0 {
             let o = &v.sho;
-            println!("{:5.1} energy {:.2} size {:.2} stomp {:.2} party {:.2} build {:.2} tender {:.2} leap {:.2?} low {:.2} bpm {:.0} drop {:.1}", from + t, o.energy, o.size, o.stomp, o.party, o.build, o.tender, o.leap, o.low, o.bpm, o.since_drop);
+            println!("{:5.1} energy {:.2} size {:.2} stomp {:.2} party {:.2} build {:.2} tender {:.2} leap {:.2?} low {:.2} bpm {:.0} drop {:.1} hue {:.2} lit {:.2} breath {:.2}", from + t, o.energy, o.size, o.stomp, o.party, o.build, o.tender, o.leap, o.low, o.bpm, o.since_drop, o.hue, o.lit, o.breath);
         }
         if !at_.is_empty() && !at_.iter().any(|a| (0. ..0.17).contains(&(a - from - t))) {
             continue;

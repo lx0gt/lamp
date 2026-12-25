@@ -280,7 +280,7 @@ impl Lamp {
                     self.play_elsewhere(&t, &why, cx);
                 }
             }
-            E::Ahead { id, at, bands } if id == cur => self.know_ahead(at, 1. / 60., &bands),
+            E::Ahead { id, at, bands, fine } if id == cur => self.know_ahead(at, 1. / 60., &bands, &fine),
             _ => return,
         }
         cx.notify();

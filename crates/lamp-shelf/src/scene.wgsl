@@ -1,5 +1,6 @@
 // lamp shelf: one shader for every surface in the room. Materials are procedural so the store looks
-// real without shipping texture files: walnut bins, brick wall, oak floor, card sleeves with wear, vinyl.
+// real without shipping texture files: navy boards with worn edges, varnished wood, floorboards and a rug, card
+// sleeves with wear, vinyl.
 
 struct Globals {
     view_proj: mat4x4<f32>,
@@ -128,37 +129,79 @@ struct Surf {
     emissive: vec3<f32>,
 };
 
-/// Birch ply: pale, quiet grain on its faces, thin stripes where you see its edge.
-fn birch(i: VOut) -> Surf {
-    let axis = i.params.z;
-    let p_in = i.local + i.center_w;
-    var p = p_in;                                   // grain runs along the board's long axis
-    if (axis < 0.5) { p = p_in.yzx; } else if (axis < 1.5) { p = p_in.zxy; }
+/// Varnished wood, the grain along the board.
+fn varnish(p: vec3<f32>) -> vec4<f32> {
     let q = p + vec3<f32>(fbm(p * 2.1) * 0.016, fbm(p.yzx * 2.3) * 0.016, 0.0);
     let streak = fbm(vec3<f32>(q.x * 60.0, q.y * 60.0, q.z * 1.6));
     let broad = fbm(vec3<f32>(q.x * 11.0, q.y * 11.0, q.z * 0.7) + 4.0);
     let fine = vnoise(vec3<f32>(q.x * 520.0, q.y * 520.0, q.z * 12.0));
+    return vec4<f32>(mix(vec3<f32>(0.115, 0.048, 0.018), vec3<f32>(0.34, 0.165, 0.066), clamp(streak * 0.8 + broad * 0.5 - 0.1, 0.0, 1.0)) * (0.90 + 0.14 * fine), 0.30 + 0.10 * fine);
+}
+/// Boards: painted navy by hand and worn at their edges, or (params.y) left as wood.
+fn board(i: VOut) -> Surf {
+    let axis = i.params.z;
+    let p_in = i.local + i.center_w;
+    var p = p_in;                                   // grain runs along the board's long axis
+    if (axis < 0.5) { p = p_in.yzx; } else if (axis < 1.5) { p = p_in.zxy; }
+    let wood = varnish(p);
     var s: Surf;
-    s.albedo = mix(vec3<f32>(0.33, 0.190, 0.098), vec3<f32>(0.52, 0.345, 0.200), clamp(streak * 0.8 + broad * 0.5 - 0.1, 0.0, 1.0)) * (0.93 + 0.10 * fine);
-    s.rough = 0.46 + 0.10 * fine;
-    // the edge: layers, dark and light by turns
-    let h = i.half;
-    let thin = min(h.x, min(h.y, h.z));
-    let f = i.face / 2u;
-    var across = i.local.y;
-    if (thin == h.x) { across = i.local.x; } else if (thin == h.z) { across = i.local.z; }
-    let on_edge = !((f == 0u && thin == h.x) || (f == 1u && thin == h.y) || (f == 2u && thin == h.z));
-    if (on_edge && thin < 0.02) {
-        let w = across / 0.0034;
-        let px = fwidth(w);
-        let line = smoothstep(0.30, 0.42, abs(fract(w) - 0.5)) * (1.0 - smoothstep(0.35, 0.9, px)) + 0.35 * smoothstep(0.35, 0.9, px);
-        s.albedo = mix(vec3<f32>(0.56, 0.38, 0.21), vec3<f32>(0.20, 0.100, 0.048), line * 0.75) * (0.86 + 0.2 * fine);
-        s.rough = 0.7;
+    s.albedo = wood.rgb;
+    s.rough = wood.a;
+    if (i.params.y < 0.5) {
+        let brush = fbm(vec3<f32>(p.x * 150.0, p.y * 150.0, p.z * 2.6));
+        let old = fbm(p_in * 6.0 + 2.0);
+        // how far from the nearest edge of this face
+        var d = i.half - abs(i.local);
+        let f = i.face / 2u;
+        if (f == 0u) { d.x = 1.0; } else if (f == 1u) { d.y = 1.0; } else { d.z = 1.0; }
+        let edge = min(d.x, min(d.y, d.z));
+        let worn = smoothstep(0.0062, 0.0012, edge + 0.0075 * fbm(p_in * 41.0)) * smoothstep(0.30, 0.62, old + 0.12);
+        let paint = mix(vec3<f32>(0.0088, 0.0185, 0.0430), vec3<f32>(0.0150, 0.0300, 0.0640), clamp(old * 0.8 + brush * 0.4 - 0.1, 0.0, 1.0)) * (0.86 + 0.28 * brush);
+        s.albedo = mix(paint, wood.rgb * 1.15, worn * 0.85);
+        s.rough = mix(0.40 + 0.16 * brush, 0.62, worn);
     }
     s.metal = 0.0;
     s.n = vec3<f32>(0.0);
     s.aniso = 0.0;
     s.emissive = vec3<f32>(0.0);
+    return s;
+}
+
+/// How bright it is outside, and what stands out there, too blurred to tell.
+fn outside(uv: vec2<f32>) -> vec3<f32> {
+    let k = g.key_col.rgb;
+    let day = smoothstep(2.4, 5.0, k.g);
+    let sky = smoothstep(0.75, 0.30, uv.y + 0.10 * sin(uv.x * 7.0) + 0.06 * sin(uv.x * 17.0 + 1.0));
+    let sun = mix(vec3<f32>(0.30, 0.25, 0.16), vec3<f32>(0.80, 0.86, 0.92), sky) * (k * 0.35 + dot(k, vec3<f32>(0.33)) * 0.65) * 0.62;
+    // street lights, far away
+    var dark = mix(vec3<f32>(0.020, 0.022, 0.040), vec3<f32>(0.030, 0.045, 0.110), sky);
+    for (var j = 0; j < 6; j++) {
+        let c = vec2<f32>(h3(vec3<f32>(f32(j), 1.0, 7.0)), 0.35 + 0.5 * h3(vec3<f32>(f32(j), 5.0, 2.0)));
+        dark += mix(vec3<f32>(1.3, 0.62, 0.22), vec3<f32>(1.1, 0.95, 0.75), h3(vec3<f32>(f32(j), 9.0, 4.0))) * smoothstep(0.085, 0.060, length((uv - c) * vec2<f32>(0.75, 1.0)));
+    }
+    return mix(dark, sun, day);
+}
+fn pane(i: VOut) -> Surf {
+    var s: Surf;
+    s.albedo = vec3<f32>(0.0);
+    s.rough = 0.9;
+    s.metal = 0.0;
+    s.n = vec3<f32>(0.0);
+    s.aniso = 0.0;
+    s.emissive = outside(i.uv);
+    return s;
+}
+/// A slat of the blinds: the light behind it catches its top and shines a little through.
+fn slat(i: VOut, n: vec3<f32>) -> Surf {
+    var s: Surf;
+    let p = (i.local + i.center_w).yzx;
+    let wood = varnish(p);
+    s.albedo = wood.rgb * 1.25;
+    s.rough = wood.a;
+    s.metal = 0.0;
+    s.n = vec3<f32>(0.0);
+    s.aniso = 0.0;
+    s.emissive = s.albedo * outside(vec2<f32>(0.5, 0.2)) * (1.1 * max(dot(n, vec3<f32>(0.0, 0.75, -0.66)), 0.0) + 0.10);
     return s;
 }
 
@@ -189,38 +232,23 @@ fn near_marble(p: vec2<f32>) -> f32 {
     return textureSampleLevel(art, lin, vec2<f32>((q.x + 0.5) * 0.375, 0.75 + (0.5 - q.y) * 0.25), 243, 0.0).r;
 }
 
-/// Brick under many coats of green paint, with the sign on it.
-fn brick(p: vec3<f32>) -> Surf {
+/// Navy paint on old plaster, with the sign on it.
+fn wall(p: vec3<f32>) -> Surf {
     var s: Surf;
-    let bw = 0.215; let bh = 0.068;
-    let row = floor(p.y / bh);
-    let x = p.x + select(0.0, bw * 0.5, fract(row * 0.5) > 0.25);
-    let col = floor(x / bw);
-    let q = vec2<f32>(fract(x / bw) * bw, fract(p.y / bh) * bh);
-    let rough = fbm(p * 34.0);
-    let j = 0.0040 + 0.0030 * rough;
-    let d = min(min(q.x, bw - q.x), min(q.y, bh - q.y));
-    let b = smoothstep(j * 0.4, j * 1.8, d);
-    let tint = h3(vec3<f32>(row, col, 3.0));
-    let old = fbm(p * 5.0 + 3.0);
-    var paint = mix(vec3<f32>(0.022, 0.066, 0.046), vec3<f32>(0.034, 0.092, 0.060), clamp(tint * 0.5 + old * 0.7 - 0.1, 0.0, 1.0));
-    paint *= mix(0.62, 1.0, b) * (0.92 + 0.12 * rough);
-    // knocked off here and there
-    let chip = smoothstep(0.872, 0.890, vnoise(p * 21.0) * 0.55 + rough * 0.62) * b;
-    s.albedo = mix(paint, vec3<f32>(0.20, 0.120, 0.080) * (0.7 + 0.5 * tint), chip * 0.7);
-    s.rough = mix(0.50, 0.9, chip);
+    let old = fbm(p * 2.3 + 3.0);
+    let peel = fbm(vec3<f32>(p.xy * 260.0, 1.0));
+    let trowel = fbm(vec3<f32>(p.x * 9.0, p.y * 14.0, 5.0));
+    s.albedo = mix(vec3<f32>(0.0100, 0.0215, 0.0480), vec3<f32>(0.0165, 0.0330, 0.0690), clamp(old * 1.3 - 0.2, 0.0, 1.0)) * (0.90 + 0.18 * peel);
+    s.rough = 0.52 + 0.18 * trowel;
     s.metal = 0.0;
-    let e = 0.0035;
-    let hx = smoothstep(j * 0.4, j * 1.8, min(q.x + e, bw - q.x - e)) - smoothstep(j * 0.4, j * 1.8, min(q.x, bw - q.x));
-    let hy = smoothstep(j * 0.4, j * 1.8, min(q.y + e, bh - q.y - e)) - smoothstep(j * 0.4, j * 1.8, min(q.y, bh - q.y));
-    let h0 = rough;
-    s.n = vec3<f32>(h0 - fbm((p + vec3<f32>(e, 0.0, 0.0)) * 34.0), h0 - fbm((p + vec3<f32>(0.0, e, 0.0)) * 34.0), 0.0) * 1.1 - vec3<f32>(hx, hy, 0.0) * 0.45;
+    let e = 0.012;
+    s.n = vec3<f32>(trowel - fbm(vec3<f32>((p.x + e) * 9.0, p.y * 14.0, 5.0)), trowel - fbm(vec3<f32>(p.x * 9.0, (p.y + e) * 14.0, 5.0)), 0.0) * 0.45 + vec3<f32>(peel - 0.5, fbm(vec3<f32>(p.xy * 260.0, 9.0)) - 0.5, 0.0) * 0.10;
     s.aniso = 0.0;
     let t = sign_at(p.xy);
     // unlit glass is still there, and throws a small shadow
     let back = sign_at(p.xy + vec2<f32>(-0.006, 0.012));
     s.albedo *= 1.0 - 0.45 * clamp(back.a.g + back.b.g, 0.0, 1.0);
-    s.albedo *= 1.0 - 0.60 * near_marble(p.xy + vec2<f32>(0.0, 0.018));
+    s.albedo *= 1.0 - 0.60 * near_marble(p.xy + vec2<f32>(0.014, 0.012));
     s.albedo = mix(s.albedo, vec3<f32>(0.60, 0.55, 0.48), clamp(t.a.r + t.b.r, 0.0, 1.0) * 0.8);
     let on = g.sign_col.w;
     let flick = 1.0 - 0.10 * step(0.985, h3(vec3<f32>(floor(g.misc.x * 14.0), 3.0, 1.0)));
@@ -284,7 +312,8 @@ fn card_tab(i: VOut) -> Surf {
     return s;
 }
 
-fn oak_floor(p: vec3<f32>) -> Surf {
+/// Long floorboards, polished by many feet, and a rug on them.
+fn boards_floor(p: vec3<f32>) -> Surf {
     let pw = 0.142;
     let row = floor(p.z / pw);
     let len = 1.25;
@@ -297,12 +326,62 @@ fn oak_floor(p: vec3<f32>) -> Surf {
     let grain = fbm(vec3<f32>(p.x * 2.6 + col * 7.0, p.z * 85.0 + row * 13.0, col * 5.0 + row));
     let pores = smoothstep(0.66, 0.85, vnoise(vec3<f32>(p.x * 16.0, p.z * 480.0, row)));
     var s: Surf;
-    s.albedo = mix(vec3<f32>(0.085, 0.045, 0.026), vec3<f32>(0.25, 0.140, 0.078), clamp(0.05 + 0.75 * grain + 0.35 * tint, 0.0, 1.0)) * mix(0.25, 1.0, seam) * (1.0 - 0.16 * pores);
-    s.rough = mix(0.8, 0.32 + 0.1 * grain, seam);
+    s.albedo = mix(vec3<f32>(0.120, 0.046, 0.016), vec3<f32>(0.36, 0.165, 0.062), clamp(0.05 + 0.75 * grain + 0.35 * tint, 0.0, 1.0)) * mix(0.25, 1.0, seam) * (1.0 - 0.16 * pores);
+    s.rough = mix(0.8, 0.24 + 0.1 * grain, seam);
     s.metal = 0.0;
     s.n = vec3<f32>(0.0);
     s.aniso = 0.0;
     s.emissive = vec3<f32>(0.0);
+    let q = vec2<f32>(from_mid(p.x, g.marble.x - 0.9), p.z - 1.02);
+    let half = vec2<f32>(1.32, 0.82);
+    if (abs(q.x) < half.x + 0.05 && abs(q.y) < half.y) { s = rug(q, half, s); }
+    return s;
+}
+
+/// A dark red rug: knotted, with guls in rows and three borders round them.
+fn rug(q: vec2<f32>, half: vec2<f32>, under: Surf) -> Surf {
+    var s = under;
+    let weave = 0.80 + 0.30 * vnoise(vec3<f32>(q.x * 420.0, q.y * 420.0, 2.0)) * (0.7 + 0.6 * abs(fract(q.y * 230.0) - 0.5));
+    if (abs(q.x) > half.x) {
+        // the fringe
+        let strand = smoothstep(0.35, 0.15, abs(fract(q.y * 95.0 + 0.3 * sin(q.x * 60.0)) - 0.5));
+        s.albedo = mix(under.albedo * 0.7, vec3<f32>(0.42, 0.34, 0.22) * weave, strand);
+        s.rough = 0.9;
+        return s;
+    }
+    let red = vec3<f32>(0.120, 0.0105, 0.0115);
+    let navy = vec3<f32>(0.0100, 0.0130, 0.0330);
+    let bone = vec3<f32>(0.40, 0.29, 0.165);
+    let d = min(half.x - abs(q.x), half.y - abs(q.y));   // from the edge
+    // the field: rows of eight-sided flowers, every other row between the ones before
+    let cell = vec2<f32>(0.235, 0.190);
+    var c = q / cell;
+    let row = floor(c.y + 0.5);
+    c.x += 0.5 * (row - 2.0 * floor(row * 0.5));
+    let f = abs(fract(c + 0.5) - 0.5);
+    let oct = max(max(f.x, f.y), (f.x + f.y) * 0.72);
+    var ink = mix(red, navy, step(oct, 0.36));
+    ink = mix(ink, bone * 0.8, step(abs(oct - 0.36), 0.018));
+    ink = mix(ink, red * 1.6, step(oct, 0.24));
+    ink = mix(ink, bone, step(oct, 0.12) * step(0.045, oct));
+    ink = mix(ink, navy, step(oct, 0.045) + step(max(f.x, f.y), 0.30) * step(abs(f.x - f.y), 0.012));
+    // small diamonds in the gaps
+    let gap = abs(f.x - 0.5) + abs(f.y - 0.5);
+    ink = mix(ink, bone * 0.7, step(gap, 0.13) * step(0.07, gap));
+    // the borders
+    if (d < 0.215) {
+        let along = select(q.y, q.x, half.y - abs(q.y) < half.x - abs(q.x));
+        let z = abs(fract(along / 0.090) - 0.5);
+        ink = navy;
+        let leaf = abs((d - 0.125) / 0.055) + z * 2.4;
+        ink = mix(ink, red * 1.7, step(leaf, 1.0));
+        ink = mix(ink, bone, step(leaf, 0.45));
+        let line = min(abs(d - 0.200), abs(d - 0.048));
+        ink = mix(ink, bone * 0.9, step(line, 0.007));
+        if (d < 0.040) { ink = mix(red * 0.8, bone * 0.6, step(abs(fract(along / 0.036) - 0.5), 0.17) * step(abs(d - 0.022), 0.008)); }
+    }
+    s.albedo = ink * weave * (0.78 + 0.45 * fbm(vec3<f32>(q * 3.0, 8.0)));
+    s.rough = 0.95;
     return s;
 }
 
@@ -354,25 +433,6 @@ fn satin(i: VOut) -> Surf {
     s.n = vec3<f32>(0.0);
     s.aniso = 0.0;
     s.emissive = vec3<f32>(0.0);
-    return s;
-}
-
-/// A glazed egg the colour of midnight, with a night sky on it.
-fn night_egg(i: VOut) -> Surf {
-    var s: Surf;
-    let p = i.unit * vec3<f32>(1.0, 1.35, 1.0);
-    var c = mix(vec3<f32>(0.022, 0.016, 0.070), vec3<f32>(0.095, 0.035, 0.150), smoothstep(-1.0, 1.1, p.y + fbm(p * 2.2) * 0.8 - 0.3));
-    let q = p * 9.0;
-    let id = floor(q);
-    let f = fract(q) - 0.5 - (vec3<f32>(h3(id), h3(id + 9.0), h3(id + 17.0)) - 0.5) * 0.5;
-    let star = step(0.80, h3(id + 4.0)) * smoothstep(0.16, 0.05, length(f));
-    let twinkle = 0.55 + 0.45 * sin(g.misc.x * (1.0 + 3.0 * h3(id)) + h3(id + 2.0) * 6.28);
-    s.albedo = mix(c, vec3<f32>(0.75, 0.52, 0.20), star);
-    s.rough = 0.10;
-    s.metal = star * 0.8;
-    s.n = vec3<f32>(0.0);
-    s.aniso = 0.0;
-    s.emissive = vec3<f32>(1.0, 0.75, 0.38) * star * twinkle * (0.5 + 1.4 * i.params.x);
     return s;
 }
 
@@ -474,30 +534,38 @@ fn from_spots(w: vec3<f32>, n: vec3<f32>, v: vec3<f32>, s: Surf, f0: vec3<f32>, 
         let wall = r == 0;
         for (var c = -1; c <= 1; c++) {
             let x = (k + f32(c)) * p + g.lamp_pos.y + select(p * 0.5, 0.0, wall);
-            let at = vec3<f32>(x, select(2.95, 2.72, wall), select(0.95, -0.72, wall));
-            let aim = normalize(select(vec3<f32>(0.0, -2.0, -1.30), vec3<f32>(0.0, -1.04, -0.80), wall));
+            let at = vec3<f32>(x, select(2.95, 2.44, wall), select(0.95, -0.66, wall));
+            let aim = normalize(select(vec3<f32>(0.0, -2.0, -1.30), vec3<f32>(0.0, -0.80, -0.86), wall));
             let to = at - w;
             let d2 = dot(to, to);
             let l = to / sqrt(d2);
-            let cone = smoothstep(select(0.70, 0.835, wall), select(0.97, 0.985, wall), -dot(l, aim));
-            let e = g.lamp_col.rgb * g.lamp_pos.w * (cone * select(6.4, 4.0, wall) + 0.06) / (d2 + 0.12);
+            let cone = smoothstep(select(0.70, 0.80, wall), select(0.97, 0.985, wall), -dot(l, aim));
+            let e = g.lamp_col.rgb * g.lamp_pos.w * (cone * select(4.6, 2.9, wall) + 0.05) / (d2 + 0.12);
             sum += (s.albedo * (1.0 - s.metal) / 3.14159 + ggx(n, v, l, max(s.rough, 0.20), f0)) * e * max(dot(n, l), 0.0);
         }
     }
     return sum * mix(ao, 1.0, 0.20);
 }
 
-/// The shop's window lies in the way of the sun: three panes over two, with bars between, and wall until the next one.
-fn window(w: vec3<f32>, l: vec3<f32>) -> f32 {
-    let t = (3.0 - w.z) / l.z;
-    let q = vec2<f32>(w.x + l.x * t + 3.02, w.y + l.y * t - 5.42);
-    let x = q.x - 3.1 * floor(q.x / 3.1);
-    let soft = 0.030;
-    let bars = vec2<f32>(abs(fract(x / 0.62) - 0.5) * 0.62, abs(fract(q.y / 0.80) - 0.5) * 0.80);
-    let pane = smoothstep(0.31 - 0.035 + soft * 0.5, 0.31 - 0.035 - soft * 0.5, bars.x) * smoothstep(0.40 - 0.035 + soft * 0.5, 0.40 - 0.035 - soft * 0.5, bars.y);
-    let inside = smoothstep(0.0, soft, x) * smoothstep(1.86, 1.86 - soft, x) * smoothstep(0.0, soft, q.y) * smoothstep(1.60, 1.60 - soft, q.y);
-    return pane * inside;
+/// The sun comes in low from the right, through a window with its blinds half open: two tall panes of thin stripes,
+/// then wall until the next one. `soft`: how much the stripes have run together.
+fn sunlit(w: vec3<f32>, l: vec3<f32>, soft: f32) -> f32 {
+    let m = length(l.xz);
+    let across = vec3<f32>(l.z, 0.0, -l.x) / m;
+    let up = vec3<f32>(-l.x * l.y, l.x * l.x + l.z * l.z, -l.y * l.z) / m;
+    let d = w - vec3<f32>(g.marble.w, SUN_Y, -0.30);
+    var q = vec2<f32>(dot(d, across), dot(d, up));
+    // the same every lap of the wall
+    let k = round(q.x / (g.marble.z * across.x));
+    q -= k * g.marble.z * vec2<f32>(across.x, up.x);
+    let sill = smoothstep(SUN_W + 0.02, SUN_W - 0.02, abs(q.x)) * smoothstep(SUN_H + 0.03, SUN_H - 0.03, abs(q.y)) * smoothstep(0.018, 0.050, abs(q.x));
+    if (sill <= 0.0) { return 0.0; }
+    let s = abs(fract(q.y / 0.062) - 0.5) * 2.0;             // 0 in the middle of a gap, 1 behind a slat
+    return sill * mix(smoothstep(0.80, 0.30, s), 0.55, soft);
 }
+const SUN_Y: f32 = 1.76;
+const SUN_W: f32 = 0.52;
+const SUN_H: f32 = 0.60;
 
 /// The sign washes the wall and whatever stands near it.
 fn from_sign(w: vec3<f32>, n: vec3<f32>, v: vec3<f32>, s: Surf, f0: vec3<f32>, ao: f32) -> vec3<f32> {
@@ -520,14 +588,16 @@ fn surface(i: VOut) -> vec3<f32> {
     let mat = i.mat;
     let ddx = dpdx(i.uv);
     let ddy = dpdy(i.uv);
-    if (mat == 0u) { s = brick(i.world); }
-    else if (mat == 1u) { s = oak_floor(i.world); }
-    else if (mat == 2u) { s = birch(i); }
+    if (mat == 0u) { s = wall(i.world); }
+    else if (mat == 1u) { s = boards_floor(i.world); }
+    else if (mat == 2u) { s = board(i); }
     else if (mat == 3u) { s = sleeve(i, ddx, ddy); }
     else if (mat == 5u) { s = satin(i); }
-    else if (mat == 7u) { s = night_egg(i); }
+    else if (mat == 7u) { s = pane(i); }
     else if (mat == 10u) { s = card_tab(i); }
     else if (mat == 11u) { s = print(i); }
+    else if (mat == 13u) { s = slat(i, normalize(i.nrm)); }
+    else if (mat == 14u) { s = satin(i); s.emissive = g.lamp_col.rgb * 9.0; }
     else if (mat == 12u) { s = marble(i.local + vec3<f32>(i.center_w.x, 0.0, 0.0)); }
     else { s = vinyl(i); }
 
@@ -556,7 +626,7 @@ fn surface(i: VOut) -> vec3<f32> {
     let py = (i.world.y - 1.0) / 1.0;
     let pool = select(mix(0.62, 1.0, exp(-(px * px + py * py))), 1.0, held);
     // sun where the panes let it in, the sky's light everywhere else
-    let sun = select(mix(0.05, 1.0, window(i.world, lk) * sh), 0.34, held);
+    let sun = select(mix(0.022, 1.0, sunlit(i.world, lk, 0.0) * sh), 0.34, held);
     let nlk = max(dot(n, lk), 0.0);
     let nlf = max(dot(n, lf), 0.0);
     var spec_k = ggx(n, v, lk, max(s.rough, 0.10), f0);
@@ -586,7 +656,7 @@ fn surface(i: VOut) -> vec3<f32> {
         col += (diff * 1.10) * g.lamp_col.rgb * g.lamp_pos.w * max(dot(n, normalize(vec3<f32>(-0.75, 0.5, 0.5))), 0.0);
     }
     // bounce: warm off the wood, and stone lets a little of its light through
-    let hemi = mix(vec3<f32>(0.150, 0.105, 0.070), vec3<f32>(0.170, 0.150, 0.118), n.y * 0.5 + 0.5) * (0.85 + 0.12 * min(g.key_col.r, 4.0)) * select(1.0, 1.5, mat == 12u);
+    let hemi = mix(vec3<f32>(0.120, 0.074, 0.044), vec3<f32>(0.140, 0.124, 0.104), n.y * 0.5 + 0.5) * (0.80 + 0.07 * min(g.key_col.r, 8.0)) * select(1.0, 1.5, mat == 12u);
     col += s.albedo * (1.0 - s.metal * 0.7) * hemi * ao * mix(0.55, 1.0, pool);
     // soft environment reflection so glossy things never look flat
     let r = reflect(-v, n);
@@ -613,7 +683,7 @@ fn fs_held(i: VOut) -> @location(0) vec4<f32> {
 // the air and lights up where the sun comes through the panes; the lens makes discs of those too near or too far.
 @group(1) @binding(0) var room: texture_2d<f32>;
 
-const AIR: u32 = 3600u;
+const AIR: u32 = 5200u;
 
 struct Mote {
     @builtin(position) clip: vec4<f32>,
@@ -675,10 +745,10 @@ fn vs_dust(@builtin(vertex_index) vi: u32, @builtin(instance_index) k: u32) -> M
 
     // sun through the panes, a little of the spots, hardly anything in the shade
     let lk = normalize(g.key_dir.xyz);
-    let sun = g.key_col.rgb * window(p, lk);
+    let sun = g.key_col.rgb * sunlit(p, lk, 0.25);
     let kx = round((p.x - g.lamp_pos.y) / g.lamp_pos.x) * g.lamp_pos.x + g.lamp_pos.y;
-    let spot_at = vec3<f32>(kx, 2.72, -0.72) - p;
-    let cone = smoothstep(0.80, 0.985, dot(normalize(spot_at), normalize(vec3<f32>(0.0, 1.04, 0.80)))) / (dot(spot_at, spot_at) + 0.15);
+    let spot_at = vec3<f32>(kx, 2.44, -0.66) - p;
+    let cone = smoothstep(0.80, 0.985, dot(normalize(spot_at), normalize(vec3<f32>(0.0, 0.80, 0.86)))) / (dot(spot_at, spot_at) + 0.15);
     let near_sign = vec3<f32>(-from_mid(p.x, g.sign_pos.x), g.sign_pos.yz - p.yz);
     let light = sun * 1.0 + g.lamp_col.rgb * g.lamp_pos.w * (cone * 0.9 + 0.16) + g.sign_col.rgb * g.sign_col.w * 0.10 / (dot(near_sign, near_sign) + 0.05);
     // a flake flashes when its flat side comes round
@@ -717,12 +787,16 @@ fn fs_haze(i: Haze) -> @location(0) vec4<f32> {
     let lk = normalize(g.key_dir.xyz);
     let start = fract(52.9829189 * fract(dot(i.pos.xy, vec2<f32>(0.06711056, 0.00583715))));
     var sum = 0.0;
-    const N = 26;
+    const N = 34;
     let step = far / f32(N);
     for (var k = 0; k < N; k++) {
         let p = g.eye.xyz + ray * (f32(k) + start) * step;
-        let q = p * 2.2 + vec3<f32>(g.misc.x * 0.035, -g.misc.x * 0.012, g.misc.x * 0.02);
-        sum += window(p, lk) * (0.35 + 1.3 * smoothstep(0.25, 0.8, vnoise(q) * 0.65 + vnoise(q * 2.7) * 0.35));
+        // far away the stripes are too thin to tell apart
+        let lit = sunlit(p, lk, 0.40 + 0.5 * smoothstep(2.6, 5.5, (f32(k) + start) * step));
+        if (lit > 0.0) {
+            let q = p * 2.6 + vec3<f32>(g.misc.x * 0.045, -g.misc.x * 0.016, g.misc.x * 0.03);
+            sum += lit * (0.35 + 1.3 * smoothstep(0.25, 0.8, vnoise(q)));
+        }
     }
     return vec4<f32>(g.key_col.rgb * sum * step * 0.0062, 0.0);
 }

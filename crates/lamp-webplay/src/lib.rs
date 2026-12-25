@@ -64,7 +64,16 @@ pub enum Event {
     #[serde(skip)]
     At(String),
     /// How the song sounds further on, before it's played: from `at` seconds, 32 bands for every tenth of a second.
-    Ahead { id: Option<String>, at: f32, s: Vec<u8> },
+    Ahead {
+        id: Option<String>,
+        at: f32,
+        s: Vec<u8>,
+        /// the same up close (see lamp-core's fine.rs), from `n` seconds on
+        #[serde(default)]
+        n: f32,
+        #[serde(default)]
+        f: Vec<u8>,
+    },
     /// The button on the video that makes it fill the screen.
     Grow,
     /// Going to a song without loading the page again didn't work; the page is loading now.

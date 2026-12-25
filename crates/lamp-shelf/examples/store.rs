@@ -27,7 +27,7 @@ fn main() {
         let (x, y) = m.split_once(',').map(|(a, b)| (a.parse::<f32>().unwrap(), b.parse::<f32>().unwrap())).unwrap();
         sh.input(Input::Move { x: x * (w / 16) as f32, y: y * (h / 16) as f32 });
     }
-    for _ in 0..90 {
+    for _ in 0..var("SETTLE", 90.) as usize {
         sh.render(0.05).unwrap();
     }
     if var("FLIP", 0.) > 0. {

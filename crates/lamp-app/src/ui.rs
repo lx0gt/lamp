@@ -81,6 +81,11 @@ pub fn round(id: impl Into<ElementId>, name: &str, size: f32, on: Option<u32>, h
         .child(icon(name, size * 0.52).text_color(rgb(on.unwrap_or(theme::FG))))
 }
 
+/// A round button there's nothing behind at the moment.
+pub fn off(id: impl Into<ElementId>, name: &str, size: f32, hint: &'static str) -> Stateful<Div> {
+    div().id(id).size(px(size)).flex_none().flex().items_center().justify_center().opacity(0.26).tooltip(tip(hint)).child(icon(name, size * 0.52).text_color(rgb(theme::FG)))
+}
+
 /// A round button that's switched on or off: on, it's filled with the song's colour.
 pub fn lit(id: impl Into<ElementId>, name: &str, size: f32, on: bool, accent: u32, hint: &'static str) -> Stateful<Div> {
     if !on {

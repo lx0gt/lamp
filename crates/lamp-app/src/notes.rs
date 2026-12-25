@@ -10,13 +10,24 @@ pub struct Update {
 
 pub const NOTES: &[Update] = &[Update {
     version: "0.2.0",
-    name: "ft. eggnite",
-    short: "The record store is done up: neon, marble, sun and dust. And lamp is a real program now.",
+    name: "after dark",
+    short: "Drops land on the drop, the record store moved, and you can flip the truck.",
     parts: &[
         (
             "just in",
             &[
-                "The record store is done up: green brick, covers and posters all over the wall, stickers on the bins, the lamp in neon and midnite's logo in white marble.",
+                "Drops land on the drop. lamp used to take the last hit of the build-up for it; now it goes through the song a hundredth of a second at a time and finds the kick itself. The time stays put when you pause, too.",
+                "All the sliders start where they look best, and old values are cleared once. Nothing to set.",
+                "Rave: no colour and hardly any light while a song is quiet, more of both as it builds. The big red one waits for the second drop. After the jump they land and catch their breath before going on.",
+                "New people in the crowd: some smoke, some have a drink, one is a devil. There's one more. Good luck.",
+                "Lighters out? Then the screens and lights are slow and warm as well.",
+                "Drift: faster, you can leave the road, the exhaust blows the dust about, and if you hold a slide too long the truck goes over. Slow motion, no colour, then a new take.",
+                "The record store has a new look: navy walls, dark bins with hand-painted signs, a wooden floor with a rug, and the sun coming through the blinds from the right.",
+                "Songs under the mouse play a lot quieter there.",
+                "No lyrics or no video for a song: that button is off, and it's back on with the next song that has them.",
+                "Up next beside the cover shows what's next, not what's on, and it's sharp. The clock has a new face. Click an artist's name to go to their page.",
+                "Slowed, slowed + reverb and sped up are in the small mixer too: press E. Click the picture to put away whatever is open.",
+                "The record store has covers and posters all over the wall, stickers on the bins, the lamp in neon and midnite's logo in white marble.",
                 "The sun comes in at its window while it's out, and there's dust in the air. The camera focuses on whatever you point at.",
                 "Rest on a record and its song fades in, once it has really started, and out again when you go on.",
                 "The sections in the store hide at the bottom edge. How to get about is drawn in the corner; the ? brings it back.",
@@ -160,7 +171,6 @@ pub const NOTES: &[Update] = &[Update {
                 "Your library as a record store. Rest on a sleeve to hear it, click to pick it up.",
                 "Divider cards from A to Z, and your playlists at the end.",
                 "VHS, digicam and clean camera looks.",
-                "There may be an egg.",
             ],
         ),
         (

@@ -8,7 +8,7 @@ struct D {
     sit: vec4<f32>,      // roll, pitch, steering, brake lights
     roll: vec4<f32>,     // front wheels, rear wheels, how fast each turns
     mood: vec4<f32>,     // hazard lights, how wild, beat, eye height
-    was: vec4<f32>,      // the car on the picture before (across, up), nothing
+    was: vec4<f32>,      // the car on the picture before (across, up), 1 while it's going over
     tune: vec4<f32>,     // set by hand: the truck's contrast and brightness
 };
 @group(0) @binding(0) var<uniform> d: D;

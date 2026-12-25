@@ -90,7 +90,6 @@ pub fn stickers(size: u32) -> Vec<u8> {
     draw(&mut c, 5, r##"<path d="M38 12a21 21 0 1 0 14 36A24 24 0 0 1 38 12z" fill="#ffe9a8"/><circle cx="46" cy="24" r="2.200" fill="#ffe9a8"/><circle cx="53" cy="33" r="1.500" fill="#ffe9a8"/>"##, 64., 46., 0);
     plate(&mut c, 6, 96., 0x24573f, 0xfffaf0);
     word(&mut c, 6, "side b", 68., 0., 0xffe9a8);
-    draw(&mut c, 7, r##"<ellipse cx="32" cy="34" rx="22" ry="28" fill="#fffaf0"/><ellipse cx="32" cy="34" rx="19" ry="25" fill="#5a4a9c"/><path d="M14.500 30l6 5 6-5 6 5 6-5 6 5 5-4" stroke="#ffc22e" stroke-width="3.400" fill="none" stroke-linejoin="round"/><circle cx="32" cy="48" r="2.500" fill="#ffc22e"/><circle cx="26" cy="19" r="2" fill="#ffc22e"/><circle cx="38" cy="19" r="2" fill="#ffc22e"/>"##, 64., 8., 0);
     round(&mut c, 8, 0x181519, 0x181519);
     draw(&mut c, 8, r##"<circle cx="32" cy="32" r="24" fill="none" stroke="#3a343c" stroke-width="1"/><circle cx="32" cy="32" r="18" fill="none" stroke="#3a343c" stroke-width="1"/><circle cx="32" cy="32" r="11" fill="#e4736a"/><circle cx="32" cy="32" r="2" fill="#181519"/>"##, 64., 14., 0);
     plate(&mut c, 9, 84., 0xfffaf0, 0x77b9e4);
@@ -106,6 +105,19 @@ pub fn stickers(size: u32) -> Vec<u8> {
     word(&mut c, 14, "midnite", 52., -20., 0x24573f);
     word(&mut c, 14, "records", 46., 30., 0x24573f);
     draw(&mut c, 15, r##"<path d="M37 3L11 36h17l-5 25 30-37H35z" fill="#fffaf0"/><path d="M35 10L17 33h15l-4 18 18-23.500H31z" fill="#ffc22e"/>"##, 64., 10., 0);
+    c.rgba()
+}
+
+/// Eight long signs somebody painted in white, one above the other.
+pub fn signs(size: u32) -> Vec<u8> {
+    let mut c = Canvas::new(1024., 1024., size as f32 / 1024.);
+    let words = ["just in", "one more song", "dig in", "midnite picks", "used, still loud", "take your time", "play it loud", "ask for the good ones"];
+    for (k, t) in words.iter().enumerate() {
+        let y = k as f32 * 128.;
+        c.rect(3., y + 4., 1018., 120., 10., canvas::rgb(0xefe8d8, 1.));
+        c.rect(3., y + 96., 1018., 28., 10., canvas::rgb(0xe3dac6, 1.));
+        c.text(t, 0., y - 2., 1024., hand(116.), canvas::rgb(0x15161c, 1.), Align::Center, 0.);
+    }
     c.rgba()
 }
 

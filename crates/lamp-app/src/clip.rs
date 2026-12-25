@@ -17,6 +17,8 @@ pub(crate) struct Clip {
     shown: Option<String>,
     pub ad: bool,
     pub live: bool,
+    /// this song has no video; while looking, what it was for the song before
+    none: bool,
 }
 
 /// Where the video is when the song is at `pos`.
@@ -124,7 +126,15 @@ impl Lamp {
 
     /// A video is what's being looked at.
     pub(crate) fn watching(&self) -> bool {
-        self.settings.show_film && (self.im.on || self.page == Page::Now)
+        self.film_on() && (self.im.on || self.page == Page::Now)
+    }
+    /// There's no video for this song: the button is off and the cover shows. The switch itself stays as it was, so
+    /// the next song that has one shows it.
+    pub(crate) fn filmless(&self) -> bool {
+        self.clip.none && !(self.own_video() && !self.av.is_empty())
+    }
+    pub(crate) fn film_on(&self) -> bool {
+        self.settings.show_film && !self.filmless()
     }
     pub(crate) fn wants_clip(&self) -> bool {
         self.watching() && self.queue.current().is_some() && self.parked.is_none() && !self.own_video() && self.ad.is_none() && !self.loading
@@ -188,15 +198,19 @@ impl Lamp {
             }
         }
         let want = self.wants_clip();
+        // whether there is one is worth knowing before anyone presses the button
+        let ask = want || self.front && (self.im.on || self.page == Page::Now) && self.parked.is_none() && self.ad.is_none() && !self.loading && !self.own_video() && self.clock() > 1.;
+        if self.own_video() && !self.av.is_empty() {
+            self.clip.none = false;
+        }
         let film = (self.watching(), self.accent, format!("{}{}", self.settings.film, self.im.on && self.settings.film_big), self.film_id());
         if film.0 && film != self.snd.film {
             self.snd.film = film;
             self.tell_film();
         }
-        if want {
-            let t = self.queue.current().cloned().unwrap();
+        if let Some(t) = self.queue.current().filter(|_| ask).cloned() {
             if self.clip.song != t.id {
-                self.clip = Clip { song: t.id.clone(), shown: self.clip.shown.take(), ..Default::default() };
+                self.clip = Clip { song: t.id.clone(), shown: self.clip.shown.take(), none: self.clip.none, ..Default::default() };
                 self.find_clip(t, cx);
             }
         }
@@ -267,8 +281,14 @@ impl Lamp {
     fn find_clip(&mut self, t: Track, cx: &mut Context<Self>) {
         let key = matching::version(&t);
         if let Some(v) = store::get::<Vec<Track>>("clip", &key, 24 * 14) {
+            self.clip.none = v.is_empty();
             self.clip.found = Some(v);
             return self.clip_marks(cx);
+        }
+        // looked not long ago and there was none
+        if store::get::<bool>("clipless", &key, 72).is_some() {
+            (self.clip.none, self.clip.found) = (true, Some(vec![]));
+            return;
         }
         let y = self.ytm.clone();
         let t2 = t.clone();
@@ -279,10 +299,14 @@ impl Lamp {
                 if this.clip.song != t.id {
                     return;
                 }
+                let looked = res.is_ok();
                 let l = rank(&t, res.unwrap_or_default());
-                if !l.is_empty() {
-                    store::put("clip", &key, &l);
+                match l.is_empty() {
+                    false => store::put("clip", &key, &l),
+                    true if looked => store::put("clipless", &key, &true),
+                    _ => {}
                 }
+                this.clip.none = l.is_empty();
                 this.clip.found = Some(l);
                 this.clip_marks(cx);
                 cx.notify();

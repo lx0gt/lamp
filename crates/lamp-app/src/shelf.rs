@@ -94,19 +94,6 @@ impl Lamp {
                 self.load_rec(i, false, cx);
             }
             lamp_shelf::Event::Closed => self.sh.open = None,
-            lamp_shelf::Event::Egg(n) => {
-                tick::play();
-                let line = match n {
-                    1 => "it wobbles",
-                    2 => "something moved in there",
-                    3 => "it's warm",
-                    5 => "eggnite says hi",
-                    _ => "",
-                };
-                if !line.is_empty() {
-                    self.toast(line, cx);
-                }
-            }
         }
         cx.notify();
     }
@@ -380,7 +367,8 @@ impl Lamp {
         if (lvl - sent).abs() > 0.05 || (lvl != sent && (lvl == 0. || lvl == 1.)) {
             self.preview_level.1 = lvl;
             if let Some(p) = &self.preview {
-                let _ = p.set_volume(lvl * lvl * self.volume);
+                // under whatever is said in the shop, not over it
+                let _ = p.set_volume(lvl * lvl * self.volume * 0.35);
             }
         }
         if lvl == 0. && !mine {

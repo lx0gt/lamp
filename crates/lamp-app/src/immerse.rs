@@ -26,7 +26,7 @@ const VISUAL: usize = 3;
 enum Cmd {
     /// which one it is, so a slow older cover can't replace a newer one
     Cover(u64, image::RgbaImage),
-    Lines(u64, Vec<Line>, u32, bool),
+    Lines(u64, Vec<Line>, bool),
     Now(Now),
     Heard(Heard),
     Active(bool),
@@ -105,10 +105,10 @@ fn start(rx: mpsc::Receiver<Cmd>, out: Frames, alive: Alive, on_frame: impl Fn()
                         pic = Some(p);
                         r
                     }
-                    Cmd::Lines(k, l, c, stepped) if k >= lines => {
+                    Cmd::Lines(k, l, stepped) if k >= lines => {
                         lines = k;
                         again = [true; 4];
-                        m.set_lines(&l, c, stepped)
+                        m.set_lines(&l, stepped)
                     }
                     Cmd::Cover(..) | Cmd::Lines(..) => Ok(()),
                     Cmd::Now(w) => {
@@ -263,7 +263,10 @@ fn start(rx: mpsc::Receiver<Cmd>, out: Frames, alive: Alive, on_frame: impl Fn()
                 (((a * k) as u32).max(32) & !1, ((b * k) as u32).max(32) & !1)
             };
             if w.scene == "flow" && (due[SHEET] || turning) {
-                let s = fit(panel_size(w.win), 1300.);
+                // twice as fine as the screen: the lettering stands at an angle
+                let (a, b) = panel_size(w.win);
+                let k = if w.easy { w.sf } else { (w.sf * 2.).min(2400. / b).max(w.sf) };
+                let s = (((a * k).round() as u32).max(32) & !1, ((b * k).round() as u32).max(32) & !1);
                 fine &= put(SHEET, m.draw_panel(s.0, s.1), s);
             }
             if w.scene == "dial" && (due[WHEEL] || turning || (w.playing && n % 6 == 0)) {
@@ -313,7 +316,7 @@ pub(crate) struct Immersive {
     told: Option<Now>,
     seq: u64,
     cover: String,
-    lines: (Vec<String>, u32),
+    lines: Vec<String>,
     pics: Arc<Mutex<HashMap<String, Arc<Picture>>>>,
     /// only here to work out what the mouse is on
     aim: Immerse,
@@ -526,7 +529,7 @@ impl Lamp {
         let s = &self.settings;
         match () {
             _ if s.show_vis => "visuals",
-            _ if s.show_film => "cinema",
+            _ if self.film_on() => "cinema",
             _ if s.show_words && !self.wordless() => "words",
             _ if s.cover_style == "dial" => "dial",
             _ => "flow",
@@ -534,15 +537,26 @@ impl Lamp {
     }
     pub(crate) fn has_look(&self, k: &str) -> bool {
         match k {
-            "words" => self.settings.show_words,
+            "words" => self.settings.show_words && !self.wordless(),
             // on its own it's always there
-            "cover" => self.settings.show_cover || !self.settings.show_film && !self.settings.show_vis,
-            "film" => self.settings.show_film,
+            "cover" => self.settings.show_cover || !self.film_on() && !self.settings.show_vis,
+            "film" => self.film_on(),
             _ => self.settings.show_vis,
+        }
+    }
+    /// Why this song can't show it, if it can't. The switch stays on for the next one that can.
+    fn no_look(&self, k: &str) -> Option<&'static str> {
+        match k {
+            "words" if self.wordless() => Some("No lyrics for this song"),
+            "film" if self.filmless() => Some("No music video for this song"),
+            _ => None,
         }
     }
     /// Pressing one that's on turns it off. The words go with anything; the video and the visuals take turns.
     pub(crate) fn flip_look(&mut self, k: &str) {
+        if self.no_look(k).is_some() {
+            return;
+        }
         let on = if k == "cover" { !self.settings.show_cover } else { !self.has_look(k) };
         let s = &mut self.settings;
         match k {
@@ -646,20 +660,20 @@ impl Lamp {
             });
         }
         // what's written on the sheet and round the dial
-        let next: Vec<Track> = self.queue.tracks().iter().skip(i).take(ROWS.max(FAN + 1)).cloned().collect();
+        let next: Vec<Track> = self.queue.tracks().iter().skip(i).take(ROWS.max(FAN) + 1).cloned().collect();
         let ids: Vec<String> = next.iter().map(|t| t.id.clone()).collect();
-        if (&ids, pal[0]) != (&self.im.lines.0, self.im.lines.1) {
-            let stepped = self.im.lines.0.len() > 1 && ids.first() == self.im.lines.0.get(1) && ids.first() != self.im.lines.0.first();
-            self.im.lines = (ids, pal[0]);
+        if ids != self.im.lines {
+            let stepped = self.im.lines.len() > 1 && ids.first() == self.im.lines.get(1) && ids.first() != self.im.lines.first();
+            self.im.lines = ids;
             self.im.seq += 1;
-            let (k, pics, c) = (self.im.seq, self.im.pics.clone(), pal[0]);
+            let (k, pics) = (self.im.seq, self.im.pics.clone());
             rt().spawn_blocking(move || {
                 let lines = |pics: &HashMap<String, Arc<Picture>>| -> Vec<Line> {
                     next.iter().map(|t| Line { title: t.title.clone(), artist: t.artist_line(), cover: t.artwork.as_ref().and_then(|u| pics.get(u)).cloned() }).collect()
                 };
                 let have = lines(&pics.lock().unwrap());
                 let missing = have.iter().any(|l| l.cover.is_none());
-                let _ = tx.send(Cmd::Lines(k, have, c, stepped));
+                let _ = tx.send(Cmd::Lines(k, have, stepped));
                 if !missing {
                     return;
                 }
@@ -676,7 +690,7 @@ impl Lamp {
                     }
                 }
                 let all = lines(&pics.lock().unwrap());
-                let _ = tx.send(Cmd::Lines(k, all, c, false));
+                let _ = tx.send(Cmd::Lines(k, all, false));
             });
         }
 
@@ -709,14 +723,7 @@ impl Lamp {
                 cx.notify();
             }))
             .child(div().text_size(px((h * 0.105).clamp(12.5, 19.))).font_weight(FontWeight::SEMIBOLD).text_color(rgba(theme::a(0xffffff, 0.86))).child(t.format("%A, %-d %B").to_string()))
-            .child(div().flex().gap(px(h * 0.055)).children(hm.chars().map(|d| {
-                if d == ':' {
-                    let dot = || div().size(px(h * 0.085)).rounded_full().bg(rgba(theme::a(c, 0.9)));
-                    div().h(px(h)).px(px(h * 0.03)).flex().flex_col().justify_center().gap(px(h * 0.20)).child(dot()).child(dot()).into_any_element()
-                } else {
-                    gpui::svg().path(SharedString::from(format!("i/digit-{d}.svg"))).w(px(h * 44. / 120.)).h(px(h)).text_color(rgba(theme::a(c, 0.95))).into_any_element()
-                }
-            })))
+            .child(div().font_family("Unbounded").font_weight(FontWeight::BOLD).text_size(px(h * 0.80)).line_height(px(h * 0.80)).text_color(rgb(c)).child(hm))
     }
 
     fn named(&mut self, size: f32, center: bool, cx: &mut Context<Self>) -> Div {
@@ -773,7 +780,7 @@ impl Lamp {
                         let (x, y) = frac(this.im.panel.get(), e.position);
                         this.im.aim.aim(this.im.tilt.0, this.im.tilt.1);
                         let n = this.queue.len() - this.queue.current_index().unwrap_or(0);
-                        let on = this.im.aim.row_at(x, y, PANEL).filter(|r| *r < n);
+                        let on = this.im.aim.row_at(x, y, PANEL).filter(|r| r + 1 < n);
                         if on != this.im.hover {
                             this.im.hover = on;
                             cx.notify();
@@ -785,7 +792,7 @@ impl Lamp {
                             cx.notify();
                         }
                     }))
-                    .on_click(cx.listener(|this, _, _, cx| if let Some(r) = this.im.hover { this.play_after(r, cx) })),
+                    .on_click(cx.listener(|this, _, _, cx| if let Some(r) = this.im.hover { this.play_after(r + 1, cx) })),
             )
     }
 
@@ -989,7 +996,7 @@ impl Lamp {
             let all = std::iter::once(("shuffle", "shuffle".to_string())).chain(viz::SCENES.iter().map(|s| (s.0, s.0.to_string()))).collect();
             return (all, if known { self.settings.visual.clone() } else { "shuffle".into() });
         }
-        if self.settings.show_film {
+        if self.film_on() {
             return (vec![], String::new());
         }
         // the cover, however it stands; the dial is one of them
@@ -1019,9 +1026,22 @@ impl Lamp {
         [at(r, 26.), list]
     }
 
+    /// Something is open over the picture.
+    fn any_open(&self) -> bool {
+        self.im.picking || self.im.finding || self.im.tuned || self.tuning.open && self.settings.show_vis
+    }
+    fn close_all(&mut self, cx: &mut Context<Self>) {
+        self.blur |= self.im.finding;
+        (self.im.picking, self.im.finding, self.im.tuned, self.tuning.open) = (false, false, false, false);
+        cx.notify();
+    }
+
     /// Open or close the little explorer.
     pub(crate) fn explore(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
         (self.im.finding, self.im.picking) = (on, false);
+        if on {
+            (self.im.tuned, self.tuning.open) = (false, false);
+        }
         self.im.moved = Instant::now();
         if on {
             let f = self.f.search.clone();
@@ -1105,6 +1125,9 @@ impl Lamp {
         let roomy = w.0 > 1180.; // the wheel is the volume too
         let scenes = div().flex().items_center().gap(px(5.)).children(LOOKS.map(|(k, i, name)| {
             let on = self.has_look(k);
+            if let Some(why) = self.no_look(k) {
+                return off(("scene", i.len() * 31 + k.len()), i, 36., why);
+            }
             lit(("scene", i.len() * 31 + k.len()), i, 36., on, accent, name).on_click(cx.listener(move |this, _, _, cx| {
                 this.flip_look(k);
                 cx.notify();
@@ -1119,7 +1142,7 @@ impl Lamp {
         // the visuals draw real glass behind this themselves; elsewhere it's a clear sheet over the soft wall
         let glassy = |d: Div, c: f32, over: bool| {
             let d = d.rounded(px(c)).border_1().border_color(rgba(0xffffff1f));
-            if scene == "visuals" { d } else { d.bg(rgba(if over { 0x121214f0 } else { 0x1616188f })).shadow(vec![shadow(0x00000066, 18., 44., -14.), inner(0xffffff30, 1., 0.)]) }
+            if scene == "visuals" { d.when(over, |d| d.bg(rgba(0x0a0a0c9c))) } else { d.bg(rgba(if over { 0x121214f0 } else { 0x1616188f })).shadow(vec![shadow(0x00000066, 18., 44., -14.), inner(0xffffff30, 1., 0.)]) }
         };
         let hold = |d: gpui::Stateful<Div>, cx: &mut Context<Self>| {
             d.on_hover(cx.listener(|this, over: &bool, _, _| {
@@ -1200,7 +1223,7 @@ impl Lamp {
                                 .when(open, |d| d.bg(rgba(0xffffff22)))
                                 .hover(|s| s.bg(rgba(0xffffff22)))
                                 .on_click(cx.listener(|this, _, _, cx| {
-                                    (this.im.picking, this.im.finding) = (!this.im.picking, false);
+                                    (this.im.picking, this.im.finding, this.im.tuned, this.tuning.open) = (!this.im.picking, false, false, false);
                                     cx.notify();
                                 }))
                                 .child(div().min_w_0().truncate().child(label))
@@ -1215,9 +1238,9 @@ impl Lamp {
                             cx.notify();
                         })))
                     })
-                    .child(lit("im-eq", "eq", 36., self.im.tuned, accent, "Equalizer").on_click(cx.listener(|this, _, _, cx| {
+                    .child(lit("im-eq", "eq", 36., self.im.tuned || self.warped(), accent, "Equalizer and speed").on_click(cx.listener(|this, _, _, cx| {
                         this.im.tuned = !this.im.tuned;
-                        (this.im.picking, this.im.finding) = (false, false);
+                        (this.im.picking, this.im.finding, this.tuning.open) = (false, false, false);
                         cx.notify();
                     })))
                     .child(round("im-x", "x", 36., None, "Close").on_click(cx.listener(|this, _, _, cx| {
@@ -1232,7 +1255,7 @@ impl Lamp {
             hold(d.id("im-explore"), cx)
         });
         let eq = self.im.tuned.then(|| {
-            const W: f32 = 430.;
+            const W: f32 = 486.;
             let body = self.mini_eq(cx);
             let d = div().absolute().left(px((r[0] + r[2] - W).max(12.))).bottom(px(w.1 - r[1] + 12.)).w(px(W)).px(px(18.)).pt(px(14.)).pb(px(12.)).rounded(px(22.)).bg(rgba(0x101012ee)).border_1().border_color(rgba(0xffffff1f)).occlude().on_scroll(|_, _, cx| cx.stop_propagation()).child(body);
             hold(d.id("im-equalizer"), cx)
@@ -1341,6 +1364,12 @@ impl Lamp {
             }))
             .children(self.im.img[VISUAL].clone().filter(|_| SCENES[scene] == "visuals").or(self.im.img[WALL].clone()).filter(|_| !self.film_top).map(|i| img(i).absolute().size_full().object_fit(gpui::ObjectFit::Fill)))
             .child(arrive(("scene-in", scene), div().absolute().size_full().child(body)))
+            .when(self.any_open(), |d| {
+                d.child(div().id("away").absolute().size_full().on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.close_all(cx);
+                })))
+            })
             .child(bar)
             .children(tuning)
             .children(turned)

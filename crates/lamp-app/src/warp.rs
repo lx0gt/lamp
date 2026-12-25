@@ -94,6 +94,12 @@ impl Lamp {
         ).child(div().w(px(44.)).flex_none().text_right().text_size(px(13.)).child(say))
     }
 
+    /// Normal, slowed, with reverb, sped up: one press each.
+    pub(crate) fn speeds(&self, part: &'static str, cx: &mut Context<Self>) -> gpui::Div {
+        let accent = theme::mix(self.accent, 0xffffff, 0.12);
+        div().flex().flex_wrap().gap(px(7.)).children(SPEEDS.iter().enumerate().map(|(i, (n, w))| tag((part, i), *n, self.warp == *w, accent).on_click(cx.listener(move |this, _, _, cx| this.set_warp(*w, cx)))))
+    }
+
     pub(crate) fn speed_panel(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let accent = theme::mix(self.accent, 0xffffff, 0.12);
         let (speed, room) = self.warp;
@@ -105,7 +111,7 @@ impl Lamp {
             .flex_col()
             .gap(px(10.))
             .child(hand(22.).child("speed"))
-            .child(div().flex().flex_wrap().gap(px(7.)).children(SPEEDS.map(|(n, w)| tag(n, n, self.warp == w, accent).on_click(cx.listener(move |this, _, _, cx| this.set_warp(w, cx))))))
+            .child(self.speeds("speeds", cx))
             .child(
                 div()
                     .px(px(14.))

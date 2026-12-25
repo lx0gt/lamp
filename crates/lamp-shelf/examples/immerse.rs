@@ -31,7 +31,7 @@ fn main() -> anyhow::Result<()> {
     m.playing = true;
     m.level = Some(0.6);
     m.set_cover(pics[0].as_raw(), pics[0].width(), pics[0].height(), [0xff8a3c, 0xffc861])?;
-    m.set_lines(&l, 0xff8a3c, false)?;
+    m.set_lines(&l, false)?;
     m.progress = 0.31;
     m.volume = 0.7;
     m.hover = Some(3);

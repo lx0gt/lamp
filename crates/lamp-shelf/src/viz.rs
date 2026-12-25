@@ -88,6 +88,7 @@ struct U {
     c: [[f32; 4]; 3],
     spec: [f32; 32],
     wave: [f32; 128],
+    odds: [[f32; 4]; 32],
 }
 
 struct Views {
@@ -164,6 +165,17 @@ pub struct Show {
     pub rate: f32,
     /// the drop that was last, or was jumped over
     past: f32,
+    /// the song is going, says who plays it; the last place it said, and how long ago
+    pub playing: bool,
+    spot: f32,
+    said: f32,
+    /// how much of its colour the show has: none to begin with, all of it when it goes off
+    pub hue: f32,
+    /// how much of the lights are on: none while it's calm
+    pub lit: f32,
+    /// how many of the crowd only jump on every other beat: everybody after a drop, until they've got their breath back
+    pub breath: f32,
+    dropped: u32,
     /// a drop is known to be coming: 0 to 1 over the last seconds before it
     pub build: f32,
     /// how big the last one was
@@ -210,7 +222,7 @@ pub struct Show {
 }
 impl Default for Show {
     fn default() -> Self {
-        Self { energy: 0., phase: 0., bpm: 110., flash: 0., dark: 0., drop: 0., count: 0., iris: 1., since_drop: 99., warm: 0., lights: 0., crowd: 0., size: 0.3, lift: 0., slow: 0., locked: false, double: false, hit: false, plan: Default::default(), at: 0., rate: 1., past: 0., build: 0., power: 1., groove: 0., hits: 0., low: 0., deep: 0., stomp: 0., party: 0., crest: 0., wind: 0., gust: 0., top: None, beast: 0., beast_for: 999., tender: 0., slow_song: false, leap: [0.; 3], thin: 0., usual: 0., guessed: 99., guess: None, ahead: SCREEN, knobs: tune::usual(), drums: Default::default(), drumming: 0., flashes: true, gaps: vec![], since: 9., last_flash: 9. }
+        Self { energy: 0., phase: 0., bpm: 110., flash: 0., dark: 0., drop: 0., count: 0., iris: 1., since_drop: 99., warm: 0., lights: 0., crowd: 0., size: 0.3, lift: 0., slow: 0., locked: false, double: false, hit: false, plan: Default::default(), at: 0., rate: 1., past: 0., playing: true, spot: 0., said: 99., hue: 0., lit: 0., breath: 0.4, dropped: 0, build: 0., power: 1., groove: 0., hits: 0., low: 0., deep: 0., stomp: 0., party: 0., crest: 0., wind: 0., gust: 0., top: None, beast: 0., beast_for: 999., tender: 0., slow_song: false, leap: [0.; 3], thin: 0., usual: 0., guessed: 99., guess: None, ahead: SCREEN, knobs: tune::usual(), drums: Default::default(), drumming: 0., flashes: true, gaps: vec![], since: 9., last_flash: 9. }
     }
 }
 impl Show {
@@ -240,12 +252,22 @@ impl Show {
     }
     /// Where in the song this is, says whoever plays it.
     pub fn place(&mut self, at: f32) {
-        let off = at - self.at;
-        if off.abs() > 0.8 {
+        if (at - self.at).abs() > 0.8 {
             (self.at, self.past) = (at, at); // jumped: what was skipped isn't made up for
-        } else {
-            self.at += off * 0.10;
+        } else if !self.playing {
+            return; // whoever plays it takes a moment to stop, and says so all the while
         }
+        (self.spot, self.said) = (at, 0.);
+    }
+    /// The song goes on, evenly: whoever plays it says where it is a little early or late every time, so this only hurries
+    /// or takes its time, and it never goes back.
+    fn tick(&mut self, dt: f32) {
+        if !self.playing {
+            return;
+        }
+        self.said += dt;
+        let off = if self.said < 1. { self.spot + self.said.min(0.25) * self.rate - self.at } else { 0. };
+        self.at += dt * self.rate * (1. + (off * 7.).clamp(-0.7, 2.5));
     }
     /// A thump was heard. Until the tempo is known, that's all there is to go by.
     pub fn beat(&mut self) {
@@ -287,7 +309,7 @@ impl Show {
         self.since += dt;
         self.last_flash += dt;
         let s = |a: f32, b: f32, x: f32| { let t = ((x - a) / (b - a)).clamp(0., 1.); t * t * (3. - 2. * t) };
-        self.at += dt * self.rate * on;
+        self.tick(dt);
         // by the time the picture is on the screen
         let t = self.at + self.ahead * self.rate;
         let known = self.plan.size(t + 0.10);
@@ -319,8 +341,8 @@ impl Show {
             // it's written down: on the beat closest to it
             (Some(l), Some(d)) => {
                 // (none close to it? then what's written down is right)
-                let wait = self.locked && !lands && l + CLOSE > 0. && ((1. - self.phase) * beat - l).abs() < CLOSE;
-                let now = on > 0.5 && (lands && l < CLOSE || l < 0.01 && !wait);
+                let wait = !d.exact && self.locked && !lands && l + CLOSE > 0. && ((1. - self.phase) * beat - l).abs() < CLOSE;
+                let now = on > 0.5 && (lands && l < CLOSE && !d.exact || l < 0.01 && !wait);
                 if now {
                     (self.past, self.power) = (d.at, d.power);
                 }
@@ -349,12 +371,26 @@ impl Show {
             self.build = 0.;
             self.party = 1.;
             self.gust = 2.6;
-            // the biggest one. While the song isn't known yet: a big one, and not again for a while
-            if self.beast_for > 45. && self.top.is_some_and(|t| (t - self.past).abs() < 0.3) || known.is_none() && self.beast_for > 100. && self.power > 0.85 && self.at > 45. {
+            self.dropped += 1;
+            // it lands on a beat, and that one is the first of the bar
+            if next.is_some_and(|d| d.exact) {
+                self.count = (self.count + self.phase).round();
+                self.phase = 0.;
+            }
+            self.count += self.count.rem_euclid(2.);
+            self.breath = 1.;
+            // the second one. While the song isn't known yet: the second that was heard
+            if self.beast_for > 45. && self.top.is_some_and(|t| (t - self.past).abs() < 0.3) || known.is_none() && self.beast_for > 100. && self.dropped == 2 && self.at > 45. {
                 (self.beast, self.beast_for) = (1., 0.);
             }
         }
         self.flashes = flashes;
+        // the lights come up as it gets going and go out when it calms down; the colour comes with them, a little behind
+        let go = s(0.34, 0.66, self.energy).max(0.85 * self.build * self.build) * (1. - 0.72 * self.tender);
+        self.lit += (go - self.lit) * f(if go > self.lit { 2.2 } else { 1.1 });
+        // slow songs: lamps low and warm, like what everybody holds up
+        let hue = if self.party > 0.3 { 1. } else { (0.60 * s(0.30, 0.62, self.slow.min(self.energy + 0.1))).max(self.build).max(0.55 * self.tender) } * on;
+        self.hue += (hue - self.hue).clamp(-dt * 0.30, dt * if burst { 60. } else { 0.55 });
         self.beast_for += dt * on;
         if self.beast_for > beat * 32. || self.beast_for > beat * 8. && self.energy < 0.6 || coming > 0.1 {
             self.beast *= (-dt * 4.).exp();
@@ -392,6 +428,11 @@ impl Show {
         self.phase = p.fract();
         if hit {
             self.count += 1.;
+            // they get their breath back one by one, and only change step when both feet are down
+            if self.count.rem_euclid(2.) == 0. && self.since_drop > beat * 14. {
+                let some = if self.bpm > 138. { 1. } else { 0.30 };
+                self.breath += (some - self.breath).clamp(-0.12, 0.12);
+            }
             self.gust = self.gust.max(1.3 * self.low * (0.25 + 0.75 * self.stomp));
         }
         self.gust *= (-dt * 3.4).exp();
@@ -448,7 +489,8 @@ impl Show {
             if (near - at).abs() < CLOSE { near } else { at }
         };
         let long = (beat * 4.).clamp(1.5, 2.3) * self.knobs[tune::BEFORE] / 4.;
-        let sure = left.filter(|l| *l > -0.2 && *l < long + 0.5).map(to_beat);
+        let exact = self.plan.next(self.past + 1.).is_some_and(|d| d.exact);
+        let sure = left.filter(|l| *l > -0.2 && *l < long + 0.5).map(|l| if exact { l } else { to_beat(l) });
         if !known && self.locked && self.guess.is_none() && self.thin >= 12. && self.thin % 16. == 12. && lands && self.hits > 0.40 && self.usual > 0.45 && self.bpm > 104. && self.guessed > 20. {
             self.guess = Some(beat * 4.);
             self.guessed = 0.;
@@ -628,7 +670,7 @@ fn read(b: &[u8]) -> Option<image::DynamicImage> {
 /// someone, each column a moment. Colour is how light from the stage, the left and the right falls on them.
 fn people(g: &crate::gpu::Gpu) -> Option<Sheet> {
     let mut out = vec![];
-    for (c, a) in [(&include_bytes!("viz/crowd/jump.jpg")[..], &include_bytes!("viz/crowd/jump-a.jpg")[..]), (&include_bytes!("viz/crowd/calm.jpg")[..], &include_bytes!("viz/crowd/calm-a.jpg")[..])] {
+    for (c, a) in [(&include_bytes!("viz/crowd/jump.jpg")[..], &include_bytes!("viz/crowd/jump-a.jpg")[..]), (&include_bytes!("viz/crowd/calm.jpg")[..], &include_bytes!("viz/crowd/calm-a.jpg")[..]), (&include_bytes!("viz/crowd/odd.jpg")[..], &include_bytes!("viz/crowd/odd-a.jpg")[..])] {
         let (c, a) = (read(c)?.to_rgb8(), read(a)?.to_luma8());
         let px = c.pixels().zip(a.pixels()).flat_map(|(c, a)| { let a = if a[0] < 6 { 0 } else { a[0] }; [c[0].min(a), c[1].min(a), c[2].min(a), a] }).collect();
         out.push((c.width(), c.height(), px));
@@ -881,7 +923,7 @@ impl Viz {
     }
     /// The song's plan, when there is one or a better one.
     pub fn plan(&mut self, p: std::sync::Arc<Plan>) {
-        self.sho.top = p.peak();
+        self.sho.top = p.second();
         self.sho.plan = p;
     }
     /// What was set by hand.
@@ -903,6 +945,9 @@ impl Viz {
     }
     pub fn hear(&mut self, s: Sound, beat: bool) {
         let dt = std::mem::take(&mut self.quiet);
+        if !self.sho.playing {
+            return; // the last of a song that was stopped says nothing about its beat
+        }
         self.sho.follow(self.tempo.hear(&s.spec, dt), self.size.hear(&s.spec, dt));
         self.sho.lift = self.size.lift;
         self.sho.low = lamp_core::shape::thirds(&s.spec)[0];
@@ -930,6 +975,7 @@ impl Viz {
         (self.tempo, self.size, self.drums, self.sho.drums) = Default::default();
         self.sho.plan = Default::default();
         (self.sho.at, self.sho.past, self.sho.build) = (0., 0., 0.);
+        (self.sho.spot, self.sho.said, self.sho.dropped, self.sho.hue, self.sho.lit) = (0., 99., 0, 0., 0.);
         (self.sho.slow_song, self.sho.party, self.sho.guess, self.sho.usual, self.sho.thin, self.sho.crest) = (false, 0., None, 0., 0., 0.);
     }
     /// The arrow keys, for the visual that can be driven.
@@ -945,6 +991,7 @@ impl Viz {
         let on = self.on;
         self.time += dt;
         self.quiet += dt;
+        self.sho.playing = playing;
         self.sho.step(dt, self.want.bass, on, self.flashes);
         if self.sho.locked && self.sho.hit {
             self.pulse_to = 1.;
@@ -1057,14 +1104,15 @@ impl Viz {
             road,
             gait,
             more: if self.scene == "walk" { [self.walk.zone, self.walk.inside, 0., 0.] } else { [self.sho.leap[0], self.sho.tender, self.sho.leap[1], self.sho.leap[2]] },
-            tune: [k[tune::SMOKE], k[tune::BEAMS], 0., 0.],
+            tune: [k[tune::SMOKE], k[tune::BEAMS] * if self.scene == "rave" { self.sho.lit } else { 1. }, self.sho.breath, if self.scene == "drift" { self.drift.as_ref().map_or(0., |d| d.black()) } else { 0. }],
             hops: if self.scene == "bones" { let mut h = [[0.; 4]; 64]; h[..56].copy_from_slice(&self.dance.joints()); h } else if self.scene == "field" { self.field.lines() } else { HOPS },
             c,
             spec: s.spec,
             wave: s.wave,
+            odds: ODDS,
         };
         g.queue.write_buffer(&self.uni, 0, bytemuck::bytes_of(&u));
-        g.queue.write_buffer(&self.funi, 0, bytemuck::cast_slice(&panes(self.fade, w, h, &self.panes, &k)));
+        g.queue.write_buffer(&self.funi, 0, bytemuck::cast_slice(&panes(self.fade, w, h, &self.panes, &{ let mut k = k; if self.scene == "rave" { k[tune::COLOUR] *= self.sho.hue; } k })));
         g.queue.write_texture(
             self.past.0.as_image_copy(),
             &self.rows,
@@ -1263,6 +1311,7 @@ mod tests {
         let (mut s, mut w) = (Show::default(), Walk::default());
         s.locked = true;
         s.bpm = 120.;
+        s.knobs[tune::NOD] = 1.;
         let mut amp = vec![];
         for i in 0..60 * 24 {
             (s.locked, s.hits, s.size, s.low) = (true, 0.5, 0.5, 0.1);

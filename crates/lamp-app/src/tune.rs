@@ -25,6 +25,7 @@ impl Default for Tuning {
 impl Lamp {
     pub(crate) fn flip_tuning(&mut self, cx: &mut Context<Self>) {
         self.tuning.open = !self.tuning.open;
+        (self.im.picking, self.im.finding, self.im.tuned) = (false, false, false);
         cx.notify();
     }
     pub(crate) fn turn_tune(&mut self, i: usize, mouse: gpui::Point<Pixels>, cx: &mut Context<Self>) {
@@ -54,7 +55,7 @@ impl Lamp {
         let Some(key) = self.queue.current().map(matching::key) else { return };
         let now = self.heard_at();
         let at = if real {
-            self.snd.shape.snap(now)
+            self.snd.fine.tap(now).unwrap_or_else(|| self.snd.shape.snap(now))
         } else {
             // the last one that came, or the one they're jumping into
             let Some(d) = self.snd.plan.drops.iter().map(|d| d.at).filter(|a| *a < now + 4. && *a > now - 25.).min_by(|a, b| (a - now).abs().total_cmp(&(b - now).abs())) else {
@@ -104,9 +105,15 @@ impl Lamp {
                 ("late", "everything later", (v - LATEST.0) / (LATEST.1 - LATEST.0), format!("{v:+.0} ms"), v != 0.)
             }
         };
+        let what = match key {
+            "dark" => "How black it gets between two flashes",
+            "bass" => "How hard everything jumps with the bass",
+            "speed" => "How fast lights, smoke and people move, not the song",
+            _ => "",
+        };
         let b = self.tuning.lines[i].clone();
         let colour = if set { self.accent } else { 0xd8d8dc };
-        div().h(px(26.)).flex().items_center().gap(px(10.)).child(muted(13.).w(px(108.)).flex_none().truncate().child(name)).child(
+        div().h(px(26.)).flex().items_center().gap(px(10.)).child(muted(13.).id(("tune-name", i)).w(px(108.)).flex_none().truncate().when(!what.is_empty(), |d| d.tooltip(tip(what))).child(name)).child(
             div()
                 .id(("tune", i))
                 .group(key)

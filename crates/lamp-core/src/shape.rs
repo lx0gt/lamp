@@ -211,7 +211,7 @@ impl Shape {
             true
         });
         let whole = n > 600 && size.iter().filter(|v| **v < 0.).count() * 12 < n;
-        Plan { size, drops, whole, mood: None }
+        Plan { size, drops, whole, mood: None, rock: false }
     }
 }
 
@@ -232,6 +232,8 @@ pub struct Plan {
     pub whole: bool,
     /// how sure it is that this is a slow, tender song: above zero it is one (see mood.rs)
     pub mood: Option<f32>,
+    /// rock, metal, punk: a band plays it
+    pub rock: bool,
 }
 impl Plan {
     /// Exactly when, from the same song up close.
@@ -257,6 +259,9 @@ impl Plan {
     }
     pub fn felt(self, mood: Option<f32>) -> Self {
         Self { mood, ..self }
+    }
+    pub fn played(self, rock: bool) -> Self {
+        Self { rock, ..self }
     }
     /// How big it is at `at`, if that and the seconds after it are known: without those a drop could still be coming.
     pub fn size(&self, at: f32) -> Option<f32> {

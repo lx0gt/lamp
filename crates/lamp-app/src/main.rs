@@ -1407,6 +1407,7 @@ impl Lamp {
         self.run_moving(window, cx);
         self.run_sing(window);
         self.run_clip(window, cx);
+        self.run_kind(cx);
         self.run_film(window, cx);
     }
 

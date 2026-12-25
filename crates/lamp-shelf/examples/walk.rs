@@ -32,6 +32,9 @@ fn main() -> anyhow::Result<()> {
         let mut mood = lamp_core::mood::Mood::default();
         song.iter().enumerate().for_each(|(i, h)| mood.hear(i as f32 / 60., &h.spec));
         let mut p = if std::env::var("PLAN").is_ok() { s.plan().sharpen(&fine) } else { Default::default() };
+        // ROCK: a band plays it (left out: if it sounds like one)
+        p.rock = std::env::var("ROCK").map(|r| r != "0").unwrap_or(mood.heavy().is_some_and(|h| h > 0.8));
+        println!("heavy {:?} weeps {:?} tender {:?}", mood.heavy(), mood.weeps(), mood.tender());
         // MOOD: tender or not, whatever it sounds like
         p.mood = std::env::var("MOOD").ok().and_then(|m| m.parse().ok()).or(mood.tender());
         p
@@ -39,6 +42,7 @@ fn main() -> anyhow::Result<()> {
     // MOODS: "0 3 14 -3": tender from the start, not any more from second 14
     let moods: Vec<f32> = std::env::var("MOODS").map(|s| s.split(' ').filter_map(|a| a.parse().ok()).collect()).unwrap_or_default();
     v.plan(plan);
+    v.finish(); // (it may be a rock show now)
     // PEAK: when its biggest moment is
     if let Some(t) = std::env::var("PEAK").ok().and_then(|s| s.parse().ok()) {
         v.sho.top = Some(t);

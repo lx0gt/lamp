@@ -23,6 +23,7 @@ pub mod drive;
 mod drift;
 mod skin;
 mod marble;
+mod pit;
 
 use anyhow::anyhow;
 use bytemuck::{Pod, Zeroable};

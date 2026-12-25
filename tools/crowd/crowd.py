@@ -1,6 +1,6 @@
 from human import *
 from mathutils import Quaternion, Matrix
-RES=(256,352); WIDE=1.13; LOW=.80; SUB=16
+FALL=V([0,0,-15.]); RES=(256,352); WIDE=1.13; LOW=.80; SUB=16
 def bell(x,c,w): d=(x-c+.5)%1-.5; return math.exp(-(d/w)**2)
 def head_sdf(P): return smin(ell(P,[0,.002,1.665],[.076,.096,.100]),ell(P,[0,.035,1.60],[.057,.064,.064]),.035)
 def lift(P,f,by):
@@ -13,7 +13,7 @@ class Hair:
         line=np.where(P[:,1]>.02,1.665+(P[:,1]-.02)*.75,1.588-.012*np.sign(.03-abs(P[:,0])*.6)); ok=P[:,2]>line
         if s.kind in('cap','bucket'): ok&=P[:,2]<1.665
         P=P[ok][:N]; g=g[ok][:N]; s.n=len(P); K=s.k={'long':20,'pony':22}.get(s.kind,9)
-        L={'short':.030,'fade':.022,'messy':.075,'curly':.085,'long':.40,'pony':.44,'cap':.028,'bucket':.03}[s.kind]*rng.uniform(.65,1.15,s.n)
+        L={'short':.030,'fade':.022,'messy':.075,'curly':.085,'long':.40,'pony':.44,'cap':.028,'bucket':.03}[s.kind]*rng.uniform(.65,1.15,s.n)*w.get('hairlen',1.)
         if s.kind=='fade': L*=np.clip((P[:,2]-1.60)/.10,.18,1.4)
         X=np.zeros((s.n,K,3)); X[:,0]=P; d=g.copy(); cl=rng.normal(size=(s.n,3))*.25; tie=V([0,-.108,1.69])
         for k in range(1,K):
@@ -34,7 +34,7 @@ class Hair:
         """M: head, C: chest: how they moved from where they were made."""
         t=lambda M,X:(X.reshape(-1,3)@M[:3,:3].T+M[:3,3]).reshape(X.shape); T=t(M,s.rest)
         if s.long:
-            dt=1/34; new=s.pos+(s.pos-s.old)*.90+V([0,0,-15.])*dt*dt; s.old=s.pos; new[:,:s.stiff]=T[:,:s.stiff]
+            dt=1/34; new=s.pos+(s.pos-s.old)*.90+FALL*dt*dt; s.old=s.pos; new[:,:s.stiff]=T[:,:s.stiff]
             Mi,Ci=np.linalg.inv(M),np.linalg.inv(C)
             for it in range(9):
                 for k in range(s.stiff,s.k):

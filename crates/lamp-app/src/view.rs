@@ -1006,6 +1006,14 @@ impl Lamp {
                         this.call_it(&t, !slow, cx);
                     }))
                 }))
+                .children((self.queue.current().is_some_and(|c| c.id == t.id) && self.settings.visual == "rave").then(|| {
+                    let rock = self.rocks();
+                    let t = t.clone();
+                    item("m-rock", "bolt", if rock { "This one isn't rock" } else { "This one is rock" }.into()).on_click(cx.listener(move |this, _, _, cx| {
+                        this.menu = None;
+                        this.call_rock(&t, !rock, cx);
+                    }))
+                }))
                 .child(item("m-pic", "picture", "Copy as a picture".into()).on_click(Self::menu_act(|this, t, cx| this.copy_card(t, cx), &t, cx)))
                 .child(item("m-copy", "copy", if t.service == Service::Files { "Copy as path" } else { "Copy link" }.into()).on_click(Self::menu_act(
                     |this, t, cx| {

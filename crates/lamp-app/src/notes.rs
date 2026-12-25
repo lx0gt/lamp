@@ -11,11 +11,13 @@ pub struct Update {
 pub const NOTES: &[Update] = &[Update {
     version: "0.2.0",
     name: "after dark",
-    short: "Drops land on the drop, the record store moved, and you can flip the truck.",
+    short: "A band and a moshpit for rock and metal, drops that land on the drop, and a truck you can flip.",
     parts: &[
         (
             "just in",
             &[
+                "Rock and metal get their own night in the rave: a band on the stage instead of the DJ, heads going down and round instead of jumping, and a pit right in front of you. Before a drop it splits into two sides. Then they run.",
+                "lamp hears whether a song is rock, and asks Apple's shop what it's filed under. Wrong? Right-click the song while it plays and say so.",
                 "Drops land on the drop. lamp used to take the last hit of the build-up for it; now it goes through the song a hundredth of a second at a time and finds the kick itself. The time stays put when you pause, too.",
                 "All the sliders start where they look best, and old values are cleared once. Nothing to set.",
                 "Rave: no colour and hardly any light while a song is quiet, more of both as it builds. The big red one waits for the second drop. After the jump they land and catch their breath before going on.",

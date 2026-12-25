@@ -39,7 +39,9 @@ pub const SCENES: [(&str, &str); 16] = [
 ];
 fn source(name: &str) -> &'static str {
     match name {
-        "rave" => RAVE,
+        "rave" => concat!("const GIG: bool = false;\n", include_str!("viz/vj.wgsl"), include_str!("viz/rave.wgsl")),
+        // the same place when a band plays; nobody asks for it by name, the song does
+        "gig" => concat!("const GIG: bool = true;\n", include_str!("viz/vj.wgsl"), include_str!("viz/rave.wgsl")),
         "glass" => include_str!("viz/glass.wgsl"),
         "void" => include_str!("viz/void.wgsl"),
         "sea" => include_str!("viz/sea.wgsl"),
@@ -59,7 +61,6 @@ fn source(name: &str) -> &'static str {
 }
 
 include!("viz/crowd/hops.rs");
-const RAVE: &str = concat!(include_str!("viz/vj.wgsl"), include_str!("viz/rave.wgsl"));
 pub const COVER: u32 = 512;
 const ROWS: u32 = 128;
 const HDR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
@@ -89,6 +90,8 @@ struct U {
     spec: [f32; 32],
     wave: [f32; 128],
     odds: [[f32; 4]; 32],
+    /// the pit at a rock show, see pit.rs
+    pit: [[f32; 4]; 34],
 }
 
 struct Views {
@@ -408,6 +411,10 @@ impl Show {
         if left.is_some_and(|l| l > 0.) {
             stomp *= 1. - 0.95 * self.build; // holding it in
         }
+        if self.plan.rock {
+            // no kick drum has to carry them: loud is enough
+            stomp = s(0.40, 0.60, self.energy) * on * (0.45 + 0.55 * self.party.max(s(0.55, 0.75, self.energy))) * (1. - 0.6 * self.build);
+        }
         if self.since_drop < beat * 8. {
             stomp = stomp.max(on);
         }
@@ -456,6 +463,11 @@ impl Show {
         self.dark += ((hard * (bar as i32 as f32) * 0.95).max(breath as u8 as f32 * (1. - 0.55 * self.leap[2])) - self.dark) * f(if breath { 22. } else { 12. });
         self.lights += dt * still * self.knobs[tune::SPEED] * (0.10 + 0.90 * on) * (0.35 + 2.5 * e * e * self.bpm / 120.);
         self.crowd += dt * still * self.knobs[tune::SPEED] * (0.15 + 0.85 * on) * (0.8 + 1.5 * e);
+    }
+    /// How much this part of a rock song asks for a pit.
+    fn mosh(&self) -> f32 {
+        let s = |a: f32, b: f32, x: f32| { let t = ((x - a) / (b - a)).clamp(0., 1.); t * t * (3. - 2. * t) };
+        s(0.50, 0.72, self.stomp) * s(0.50, 0.66, self.energy) * (1. - self.tender)
     }
     /// Seconds until the next drop, when it's written down.
     pub fn next_drop(&self) -> Option<f32> {
@@ -513,7 +525,7 @@ impl Show {
     }
 }
 
-type Made = (wgpu::RenderPipeline, Option<Sheet>, Option<Walker>, Option<Cat>, Option<Drift>);
+type Made = (wgpu::RenderPipeline, [Option<Sheet>; 2], Option<Walker>, Option<Cat>, Option<Drift>);
 
 /// How long a picture takes to reach the screen.
 const SCREEN: f32 = 0.035;
@@ -625,6 +637,9 @@ pub struct Viz {
     pub walk: Walk,
     /// the people at the show; a single dot until someone needs them
     folk: Sheet,
+    /// headbangers, moshers and the band
+    mob: Option<Sheet>,
+    pit: crate::pit::Pit,
     mark: Sheet,
     past: (wgpu::Texture, wgpu::TextureView),
     rows: Vec<u8>,
@@ -666,11 +681,17 @@ fn texture(d: &wgpu::Device, w: u32, h: u32, mips: u32, f: wgpu::TextureFormat, 
 fn read(b: &[u8]) -> Option<image::DynamicImage> {
     image::load_from_memory(b).ok()
 }
+macro_rules! pictures {
+    ($($n:literal),*) => { [$([include_bytes!(concat!("viz/crowd/", $n, ".jpg")), include_bytes!(concat!("viz/crowd/", $n, "-a.jpg"))]),*] };
+}
+/// At a rave: jumping, swaying, and a few who do something else. When a band plays, also: heads going, the pit, the band.
+const CROWD: [[&[u8]; 2]; 3] = pictures!("jump", "calm", "odd");
+const MOB: [[&[u8]; 2]; 3] = pictures!("bang", "pit", "band");
 /// The crowd's pictures (made by tools/crowd): one layer of people jumping, one of people swaying. Each row is
 /// someone, each column a moment. Colour is how light from the stage, the left and the right falls on them.
-fn people(g: &crate::gpu::Gpu) -> Option<Sheet> {
+fn people(g: &crate::gpu::Gpu, all: &[[&[u8]; 2]]) -> Option<Sheet> {
     let mut out = vec![];
-    for (c, a) in [(&include_bytes!("viz/crowd/jump.jpg")[..], &include_bytes!("viz/crowd/jump-a.jpg")[..]), (&include_bytes!("viz/crowd/calm.jpg")[..], &include_bytes!("viz/crowd/calm-a.jpg")[..]), (&include_bytes!("viz/crowd/odd.jpg")[..], &include_bytes!("viz/crowd/odd-a.jpg")[..])] {
+    for [c, a] in all {
         let (c, a) = (read(c)?.to_rgb8(), read(a)?.to_luma8());
         let px = c.pixels().zip(a.pixels()).flat_map(|(c, a)| { let a = if a[0] < 6 { 0 } else { a[0] }; [c[0].min(a), c[1].min(a), c[2].min(a), a] }).collect();
         out.push((c.width(), c.height(), px));
@@ -788,6 +809,8 @@ impl Viz {
             panes: Default::default(),
             walk: Walk::default(),
             folk: sheet(g, vec![(1, 1, vec![0; 4]); 2], 1),
+            mob: None,
+            pit: Default::default(),
             mark: mark(g).ok_or_else(|| anyhow::anyhow!("no logo"))?,
             past: texture(d, 32, ROWS, 1, wgpu::TextureFormat::Rgba8Unorm, use_),
             rows: vec![0; (32 * ROWS * 4) as usize],
@@ -821,7 +844,8 @@ impl Viz {
 
     /// Change scene; the old one stays until the new one is ready and then fades into it. Unknown names are ignored.
     pub fn show(&mut self, name: &str) {
-        if name == self.asked || !SCENES.iter().any(|s| s.0 == name) {
+        let name = if name == "rave" && self.sho.plan.rock && !self.broken.iter().any(|b| b == "gig") { "gig" } else { name };
+        if name == self.asked || name != "gig" && !SCENES.iter().any(|s| s.0 == name) {
             return;
         }
         self.asked = name.into();
@@ -848,9 +872,11 @@ impl Viz {
                     self.walker = walker.or(self.walker.take());
                     self.cat = cat.or(self.cat.take());
                     self.drift = drift.or(self.drift.take());
+                    let [folk, mob] = folk;
                     if let Some(f) = folk {
                         self.folk = f;
                     }
+                    self.mob = mob.or(self.mob.take());
                 }
                 Err(_) => {
                     tracing::error!("visual {name} doesn't work on this graphics card");
@@ -873,7 +899,8 @@ impl Viz {
             }
             self.scene = self.asked.clone();
         } else if self.making.is_none() {
-            let (name, bgl, crowd) = (self.asked.clone(), self.bgl.clone(), self.asked == "rave" && self.folk.0.width() == 1);
+            let (name, bgl, crowd) = (self.asked.clone(), self.bgl.clone(), matches!(self.asked.as_str(), "rave" | "gig") && self.folk.0.width() == 1);
+            let mob = self.asked == "gig" && self.mob.is_none();
             let him = self.asked == "walk" && self.walker.is_none();
             let pet = self.asked == "cat" && self.cat.is_none();
             let road = self.asked == "drift" && self.drift.is_none();
@@ -883,7 +910,7 @@ impl Viz {
                 let t = std::time::Instant::now();
                 let src = [include_str!("full.wgsl"), include_str!("viz/common.wgsl"), source(&name)].concat();
                 let pipe = pipeline(&g.device, &name, &src, &bgl, HDR);
-                let folk = if crowd { people(g) } else { None };
+                let folk = [if crowd { people(g, &CROWD) } else { None }, if mob { people(g, &MOB) } else { None }];
                 tracing::info!("visual {name} ready in {:.1?}", t.elapsed());
                 let walker = if him { Walker::new(g) } else { None };
                 (pipe, folk, walker, if pet { Cat::new(g) } else { None }, if road { Drift::new(g) } else { None })
@@ -894,7 +921,7 @@ impl Viz {
         }
     }
     pub fn scene(&self) -> &str {
-        &self.scene
+        if self.scene == "gig" { "rave" } else { &self.scene }
     }
     /// RGBA, any size.
     pub fn set_cover(&mut self, rgba: &[u8], w: u32, h: u32) {
@@ -925,6 +952,10 @@ impl Viz {
     pub fn plan(&mut self, p: std::sync::Arc<Plan>) {
         self.sho.top = p.second();
         self.sho.plan = p;
+        // a band, or not: the same place, another night
+        if matches!(self.asked.as_str(), "rave" | "gig") {
+            self.show("rave");
+        }
     }
     /// What was set by hand.
     pub fn tune(&mut self, k: Knobs) {
@@ -1024,6 +1055,10 @@ impl Viz {
         self.walk.step(dt, &self.sho, on);
         self.spin.step(dt * self.sho.knobs[tune::SPIN], &self.sho, self.pulse, on);
         self.dance.step(dt, &self.sho, on);
+        if self.scene == "gig" {
+            let s = &self.sho;
+            self.pit.step(dt, s.mosh(), s.build * on * (1. - s.tender), s.since_drop < dt * 1.5, s.hit, s.count);
+        }
         let landed = std::mem::take(&mut self.landed);
         self.field.step(dt, &self.sho, self.pulse, landed, on);
         if let (Some(d), "drift") = (&mut self.drift, self.scene.as_str()) {
@@ -1085,7 +1120,7 @@ impl Viz {
             self.field.numbers()
         } else if let (Some(d), "drift") = (&self.drift, self.scene.as_str()) {
             d.numbers(self.sho.drop)
-        } else if matches!(self.scene.as_str(), "rave" | "bones") {
+        } else if matches!(self.scene.as_str(), "rave" | "gig" | "bones") {
             let s = &self.sho;
             [[s.stomp * s.knobs[tune::STOMP], s.build, s.power, s.low], [s.wind, s.beast, s.gust * s.knobs[tune::POWER], s.party * s.flashes as u8 as f32]]
         } else {
@@ -1103,16 +1138,17 @@ impl Viz {
             cam: [self.sho.iris, self.sho.since_drop, self.sho.warm, if self.scene == "walk" { let x = crate::walker::snap(self.walk.nods.rem_euclid(1.), self.walk.fall()); 0.5 + (x - 0.5) * self.walk.amp } else { (self.sho.bpm > 165.) as u8 as f32 }],
             road,
             gait,
-            more: if self.scene == "walk" { [self.walk.zone, self.walk.inside, 0., 0.] } else { [self.sho.leap[0], self.sho.tender, self.sho.leap[1], self.sho.leap[2]] },
-            tune: [k[tune::SMOKE], k[tune::BEAMS] * if self.scene == "rave" { self.sho.lit } else { 1. }, self.sho.breath, if self.scene == "drift" { self.drift.as_ref().map_or(0., |d| d.black()) } else { 0. }],
+            more: if self.scene == "walk" { [self.walk.zone, self.walk.inside, 0., 0.] } else if self.scene == "gig" { [0., self.sho.tender, 0., 0.] } else { [self.sho.leap[0], self.sho.tender, self.sho.leap[1], self.sho.leap[2]] },
+            tune: [k[tune::SMOKE], k[tune::BEAMS] * if matches!(self.scene.as_str(), "rave" | "gig") { self.sho.lit } else { 1. }, self.sho.breath, if self.scene == "drift" { self.drift.as_ref().map_or(0., |d| d.black()) } else { 0. }],
             hops: if self.scene == "bones" { let mut h = [[0.; 4]; 64]; h[..56].copy_from_slice(&self.dance.joints()); h } else if self.scene == "field" { self.field.lines() } else { HOPS },
             c,
             spec: s.spec,
             wave: s.wave,
             odds: ODDS,
+            pit: if self.scene == "gig" { self.pit.numbers(self.sho.bpm > 150.) } else { [[0.; 4]; 34] },
         };
         g.queue.write_buffer(&self.uni, 0, bytemuck::bytes_of(&u));
-        g.queue.write_buffer(&self.funi, 0, bytemuck::cast_slice(&panes(self.fade, w, h, &self.panes, &{ let mut k = k; if self.scene == "rave" { k[tune::COLOUR] *= self.sho.hue; } k })));
+        g.queue.write_buffer(&self.funi, 0, bytemuck::cast_slice(&panes(self.fade, w, h, &self.panes, &{ let mut k = k; if matches!(self.scene.as_str(), "rave" | "gig") { k[tune::COLOUR] *= self.sho.hue; } k })));
         g.queue.write_texture(
             self.past.0.as_image_copy(),
             &self.rows,
@@ -1122,7 +1158,7 @@ impl Viz {
         let v = self.views.as_ref().unwrap();
         let (from, to) = (self.flip, 1 - self.flip);
         let tv = wgpu::BindingResource::TextureView;
-        if self.scene == "rave" {
+        if matches!(self.scene.as_str(), "rave" | "gig") {
             if self.beast.is_none() {
                 self.beast = Beast::new(g);
             }
@@ -1137,7 +1173,7 @@ impl Viz {
         let [him, fog] = match (&self.walker, &self.cat, self.scene.as_str()) {
             (_, Some(c), "cat") => [c.view(), &self.folk.1],
             (_, _, "drift") => [film.as_ref().unwrap_or(&self.folk.1), &self.folk.1],
-            (_, _, "rave") => [self.beast.as_ref().map_or(&self.folk.1, |b| b.view()), &self.folk.1],
+            (_, _, "rave" | "gig") => [self.beast.as_ref().map_or(&self.folk.1, |b| b.view()), self.mob.as_ref().map_or(&self.folk.1, |m| &m.1)],
             (Some(w), _, _) => w.views(),
             _ => [&self.folk.1; 2],
         };

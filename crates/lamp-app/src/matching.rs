@@ -3,7 +3,7 @@
 use lamp_core::Track;
 
 /// A title without the parts services disagree about: "(feat. …)", "[Official Video]", "- 2011 Remaster".
-fn core_title(s: &str) -> String {
+pub fn core_title(s: &str) -> String {
     let mut out = String::new();
     let mut depth = 0;
     for c in s.chars() {

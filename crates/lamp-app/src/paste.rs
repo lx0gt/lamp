@@ -133,6 +133,16 @@ fn from_itunes(raw: &str, whole: bool) -> anyhow::Result<Behind> {
     let name = l.iter().find(|t| whole && t["wrapperType"] == "collection").map(|c| (text(&c["collectionName"]), art(c)));
     Ok(Behind { name, tracks })
 }
+/// What kind of music Apple's shop files a song under, if it has it.
+pub(crate) fn kind_of(t: &Track) -> anyhow::Result<Option<String>> {
+    let ask = format!("{} {}", t.artists.first().cloned().unwrap_or_default(), crate::matching::core_title(&t.title));
+    let raw = page(&format!("https://itunes.apple.com/search?entity=song&limit=8&term={}", crate::lyrics::enc(&ask)))?;
+    let (found, all): (Behind, Value) = (from_itunes(&raw, false)?, serde_json::from_str(&raw)?);
+    // a remix or a live one is still the same kind of music
+    let same = |b: &Track| (crate::matching::score(t, b), b.id.clone());
+    let Some((_, id)) = found.tracks.iter().map(same).filter(|s| s.0 >= 0.45).max_by(|a, b| a.0.total_cmp(&b.0)) else { return Ok(None) };
+    Ok(all["results"].as_array().into_iter().flatten().find(|v| v["trackId"].as_u64().is_some_and(|x| x.to_string() == id)).and_then(|v| v["primaryGenreName"].as_str().map(Into::into)))
+}
 fn from_apple_page(raw: &str) -> anyhow::Result<Behind> {
     let d = inside(raw, "serialized-server-data")?;
     let parts = d["data"].as_array().or(d.as_array()).and_then(|l| l.first()).map(|p| p["data"]["sections"].clone()).unwrap_or_default();

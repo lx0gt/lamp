@@ -11,6 +11,7 @@ struct V {
     spec: array<vec4<f32>, 8>,
     wave: array<vec4<f32>, 32>,
     odds: array<vec4<f32>, 32>, // like hops, for the third sheet of people
+    pit: array<vec4<f32>, 34>,  // a rock show's pit, see pit.rs
 };
 @group(0) @binding(0) var<uniform> u: V;
 @group(0) @binding(1) var last: texture_2d<f32>;    // the picture before this one

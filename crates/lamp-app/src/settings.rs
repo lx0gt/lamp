@@ -122,6 +122,8 @@ pub struct Settings {
     pub clip_zoom: std::collections::HashMap<String, f32>,
     /// songs you said are slow ones, or aren't, for the rave
     pub slow_ones: std::collections::HashMap<String, bool>,
+    /// the same for rock
+    pub rock_ones: std::collections::HashMap<String, bool>,
     /// where the beat drops in a song and where it doesn't, says whoever listens: seconds, and which of the two
     pub drops: std::collections::HashMap<String, Vec<(f32, bool)>>,
     /// The build the sliders and marks were set in. From before drops were found exactly, they'd only pull them off again.
@@ -214,6 +216,7 @@ impl Default for Settings {
             artist_looks: Default::default(),
             own_look: None,
             slow_ones: Default::default(),
+            rock_ones: Default::default(),
             drops: Default::default(),
             tuned_in: TUNED,
             tune: Default::default(),

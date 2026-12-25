@@ -42,7 +42,7 @@ class Fig:
                 a=smin(a,ell(P,W+u*.055,[.052,.040,.017]),.015)
                 fist=s.w.get('fist',0)
                 for i,(o,l) in enumerate([(-.030,.062),(-.010,.074),(.010,.070),(.029,.054)]):
-                    p=W+u*.088+V([0,o,0]); q=p+u*l*(.35 if fist else 1.)+V([0,o*.28,-.004 if not fist else -.03]); a=smin(a,cone(P,p,q,.0092,.0075),.006)
+                    fold=fist and not (fist=='horns' and k>0 and i in(0,3) or fist=='both' and i in(0,3)); l=l*(1. if fist in(0,1) else 1.22); p=W+u*.088+V([0,o,0]); q=p+u*l*(.35 if fold else 1.)+V([0,o*(.28 if fist in(0,1) else .75),-.004 if not fold else -.03]); a=smin(a,cone(P,p,q,.0092,.0075),.006)
                 p=W+u*.03+V([0,.03,0]); a=smin(a,cone(P,p,p+u*.045+V([0,.034,-.006]),.012,.0088),.01)
             d=np.minimum(d,a)
         return d
@@ -56,6 +56,10 @@ class Fig:
     def head(s,P):
         d=ell(P,[0,.002,1.665],[.074,.094,.098]); d=smin(d,ell(P,[0,.035,1.60],[.055,.062,.062]),.035); d=smin(d,cone(P,[0,-.012,1.44],[0,.0,1.60],.057-.010*s.f,.052-.008*s.f),.03)
         for k in(-1,1): d=smin(d,ell(P,[k*.079,-.004,1.640],[.009,.020,.031]),.006)
+        if s.w.get('face'):
+            d=smin(d,cone(P,[0,.088,1.662],[0,.108,1.622],.007,.012),.010); d=smin(d,ell(P,[0,.078,1.683],[.040,.018,.009]),.012); d=smin(d,ell(P,[0,.072,1.560],[.026,.026,.018]),.02)
+            for k in(-1,1): d=np.maximum(d,-ell(P,[k*.030,.100,1.660],[.017,.016,.011])); d=smin(d,ell(P,[k*.040,.066,1.632],[.020,.022,.016]),.02)
+            o=s.w.get('shout',0.); d=np.maximum(d,-ell(P,[0,.098,1.590-.006*o],[.022,.022,.005+.012*o]))
         return d
     def body(s,P): return smin(smin(smin(s.torso(P),s.arms(P),.03),s.legs(P),.04),s.head(P),.025)
 def smooth(o,n,f=.5):

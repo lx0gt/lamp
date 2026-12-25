@@ -7,6 +7,12 @@ const PARTS: usize = 8;
 /// Learned from 360 songs, half of them ones people cry to (tools/mood); right about nine in ten it hasn't heard.
 const WEIGH: [f32; SAYS] = [-2.404, 0.063, 5.174, 8.218, 0.788, -1.245, -4.974, -2.683, -1.153, -1.774, -3.320, -2.373, -1.693, -0.850, -0.398, -0.238, -2.133, -6.877, -1.801, 14.836, 8.975, 5.135, 1.773, -4.689];
 const START: f32 = 0.373;
+/// The same for loud guitars: learned from 1231 songs, 448 of them hard rock and metal; right in seven of eight. And
+/// `WEEP` tells their ballads from the rest of theirs, which the numbers above take for ballads too often.
+const HEAVY: [f32; SAYS] = [-1.626, 3.901, 2.191, -11.567, -14.465, 17.365, 8.867, -2.721, 4.468, -7.894, -3.573, -2.625, 3.202, -8.574, -6.609, 1.513, -9.008, 6.292, 2.930, -17.035, 8.149, 1.751, -2.006, 8.950];
+const HEAVY_FROM: f32 = 7.334;
+const WEEP: [f32; SAYS] = [-3.092, -3.286, 4.046, 17.776, 7.826, -13.116, -5.407, -1.546, -3.022, 0.070, -8.006, 3.208, -7.861, 0.457, 1.449, 2.597, 4.741, -14.134, -8.727, 32.769, 12.392, 1.836, -2.854, -11.829];
+const WEEP_FROM: f32 = -0.801;
 /// What a song measures: how strong each eighth of the sound is against the rest, how much starts in it, how much it swings.
 pub const SAYS: usize = PARTS * 3;
 /// Seconds between two looks.
@@ -52,7 +58,18 @@ impl Mood {
     }
     /// Above zero: slow and tender. None until enough of it was heard.
     pub fn tender(&self) -> Option<f32> {
-        (self.seconds() > 8.).then(|| START + self.says().iter().zip(WEIGH).map(|(a, b)| a * b).sum::<f32>())
+        self.weigh(&WEIGH, START)
+    }
+    /// The same for a song that's known to be rock.
+    pub fn weeps(&self) -> Option<f32> {
+        self.weigh(&WEEP, WEEP_FROM)
+    }
+    /// Above zero: loud guitars, drums played by hand.
+    pub fn heavy(&self) -> Option<f32> {
+        self.weigh(&HEAVY, HEAVY_FROM)
+    }
+    fn weigh(&self, by: &[f32; SAYS], from: f32) -> Option<f32> {
+        (self.seconds() > 8.).then(|| from + self.says().iter().zip(by).map(|(a, b)| a * b).sum::<f32>())
     }
     pub fn bytes(&self) -> Vec<u8> {
         [self.n].iter().chain(&self.sum).chain(&self.square).chain(&self.up).flat_map(|v| v.to_le_bytes()).collect()

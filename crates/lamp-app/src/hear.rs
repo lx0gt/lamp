@@ -23,6 +23,8 @@ pub(crate) struct Hearing {
     /// is it one to hold up a light to?
     mood: Mood,
     mood_kept: f32,
+    /// what a shop files it under: which song, and what it says
+    kind: (String, Option<String>),
     /// how much of it was known when it was last put away
     kept: f32,
     pub(crate) plan: Arc<Plan>,
@@ -55,6 +57,27 @@ pub(crate) struct Placed {
     /// the same for the pages, as a sound file
     pub wav: String,
     pub gain: f32,
+}
+
+/// `sound`: how much it sounds like loud guitars (see mood.rs), `kind`: what a shop calls it.
+fn rocks(sound: Option<f32>, kind: Option<&str>) -> bool {
+    let k = kind.unwrap_or_default().to_lowercase();
+    let any = |l: &[&str]| l.iter().any(|w| k.contains(w));
+    let filed = if any(&["metal", "hard rock", "punk", "grunge", "hardcore", "rock & roll", "metalcore"]) {
+        4.5
+    } else if any(&["soft rock", "country", "christian"]) {
+        -1.5
+    } else if any(&["rock"]) {
+        1.6
+    } else if any(&["alternative", "indie"]) {
+        -0.2
+    } else if k.is_empty() {
+        // nobody says: then it has to be very clear
+        -1.9
+    } else {
+        -4.5
+    };
+    sound.unwrap_or(-0.5) + filed > 0.
 }
 
 /// A page's analyser gives 0..255 for -100..-30 dB; this puts it on the same scale as lamp's own ear.
@@ -128,13 +151,70 @@ impl Lamp {
     /// Slow and tender, or one to jump to: what you said it is, or else what it sounds like.
     pub(crate) fn feels(&self) -> Option<f32> {
         let said = self.queue.current().and_then(|t| self.settings.slow_ones.get(&matching::key(t)));
-        said.map(|s| if *s { 4. } else { -4. }).or(self.snd.mood.tender())
+        // (what makes a pop song tender makes half of all metal tender: they're told apart by other things)
+        said.map(|s| if *s { 4. } else { -4. }).or(if self.rocks() { self.snd.mood.weeps().map(|w| w - 0.8) } else { self.snd.mood.tender() })
+    }
+    /// Is there a band behind this one? What you said, or else how it sounds and what kind of music it's filed under.
+    pub(crate) fn rocks(&self) -> bool {
+        let Some(t) = self.queue.current() else { return false };
+        let k = matching::key(t);
+        if let Some(s) = self.settings.rock_ones.get(&k) {
+            return *s;
+        }
+        let kind = Some(&self.snd.kind).filter(|s| s.0 == k).and_then(|s| s.1.as_deref());
+        let was = self.snd.plan.rock;
+        match (self.snd.mood.heavy(), kind) {
+            // nothing is known yet: as it was for the song before, so the band doesn't leave between two of theirs
+            (None, None) => was,
+            (sound, kind) => rocks(sound.map(|s| s + if was { 0.5 } else { -0.2 }), kind),
+        }
+    }
+    /// Only the rave needs to know, so only then is anyone asked. Once for every song.
+    pub(crate) fn run_kind(&mut self, cx: &mut Context<Self>) {
+        let Some(t) = self.queue.current().filter(|_| self.settings.show_vis && self.settings.visual == "rave" && self.front).cloned() else { return };
+        let k = matching::key(&t);
+        if self.snd.kind.0 == k {
+            return;
+        }
+        self.snd.kind = (k.clone(), store::get("kind", &k, 24 * 90));
+        if self.snd.kind.1.is_some() {
+            return self.feel_again();
+        }
+        let ask = services::job(async move { tokio::task::spawn_blocking(move || crate::paste::kind_of(&t)).await? });
+        cx.spawn(async move |this, cx| {
+            let said = ask.await;
+            let _ = this.update(cx, |this, cx| {
+                match said {
+                    Ok(s) => {
+                        let s = s.unwrap_or_default();
+                        tracing::info!("{} is filed under {s:?}", k.replace('\u{1}', " by "));
+                        store::put("kind", &k, &s);
+                        if this.snd.kind.0 == k {
+                            this.snd.kind.1 = Some(s);
+                            this.feel_again();
+                            cx.notify();
+                        }
+                    }
+                    Err(e) => tracing::info!("nobody says what kind of music it is: {e:#}"),
+                }
+            });
+        })
+        .detach();
+    }
+    fn feel_again(&mut self) {
+        let (m, r) = (self.feels(), self.rocks());
+        self.snd.plan = Arc::new((*self.snd.plan).clone().felt(m).played(r));
+    }
+    pub(crate) fn call_rock(&mut self, t: &Track, rock: bool, cx: &mut Context<Self>) {
+        self.settings.rock_ones.insert(matching::key(t), rock);
+        self.settings.save();
+        self.feel_again();
+        cx.notify();
     }
     pub(crate) fn call_it(&mut self, t: &Track, slow: bool, cx: &mut Context<Self>) {
         self.settings.slow_ones.insert(matching::key(t), slow);
         self.settings.save();
-        let m = self.feels();
-        self.snd.plan = Arc::new((*self.snd.plan).clone().felt(m));
+        self.feel_again();
         cx.notify();
     }
     fn plan_again(&mut self) {
@@ -158,7 +238,7 @@ impl Lamp {
             if at(&p) != at(&self.snd.plan) {
                 tracing::info!("{}: drops at {}", self.snd.shape_of, at(&p));
             }
-            self.snd.plan = Arc::new(p.felt(self.feels()));
+            self.snd.plan = Arc::new(p.felt(self.feels()).played(self.rocks()));
         }
     }
     /// Another song: put away what was learned about the last one, and look for what's known of this one.
@@ -182,7 +262,7 @@ impl Lamp {
             Some(said) => plan.said(said),
             None => plan,
         };
-        self.snd.plan = Arc::new(plan.felt(self.feels()));
+        self.snd.plan = Arc::new(plan.felt(self.feels()).played(self.rocks()));
         self.snd.shape_of = is.clone();
         // the first time around, somebody else has to say where it drops
         if let (Some(Service::Spotify), Some(sp), true, Some(t)) = (self.voice(), self.spotify.clone(), self.snd.kept < 60., self.queue.current()) {
@@ -202,7 +282,7 @@ impl Lamp {
     pub(crate) fn told(&mut self, id: String, p: Plan) {
         if id == self.snd.shape_of && p.whole && !self.snd.plan.whole {
             tracing::info!("Spotify says where it drops: {:?}", p.drops.iter().map(|d| d.at).collect::<Vec<_>>());
-            self.snd.plan = Arc::new(p.clone().felt(self.feels()));
+            self.snd.plan = Arc::new(p.clone().felt(self.feels()).played(self.rocks()));
             self.snd.told = Some((id, p));
         }
     }
@@ -719,5 +799,16 @@ mod phones {
                 println!("{q}: {:?} -> {} dB, {} bands", f.iter().map(|f| f.0.as_str()).collect::<Vec<_>>(), p.pre, p.bands.len());
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::rocks;
+    #[test]
+    fn a_shop_and_an_ear_agree_on_rock() {
+        assert!(rocks(None, Some("Metal")) && rocks(Some(-2.), Some("Hard Rock")) && rocks(Some(0.), Some("Rock")));
+        assert!(!rocks(Some(3.9), Some("Dance")) && !rocks(Some(-2.), Some("Rock")) && !rocks(Some(0.5), None) && !rocks(None, None));
+        assert!(rocks(Some(2.), None) && rocks(Some(1.), Some("Alternative")) && !rocks(Some(1.), Some("Hip-Hop/Rap")));
     }
 }

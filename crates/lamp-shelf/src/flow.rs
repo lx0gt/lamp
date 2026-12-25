@@ -1,4 +1,4 @@
-//! The covers beside the lyrics: the song now in the middle, its neighbours either side, in one of five arrangements.
+//! The covers beside the lyrics: the song now in the middle, its neighbours either side, in one of a few arrangements.
 
 use crate::gpu::Painter;
 use crate::Spring;
@@ -14,15 +14,14 @@ pub enum Style {
     Solo,
     /// CDs in their cases
     Case,
-    // from lx0's lamp
+    /// cassettes, with the tape running from one side to the other as the song goes
+    Tape,
+    /// little televisions
+    Tv,
+    /// from lx0's lamp
     Fan,
-    Orbit,
-    Spiral,
-    Billboard,
-    Wall,
-    Scatter,
 }
-pub const STYLES: [(Style, &str); 12] = [(Style::Flow, "flow"), (Style::Vinyl, "vinyl"), (Style::Stack, "stack"), (Style::Polaroid, "polaroid"), (Style::Solo, "solo"), (Style::Case, "cd case"), (Style::Fan, "fan"), (Style::Orbit, "orbit"), (Style::Spiral, "spiral"), (Style::Billboard, "billboard"), (Style::Wall, "wall"), (Style::Scatter, "scatter")];
+pub const STYLES: [(Style, &str); 9] = [(Style::Flow, "flow"), (Style::Solo, "solo"), (Style::Vinyl, "vinyl"), (Style::Tape, "cassette"), (Style::Case, "cd case"), (Style::Tv, "tv"), (Style::Polaroid, "polaroid"), (Style::Stack, "stack"), (Style::Fan, "fan")];
 
 const MAX: usize = 12;
 /// covers either side of the current one
@@ -42,6 +41,7 @@ struct U {
     res: [f32; 4],
     accent: [f32; 4],
     extra: [f32; 4],
+    more: [f32; 4],
     c: [Cover; MAX],
 }
 
@@ -59,6 +59,10 @@ pub struct Flow {
     pub beat: f32,
     pub playing: bool,
     pub accent: u32,
+    /// how far into the song it is, 0..1
+    pub through: f32,
+    /// pictures come with the song's name along their lower end, for cassettes
+    pub named: bool,
     grow: Spring,
     spin: f32,
     time: f32,
@@ -78,6 +82,8 @@ impl Flow {
             beat: 0.,
             playing: false,
             accent: 0xffb86b,
+            through: 0.,
+            named: false,
             grow: Spring::default(),
             spin: 0.,
             time: 0.,
@@ -119,31 +125,36 @@ impl Flow {
             self.spin += dt * 3.49;
         }
         let still = |s: &Spring, t: f32| (s.x - t).abs() < 1e-3 && s.v.abs() < 4e-3;
-        !(still(&self.pos, self.at) && still(&self.tilt.0, self.tilt_to.0) && still(&self.tilt.1, self.tilt_to.1) && still(&self.grow, self.playing as u8 as f32)) || self.beat > 0.02 || (self.playing && self.style == Style::Vinyl)
+        !(still(&self.pos, self.at) && still(&self.tilt.0, self.tilt_to.0) && still(&self.tilt.1, self.tilt_to.1) && still(&self.grow, self.playing as u8 as f32)) || self.beat > 0.02 || (self.playing && matches!(self.style, Style::Vinyl | Style::Tape | Style::Tv))
     }
 
     /// How much of the world fits in the picture's height, and how far up everything sits. Where nothing is mirrored
     /// under the covers, they can be bigger.
-    fn view(style: Style) -> (f32, f32) {
-        match style {
-            Style::Flow | Style::Case | Style::Vinyl | Style::Billboard => (1.72, 0.10),
-            Style::Spiral => (1.62, 0.02),
+    fn view(style: Style, aspect: f32) -> (f32, f32) {
+        let (all, up): (f32, f32) = match style {
+            Style::Flow | Style::Case | Style::Vinyl => (1.72, 0.10),
+            Style::Tape => (1.16, 0.0),
+            Style::Tv => (1.52, 0.03),
             Style::Fan => (1.46, 0.05),
             _ => (1.42, 0.015),
-        }
+        };
+        // a narrow picture still has room for the whole of the one in the middle
+        let wide: f32 = match style {
+            Style::Vinyl => 1.42,
+            Style::Tape => 1.30,
+            Style::Tv => 1.27,
+            Style::Case | Style::Flow | Style::Solo => 1.24,
+            _ => 1.12,
+        };
+        (all.max(wide / aspect.max(0.2)), up)
     }
 
-    /// How many songs away the cover under this point is (0..1 across and down).
-    pub fn hit(style: Style, x: f32, y: f32, aspect: f32) -> i32 {
-        let all = Self::view(style).0;
-        let (u, v) = ((x - 0.5) * aspect * all, (0.5 - y) * all);
+    /// How many songs away the cover at this place is, 0..1 across.
+    pub fn hit(style: Style, x: f32, aspect: f32) -> i32 {
+        let all = Self::view(style, aspect).0;
+        let u = (x - 0.5) * aspect * all;
         let (half, step) = match style {
-            Style::Billboard if v < -0.36 => return (u / 0.25).round() as i32,
-            Style::Billboard => return 0,
-            Style::Orbit => (0.46, 0.40),
-            Style::Spiral => (0.46, 0.26),
-            Style::Wall => (0.46, 0.55),
-            Style::Scatter => (0.44, 0.50),
+            Style::Tape | Style::Tv => (0.60, 0.5),
             _ => (0.52, 0.34),
         };
         if u.abs() < half { 0 } else { u.signum() as i32 * (1 + ((u.abs() - half) / step) as i32) }
@@ -151,7 +162,7 @@ impl Flow {
 
     /// Which neighbour was clicked: queue index under `x` (0..1 across the picture).
     pub fn pick(&self, x: f32, aspect: f32) -> usize {
-        let u = (x - 0.5) * aspect * Self::view(self.style).0;
+        let u = (x - 0.5) * aspect * Self::view(self.style, aspect).0;
         let d = if u.abs() < 0.52 { 0. } else { u.signum() * (1. + ((u.abs() - 0.52) / 0.34).floor()) };
         ((self.at + d).max(0.) as usize).min(self.count.saturating_sub(1))
     }
@@ -162,7 +173,7 @@ impl Flow {
         let (tx, ty) = (self.tilt.0.x, self.tilt.1.x);
         let mut order: Vec<(f32, usize)> = (0..8).filter_map(|l| self.layers[l].map(|(i, _)| (i as f32 - self.pos.x, l))).filter(|(d, _)| d.abs() < SIDE as f32 + 0.6).collect();
         order.sort_by(|a, b| b.0.abs().total_cmp(&a.0.abs()));
-        let (all, up) = Self::view(self.style);
+        let (all, up) = Self::view(self.style, w as f32 / h.max(1) as f32);
         let grow = 0.92 + 0.08 * self.grow.x + 0.012 * self.beat;
         for &(d, l) in &order {
             let a = d.abs();
@@ -176,26 +187,12 @@ impl Flow {
                 Style::Vinyl => (s * ((1. - e) * 1.28 + far * 0.5) - 0.17 * e, 0.0, -(1. - e) * 0.9, -s * (1. - e) * 0.55, 0.42 + 0.58 * e, 0.92, 0., 0.02, 0.),
                 Style::Stack => (s * ((1. - e) * 0.20 + far * 0.13), (1. - e) * 0.05 + far * 0.04, -(1. - e) * 0.35 - far * 0.3, 0., 0.55 + 0.45 * e, 0.95, -s * ((1. - e) * 0.10 + far * 0.05), 0.045, 0.),
                 Style::Polaroid => (s * ((1. - e) * 0.82 + far * 0.5), (1. - e) * (0.05 - 0.09 * (l % 3) as f32), -(1. - e) * 0.4, 0., 0.7 + 0.3 * e, 0.80, (if l % 2 == 0 { 0.055 } else { -0.07 }) * (1. - 0.6 * e), 0.012, 2.),
-                Style::Fan | Style::Orbit | Style::Spiral | Style::Billboard | Style::Wall | Style::Scatter => {
-                    let i = (d + self.pos.x).round();
-                    let r = |k: f32| ((i + 1.) * k).sin().mul_add(43_758.547, 0.).rem_euclid(1.) - 0.5;
-                    // where a neighbour is, and how the song now differs
-                    let (ox, oy, oz, oyaw, obright, osize, oroll) = match self.style {
-                        Style::Fan => (d * 0.36, -a * a * 0.045, -a * 0.03, 0., 0.72, 0.86, d * 0.21),
-                        Style::Orbit => ((d * 0.663).sin() * 1.15, 0., ((d * 0.663).cos() - 1.) * 1.05, d * 0.663, 0.62, 0.86, 0.),
-                        Style::Spiral => ((d * 0.85).sin() * a * 0.42, (1. - (d * 0.85).cos()) * 0.30, -a * 0.06, 0., 0.72, 0.86 * (1. - a * 0.16).max(0.3), d * 0.314),
-                        Style::Billboard => (d * 0.25, -0.62, 0.02, 0., 0.78, 0.20, 0.),
-                        Style::Wall => (d * 0.80, 0., -d * 0.40, -0.59, 0.62, 0.86, 0.),
-                        _ => (d * 0.56 + r(12.9898) * 0.14, r(78.233) * 0.26, -a * 0.03, 0., 0.80, 0.68, r(39.425) * 0.52),
-                    };
-                    let (cy, cz, cyaw, csize) = match self.style {
-                        Style::Billboard => (0.06, 0., 0., 0.98),
-                        Style::Wall => (0., 0.1, -0.35, 0.92),
-                        _ => (0., 0.02, 0., 0.92),
-                    };
+                Style::Fan => {
                     let m = |o: f32, c: f32| o + (c - o) * e;
-                    (ox * (1. - e * 0.999), m(oy, cy), m(oz, cz), m(oyaw, cyaw), m(obright, 1.), m(osize, csize), oroll * (1. - e), 0.045, 0.)
+                    (d * 0.36 * (1. - e * 0.999), m(-a * a * 0.045, 0.), m(-a * 0.03, 0.02), 0., m(0.72, 1.), m(0.86, 0.92), d * 0.21 * (1. - e), 0.045, 0.)
                 }
+                Style::Tape => (s * ((1. - e) * 0.98 + far * 0.62), (1. - e) * (0.04 - 0.07 * (l % 2) as f32), -(1. - e) * 0.75 - far * 0.2, -s * (1. - e) * 0.42 + 0.05 * e, 0.42 + 0.58 * e, 1.16, (if l % 2 == 0 { 0.10 } else { -0.13 }) * (1. - e) - 0.035 * e, 0.035, 4.),
+                Style::Tv => (s * ((1. - e) * 1.02 + far * 0.62), -(1. - e) * 0.10, -(1. - e) * 0.85 - far * 0.35, -s * (1. - e) * 0.55, 0.5 + 0.5 * e, 1.04, 0., 0.06, 5.),
                 Style::Case => (s * ((1. - e) * 0.86 + far * 0.36), 0.0, -(1. - e) * 0.62 - far * 0.10, -s * (1. - e) * 1.05 + 0.16 * e, 0.5 + 0.5 * e, 0.90 + 0.05 * e, 0., 0.012, 3.),
                 Style::Solo => (s * (1. - e) * 1.9, 0., 0., 0., 1., 1.12, 0., 0.05, 0.),
             };
@@ -225,7 +222,8 @@ impl Flow {
         let u = U {
             res: [w as f32, h as f32, all / h as f32, n as f32],
             accent: [a(16), a(8), a(0), self.beat],
-            extra: [refl, ring, self.grow.x, self.time],
+            extra: [refl, ring, self.grow.x, self.time.rem_euclid(3600.)],
+            more: [self.through.clamp(0., 1.), self.named as u8 as f32, 0., 0.],
             c,
         };
         self.painter.draw(bytemuck::bytes_of(&u), w, h)

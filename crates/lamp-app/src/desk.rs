@@ -419,11 +419,13 @@ impl Lamp {
         ];
 
         let (room, glow, covers, words, film) = (self.pick_room(cx), self.pick_glow(cx), self.pick_covers(cx), self.pick_words(142., cx), self.pick_film(cx));
+        let tones = self.pick_tone(cx);
         let mut look = vec![
             self.wide("Background", "room colour", room),
             self.wide("Brightness", "background glow", glow),
-            self.wide("Covers", "cover style flow vinyl cd case fan orbit", covers),
-            self.wide("Lyrics", "words font style lettering", words),
+            self.wide("Colour", "accent colour color buttons", tones),
+            self.wide("Covers", "cover style flow solo vinyl cassette tape cd case tv television polaroid stack fan", covers),
+            self.wide("Lyrics", "words font style lettering chrome gothic neon spray glitch pixel", words),
             self.wide("Music videos", "film noir polaroid look", film),
             self.flip("t-easy", "Performance mode", "Lower frame rate and 3D quality.", |s| s.easy, |l, v, _| l.settings.easy = v, cx),
         ];

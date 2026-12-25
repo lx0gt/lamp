@@ -13,6 +13,8 @@ enum Cmd {
     Look(Option<(f32, f32)>),
     State(bool, u32),
     Beat(f32),
+    /// how far through the song it is
+    Through(f32),
     Size(u32, u32),
     Active(bool),
 }
@@ -43,10 +45,11 @@ impl Thread {
                     match c {
                         Cmd::Go(i, n) => f.go(i, n),
                         Cmd::Picture(i, k, p) => f.set_picture(i, k, p.as_raw(), p.width(), p.height()),
-                        Cmd::Style(s) => f.style = s,
+                        Cmd::Style(s) => (f.style, f.named) = (s, s == lamp_shelf::flow::Style::Tape),
                         Cmd::Look(l) => f.look(l),
                         Cmd::State(p, a) => (f.playing, f.accent) = (p, a),
                         Cmd::Beat(b) => f.beat = b,
+                        Cmd::Through(t) => f.through = t,
                         Cmd::Size(w, h) => size = (w, h),
                         Cmd::Active(a) => on = a,
                     }
@@ -87,6 +90,7 @@ pub(crate) struct StagePage {
     told: (usize, usize, bool, u32, String),
     sent: HashMap<usize, u64>,
     beat: f32,
+    through: f32,
 }
 impl StagePage {
     pub fn new() -> Self {
@@ -99,6 +103,7 @@ impl StagePage {
             told: Default::default(),
             sent: HashMap::new(),
             beat: 0.,
+            through: 0.,
         }
     }
 }
@@ -106,17 +111,17 @@ impl StagePage {
 /// The lettering of the words: name, font, how big against the first one.
 pub(crate) const WORDS: [(&str, &str, f32); 12] = [
     ("smooth", theme::SANS, 1.),
-    ("round", "Rubik", 0.98),
-    ("wide", "Unbounded", 0.80),
     ("serif", "Playfair Display", 1.08),
     ("hand", theme::HAND, 1.16),
-    ("tall", "Anton", 1.02),
     ("poster", "Bebas Neue", 1.32),
-    ("typewriter", "Special Elite", 0.88),
-    ("chalk", "Cabin Sketch", 1.08),
-    ("stencil", "Saira Stencil One", 1.),
-    ("neon", "Monoton", 0.84),
-    ("brush", "Rock Salt", 0.72),
+    ("chrome", "Unbounded", 0.84),
+    ("gothic", "UnifrakturCook", 1.20),
+    ("neon", "Tilt Neon", 1.06),
+    ("spray", "Permanent Marker", 1.02),
+    ("glitch", "Anton", 1.06),
+    ("typewriter", "Special Elite", 0.92),
+    ("chalk", "Cabin Sketch", 1.10),
+    ("pixel", "Jersey 10", 1.34),
 ];
 
 /// Pixels across a cover on the Now page.
@@ -124,6 +129,18 @@ const PIC: u32 = lamp_shelf::flow::PIC;
 
 fn key_of(url: &str) -> u64 {
     url.bytes().fold(0xcbf29ce484222325, |h, b| (h ^ b as u64).wrapping_mul(0x100000001b3))
+}
+
+/// A cassette's name, written by hand: it goes where the label doesn't show the cover (see flow.wgsl), ink on nothing.
+fn write_on(p: &mut image::RgbaImage, name: &str) {
+    use lamp_shelf::canvas::{hand, rgb, Align, Canvas};
+    let (w, h) = (PIC, 96);
+    let mut c = Canvas::new(w as f32, h as f32, 1.);
+    c.rect(0., 0., w as f32, h as f32, 0., rgb(0xffffff, 1.));
+    c.text(name, 60., 12., w as f32 - 120., hand(66.), rgb(0x000000, 1.), Align::Left, 0.);
+    if let Some(i) = image::RgbaImage::from_raw(w, h, c.rgba()) {
+        image::imageops::replace(p, &i, 0, (PIC - h) as i64);
+    }
 }
 
 impl Lamp {
@@ -163,6 +180,13 @@ impl Lamp {
             self.st.beat = self.pulse;
             let _ = t.tx.send(Cmd::Beat(self.pulse));
         }
+        // the tape runs from one side to the other
+        let tape = self.settings.cover_style == "cassette";
+        let at = (self.clock() / self.dur.max(1.)).clamp(0., 1.) as f32;
+        if tape && (at - self.st.through).abs() > 0.002 {
+            self.st.through = at;
+            let _ = t.tx.send(Cmd::Through(at));
+        }
         let b = self.st.bounds.get();
         let sf = window.scale_factor();
         let k = (1500. / (f32::from(b.size.width) * sf).max(1.)).min(1.);
@@ -179,14 +203,18 @@ impl Lamp {
         // pictures for the covers either side
         for j in i.saturating_sub(lamp_shelf::flow::SIDE)..(i + lamp_shelf::flow::SIDE + 1).min(n) {
             let u = self.queue.tracks()[j].artwork.clone().unwrap_or_else(|| art::BLANK.into());
-            let k = key_of(&u);
+            let k = key_of(&u) ^ tape as u64;
             if self.st.sent.get(&(j % 8)) == Some(&(k ^ j as u64)) {
                 continue;
             }
             self.st.sent.insert(j % 8, k ^ j as u64);
             let tx = t.tx.clone();
+            let named = tape.then(|| self.queue.tracks()[j].title.clone());
             rt().spawn_blocking(move || {
-                if let Ok(p) = art::bytes(&art::sized(&u, 1200)).and_then(|b| art::square(&b, PIC)) {
+                if let Ok(mut p) = art::bytes(&art::sized(&u, 1200)).and_then(|b| art::square(&b, PIC)) {
+                    if let Some(n) = named {
+                        write_on(&mut p, &n);
+                    }
                     let _ = tx.send(Cmd::Picture(j, k, p));
                 }
             });
@@ -277,9 +305,8 @@ impl Lamp {
             .on_click(cx.listener(|this, e: &gpui::ClickEvent, _, cx| {
                 let b = this.st.bounds.get();
                 let x = f32::from(e.position().x - b.origin.x) / f32::from(b.size.width).max(1.);
-                let y = f32::from(e.position().y - b.origin.y) / f32::from(b.size.height).max(1.);
-            let style = STYLES.iter().find(|s| s.1 == this.settings.cover_style).map(|s| s.0).unwrap_or_default();
-            let d = Flow::hit(style, x, y, f32::from(b.size.width) / f32::from(b.size.height).max(1.));
+                let style = STYLES.iter().find(|s| s.1 == this.settings.cover_style).map(|s| s.0).unwrap_or_default();
+            let d = Flow::hit(style, x, f32::from(b.size.width) / f32::from(b.size.height).max(1.));
             let i = this.queue.current_index().unwrap_or(0) as i32 + d;
                 if d == 0 {
                     this.toggle(cx);

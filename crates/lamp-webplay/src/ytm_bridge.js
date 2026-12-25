@@ -112,7 +112,7 @@
   const NO_TAP = "lamp.noTap"; let noTap = false;
   try { noTap = Date.now() - (+localStorage.getItem(NO_TAP) || 0) < 600000; } catch (e) {}
   const sound = lampSound(send, () => { try { localStorage.setItem(NO_TAP, String(Date.now())); } catch (e) {} noTap = true; const v = video(), t = v ? Math.floor(v.currentTime) : 0, i = id(); if (i) location.assign("https://music.youtube.com/watch?v=" + encodeURIComponent(i) + "&t=" + t + "s"); });
-  const ahead = lampAhead(send), smooth = lampSmooth();
+  const ahead = lampAhead(send), smooth = lampSmooth(), picture = lampPicture(send);
   setInterval(() => {
     const v = video(); if (v && !v.paused && !noTap && !window.__lampQuiet) sound.tap(v);
     sound.watch(v);
@@ -140,6 +140,7 @@
     if (!v) { send({ ev: "time", id: id(), pos: 0, dur: 0, playing: false, ready: false, ...account() }); return; }
     const ad = adNow(); // an advert has a video of its own: it says nothing about lamp's song
     smooth.watch(!ad && !v.paused && (follow ? follow.rate || 1 : sound.speed()) < 0.97 && document.documentElement.classList.contains("lamp-video") ? v : null);
+    if (!ad) picture.watch(document.documentElement.classList.contains("lamp-video"), player(), v, onNow());
     if (!ad && ranAhead(v)) { if (!v.paused) v.pause(); return; }
     // ads: skip when YouTube allows, and keep them silent either way
     if (ad) { v.muted = true; click(".ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-skip-ad-button"); }
@@ -166,7 +167,6 @@
     html.lamp-video #movie_player, html.lamp-video .html5-video-container { width:100vw !important; height:100vh !important; }
     html.lamp-video #movie_player video { width:100vw !important; height:100vh !important; left:0 !important; top:0 !important; object-fit:contain !important; }
     html.lamp-video canvas.lamp-smooth { position:absolute; left:0; top:0; width:100vw; height:100vh; object-fit:contain; pointer-events:none; }
-    html.lamp-video.lamp-whole #movie_player video, html.lamp-video.lamp-whole canvas.lamp-smooth { object-fit:cover !important; }
     #lamp-grow { display:none; position:fixed; right:12px; top:12px; width:38px; height:38px; padding:9px; box-sizing:border-box; border:0; border-radius:50%; background:rgba(0,0,0,.62); color:#fff; cursor:pointer; opacity:0; transition:opacity .16s; z-index:2147483647; }
     html.lamp-video:not(.lamp-whole) #lamp-grow { display:block; } html.lamp-video:hover #lamp-grow { opacity:.85; } #lamp-grow:hover { opacity:1 !important; background:rgba(0,0,0,.85); }
     html.lamp-video #song-image, html.lamp-video #thumbnail { display:none !important; }`;
@@ -185,14 +185,25 @@
   // the picture's own look (lamp frames it; the page can only colour it)
   const FILMS = {
     noir: "grayscale(1) contrast(1.25) brightness(.92)", tint: "grayscale(1) sepia(1) hue-rotate(VARdeg) saturate(2.2) brightness(.9)",
-    film: "sepia(.28) contrast(1.12) saturate(.86) brightness(.96)", vhs: "saturate(1.5) contrast(1.08) blur(.6px) hue-rotate(-6deg)" };
-  // `whole`: it fills its window, cropped if it has to be
-  function film(look, whole) {
+    film: "sepia(.28) contrast(1.12) saturate(.86) brightness(.96)", vhs: "saturate(1.5) contrast(1.08) blur(.6px) hue-rotate(-6deg)",
+    digicam: "contrast(1.22) saturate(1.28) brightness(1.07) hue-rotate(-4deg)", dream: "saturate(1.22) brightness(1.06) contrast(.94)" };
+  // what lies over it
+  const OVER = {
+    vhs: "background:repeating-linear-gradient(0deg,rgba(0,0,0,.20) 0 1px,transparent 1px 3px)",
+    film: "background:radial-gradient(120% 100% at 50% 50%,transparent 55%,rgba(0,0,0,.55)),linear-gradient(#000 0 9%,transparent 9% 91%,#000 91%)",
+    dream: "backdrop-filter:blur(18px) brightness(1.28) saturate(1.35); opacity:.46",
+    digicam: "box-shadow:inset 0 0 12vw rgba(6,14,34,.62)" };
+  // the day, burnt into the corner by a camera nobody ever set up
+  const day = () => { const d = new Date(); return `'${String(d.getFullYear()).slice(2)} ${d.getMonth() + 1} ${d.getDate()}`; };
+  // `whole`: it fills its window, cropped if it has to be; `zoom`: closer than that
+  function film(look, whole, zoom) {
+    picture.set(whole, zoom);
     document.documentElement.classList.toggle("lamp-whole", !!whole);
     const [name, hue] = look.split(":"), f = FILMS[name];
     let st = document.getElementById("lamp-film"); if (!st) { st = document.createElement("style"); st.id = "lamp-film"; (document.head || document.documentElement).appendChild(st); }
     st.textContent = f ? `html.lamp-video #movie_player video, html.lamp-video canvas.lamp-smooth { filter: ${f.replace("VAR", String(+hue || 0))} !important; }` +
-      (name === "film" || name === "vhs" ? `html.lamp-video #movie_player::after { content:""; position:absolute; inset:0; z-index:50; pointer-events:none; background:${name === "vhs" ? "repeating-linear-gradient(0deg,rgba(0,0,0,.20) 0 1px,transparent 1px 3px)" : "radial-gradient(120% 100% at 50% 50%,transparent 55%,rgba(0,0,0,.55)),linear-gradient(#000 0 9%,transparent 9% 91%,#000 91%)"}; }` : "") : "";
+      (OVER[name] ? `html.lamp-video #movie_player::after { content:""; position:absolute; inset:0; z-index:50; pointer-events:none; ${OVER[name]}; }` : "") +
+      (name === "digicam" ? `html.lamp-video #movie_player::before { content:"${day()}"; position:absolute; right:5.5%; bottom:6%; z-index:51; pointer-events:none; font:600 max(13px,2.5vw)/1 "DSEG7 Classic",Consolas,"Courier New",monospace; letter-spacing:.09em; color:#ffb04a; text-shadow:0 0 .35em #ff6a00,0 0 .1em #ff8a1e; opacity:.92; }` : "") : "";
   }
   // YouTube Music's own Song / Video switch, when a song has a music video
   function avSwitch() { return document.querySelector("ytmusic-av-toggle"); }
@@ -220,7 +231,7 @@
       if (mine !== c.id || onNow() !== c.id) {
         mine = c.id;
         const p = player();
-        if (p && p.loadVideoById) { if (p.mute) p.mute(); p.loadVideoById(c.id, Math.max(0, follow.pos)); if (p.setPlaybackQualityRange) try { p.setPlaybackQualityRange("hd1080", "hd1080"); } catch (e) {} }
+        if (p && p.loadVideoById) { if (p.mute) p.mute(); p.loadVideoById(c.id, Math.max(0, follow.pos)); }
         else location.assign("https://music.youtube.com/watch?v=" + encodeURIComponent(c.id) + "&lampclip=" + follow.pos.toFixed(2));
       }
       videoMode(true);
@@ -249,7 +260,7 @@
     else if (c.cmd === "space") sound.space(c);
     else if (c.cmd === "look") sound.look(!!c.value);
     else if (c.cmd === "last") { if (!follow && !adNow() && !window.__lampQuiet) sound.last(+c.value || 0.45); }
-    else if (c.cmd === "film") film(String(c.look || ""), c.whole);
+    else if (c.cmd === "film") film(String(c.look || ""), c.whole, +c.zoom || 1);
     else if (c.cmd === "av") { switched = Date.now(); setAv(!!c.value); }
   };
   // A song that never starts: say what the page says, so lamp can tell you instead of "loading" forever.

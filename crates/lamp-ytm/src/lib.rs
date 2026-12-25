@@ -278,6 +278,14 @@ impl YouTubeMusic {
         Ok((artists, albums))
     }
 
+    /// The wide picture over an artist's page.
+    pub async fn artist_wide(&self, name: &str) -> anyhow::Result<Option<String>> {
+        let q = self.rp.query();
+        let found = q.music_search_artists(name).await?.items.items;
+        let Some(hit) = found.iter().find(|a| a.name.to_lowercase() == name.to_lowercase()) else { return Ok(None) };
+        let a = q.music_artist(&hit.id, false).await?;
+        Ok(a.header_image.iter().filter(|t| t.width * 2 >= t.height * 3).max_by_key(|t| t.width).map(|t| t.url.clone()))
+    }
     pub async fn artist(&self, name: &str) -> anyhow::Result<Artist> {
         let q = self.rp.query();
         let found = q.music_search_artists(name).await?.items.items;

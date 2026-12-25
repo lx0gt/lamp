@@ -22,6 +22,7 @@ crates/lamp-audio   fetch, decode (symphonia), play (cpal)
 crates/lamp-ytm     YouTube Music: search, home, library, lyrics (rustypipe, vendored with a 2026 decoder fix)
 crates/lamp-webplay hidden pages that make the sound: YouTube Music, Apple Music
 crates/lamp-shelf   everything 3D (wgpu): record store (scene.wgsl), pocket player (pocket.wgsl), cover flow (flow.wgsl), and small drawings (canvas.rs)
+crates/lamp-motion  artists' films and lettering, and moving album covers, from Apple Music's public pages (H.264 by openh264)
 crates/lamp-spotify Spotify: one browser sign-in, then librespot for library, search and playback
 crates/lamp-app     the GPUI app (binary: lamp)
   main, services, player     state, the three services behind one set of calls, playback
@@ -43,7 +44,7 @@ cargo test --release -p lamp-core -p lamp-spotify -p lamp-app -p lamp-shelf -p l
 
 ## Seeing it without a PC
 The record store renders to PNGs: `cargo run --release -p lamp-shelf --example snap -- out_dir covers/*.jpg`
-(`--example small` for the pocket player and covers). CI does the same on Windows: see the `shots-windows` artifact. The app itself also runs on
+(`--example small` for the pocket player and covers). CI does the same on Windows: see the `shots-things` and `shots-visuals` artifacts. The app itself also runs on
 Linux/X11 (no sound there: the web players need Windows or macOS), which is handy for checking the UI.
 
 ## Updates

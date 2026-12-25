@@ -12,7 +12,7 @@ use wry::{WebView, WebViewBuilder};
 pub mod apple;
 pub use apple::{AmAlbum, AmArtist, AmPick, AmPlaylist, AmRow, AmTrack, AppleEvent, ApplePlayer};
 
-const YTM_BRIDGE: &str = concat!("(() => {\n", include_str!("sound.js"), include_str!("ahead.js"), include_str!("smooth.js"), include_str!("ytm_bridge.js"), "\n})();");
+const YTM_BRIDGE: &str = concat!("(() => {\n", include_str!("sound.js"), include_str!("ahead.js"), include_str!("smooth.js"), include_str!("picture.js"), include_str!("ytm_bridge.js"), "\n})();");
 /// Google refuses sign-in from browsers it doesn't recognise, so the page introduces itself as Chrome.
 const CHROME_UA: &str =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
@@ -69,6 +69,10 @@ pub enum Event {
     Grow,
     /// Going to a song without loading the page again didn't work; the page is loading now.
     Slow { why: String },
+    /// The music video that shows is this many lines tall; lamp asked for `want`, and `best` is all YouTube has.
+    Sharp { id: Option<String>, tall: u32, want: u32, best: u32 },
+    /// How wide the picture is for its height, without any black bars that are part of the video.
+    Shape { id: Option<String>, a: f32 },
     /// The page needs this response (see `space`).
     Want { id: u32 },
     /// The last beat of a song that's being skipped, as loud as it was: 16 bits, stereo, base64. `t`: when it stopped, in ms since 1970.
@@ -372,9 +376,10 @@ impl YtmWebPlayer {
     pub fn look(&self, on: bool) -> anyhow::Result<()> {
         self.cmd("look", Some(on as u8 as f64))
     }
-    /// "noir", "tint:<hue in degrees>", "film", "vhs", or "" for the picture as it is.
-    pub fn film(&self, look: &str, whole: bool) -> anyhow::Result<()> {
-        let payload = serde_json::json!({ "cmd": "film", "look": look, "whole": whole });
+    /// "noir", "tint:<hue in degrees>", "film", "vhs", "digicam", "dream", or "" for the picture as it is.
+    /// `whole`: it fills its window, cropped if it has to be; `zoom`: closer than that, 1..2.
+    pub fn film(&self, look: &str, whole: bool, zoom: f32) -> anyhow::Result<()> {
+        let payload = serde_json::json!({ "cmd": "film", "look": look, "whole": whole, "zoom": zoom });
         self.webview.evaluate_script(&format!("window.__lamp && window.__lamp({payload});"))?;
         Ok(())
     }

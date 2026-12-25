@@ -1,12 +1,17 @@
-//! `sing out_dir [width height em] [over]`: a made-up verse, sung, as numbered pictures at 30 a second.
+//! `sing out_dir [width height em] [over] [font=Unbounded] [at=9.5]`: a made-up verse, sung, as numbered pictures at 30 a second,
+//! or just the one at a moment.
 use lamp_shelf::verse::{Choir, Verse, Way, Word};
 fn main() -> anyhow::Result<()> {
     let a: Vec<String> = std::env::args().collect();
     let n = |i: usize, d: u32| a.get(i).and_then(|s| s.parse().ok()).unwrap_or(d);
     let (w, h, em) = (n(2, 900), n(3, 760), n(4, 50));
     std::fs::create_dir_all(&a[1])?;
-    let fonts: [&'static [u8]; 2] = [include_bytes!("../../lamp-app/assets/fonts/Inter_700Bold.ttf"), include_bytes!("../../lamp-app/assets/fonts/PlayfairDisplay_500Medium_Italic.ttf")];
+    let fonts: Vec<&'static [u8]> = std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../lamp-app/assets/fonts"))?.flatten().filter(|f| f.path().extension().is_some_and(|e| e == "ttf")).map(|f| &*std::fs::read(f.path()).unwrap().leak()).collect();
     let mut c = Choir::new(&fonts)?;
+    let opt = |k: &str| a.iter().find_map(|x| x.strip_prefix(k).map(String::from));
+    if let Some(f) = opt("font=") {
+        c.set_font(&f);
+    }
     let mut t = 1.0;
     let mut verses = vec![];
     // text, seconds for each word; * marks one that matters, ( ) is sung behind
@@ -36,6 +41,10 @@ fn main() -> anyhow::Result<()> {
     let mut k = 0;
     while (k as f32) < t * 30. {
         c.step(k as f32 / 30., 1. / 30., true);
+        if opt("at=").and_then(|x| x.parse::<f32>().ok()).is_some_and(|t| (t * 30.) as usize != k) {
+            k += 1;
+            continue;
+        }
         let mut px = c.draw()?;
         // "paper": over a white page
         let bg = if a.iter().any(|x| x == "paper") { [255., 255., 255.] } else { [58., 30., 40.] };

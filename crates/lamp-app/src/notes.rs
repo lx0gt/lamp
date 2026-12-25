@@ -11,11 +11,19 @@ pub struct Update {
 pub const NOTES: &[Update] = &[Update {
     version: "0.2.0",
     name: "ft. eggnite",
-    short: "Your phone as a remote. Lyrics over your screen. Your own files. A field with too much light.",
+    short: "Artist pages move. Cassettes and TVs. Lyrics in chrome, neon and spray paint. Sharp music videos.",
     parts: &[
         (
             "just in",
             &[
+                "Artist pages open on the artist's own film, with their name the way they write it. Album covers move too. For every service.",
+                "Music videos are sharp from the start, and black bars that are part of a video are gone. Closer, sooner or later: in looks, kept for each video.",
+                "Save a look, and have it on whenever an artist plays. Or press surprise me.",
+                "Pick a colour of your own for lamp, or leave it to the song.",
+                "Covers: a cassette with the song's name on it, its tape running as the song goes, and a small TV. Five weak ones are gone.",
+                "Lyrics: chrome, gothic, neon, spray, glitch and pixel, each made of its own stuff. Five that looked alike are gone.",
+                "Music videos can look like an old digicam, or a dream.",
+                "When the words end before the song does, dots count down the rest.",
                 "Your own files. Add a folder in settings, account, or drop songs on the window. mp3, flac, m4a, ogg, wav and aiff, without a gap between songs, and with everything lamp does to the others: equalizer, reverb, visuals, lyrics.",
                 "Paste a link into search: a song, album or playlist from Spotify, Apple Music or YouTube. It opens even if you're not signed in there.",
                 "What a line means, or how it's said, in small letters under the lyrics. It's the A next to full screen.",

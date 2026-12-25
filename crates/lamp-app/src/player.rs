@@ -144,6 +144,7 @@ impl Lamp {
             cx.notify();
             return;
         };
+        self.look_for(&t, cx);
         self.alt = None;
         self.ad = None;
         self.ahead = None;

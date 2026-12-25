@@ -148,10 +148,10 @@ impl Lamp {
             let _ = tx.send(Cmd::Font(font));
         }
         if let Some((id, lyrics::Lyrics::Synced(l))) = &self.lyrics {
-            let key = (id.clone(), l.len(), l.iter().any(|l| !l.words.is_empty()), l.iter().map(|l| l.under.len()).sum::<usize>());
+            let key = (id.clone(), l.len(), l.iter().any(|l| !l.words.is_empty()), l.iter().map(|l| l.under.len()).sum::<usize>() * 1000 + (self.dur / 3.).round() as usize);
             if key != self.sing.words {
                 let title = self.queue.current().map(|t| t.title.clone()).unwrap_or_default();
-                let _ = tx.send(Cmd::Words(lyrics::verses(l, &title)));
+                let _ = tx.send(Cmd::Words(lyrics::to_the_end(lyrics::verses(l, &title), self.dur as f32)));
                 self.sing.words = key;
                 self.sing.clock = None;
             }

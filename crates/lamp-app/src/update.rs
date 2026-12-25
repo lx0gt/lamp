@@ -84,17 +84,34 @@ fn place() -> std::io::Result<PathBuf> {
     }
 }
 
+/// Windows looks a new program over before anyone may touch it, which takes a moment: keep asking for a while.
+fn patiently(mut f: impl FnMut() -> std::io::Result<()>) -> std::io::Result<()> {
+    let mut left = 80;
+    loop {
+        match f() {
+            Err(e) if left > 0 && e.kind() != std::io::ErrorKind::NotFound => {
+                left -= 1;
+                std::thread::sleep(Duration::from_millis(250));
+            }
+            r => return r,
+        }
+    }
+}
+
 /// `again`: the one in place is itself an update that never ran, so it can just be replaced.
 fn put(me: &std::path::Path, bytes: &[u8], again: bool) -> std::io::Result<()> {
     let (new, old) = (me.with_file_name("lamp.new.exe"), me.with_file_name("lamp.old.exe"));
-    std::fs::write(&new, bytes)?;
+    let part = me.with_file_name("lamp.part.exe");
+    std::fs::write(&part, bytes)?;
+    // once this works nobody holds it any more, and only then is the one in place touched
+    patiently(|| std::fs::rename(&part, &new))?;
     if again {
-        std::fs::remove_file(me)?;
-        return std::fs::rename(&new, me);
+        patiently(|| std::fs::remove_file(me))?;
+        return patiently(|| std::fs::rename(&new, me));
     }
     let _ = std::fs::remove_file(&old);
-    std::fs::rename(me, &old)?; // Windows lets a running program be renamed, not overwritten
-    std::fs::rename(&new, me).inspect_err(|_| {
+    patiently(|| std::fs::rename(me, &old))?; // Windows lets a running program be renamed, not overwritten
+    patiently(|| std::fs::rename(&new, me)).inspect_err(|_| {
         let _ = std::fs::rename(&old, me);
     })
 }
@@ -117,7 +134,9 @@ pub fn restart(hidden: bool) -> anyhow::Result<()> {
 /// First thing at start: let the old lamp finish closing, and clear away what it left.
 pub fn settle_in() {
     let Ok(me) = place() else { return };
-    let _ = std::fs::remove_file(me.with_file_name("lamp.new.exe"));
+    for left in ["lamp.new.exe", "lamp.part.exe"] {
+        let _ = std::fs::remove_file(me.with_file_name(left));
+    }
     let old = me.with_file_name("lamp.old.exe");
     // it can only be deleted once nothing runs from it
     for _ in 0..if just_updated() { 80 } else { 1 } {

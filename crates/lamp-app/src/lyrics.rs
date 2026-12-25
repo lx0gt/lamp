@@ -283,6 +283,14 @@ fn beats(w: &str) -> f32 {
     n.max(0.8)
 }
 
+/// Music that goes on after the last line gets the dots too, so the lyrics never look stuck.
+pub fn to_the_end(mut v: Vec<Verse>, dur: f32) -> Vec<Verse> {
+    if v.last().is_some_and(|l| dur - l.end > 7. && dur < 36_000.) {
+        v.push(Verse { at: dur + 0.2, end: dur + 0.3, ..Default::default() });
+    }
+    v
+}
+
 /// Ready to be sung: every word with its own moment. Where only the line is timed, words get as long as they take to
 /// sing, and the last one holds.
 pub fn verses(lines: &[Line], title: &str) -> Vec<Verse> {
@@ -359,6 +367,13 @@ mod tests {
     }
 
     use super::*;
+    #[test]
+    fn the_music_goes_on_after_the_words() {
+        let v = vec![Verse { at: 10., end: 14., ..Default::default() }];
+        assert_eq!(to_the_end(v.clone(), 60.).len(), 2);
+        assert_eq!(to_the_end(v.clone(), 18.).len(), 1);
+        assert_eq!(to_the_end(v, 0.).len(), 1);
+    }
     #[test]
     fn lrc() {
         let l = parse_lrc("[00:01.50] hi\n[00:03.00][00:10.00] again\n[ar: x]\nnope");

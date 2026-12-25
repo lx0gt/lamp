@@ -2,6 +2,22 @@
 
 use serde::{Deserialize, Serialize};
 
+/// Everything about how lamp looks, under a name.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Look {
+    pub name: String,
+    pub covers: String,
+    pub words: String,
+    pub film: String,
+    pub visual: String,
+    pub room: String,
+    pub glow: f32,
+    pub tone: u32,
+    /// lyrics, cover, music video, visuals
+    pub show: [bool; 4],
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -66,7 +82,7 @@ pub struct Settings {
     pub film_big: bool,
     pub edge_light: bool,
     pub clock24: bool,
-    /// the picture on its music video: "", "noir", "tint", "polaroid", "film", "vhs" or "glow"
+    /// the picture on its music video: "", "noir", "tint", "polaroid", "film", "vhs", "digicam" or "dream"
     pub film: String,
     /// which visual, or "shuffle"; how long each one stays then, in seconds
     pub visual: String,
@@ -93,6 +109,15 @@ pub struct Settings {
     pub nudge: std::collections::HashMap<String, f64>,
     /// seconds a music video is moved against its song, by video
     pub clip_nudge: std::collections::HashMap<String, f64>,
+    /// the colour of buttons and lines, 0 for the song's own
+    pub tone: u32,
+    pub looks: Vec<Look>,
+    /// which of them goes on when an artist plays: their name in small letters, its name
+    pub artist_looks: std::collections::HashMap<String, String>,
+    /// yours, while an artist's is on
+    pub own_look: Option<Look>,
+    /// how much closer a music video is, by video
+    pub clip_zoom: std::collections::HashMap<String, f32>,
     /// songs you said are slow ones, or aren't, for the rave
     pub slow_ones: std::collections::HashMap<String, bool>,
     pub rail_small: bool,
@@ -171,6 +196,11 @@ impl Default for Settings {
             opened: Default::default(),
             nudge: Default::default(),
             clip_nudge: Default::default(),
+            clip_zoom: Default::default(),
+            tone: 0,
+            looks: vec![],
+            artist_looks: Default::default(),
+            own_look: None,
             slow_ones: Default::default(),
             rail_small: false,
             window: None,
@@ -194,7 +224,16 @@ fn path() -> std::path::PathBuf {
 
 impl Settings {
     pub fn load() -> Self {
-        std::fs::read_to_string(path()).ok().map(|s| Self::read(&s)).unwrap_or_default()
+        let mut s = std::fs::read_to_string(path()).ok().map(|s| Self::read(&s)).unwrap_or_default();
+        // closed while an artist's look was on
+        if let Some(l) = s.own_look.take() {
+            s.put_on(l);
+        }
+        s
+    }
+    pub fn put_on(&mut self, l: Look) {
+        (self.cover_style, self.lyric_style, self.film, self.visual, self.room, self.room_glow, self.tone) = (l.covers, l.words, l.film, l.visual, l.room, l.glow, l.tone);
+        [self.show_words, self.show_cover, self.show_film, self.show_vis] = l.show;
     }
     /// One setting that can't be read goes back to normal. The rest stay as they were.
     fn read(s: &str) -> Self {

@@ -79,6 +79,15 @@ pub(crate) fn past_talk(pos: f64, cuts: &[(f64, f64)]) -> Option<f64> {
     cuts.iter().find(|(a, b)| b - a > 2.5 && pos >= *a && pos < b - 1.).map(|c| c.1)
 }
 
+/// Along its line: tenths of a second round the middle, up to fifteen seconds at the ends.
+fn nudge_of(f: f32) -> f64 {
+    let x = f as f64 * 2. - 1.;
+    (x.abs().powf(1.9) * 15. * x.signum() * 10.).round() / 10.
+}
+fn nudge_at(s: f64) -> f32 {
+    (0.5 + 0.5 * (s.abs() / 15.).powf(1. / 1.9) * s.signum()) as f32
+}
+
 impl Lamp {
     /// A music video as the song itself: which parts of it aren't music?
     pub(crate) fn find_talk(&mut self, id: &str, cx: &mut Context<Self>) {
@@ -109,7 +118,7 @@ impl Lamp {
             k => k.to_string(),
         };
         for p in self.player.as_deref().into_iter().chain(self.preview.as_deref()) {
-            let _ = p.film(&look, self.im.on && self.settings.film_big);
+            let _ = p.film(&look, self.im.on && self.settings.film_big, self.film_id().and_then(|id| self.settings.clip_zoom.get(&id)).copied().unwrap_or(1.));
         }
     }
 
@@ -120,8 +129,53 @@ impl Lamp {
     pub(crate) fn wants_clip(&self) -> bool {
         self.watching() && self.queue.current().is_some() && self.parked.is_none() && !self.own_video() && self.ad.is_none() && !self.loading
     }
+    /// The video that shows, whichever page it's on.
+    pub(crate) fn film_id(&self) -> Option<String> {
+        if self.own_video() {
+            return self.alt.clone().or(self.queue.current().map(|t| t.id.clone()));
+        }
+        self.clip.found.as_ref()?.get(self.clip.at).map(|v| v.id.clone())
+    }
+    pub(crate) fn shape_film(&mut self, own: bool, a: f32, cx: &mut Context<Self>) {
+        if own == self.own_video() && (0.3..5.).contains(&a) && a != self.film_shape {
+            self.film_shape = a;
+            cx.notify();
+        }
+    }
+    fn late(&self) -> f64 {
+        self.clip.found.as_ref().and_then(|f| f.get(self.clip.at)).and_then(|v| self.settings.clip_nudge.get(&v.id)).copied().unwrap_or(0.)
+    }
     fn clip_at(&self) -> f64 {
-        on_video(self.clock(), &self.clip.skip)
+        on_video(self.clock() + self.late(), &self.clip.skip)
+    }
+    /// The song's own video: how close it is, and how far ahead of the song.
+    pub(crate) fn turn_film(&mut self, k: view::Knob, f: f32, cx: &mut Context<Self>) {
+        let Some(id) = self.film_id() else { return };
+        if k == view::Knob::Zoom {
+            let z = 1. + (f * 50.).round() / 50.;
+            if z > 1.01 { self.settings.clip_zoom.insert(id, z) } else { self.settings.clip_zoom.remove(&id) };
+            self.tell_film();
+        } else {
+            let s = nudge_of(f);
+            if s != 0. { self.settings.clip_nudge.insert(id, s) } else { self.settings.clip_nudge.remove(&id) };
+            self.tell_clip();
+        }
+        self.save_soon = true;
+        cx.notify();
+    }
+    pub(crate) fn film_knobs(&self, cx: &mut Context<Self>) -> Option<gpui::Div> {
+        let id = self.film_id()?;
+        let z = self.settings.clip_zoom.get(&id).copied().unwrap_or(1.);
+        let late = self.late();
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(4.))
+                .child(self.turned(view::Knob::Zoom, "zoom", z - 1., format!("{z:.2}\u{d7}"), cx))
+                // YouTube's own video for the song is the song
+                .when(!self.own_video(), |d| d.child(self.turned(view::Knob::Timing, "timing", nudge_at(late), if late == 0. { "0 s".into() } else { format!("{late:+.1} s") }, cx))),
+        )
     }
 
     /// Once per redraw: find the video, show it, put it away.
@@ -134,7 +188,7 @@ impl Lamp {
             }
         }
         let want = self.wants_clip();
-        let film = (self.watching(), self.accent, format!("{}{}", self.settings.film, self.im.on && self.settings.film_big), self.clip.shown.clone());
+        let film = (self.watching(), self.accent, format!("{}{}", self.settings.film, self.im.on && self.settings.film_big), self.film_id());
         if film.0 && film != self.snd.film {
             self.snd.film = film;
             self.tell_film();
@@ -153,7 +207,7 @@ impl Lamp {
                 match &id {
                     Some(v) => {
                         let _ = p.set_volume(0.);
-                        let _ = p.clip(v, on_video(self.clock(), &self.clip.skip));
+                        let _ = p.clip(v, self.clip_at());
                     }
                     None => {
                         let _ = p.unfollow();
@@ -317,20 +371,25 @@ impl Lamp {
         let waits = !own && (now.is_none() || (pick.is_some() && !self.clip.live));
         let art = self.queue.current().and_then(|t| t.artwork.clone());
         let still = self.art(art.as_ref(), 220., 16., cx);
+        // the frame is the shape of the picture, as big as fits
+        let room = self.film_room.clone();
+        let (rw, rh) = (f32::from(room.get().size.width), f32::from(room.get().size.height));
+        let (ex, ey) = match self.settings.film.as_str() { "polaroid" => (32., 74.), _ => (0., 0.) };
+        let shape = if own || self.clip.live { self.film_shape } else { 16. / 9. };
+        let fw = (rw - ex).min((rh - ey) * shape).max(40.);
+        let size = (rw > 60. && rh > 60.).then(|| (fw + ex, fw / shape + ey));
         div()
             .size_full()
             .flex()
             .flex_col()
             .gap(px(10.))
             .child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .w_full()
+                div().relative().flex_1().min_h_0().w_full().flex().items_center().justify_center().child(canvas(move |r, window, cx| if room.replace(r).size != r.size { window.on_next_frame(|window, _| window.refresh()); let _ = cx; }, |_, _, _, _| {}).absolute().size_full()).child(div()
+                    .flex_none()
+                    .map(|d| match size { Some((w, h)) => d.w(px(w)).h(px(h)), None => d.size_full() })
                     .map(|d| match self.settings.film.as_str() {
                         // the picture is a window of its own: lamp draws what goes round it
                         "polaroid" => d.p(px(16.)).pb(px(58.)).rounded(px(5.)).bg(rgb(0xf3ede0)).shadow(vec![shadow(0x000000a0, 14., 40., -8.)]),
-                        "glow" => d.p(px(2.)).rounded(px(18.)).bg(rgba(theme::a(self.accent, 0.55))).shadow(vec![shadow(theme::a(self.accent, 0.75), 0., 60., 4.)]),
                         _ => d,
                     })
                     .child(div()
@@ -348,7 +407,7 @@ impl Lamp {
                     .child(muted(13.5).max_w(relative(0.8)).truncate().child(line))
                     // the page has one just like it, for when the picture is there
                     .child(div().absolute().right(px(10.)).top(px(10.)).child(round("film-big", "grow", 36., None, "Full screen").bg(rgba(0x000000a0)).on_click(cx.listener(|this, _, window, cx| this.size_film(true, window, cx)))))
-                    .when(waits, |d| d.child(ghost("clip-wait", Some(120.), 6., 3.)))),
+                    .when(waits, |d| d.child(ghost("clip-wait", Some(120.), 6., 3.))))),
             )
             .into_any_element()
     }
@@ -357,6 +416,12 @@ impl Lamp {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_nudge_stays_where_it_was_put() {
+        for s in [-15., -3.2, -0.1, 0., 0.3, 1.5, 9.9] {
+            assert!((nudge_of(nudge_at(s)) - s).abs() < 0.11, "{s}");
+        }
+    }
     #[test]
     fn talking_is_left_out_but_not_a_second_of_it() {
         let cuts = [(0., 14.), (90., 91.5), (200., 230.)];

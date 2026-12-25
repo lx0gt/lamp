@@ -10,6 +10,17 @@ const SPEEDS: [(&str, (f32, f32)); 4] = [("normal", (1., 0.)), ("slowed", (0.85,
 const SLOW: f32 = 0.6;
 const FAST: f32 = 1.5;
 
+/// Which of the lines it is.
+fn at(k: Knob) -> usize {
+    match k {
+        Knob::Room => 1,
+        Knob::Voice => 2,
+        Knob::Zoom => 3,
+        Knob::Timing => 4,
+        _ => 0,
+    }
+}
+
 impl Lamp {
     /// Seconds of song in a second. Listening together, everyone stays at the normal one.
     pub(crate) fn rate(&self) -> f64 {
@@ -31,8 +42,11 @@ impl Lamp {
         self.tell_discord();
         cx.notify();
     }
-    pub(crate) fn turn_warp(&mut self, k: Knob, at: gpui::Point<Pixels>, cx: &mut Context<Self>) {
-        let f = along(self.warp_bounds[match k { Knob::Room => 1, Knob::Voice => 2, _ => 0 }].get(), at) as f32;
+    pub(crate) fn turn_warp(&mut self, k: Knob, mouse: gpui::Point<Pixels>, cx: &mut Context<Self>) {
+        let f = along(self.warp_bounds[at(k)].get(), mouse) as f32;
+        if matches!(k, Knob::Zoom | Knob::Timing) {
+            return self.turn_film(k, f, cx);
+        }
         if k == Knob::Voice {
             let v = (f * 20.).round() / 20.;
             if v != self.singer {
@@ -57,28 +71,32 @@ impl Lamp {
         }
     }
 
+    /// A line to drag, with its name before it and what it says after.
+    pub(crate) fn turned(&self, k: Knob, label: &'static str, f: f32, say: String, cx: &mut Context<Self>) -> gpui::Div {
+        let accent = theme::mix(self.accent, 0xffffff, 0.12);
+        let b = self.warp_bounds[at(k)].clone();
+        div().flex().items_center().gap(px(12.)).child(muted(13.).w(px(50.)).flex_none().child(label)).child(
+            div()
+                .id(label)
+                .group(label)
+                .relative()
+                .flex_1()
+                .h(px(22.))
+                .flex()
+                .items_center()
+                .cursor_pointer()
+                .child(canvas(move |r, _, _| b.set(r), |_, _, _, _| {}).absolute().size_full())
+                .child(slider(f as f64, label, accent))
+                .on_mouse_down(MouseButton::Left, cx.listener(move |this, e: &MouseDownEvent, _, cx| {
+                    this.dragging = Some(k);
+                    this.turn_warp(k, e.position, cx);
+                })),
+        ).child(div().w(px(44.)).flex_none().text_right().text_size(px(13.)).child(say))
+    }
+
     pub(crate) fn speed_panel(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let accent = theme::mix(self.accent, 0xffffff, 0.12);
         let (speed, room) = self.warp;
-        let line = |k: Knob, label: &'static str, f: f32, say: String, b: Rc<Cell<Bounds<Pixels>>>, cx: &mut Context<Self>| {
-            div().flex().items_center().gap(px(12.)).child(muted(13.).w(px(50.)).flex_none().child(label)).child(
-                div()
-                    .id(label)
-                    .group(label)
-                    .relative()
-                    .flex_1()
-                    .h(px(22.))
-                    .flex()
-                    .items_center()
-                    .cursor_pointer()
-                    .child(canvas(move |r, _, _| b.set(r), |_, _, _, _| {}).absolute().size_full())
-                    .child(slider(f as f64, label, accent))
-                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, e: &MouseDownEvent, _, cx| {
-                        this.dragging = Some(k);
-                        this.turn_warp(k, e.position, cx);
-                    })),
-            ).child(div().w(px(44.)).flex_none().text_right().text_size(px(13.)).child(say))
-        };
         let together = self.room.is_some();
         div()
             .w_full()
@@ -99,9 +117,9 @@ impl Lamp {
                     .flex()
                     .flex_col()
                     .gap(px(4.))
-                    .child(line(Knob::Speed, "speed", (speed - SLOW) / (FAST - SLOW), format!("{speed:.2}\u{d7}"), self.warp_bounds[0].clone(), cx))
-                    .child(line(Knob::Room, "reverb", room, format!("{:.0}%", room * 100.), self.warp_bounds[1].clone(), cx))
-                    .child(line(Knob::Voice, "singer", self.singer, format!("{:.0}%", self.singer * 100.), self.warp_bounds[2].clone(), cx)),
+                    .child(self.turned(Knob::Speed, "speed", (speed - SLOW) / (FAST - SLOW), format!("{speed:.2}\u{d7}"), cx))
+                    .child(self.turned(Knob::Room, "reverb", room, format!("{:.0}%", room * 100.), cx))
+                    .child(self.turned(Knob::Voice, "singer", self.singer, format!("{:.0}%", self.singer * 100.), cx)),
             )
             .when(together, |d| d.child(muted(12.5).child("Normal speed while you listen together.")))
             .into_any_element()

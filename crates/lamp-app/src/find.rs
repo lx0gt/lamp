@@ -534,9 +534,13 @@ impl Lamp {
         let sub = match (&s.failed, s.loading) {
             (Some(e), _) => format!("couldn't load it: {e}"),
             (_, true) => "loading\u{2026}".into(),
+            _ if self.has_top() => String::new(),
             _ => format!("{n} top songs · {} records · from {}", s.albums.len(), s.from.name()),
         };
-        let h = self.hero(s.art.clone(), 98., "artist".into(), name.clone(), sub, s.tracks.clone(), vec![], cx);
+        let h = match self.artist_top(name, &sub, &s.tracks, cx) {
+            Some(h) => h,
+            None => self.hero(s.art.clone(), 98., "artist".into(), name.clone(), sub, s.tracks.clone(), vec![], cx),
+        };
         let mut rows: Vec<AnyElement> = Vec::new();
         for i in 0..n.min(30) {
             let all = s.tracks.clone();

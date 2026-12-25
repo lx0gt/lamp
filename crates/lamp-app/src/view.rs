@@ -34,6 +34,10 @@ pub(crate) enum Knob {
     Room,
     /// how loud the singer is
     Voice,
+    /// a music video, closer
+    Zoom,
+    /// and sooner or later
+    Timing,
 }
 /// A right-click menu for a song.
 pub(crate) struct Menu {
@@ -657,6 +661,8 @@ impl Lamp {
             }
             Side::Styles => {
                 let (covers, words) = (self.pick_covers(cx), self.pick_words(142., cx));
+                let film = self.settings.show_film.then(|| div().flex_none().flex().flex_col().gap(px(12.)).child(hand(20.).child("music video")).child(self.pick_film(cx)).children(self.film_knobs(cx)));
+                let (own, tones) = (self.own_looks(window, cx), self.pick_tone(cx));
                 let with = self.settings.show_cover;
                 panel.child(
                     div()
@@ -667,6 +673,8 @@ impl Lamp {
                         .flex()
                         .flex_col()
                         .gap(px(12.))
+                        .child(own)
+                        .children(film)
                         .child(hand(20.).child("covers"))
                         .child(covers)
                         .child(
@@ -676,7 +684,9 @@ impl Lamp {
                             }))),
                         )
                         .child(hand(20.).pt(px(6.)).child("lyrics"))
-                        .child(words),
+                        .child(words)
+                        .child(hand(20.).pt(px(6.)).child("colour"))
+                        .child(tones),
                 )
             }
         };
@@ -841,6 +851,7 @@ impl Lamp {
             });
         }
         on(&f.eq_name, cx, |this, e, cx| if let E::Submit = e { this.keep_eq(cx) });
+        on(&f.look_name, cx, |this, e, cx| if let E::Submit = e { this.keep_named(cx) });
         on(&f.phones, cx, |this, e, cx| match e {
             E::Changed => this.find_phones(cx),
             E::Submit => if let Some(p) = this.snd.found.first().cloned() { this.pick_phones(p, cx) },
@@ -1096,6 +1107,11 @@ impl Lamp {
     pub(crate) fn hero(&mut self, art_: Option<String>, round_: f32, kind: String, name: String, sub: String, tracks: Arc<Vec<Track>>, extra: Vec<AnyElement>, cx: &mut Context<Self>) -> AnyElement {
         let accent = self.accent;
         let cover = self.art(art_.as_ref(), 196., round_, cx);
+        // an album that moves
+        let cover = match self.moving_cover().filter(|_| kind.starts_with("album")) {
+            Some(i) => cover.relative().child(img(i).absolute().size_full().rounded(px(round_))),
+            None => cover,
+        };
         let (a1, a2) = (tracks.clone(), tracks.clone());
         let ready = !tracks.is_empty();
         div()
@@ -1584,7 +1600,7 @@ impl Render for Lamp {
                     this.set_volume(along(this.vol_bounds.get(), e.position));
                     cx.notify();
                 }
-                Some(k @ (Knob::Speed | Knob::Room | Knob::Voice)) => this.turn_warp(k, e.position, cx),
+                Some(k) => this.turn_warp(k, e.position, cx),
                 None => {}
             }}))
             .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, cx| {

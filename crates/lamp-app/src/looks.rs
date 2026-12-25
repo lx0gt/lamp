@@ -89,18 +89,30 @@ impl Lamp {
                     let c = self.sample(44., 1., cx);
                     div().flex().rounded(px(2.)).border_1().border_color(rgba(0xffffff60)).child(div().w(px(6.)).h(px(44.)).bg(rgb(0x0b0909)).border_r_1().border_color(rgba(0xffffff30))).child(c)
                 }
-                "fan" | "orbit" | "spiral" | "billboard" | "wall" | "scatter" => {
-                    let big = self.sample(if k == "billboard" { 34. } else { 32. }, 4., cx);
+                "fan" => {
+                    let big = self.sample(32., 4., cx);
                     let card = |x: f32, y: f32, s: f32| div().absolute().left(px(x)).top(px(y)).size(px(s)).rounded(px(3.)).bg(rgb(0x4a4a50)).border_1().border_color(rgba(0xffffff38));
-                    let d = div().relative().w(px(84.)).h(px(56.));
-                    match k {
-                        "fan" => d.child(card(6., 18., 26.)).child(card(16., 13., 28.)).child(card(52., 18., 26.)).child(card(41., 13., 28.)).child(big.absolute().left(px(26.)).top(px(9.))),
-                        "orbit" => d.child(card(2., 20., 15.)).child(card(12., 16., 23.)).child(card(67., 20., 15.)).child(card(49., 16., 23.)).child(big.absolute().left(px(26.)).top(px(12.))),
-                        "spiral" => d.child(card(8., 24., 20.)).child(card(20., 4., 14.)).child(card(58., 14., 20.)).child(card(50., 38., 13.)).child(big.absolute().left(px(26.)).top(px(12.))),
-                        "billboard" => d.children((0..5).map(|i| card(11. + i as f32 * 13., 43., 10.))).child(big.absolute().left(px(25.)).top(px(4.))),
-                        "wall" => d.child(card(1., 6., 40.)).child(card(48., 18., 22.)).child(card(66., 22., 15.)).child(big.absolute().left(px(22.)).top(px(11.))),
-                        _ => d.child(card(4., 4., 22.)).child(card(8., 30., 20.)).child(card(58., 2., 21.)).child(card(56., 28., 23.)).child(big.absolute().left(px(26.)).top(px(11.))),
-                    }
+                    div().relative().w(px(84.)).h(px(56.)).child(card(6., 18., 26.)).child(card(16., 13., 28.)).child(card(52., 18., 26.)).child(card(41., 13., 28.)).child(big.absolute().left(px(26.)).top(px(9.)))
+                }
+                "cassette" => {
+                    let c = self.sample(48., 0., cx);
+                    let wheel = || div().size(px(8.)).rounded_full().border_2().border_color(rgb(0xe8e4da)).bg(rgb(0x050505));
+                    div()
+                        .w(px(62.))
+                        .h(px(40.))
+                        .rounded(px(4.))
+                        .bg(rgb(0x1b1b1e))
+                        .border_1()
+                        .border_color(rgba(0xffffff40))
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .pt(px(4.))
+                        .child(div().relative().w(px(52.)).h(px(24.)).rounded(px(2.)).overflow_hidden().bg(rgb(0xe9e3d5)).child(c.absolute().left(px(2.)).top(px(-8.))).child(div().absolute().top_0().w_full().h(px(5.)).bg(rgb(0xe9e3d5))).child(div().absolute().left(px(9.)).top(px(9.)).w(px(34.)).h(px(11.)).rounded(px(6.)).bg(rgb(0x121214)).flex().items_center().justify_between().px(px(2.)).child(wheel()).child(wheel())))
+                }
+                "tv" => {
+                    let c = self.sample(38., 5., cx);
+                    div().w(px(50.)).h(px(52.)).rounded(px(6.)).bg(rgb(0x2a2a2e)).border_1().border_color(rgba(0xffffff40)).flex().flex_col().items_center().pt(px(4.)).gap(px(3.)).child(c).child(div().w(px(38.)).flex().items_center().justify_between().child(div().size(px(3.)).rounded_full().bg(rgb(0xff3a28))).child(bar(14., 2., rgba(0xffffff50))))
                 }
                 _ => {
                     let c = self.sample(54., 6., cx);
@@ -116,7 +128,7 @@ impl Lamp {
         let (accent, on) = (self.accent, self.settings.lyric_style.clone());
         let known = stage::WORDS.iter().any(|s| s.0 == on);
         div().flex().flex_wrap().gap(px(10.)).children(stage::WORDS.iter().enumerate().map(|(i, (name, font, k))| {
-            let line = div().font_family(*font).text_size(px(19. * k * (w / 140.).min(1.15))).line_height(relative(1.3)).when(i < 3 || *name == "chalk", |d| d.font_weight(FontWeight::BOLD)).flex().gap(px(4.)).child(div().flex_none().child("sing it")).child(div().flex_none().text_color(rgba(a(theme::FG, 0.40))).child("back"));
+            let line = div().font_family(*font).text_size(px(19. * k * (w / 140.).min(1.15))).line_height(relative(1.3)).when(matches!(*name, "smooth" | "chrome" | "chalk" | "gothic"), |d| d.font_weight(FontWeight::BOLD)).flex().gap(px(4.)).child(div().flex_none().child("sing it")).child(div().flex_none().text_color(rgba(a(theme::FG, 0.40))).child("back"));
             let name = *name;
             choice(name, if known { on == name } else { i == 0 }, accent, w, 58., line, name).on_click(cx.listener(move |this, _, _, cx| this.set_look_of(|s| s.lyric_style = name.into(), cx)))
         }))
@@ -125,7 +137,7 @@ impl Lamp {
     /// How a music video looks.
     pub(crate) fn pick_film(&mut self, cx: &mut Context<Self>) -> Div {
         let (accent, on) = (self.accent, self.settings.film.clone());
-        div().flex().flex_wrap().gap(px(10.)).children([("", "as it is"), ("noir", "noir"), ("tint", "tint"), ("film", "film"), ("vhs", "tape"), ("polaroid", "polaroid"), ("glow", "glow")].map(|(k, l)| {
+        div().flex().flex_wrap().gap(px(10.)).children([("", "as it is"), ("noir", "noir"), ("tint", "tint"), ("film", "film"), ("vhs", "tape"), ("digicam", "digicam"), ("dream", "dream"), ("polaroid", "polaroid")].map(|(k, l)| {
             let scene = |sky: u32, sun: u32, land: u32| div().relative().w(px(64.)).h(px(38.)).rounded(px(4.)).overflow_hidden().bg(rgb(sky)).child(div().absolute().left(px(36.)).top(px(8.)).size(px(14.)).rounded_full().bg(rgb(sun))).child(div().absolute().bottom_0().w_full().h(px(13.)).bg(rgb(land)));
             let plain = || scene(0x3c5a78, 0xffc46b, 0x23402f);
             let pic: Div = match k {
@@ -134,10 +146,11 @@ impl Lamp {
                 "film" => scene(0x4e5560, 0xe8bd7c, 0x3a382c).child(div().absolute().top_0().w_full().h(px(5.)).bg(rgb(0))).child(div().absolute().bottom_0().w_full().h(px(5.)).bg(rgb(0))),
                 "vhs" => plain().children((0..10).map(|i| div().absolute().w_full().top(px(i as f32 * 4.)).h(px(1.)).bg(rgba(0x00000050)))),
                 "polaroid" => div().bg(rgb(0xf3ede0)).p(px(4.)).pb(px(11.)).rounded(px(2.)).child(plain().w(px(52.)).h(px(33.)).rounded(px(0.))),
-                "glow" => plain().shadow(vec![shadow(a(accent, 0.9), 0., 16., 2.)]),
+                "digicam" => scene(0x5f86b4, 0xffe9b0, 0x2f6a3a).child(div().absolute().right(px(3.)).bottom(px(2.)).text_size(px(7.)).text_color(rgb(0xff9a2e)).child("'04")),
+                "dream" => scene(0x9ab0d8, 0xfff0dc, 0x8fae9c).child(div().absolute().size_full().bg(rgba(0xffffff26))),
                 _ => plain(),
             };
-            choice(("film", k.len() * 7 + l.len()), on == k, accent, 92., 62., pic, l).on_click(cx.listener(move |this, _, _, cx| {
+            choice(SharedString::from(format!("film-{k}")), on == k, accent, 92., 62., pic, l).on_click(cx.listener(move |this, _, _, cx| {
                 this.set_look_of(|s| s.film = k.into(), cx);
                 this.tell_film();
             }))

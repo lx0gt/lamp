@@ -22,7 +22,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Test
-        run: cargo test --release -p lamp-core -p lamp-spotify -p lamp-app
+        run: cargo test --release -p lamp-core -p lamp-spotify -p lamp-motion -p lamp-app
       - name: Build lamp
         run: cargo build --release -p lamp-app 2>&1 | Tee-Object build.log; if ($LASTEXITCODE -ne 0) { exit 1 }
         shell: pwsh
@@ -40,21 +40,42 @@ jobs:
         timeout-minutes: 8
         shell: pwsh
         run: ./tools/smoke/open-lamp.ps1 target/release/lamp.exe shots/app
-      # the 3D parts, drawn for real by Windows' software DirectX 12: catches shaders that only break there
-      - name: Draw the record room and the pocket player
-        if: always()
-        # without a graphics card every picture takes its time, and some of these machines are half as fast as others
-        timeout-minutes: 32
-        run: |
-          cargo build --release -p lamp-shelf --example small --example snap --example immerse --example viz
-          cargo run --release -p lamp-shelf --example small -- shots/small
-          cargo run --release -p lamp-shelf --example snap -- shots/room
-          cargo run --release -p lamp-shelf --example immerse -- shots/immersive
-          cargo run --release -p lamp-shelf --example viz -- shots/visuals
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: shots-windows
+          path: shots
+
+  draw:
+    # the 3D parts, drawn for real by Windows' software DirectX 12: catches shaders that only break there
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [things, visuals]
+    env:
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      # without a graphics card every picture takes its time, and some of these machines are half as fast as others
+      - name: The record room, the pocket player, the covers
+        if: matrix.part == 'things'
+        timeout-minutes: 32
+        run: |
+          cargo build --release -p lamp-shelf --example small --example snap --example immerse
+          cargo run --release -p lamp-shelf --example small -- shots/small
+          cargo run --release -p lamp-shelf --example snap -- shots/room
+          cargo run --release -p lamp-shelf --example immerse -- shots/immersive
+      - name: The visuals
+        if: matrix.part == 'visuals'
+        timeout-minutes: 32
+        run: cargo run --release -p lamp-shelf --example viz -- shots/visuals
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots-${{ matrix.part }}
           path: shots
 
   mac:
@@ -76,7 +97,7 @@ jobs:
 
   publish:
     # hand the tested build to everyone's lamp
-    needs: build
+    needs: [build, draw]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:

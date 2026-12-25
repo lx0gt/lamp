@@ -28,6 +28,7 @@ mod library;
 mod looks;
 mod lyrics;
 mod matching;
+mod moving;
 mod media;
 mod notes;
 mod paste;
@@ -36,6 +37,7 @@ mod player;
 mod records;
 mod room;
 mod rope;
+mod saved;
 mod services;
 mod settings;
 mod sing;
@@ -154,6 +156,7 @@ pub(crate) struct Fields {
     pub library: Entity<input::TextInput>,
     pub option: Entity<input::TextInput>,
     pub eq_name: Entity<input::TextInput>,
+    pub look_name: Entity<input::TextInput>,
     pub phones: Entity<input::TextInput>,
     pub search: Entity<input::TextInput>,
     /// find a record in the store
@@ -231,6 +234,8 @@ pub(crate) struct Lamp {
     av_switched: bool,
     video_shown: bool,
     video_bounds: Rc<Cell<Bounds<Pixels>>>,
+    /// all the room there is for it
+    film_room: Rc<Cell<Bounds<Pixels>>>,
 
     // what's on the pages
     page: Page,
@@ -252,6 +257,9 @@ pub(crate) struct Lamp {
     pub(crate) spot: Option<find::Spot>,
     pub(crate) find: find::Search,
     pub(crate) clip: clip::Clip,
+    pub(crate) mov: moving::Moving,
+    /// how it looked before surprises
+    before: Option<settings::Look>,
     clip_out: bool,
     /// parts without music in the video that's playing as a song: which one, from and to
     talk: (String, Vec<(f64, f64)>),
@@ -362,7 +370,9 @@ pub(crate) struct Lamp {
     warp: (f32, f32),
     /// how loud the singer is, 0..1
     singer: f32,
-    warp_bounds: [Rc<Cell<Bounds<Pixels>>>; 3],
+    warp_bounds: [Rc<Cell<Bounds<Pixels>>>; 5],
+    /// how wide the music video is for its height
+    film_shape: f32,
     seek_hover: Option<f64>,
     dragging: Option<view::Knob>,
     /// a sideways row in the hand, and the one still rolling
@@ -454,6 +464,7 @@ impl Lamp {
             library: field("find in your library", ""),
             option: field("find a setting", ""),
             eq_name: field("name your own", ""),
+            look_name: field("name this look", ""),
             phones: field("your headphones", ""),
         };
         Self::wire_fields(&f, cx);
@@ -521,6 +532,7 @@ impl Lamp {
             av_switched: false,
             video_shown: false,
             video_bounds: Rc::default(),
+            film_room: Rc::default(),
             page: Page::Home,
             back: Vec::new(),
             home: None,
@@ -539,6 +551,8 @@ impl Lamp {
             spot: None,
             find: Default::default(),
             clip: Default::default(),
+            mov: Default::default(),
+            before: None,
             clip_out: false,
             talk: Default::default(),
             blur: false,
@@ -620,6 +634,7 @@ impl Lamp {
             warp: (1., 0.),
             singer: 1.,
             warp_bounds: Default::default(),
+            film_shape: 16. / 9.,
             seek_hover: None,
             dragging: None,
             pull: None,
@@ -910,6 +925,9 @@ impl Lamp {
                 }
             }
             Msg::Web(lamp_webplay::Event::Grow) | Msg::Clip(lamp_webplay::Event::Grow) => self.grow = true,
+            Msg::Web(lamp_webplay::Event::Sharp { id, tall, want, best }) | Msg::Clip(lamp_webplay::Event::Sharp { id, tall, want, best }) => tracing::info!("the video {} is {tall} lines tall, asked for {want}, YouTube has {best}", id.unwrap_or_default()),
+            Msg::Web(lamp_webplay::Event::Shape { a, .. }) => self.shape_film(true, a, cx),
+            Msg::Clip(lamp_webplay::Event::Shape { a, .. }) => self.shape_film(false, a, cx),
             Msg::Web(lamp_webplay::Event::At(at)) => self.page_at(at, cx),
             Msg::Web(lamp_webplay::Event::Time { signed_in, photo, gl, .. }) if voice != Some(Service::YouTubeMusic) => {
                 self.page_country(gl, cx);
@@ -1221,7 +1239,7 @@ impl Lamp {
 
     /// Things that need the window, once per redraw.
     fn before_draw(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.accent = theme::lit(self.palette[0]);
+        self.accent = theme::lit(if self.settings.tone == 0 { self.palette[0] } else { self.settings.tone });
         self.wide = f32::from(window.viewport_size().width) - if self.settings.rail_small { 122. } else { 318. } - if self.side.is_some() { 346. } else { 0. };
         self.listen();
         if std::mem::take(&mut self.grow) {
@@ -1276,6 +1294,7 @@ impl Lamp {
         self.make_preview(window, cx);
         self.run_immersive(window);
         self.run_stage(window, cx);
+        self.run_moving(window, cx);
         self.run_sing(window);
         self.run_clip(window, cx);
         self.run_film(window, cx);

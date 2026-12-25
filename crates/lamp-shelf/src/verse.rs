@@ -56,8 +56,38 @@ struct Quad {
     uv: [f32; 4],
     /// how bright before it's sung and after; how far across this letter the light is (0..1 of it), how soft its edge
     lit: [f32; 4],
-    /// blur in sheet pixels, glow, 1 for a shadow, unused
+    /// blur in sheet pixels, glow, 1 for a shadow, which kind of lettering
     look: [f32; 4],
+    /// where the letter's line runs across it, in raster pixels from its top; how tall it is there; seconds since it
+    /// was sung; a number of its own
+    own: [f32; 4],
+}
+
+/// What letters are made of, by font. The shader knows them by these numbers.
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+#[repr(u32)]
+enum Kind {
+    #[default]
+    Light,
+    Metal,
+    Tube,
+    Typed,
+    Chalk,
+    Spray,
+    Torn,
+    Dots,
+}
+fn kind_of(family: &str) -> Kind {
+    match family {
+        "Unbounded" => Kind::Metal,
+        "Tilt Neon" => Kind::Tube,
+        "Special Elite" => Kind::Typed,
+        "Cabin Sketch" => Kind::Chalk,
+        "Permanent Marker" => Kind::Spray,
+        "Anton" => Kind::Torn,
+        "Jersey 10" => Kind::Dots,
+        _ => Kind::Light,
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -163,8 +193,8 @@ fn swell(x: f32) -> f32 {
 /// Arabic lettering with the same feel: plain and strong, written by hand, or cut for posters.
 fn arabic_for(family: &str) -> &'static str {
     match family {
-        "Gochi Hand" | "Rock Salt" | "Playfair Display" | "Special Elite" => "Aref Ruqaa",
-        "Anton" | "Bebas Neue" | "Saira Stencil One" | "Cabin Sketch" => "Changa",
+        "Gochi Hand" | "UnifrakturCook" | "Playfair Display" | "Special Elite" => "Aref Ruqaa",
+        "Anton" | "Bebas Neue" | "Permanent Marker" | "Cabin Sketch" => "Changa",
         _ => "Alexandria",
     }
 }
@@ -211,7 +241,7 @@ impl Choir {
                 cache: None,
             })
         };
-        let attrs = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4];
+        let attrs = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4, 4 => Float32x4];
         let vb = wgpu::VertexBufferLayout { array_stride: std::mem::size_of::<Quad>() as u64, step_mode: wgpu::VertexStepMode::Instance, attributes: &attrs };
         let pipe = make("vs", "fs", &[vb], wgpu::TextureFormat::Rgba16Float, // the brighter one wins: letters that overlap, as Arabic's do where they join, don't add up to a seam
             Some({
@@ -220,7 +250,7 @@ impl Choir {
             }));
         let fin = make("vs_full", "fs_end", &[], wgpu::TextureFormat::Bgra8Unorm, None);
         let smp = d.create_sampler(&wgpu::SamplerDescriptor { mag_filter: wgpu::FilterMode::Linear, min_filter: wgpu::FilterMode::Linear, mipmap_filter: wgpu::FilterMode::Linear, ..Default::default() });
-        let uni = d.create_buffer(&wgpu::BufferDescriptor { label: Some("lyrics"), size: 32, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+        let uni = d.create_buffer(&wgpu::BufferDescriptor { label: Some("lyrics"), size: 48, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         let quads = (Self::room(256)?, 256);
         Ok(Self {
             fonts: fs,
@@ -340,7 +370,7 @@ impl Choir {
             let mut b = b.borrow_with(&mut self.fonts);
             b.set_wrap(Wrap::WordOrGlyph);
             b.set_size(Some(wide), None);
-            let bold = !matches!(self.family.as_str(), "Gochi Hand" | "Anton" | "Bebas Neue" | "Special Elite" | "Monoton" | "Rock Salt" | "Saira Stencil One" | "Playfair Display");
+            let bold = !matches!(self.family.as_str(), "Gochi Hand" | "Anton" | "Bebas Neue" | "Special Elite" | "Tilt Neon" | "Permanent Marker" | "Jersey 10" | "Playfair Display");
             let base = Attrs::new();
             let mut a = base.clone().family(Family::Name(if small { "Inter" } else { &self.family })).weight(if small { Weight::MEDIUM } else if bold { Weight::BOLD } else if self.family == "Playfair Display" { Weight::MEDIUM } else { Weight::NORMAL });
             if self.family == "Playfair Display" && !small {
@@ -509,7 +539,7 @@ impl Choir {
             l.blur += (blur - l.blur) * (1. - (-dt * 7.).exp());
             moving |= (blur - l.blur).abs() > 0.05;
             let tall = (l.main.h + l.under.h * UNDER) * k;
-            if l.y < h && l.y + tall > 0. {
+            if l.y < h && l.y + tall > 0. && !l.v.words.is_empty() {
                 self.spots.push((l.y - gap * 0.4, l.y + tall + gap * 0.4, l.v.at));
             }
         }
@@ -521,8 +551,16 @@ impl Choir {
         let k = scale / RASTER;
         let em = scale;
         let over = self.way == Way::Over;
+        let kind = if em < self.em * 0.7 { Kind::Light } else { kind_of(&self.family) };
+        // these come out letter by letter and then stay put, like the real thing
+        let struck = matches!(kind, Kind::Typed | Kind::Dots);
         let (dim, full) = (0.36 + 0.08 * on, 0.36 + 0.64 * on);
         let (dim, full) = if over { (if self.deep { 0.76 } else { 0.52 }, 1.) } else { (dim, full) };
+        let dim = match kind {
+            Kind::Typed if !self.deep => dim * if on > 0.02 { 0.42 } else { 1. },
+            Kind::Tube => dim * 0.62,
+            _ => dim,
+        };
         for l in &laid.letters {
             let (Some(w), c) = (words.get(l.word), self.cells[l.cell]) else { continue };
             // a word is all its parts: they swell together
@@ -541,8 +579,15 @@ impl Choir {
             } else if done >= 1. {
                 (fill, soft) = (if l.rtl { -9. } else { 9. }, 1.);
             }
+            let mut since = t;
+            if struck {
+                // when the light would have reached its middle
+                let when = dur * (if l.rtl { (b - l.x - l.w * 0.5) / (b - a).max(1.) } else { (l.x + l.w * 0.5 - a) / (b - a).max(1.) }).clamp(0., 0.92);
+                since = t - when;
+                (fill, soft) = (if (since >= 0.) != l.rtl { 9. } else { -9. }, 1.);
+            }
             // it floats up as it's sung, and stays there till the line is over
-            let mut dy = -0.050 * em * out(t / dur.max(0.7)) * on;
+            let mut dy = if struck { 0. } else { -0.050 * em * out(t / dur.max(0.7)) * on };
             let mut dx = 0.;
             let mut grow = 1.;
             let mut glow = 0.;
@@ -550,7 +595,7 @@ impl Choir {
             let letters = if laid.joined { 1. } else { l.of };
             let nth = if laid.joined { 0. } else { l.nth };
             let held = ease(0.55, 2.2, dur) + if w.key { 0.42 } else { 0. };
-            if held > 0.02 && letters <= 14. && on > 0.02 {
+            if held > 0.02 && letters <= 14. && on > 0.02 && !struck {
                 let held = held.min(1.25) * (1. + 0.35 * self.energy);
                 let long = dur.clamp(0.75, 3.2);
                 let start = nth / letters * long * 0.42;
@@ -559,7 +604,7 @@ impl Choir {
                 dx = s * 0.030 * em * (nth - (letters - 1.) * 0.12) * if l.rtl { -1. } else { 1. };
                 dy -= s * 0.045 * em;
                 glow = s * 0.95;
-            } else if t > 0. {
+            } else if t > 0. && !struck {
                 // even a short one leaves a little light behind
                 glow = swell(t / (dur + 0.45)) * 0.16 * on;
             }
@@ -575,12 +620,12 @@ impl Choir {
             if over && self.deep {
                 // whatever is behind, a white page too: a dark edge all round
                 for (blur_, a, down) in [(13., 0.95, 0.03), (6., 0.95, 0.02), (2.6, 0.95, 0.01)] {
-                    quads.push(Quad { at: [at[0], at[1] + down * em, at[2], at[3]], uv: c.uv, lit: [a * alpha, a * alpha, 9., 1.], look: [blur_ + blur, 0., 1., 0.] });
+                    quads.push(Quad { at: [at[0], at[1] + down * em, at[2], at[3]], uv: c.uv, lit: [a * alpha, a * alpha, 9., 1.], look: [blur_ + blur, 0., 1., 0.], own: [0.; 4] });
                 }
             } else if over {
-                quads.push(Quad { at: [at[0], at[1] + 0.035 * em, at[2], at[3]], uv: c.uv, lit: [0.62 * alpha, 0.62 * alpha, 9., 1.], look: [6.5 + blur, 0., 1., 0.] });
+                quads.push(Quad { at: [at[0], at[1] + 0.035 * em, at[2], at[3]], uv: c.uv, lit: [0.62 * alpha, 0.62 * alpha, 9., 1.], look: [6.5 + blur, 0., 1., 0.], own: [0.; 4] });
             }
-            quads.push(Quad { at, uv: c.uv, lit: [dim * alpha, full * alpha, fill, soft], look: [blur, glow * alpha, 0., 0.] });
+            quads.push(Quad { at, uv: c.uv, lit: [dim * alpha, full * alpha, fill, soft], look: [blur, glow * alpha, 0., kind as u32 as f32], own: [-c.top, c.h, since, (l.x * 0.37 + l.y * 0.11 + l.word as f32 * 7.3).rem_euclid(97.)] });
         }
     }
 
@@ -639,7 +684,7 @@ impl Choir {
                         let r = self.em * 0.17 * breath * l.dots * ease(0., 0.2, left);
                         let c = (self.em * (0.52 + 0.56 * i as f32), y);
                         let pad = 3.;
-                        q.push(Quad { at: [c.0 - r * pad, c.1 - r * pad, r * 2. * pad, r * 2. * pad], uv: [-1., -1., 2., 2.], lit: [0.30 + 0.65 * lit, 0.30 + 0.65 * lit, 9., 1.], look: [pad, 0.35 * lit * l.dots, 2., 0.] });
+                        q.push(Quad { at: [c.0 - r * pad, c.1 - r * pad, r * 2. * pad, r * 2. * pad], uv: [-1., -1., 2., 2.], lit: [0.30 + 0.65 * lit, 0.30 + 0.65 * lit, 9., 1.], look: [pad, 0.35 * lit * l.dots, 2., 0.], own: [0.; 4] });
                     }
                 }
             }
@@ -650,7 +695,7 @@ impl Choir {
         }
         g.queue.write_buffer(&self.quads.0, 0, bytemuck::cast_slice(&q));
         let (w, hh) = self.size;
-        g.queue.write_buffer(&self.uni, 0, bytemuck::cast_slice(&[w as f32, hh as f32, SHEET as f32, self.em / RASTER, self.colour[0], self.colour[1], self.colour[2], 0.]));
+        g.queue.write_buffer(&self.uni, 0, bytemuck::cast_slice(&[w as f32, hh as f32, SHEET as f32, self.em / RASTER, self.colour[0], self.colour[1], self.colour[2], 0., self.pos.rem_euclid(600.), self.energy, self.em, 0.]));
         if self.out.as_ref().is_none_or(|o| (o.0.width(), o.0.height()) != (w, hh)) {
             let tex = |format, usage| {
                 let t = g.device.create_texture(&wgpu::TextureDescriptor { label: Some("lyrics"), size: wgpu::Extent3d { width: w, height: hh, depth_or_array_layers: 1 }, mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format, usage: wgpu::TextureUsages::RENDER_ATTACHMENT | usage, view_formats: &[] });

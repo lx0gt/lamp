@@ -41,3 +41,6 @@ Playing Spotify: librespot; if it can't, YouTube Music. All of it is silent: nev
 - `float.rs` is the line of lyrics over the whole screen, on a see-through window of its own (`ghost.rs`, like the pocket player). `phone.rs` serves `assets/phone.html` to a phone on the same network: off by default, only with the word in the address, and only POST does anything. `solo.rs` keeps it to one lamp at a time.
 - YouTube Music's page goes from song to song by itself (`go` in `ytm_bridge.js`) and only loads again when that fails twice. lamp.log says which: "next song in the same page after ... ms".
 - Every push to `main` that builds goes out to everyone's lamp by itself. lx0's first lamp (Tauri) is in the history, up to 5b91a9d.
+- `moving.rs` and `lamp-motion`: the film and the lettering on top of an artist's page, and album covers that move. They come from the data in Apple Music's public pages, and simply don't show when that changes. The film's thread waits when nobody takes its pictures.
+- `picture.js` keeps music videos sharp and takes the black bars off. lamp.log says how sharp: "the video ... is 1080 lines tall".
+- `saved.rs`: looks you keep. `own_look` holds yours while an artist's look is on.

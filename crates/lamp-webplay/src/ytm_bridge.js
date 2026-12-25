@@ -46,6 +46,8 @@
   const refused = () => { try { const s = player().getPlayerResponse().playabilityStatus.status; return !!s && s !== "OK"; } catch (e) { return false; } };
   function step(x, way) { try { const a = document.querySelector("ytmusic-app"); if (a) WAYS[way](a, x); } catch (e) { return String(e && e.message || e); } return ""; }
   function go(x) {
+    // the same one again
+    { const v = video(); if (onNow() === x && v && v.readyState >= 2 && !adNow() && !refused()) { mine = x; endedSent = false; wantPlaying = true; follow = null; window.__lampQuiet = false; at = 0; v.currentTime = 0; v.play().catch(() => click("#play-pause-button")); send({ ev: "page", id: x, took: 0, way: 0 }); tell(); return; } }
     // a page that has been open for a whole evening gets a fresh start now and then
     if (++went > 40 || fails() > 1 || !player() || !document.querySelector("ytmusic-app") || adNow() || onNow() === x) { reload(x); return; }
     const g = going = { id: x, at: Date.now(), way: 0, why: "", old: video() && video().currentSrc };
@@ -56,13 +58,14 @@
     const look = setInterval(() => {
       if (going !== g) { clearInterval(look); return; }
       const v = video(), t = Date.now() - g.at;
-      if (onNow() === x && v && v.currentSrc !== g.old && v.readyState >= 2 && !adNow()) {
+      // a new stream, or the same one carrying on with the next song and playing
+      if (onNow() === x && v && v.readyState >= 2 && !adNow() && (v.currentSrc !== g.old || (t > 300 && !v.paused))) {
         clearInterval(look); going = null; failed(0); came = { id: x, at: Date.now() };
         send({ ev: "page", id: x, took: t, way: g.way });
         if (!wantPlaying) v.pause(); else if (v.paused) v.play().catch(() => click("#play-pause-button"));
         if (volume !== null) applyVolume(volume);
         tell();
-      } else if (onNow() === x && adNow()) { clearInterval(look); going = null; failed(0); send({ ev: "page", id: x, took: t, way: g.way }); }
+      } else if (adNow() && (onNow() === x || t > 400)) { clearInterval(look); going = null; failed(0); send({ ev: "page", id: x, took: t, way: g.way }); }
       // YouTube says no to this one: the whole page says why, and that's no reason to stop going this way
       else if (onNow() === x && t > 2000 && refused()) { clearInterval(look); reload(x); }
       else if (onNow() !== x && g.way === 0 && t > 900) { g.way = 1; g.why += " / " + step(x, 1); }

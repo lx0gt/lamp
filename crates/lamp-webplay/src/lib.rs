@@ -71,7 +71,7 @@ pub enum Event {
     Slow { why: String },
     /// The page needs this response (see `space`).
     Want { id: u32 },
-    /// The last beat of a song that's being skipped: 16 bits, stereo, base64. `t`: when it stopped, in ms since 1970.
+    /// The last beat of a song that's being skipped, as loud as it was: 16 bits, stereo, base64. `t`: when it stopped, in ms since 1970.
     Last { rate: u32, t: f64, pcm: String },
     /// The song finished by itself.
     Ended { id: Option<String> },

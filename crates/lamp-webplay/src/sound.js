@@ -151,7 +151,7 @@ const lampSound = (send, onDeaf, patience = 6000) => {
   function last(secs) {
     const v = tapped; if (!ears || !v || v.paused || v.muted || v.readyState < 3 || ctx.state !== "running" || gone > Date.now()) return;
     const n = Math.min(32768, Math.floor(ctx.sampleRate * secs)), a = ears.map((e) => { const f = new Float32Array(32768); e.getFloatTimeDomainData(f); return f.subarray(32768 - n); });
-    const at = Date.now(), k = on ? pre : 1, out = new Uint8Array(n * 4), d = new DataView(out.buffer);
+    const at = Date.now(), k = (on ? pre : 1) * vol, out = new Uint8Array(n * 4), d = new DataView(out.buffer);
     for (let i = 0; i < n; i++) for (let c = 0; c < 2; c++) d.setInt16(i * 4 + c * 2, Math.max(-1, Math.min(1, a[c][i] * k)) * 32767, true);
     gone = at + 2500; post.gain.cancelScheduledValues(0); post.gain.setTargetAtTime(0, ctx.currentTime, 0.004);
     setTimeout(() => { if (gone) { gone = 0; tune(); } }, 2600);

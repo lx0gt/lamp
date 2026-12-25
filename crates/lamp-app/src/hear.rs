@@ -212,14 +212,13 @@ impl Lamp {
         }
     }
     pub(crate) fn echo_page(&self, rate: u32, t: f64, pcm: String) {
-        let volume = self.volume as f32;
         rt().spawn_blocking(move || {
             use base64::Engine;
             let Ok(b) = base64::engine::general_purpose::STANDARD.decode(pcm) else { return };
             let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0., |d| d.as_secs_f64() * 1000.);
             let l: Vec<[f32; 2]> = b.chunks_exact(4).map(|f| [i16::from_le_bytes([f[0], f[1]]) as f32 / 32768., i16::from_le_bytes([f[2], f[3]]) as f32 / 32768.]).collect();
             let late = Duration::from_secs_f64((now - t).clamp(0., 400.) / 1000.);
-            lamp_audio::echo::play(lamp_audio::echo::away(&l, rate as f32), rate, late, volume);
+            lamp_audio::echo::play(lamp_audio::echo::away(&l, rate as f32), rate, late, 1.);
         });
     }
 

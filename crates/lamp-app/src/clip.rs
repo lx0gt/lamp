@@ -306,7 +306,7 @@ impl Lamp {
                     true if looked => store::put("clipless", &key, &true),
                     _ => {}
                 }
-                this.clip.none = l.is_empty();
+                this.clip.none = looked && l.is_empty();
                 this.clip.found = Some(l);
                 this.clip_marks(cx);
                 cx.notify();

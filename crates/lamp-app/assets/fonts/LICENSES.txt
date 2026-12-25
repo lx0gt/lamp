@@ -775,11 +775,11 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
 
 
-== cabin sketch, unbounded, tilt neon, jersey 10, unifrakturcook ==
+== cabin sketch, unbounded, tilt neon, jersey 10, pirata one ==
 Copyright 2011 The Cabin Project Authors (impallari@gmail.com), with Reserved Font Name "Cabin".
 Copyright 2019 The Tilt Project Authors (https://github.com/googlefonts/Tilt-Fonts)
 Copyright 2023 The Soft Type Project Authors (https://github.com/scfried/soft-type-jersey)
-Copyright (c) 2010, j. 'mach' wust, with Reserved Font Name UnifrakturCook. Copyright (c) 2009, Peter Wiegel.
+Copyright (c) 2012, Rodrigo Fuenzalida and Nicolas Massi, with Reserved Font Name "Pirata".
 Copyright 2022 The Unbounded Project Authors (https://github.com/w3f/unbounded)
 All under the SIL Open Font License, Version 1.1 (text above).
 

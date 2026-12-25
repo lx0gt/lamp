@@ -193,7 +193,7 @@ fn swell(x: f32) -> f32 {
 /// Arabic lettering with the same feel: plain and strong, written by hand, or cut for posters.
 fn arabic_for(family: &str) -> &'static str {
     match family {
-        "Gochi Hand" | "UnifrakturCook" | "Playfair Display" | "Special Elite" => "Aref Ruqaa",
+        "Gochi Hand" | "Pirata One" | "Playfair Display" | "Special Elite" => "Aref Ruqaa",
         "Anton" | "Bebas Neue" | "Permanent Marker" | "Cabin Sketch" => "Changa",
         _ => "Alexandria",
     }
@@ -370,7 +370,7 @@ impl Choir {
             let mut b = b.borrow_with(&mut self.fonts);
             b.set_wrap(Wrap::WordOrGlyph);
             b.set_size(Some(wide), None);
-            let bold = !matches!(self.family.as_str(), "Gochi Hand" | "Anton" | "Bebas Neue" | "Special Elite" | "Tilt Neon" | "Permanent Marker" | "Jersey 10" | "Playfair Display");
+            let bold = !matches!(self.family.as_str(), "Gochi Hand" | "Anton" | "Bebas Neue" | "Special Elite" | "Tilt Neon" | "Permanent Marker" | "Jersey 10" | "Pirata One" | "Playfair Display");
             let base = Attrs::new();
             let mut a = base.clone().family(Family::Name(if small { "Inter" } else { &self.family })).weight(if small { Weight::MEDIUM } else if bold { Weight::BOLD } else if self.family == "Playfair Display" { Weight::MEDIUM } else { Weight::NORMAL });
             if self.family == "Playfair Display" && !small {

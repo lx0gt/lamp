@@ -115,7 +115,7 @@ pub(crate) const WORDS: [(&str, &str, f32); 12] = [
     ("hand", theme::HAND, 1.16),
     ("poster", "Bebas Neue", 1.32),
     ("chrome", "Unbounded", 0.84),
-    ("gothic", "UnifrakturCook", 1.20),
+    ("gothic", "Pirata One", 1.24),
     ("neon", "Tilt Neon", 1.06),
     ("spray", "Permanent Marker", 1.02),
     ("glitch", "Anton", 1.06),

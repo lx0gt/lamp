@@ -54,6 +54,7 @@ impl Lamp {
                 if let Some(l) = self.settings.own_look.take() {
                     self.wear(&l, cx);
                 }
+                self.worn = Some(self.look_now());
             }
         }
     }
@@ -96,7 +97,8 @@ impl Lamp {
             };
             self.settings.artist_looks.insert(key, name);
             if self.settings.own_look.is_none() {
-                self.settings.own_look = self.before.take().or_else(|| Some(self.look_now()));
+                // everybody else gets what was on before this song
+                self.settings.own_look = self.before.take().or(self.worn.take()).or_else(|| Some(self.look_now()));
             }
         } else {
             self.settings.artist_looks.remove(&key);

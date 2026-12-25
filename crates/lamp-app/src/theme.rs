@@ -25,7 +25,7 @@ pub const FONTS: [&[u8]; 18] = [
     include_bytes!("../assets/fonts/BebasNeue_400Regular.ttf"),
     include_bytes!("../assets/fonts/SpecialElite_400Regular.ttf"),
     include_bytes!("../assets/fonts/PlayfairDisplay_500Medium_Italic.ttf"),
-    include_bytes!("../assets/fonts/UnifrakturCook-Bold.ttf"),
+    include_bytes!("../assets/fonts/PirataOne-Regular.ttf"),
     include_bytes!("../assets/fonts/Anton_400Regular.ttf"),
     include_bytes!("../assets/fonts/CabinSketch-Bold.ttf"),
     include_bytes!("../assets/fonts/PermanentMarker-Regular.ttf"),

@@ -128,7 +128,7 @@ impl Lamp {
         let (accent, on) = (self.accent, self.settings.lyric_style.clone());
         let known = stage::WORDS.iter().any(|s| s.0 == on);
         div().flex().flex_wrap().gap(px(10.)).children(stage::WORDS.iter().enumerate().map(|(i, (name, font, k))| {
-            let line = div().font_family(*font).text_size(px(19. * k * (w / 140.).min(1.15))).line_height(relative(1.3)).when(matches!(*name, "smooth" | "chrome" | "chalk" | "gothic"), |d| d.font_weight(FontWeight::BOLD)).flex().gap(px(4.)).child(div().flex_none().child("sing it")).child(div().flex_none().text_color(rgba(a(theme::FG, 0.40))).child("back"));
+            let line = div().font_family(*font).text_size(px(19. * k * (w / 140.).min(1.15))).line_height(relative(1.3)).when(matches!(*name, "smooth" | "chrome" | "chalk"), |d| d.font_weight(FontWeight::BOLD)).flex().gap(px(4.)).child(div().flex_none().child("sing it")).child(div().flex_none().text_color(rgba(a(theme::FG, 0.40))).child("back"));
             let name = *name;
             choice(name, if known { on == name } else { i == 0 }, accent, w, 58., line, name).on_click(cx.listener(move |this, _, _, cx| this.set_look_of(|s| s.lyric_style = name.into(), cx)))
         }))
@@ -143,7 +143,7 @@ impl Lamp {
             let pic: Div = match k {
                 "noir" => scene(0x565656, 0xdddddd, 0x222222),
                 "tint" => scene(theme::mix(0x101010, accent, 0.45), theme::mix(accent, 0xffffff, 0.5), theme::mix(0x080808, accent, 0.2)),
-                "film" => scene(0x4e5560, 0xe8bd7c, 0x3a382c).child(div().absolute().top_0().w_full().h(px(5.)).bg(rgb(0))).child(div().absolute().bottom_0().w_full().h(px(5.)).bg(rgb(0))),
+                "film" => scene(0x4e5560, 0xe8bd7c, 0x3a382c),
                 "vhs" => plain().children((0..10).map(|i| div().absolute().w_full().top(px(i as f32 * 4.)).h(px(1.)).bg(rgba(0x00000050)))),
                 "polaroid" => div().bg(rgb(0xf3ede0)).p(px(4.)).pb(px(11.)).rounded(px(2.)).child(plain().w(px(52.)).h(px(33.)).rounded(px(0.))),
                 "digicam" => scene(0x5f86b4, 0xffe9b0, 0x2f6a3a).child(div().absolute().right(px(3.)).bottom(px(2.)).text_size(px(7.)).text_color(rgb(0xff9a2e)).child("'04")),

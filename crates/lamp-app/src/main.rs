@@ -260,6 +260,8 @@ pub(crate) struct Lamp {
     pub(crate) mov: moving::Moving,
     /// how it looked before surprises
     before: Option<settings::Look>,
+    /// and when this song started
+    worn: Option<settings::Look>,
     clip_out: bool,
     /// parts without music in the video that's playing as a song: which one, from and to
     talk: (String, Vec<(f64, f64)>),
@@ -553,6 +555,7 @@ impl Lamp {
             clip: Default::default(),
             mov: Default::default(),
             before: None,
+            worn: None,
             clip_out: false,
             talk: Default::default(),
             blur: false,

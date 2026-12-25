@@ -586,7 +586,7 @@ pub(crate) fn visual_jpeg(k: &str) -> Option<&'static [u8]> {
         "rain" => include_bytes!("../assets/visuals/rain.jpg"),
         "rave" => include_bytes!("../assets/visuals/rave.jpg"),
         "record" => include_bytes!("../assets/visuals/record.jpg"),
-        "silk" => include_bytes!("../assets/visuals/silk.jpg"),
+        "lava" => include_bytes!("../assets/visuals/lava.jpg"),
         "acid" => include_bytes!("../assets/visuals/acid.jpg"),
         "tunnel" => include_bytes!("../assets/visuals/tunnel.jpg"),
         "walk" => include_bytes!("../assets/visuals/walk.jpg"),

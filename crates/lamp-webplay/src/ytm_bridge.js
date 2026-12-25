@@ -190,7 +190,7 @@
   // what lies over it
   const OVER = {
     vhs: "background:repeating-linear-gradient(0deg,rgba(0,0,0,.20) 0 1px,transparent 1px 3px)",
-    film: "background:radial-gradient(120% 100% at 50% 50%,transparent 55%,rgba(0,0,0,.55)),linear-gradient(#000 0 9%,transparent 9% 91%,#000 91%)",
+    film: "background:radial-gradient(120% 100% at 50% 50%,transparent 50%,rgba(0,0,0,.60))",
     dream: "backdrop-filter:blur(18px) brightness(1.28) saturate(1.35); opacity:.46",
     digicam: "box-shadow:inset 0 0 12vw rgba(6,14,34,.62)" };
   // the day, burnt into the corner by a camera nobody ever set up

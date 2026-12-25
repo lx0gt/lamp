@@ -38,3 +38,6 @@ Playing Spotify: librespot; if it can't, YouTube Music. All of it is silent: nev
 
 - `vendor/gpui_renderer_d3d11` is GPUI's Windows renderer with one change (see its LAMP.md): a window whose background is `Transparent` draws over its child windows. That's how lyrics and controls sit on a full-screen music video. Only `Lamp::run_film` switches it.
 - Lyrics are drawn by `lamp-shelf/src/verse.rs` on their own thread (`lamp-app/src/sing.rs`). The pocket player's pictures are drawn on a thread too (`draw_apart` in `island.rs`): keep slow work out of `render`.
+- `float.rs` is the line of lyrics over the whole screen, on a see-through window of its own (`ghost.rs`, like the pocket player). `phone.rs` serves `assets/phone.html` to a phone on the same network: off by default, only with the word in the address, and only POST does anything. `solo.rs` keeps it to one lamp at a time.
+- YouTube Music's page goes from song to song by itself (`go` in `ytm_bridge.js`) and only loads again when that fails twice. lamp.log says which: "next song in the same page after ... ms".
+- Moving `main` makes lx0's workflow release his old app again, even when nothing of his changed. Move it rarely.

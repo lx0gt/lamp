@@ -351,6 +351,8 @@ pub(crate) struct Immersive {
     hidden: bool,
     /// which visual shuffle is on, since when, and the song it came with
     vis: (&'static str, Instant, String),
+    /// "by the song" has made up its mind about this one
+    pub settled: bool,
     /// those shuffle has yet to show
     bag: Vec<&'static str>,
     /// the list of looks is open, over the controls
@@ -394,6 +396,7 @@ impl Immersive {
             keys: Keys::default(),
             drove: None,
             vis: ("", Instant::now(), String::new()),
+            settled: false,
             bag: vec![],
             picking: false,
             finding: false,
@@ -506,11 +509,50 @@ impl Lamp {
             return "drift";
         }
         let song = self.queue.current().map(|t| t.id.clone()).unwrap_or_default();
+        if self.settings.visual == "auto" {
+            if self.im.vis.2 != song {
+                (self.im.vis.1, self.im.vis.2, self.im.settled) = (Instant::now(), song, false);
+            }
+            // what's on stays until lamp has looked up what kind of song this is, or a moment
+            if !self.im.settled && (self.im.vis.0.is_empty() || self.knows_kind() || self.im.vis.1.elapsed() > Duration::from_secs(3)) {
+                self.im.vis.0 = self.goes_with();
+                self.im.settled = self.knows_kind() || self.im.vis.1.elapsed() > Duration::from_secs(3);
+            }
+            return self.im.vis.0;
+        }
         let every = self.settings.visual_secs;
         if self.im.vis.2 != song || (self.playing && every > 0 && self.im.vis.1.elapsed() > Duration::from_secs(every as u64)) {
             self.im.vis = (self.draw_visual(), Instant::now(), song);
         }
         self.im.vis.0
+    }
+    /// The visual that's on, whoever picked it.
+    pub(crate) fn on_visual(&self) -> &'static str {
+        self.im.told.as_ref().filter(|_| self.im.on && self.settings.show_vis).map_or("", |t| t.visual)
+    }
+    /// What goes with this song. The same song always gets the same one.
+    fn goes_with(&self) -> &'static str {
+        use lamp_core::night::Night::*;
+        let night = self.night();
+        let l: &[&'static str] = match night {
+            Rave | Club | Rap | Band | Pop | Gulf | Disco if self.slow() => &["highway", "rain", "rave", "sea"],
+            Rave => &["rave", "highway", "rave", "void", "acid"],
+            Club => &["rave", "highway", "tunnel"],
+            Meet => &["drift", "highway", "rave"],
+            Band => &["rave", "bones", "rave", "embers"],
+            Rap => &["rave", "highway", "walk"],
+            Gulf => &["rave", "drift"],
+            Disco => &["rave", "bones", "mirror"],
+            Pop => &["rave", "glass", "cat"],
+            Yard => &["rave", "rave", "bones"],
+            Hall => &["rave", "void", "sea"],
+            Lounge => &["rave", "record"],
+            Den => &["rave", "rain", "lava"],
+            Camp | Beach => &["rave", "field"],
+            Wedding => &["rave"],
+        };
+        let own = self.queue.current().map_or(0., |t| lamp_core::shape::Plan::default().of_song(&matching::key(t)).own);
+        l[((own * 5.31).fract() * l.len() as f32) as usize % l.len()]
     }
     /// The next one out of the bag. Every visual gets its turn before one comes back.
     fn draw_visual(&mut self) -> &'static str {
@@ -526,6 +568,7 @@ impl Lamp {
     pub(crate) fn choose_visual(&mut self, k: &str) {
         self.settings.visual = k.into();
         self.save_soon = true;
+        self.im.settled = false;
         if k == "shuffle" {
             let song = self.queue.current().map(|t| t.id.clone()).unwrap_or_default();
             self.im.vis = (self.draw_visual(), Instant::now(), song);
@@ -1014,7 +1057,8 @@ impl Lamp {
     fn looks(&self) -> (Vec<(&'static str, String)>, String) {
         if self.settings.show_vis {
             let known = viz::SCENES.iter().any(|s| s.0 == self.settings.visual);
-            let all = std::iter::once(("shuffle", "shuffle".to_string())).chain(viz::SCENES.iter().map(|s| (s.0, s.0.to_string()))).collect();
+            let known = known || self.settings.visual == "auto";
+            let all = [("auto", "auto".to_string()), ("shuffle", "shuffle".to_string())].into_iter().chain(viz::SCENES.iter().map(|s| (s.0, s.0.to_string()))).collect();
             return (all, if known { self.settings.visual.clone() } else { "shuffle".into() });
         }
         if self.film_on() {
@@ -1191,7 +1235,7 @@ impl Lamp {
                     .on_click(cx.listener(move |this, _, _, cx| {
                         match this.settings.show_vis {
                             // the one that's on: put it away
-                            true if lit && k != "shuffle" => this.flip_look("visuals"),
+                            true if lit && k != "shuffle" && k != "auto" => this.flip_look("visuals"),
                             true => this.choose_visual(k),
                             false => this.settings.cover_style = k.into(),
                         }

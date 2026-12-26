@@ -1027,15 +1027,15 @@ impl Lamp {
                         this.call_it(&t, !slow, cx);
                     }))
                 }))
-                .children((self.queue.current().is_some_and(|c| c.id == t.id) && matches!(self.settings.visual.as_str(), "rave" | "bones")).then(|| {
-                    item("m-night", "people", format!("{}: {}", if self.settings.visual == "rave" { "The rave" } else { "Dressed for" }, self.night().name())).on_click(cx.listener(|this, _, _, cx| {
+                .children((self.queue.current().is_some_and(|c| c.id == t.id) && matches!(self.on_visual(), "rave" | "bones")).then(|| {
+                    item("m-night", "people", format!("{}: {}", if self.on_visual() == "rave" { "The rave" } else { "Dressed for" }, self.night().name())).on_click(cx.listener(|this, _, _, cx| {
                         if let Some(m) = &mut this.menu {
                             m.nights = true;
                         }
                         cx.notify();
                     }))
                 }))
-                .children((self.queue.current().is_some_and(|c| c.id == t.id) && self.settings.visual == "drift").then(|| {
+                .children((self.queue.current().is_some_and(|c| c.id == t.id) && self.on_visual() == "drift").then(|| {
                     let (late, t) = (self.snd.plan.late, t.clone());
                     item("m-late", if late { "sun" } else { "moon" }, if late { "Drift by day" } else { "Drift at night" }.into()).on_click(cx.listener(move |this, _, _, cx| {
                         this.menu = None;

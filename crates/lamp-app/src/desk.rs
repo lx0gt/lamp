@@ -537,8 +537,8 @@ impl Lamp {
     fn pick_visual(&mut self, cx: &mut Context<Self>) -> gpui::Div {
         let accent = theme::mix(self.accent, 0xffffff, 0.12);
         let on = self.settings.visual.clone();
-        let known = lamp_shelf::viz::SCENES.iter().any(|s| s.0 == on);
-        div().flex().flex_col().gap(px(13.)).child(div().grid().grid_cols(5).gap(px(8.)).children(std::iter::once(("shuffle", "a bit of everything")).chain(lamp_shelf::viz::SCENES).enumerate().map(|(i, (k, what))| {
+        let known = on == "auto" || lamp_shelf::viz::SCENES.iter().any(|s| s.0 == on);
+        div().flex().flex_col().gap(px(13.)).child(div().grid().grid_cols(5).gap(px(8.)).children([("auto", "one that fits the song"), ("shuffle", "a bit of everything")].into_iter().chain(lamp_shelf::viz::SCENES).enumerate().map(|(i, (k, what))| {
             let lit = if known { on == k } else { k == "shuffle" };
             div()
                 .id(("v-pick", i))
@@ -556,7 +556,7 @@ impl Lamp {
                 }))
                 .child(match visual_picture(k) {
                     Some(p) => img(p).w_full().h(px(86.)).object_fit(gpui::ObjectFit::Cover).into_any_element(),
-                    None => div().w_full().h(px(86.)).flex().items_center().justify_center().bg(rgba(0x00000050)).child(icon("shuffle", 26.).text_color(rgb(accent))).into_any_element(),
+                    None => div().w_full().h(px(86.)).flex().items_center().justify_center().bg(rgba(0x00000050)).child(icon(if k == "auto" { "note" } else { "shuffle" }, 26.).text_color(rgb(accent))).into_any_element(),
                 })
                 .child(div().px(px(10.)).py(px(7.)).child(div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).child(k)).child(muted(12.).truncate().child(what)))
         }))).child(div().flex().child(button("v-show", "show it").child(icon("bars", 15.)).tooltip(tip("V")).on_click(cx.listener(|this, _, window, cx| this.show_visuals(window, cx)))))

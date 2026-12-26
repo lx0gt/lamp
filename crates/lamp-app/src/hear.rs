@@ -192,9 +192,13 @@ impl Lamp {
         let ear = Ear { rock: m.heavy(), rap, slow, bpm: self.im.live().bpm };
         night(ear, &t.artists.join(" "), &t.title, kind, self.snd.plan.night)
     }
+    /// Has it been looked up what this song is filed under?
+    pub(crate) fn knows_kind(&self) -> bool {
+        self.queue.current().is_some_and(|t| self.snd.kind.0 == matching::key(t)) && self.snd.kind.1.is_some()
+    }
     /// Only the rave needs to know, so only then is anyone asked. Once for every song.
     pub(crate) fn run_kind(&mut self, cx: &mut Context<Self>) {
-        let Some(t) = self.queue.current().filter(|_| self.settings.show_vis && matches!(self.settings.visual.as_str(), "rave" | "drift" | "bones") && self.front).cloned() else { return };
+        let Some(t) = self.queue.current().filter(|_| self.settings.show_vis && matches!(self.settings.visual.as_str(), "rave" | "drift" | "bones" | "auto" | "shuffle") && self.front).cloned() else { return };
         let k = matching::key(&t);
         if self.snd.kind.0 == k {
             return;
@@ -299,6 +303,7 @@ impl Lamp {
             Some(n) => self.settings.nights.insert(matching::key(t), n.name().into()),
             None => self.settings.nights.remove(&matching::key(t)),
         };
+        self.im.settled = false;
         self.settings.save();
         self.feel_again();
         cx.notify();

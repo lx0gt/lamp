@@ -84,7 +84,7 @@ pub struct Settings {
     pub clock24: bool,
     /// the picture on its music video: "", "noir", "tint", "polaroid", "film", "vhs", "digicam" or "dream"
     pub film: String,
-    /// which visual, or "shuffle"; how long each one stays then, in seconds
+    /// which visual, "shuffle", or "auto" for one that goes with the song; how long each one stays then, in seconds
     pub visual: String,
     pub visual_secs: u32,
     /// the rave visual goes dark and bursts on the beat
@@ -201,7 +201,7 @@ impl Default for Settings {
             edge_light: true,
             clock24: false,
             film: String::new(),
-            visual: "shuffle".into(),
+            visual: "auto".into(),
             visual_secs: 25,
             flashes: true,
             sing_along: true,

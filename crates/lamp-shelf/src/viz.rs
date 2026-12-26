@@ -1403,6 +1403,7 @@ impl Viz {
         self.field.step(dt, &self.sho, self.pulse, landed, on);
         if let (Some(d), "drift") = (&mut self.drift, self.scene.as_str()) {
             d.keys(self.keys);
+            d.dark = self.sho.plan.late;
             d.step(dt, &self.sho, landed, on);
         }
         for k in 0..3 {

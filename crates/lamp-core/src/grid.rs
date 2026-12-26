@@ -91,10 +91,10 @@ impl Starts {
     }
 }
 
-/// What was tuned on 240 songs against another beat tracker (examples/beats.rs): how much the middle and the hiss count, how
+/// What was tuned on 307 songs against another beat tracker (examples/beats.rs): how much the middle and the hiss count, how
 /// much it matters that the same tempo fits two, three, four and eight beats later, and that it doesn't fit half as much
 /// again, two thirds and four thirds of a beat later; the tempo it expects and how much; how even steps have to be.
-pub const TUNED: [f32; 13] = [1.35, 0.95, 0.9, 0.66, 0.6, 1.05, 0.05, 0.3, 0.3, 150., 0.80, 460., 1.8];
+pub const TUNED: [f32; 13] = [1.13, 0.88, 0.0, 0.99, 0.6, 1.05, 0.215, 0.465, 0.3, 150., 0.80, 856., 2.5];
 /// How many things are looked at to tell the first beat of a bar from the others.
 const MARKS: usize = 10;
 /// How much each of them speaks for a beat being the first, second, third or fourth: learned from 230 songs whose bars

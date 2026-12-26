@@ -12,14 +12,14 @@ fn main() -> anyhow::Result<()> {
     let (w, h) = (640, 360);
     let mut t = 0f32;
     // the rave is another place when there's a band
-    for name in SCENES.iter().flat_map(|s| if s.0 == "rave" { vec!["rave", "rock", "rap", "gulf", "disco", "pop group", "hardbass", "phonk", "techno", "orchestra", "jazz", "lo-fi", "campfire", "beach", "wedding"] } else { vec![s.0] }) {
+    for name in SCENES.iter().flat_map(|s| if s.0 == "rave" { vec!["rave", "rock", "rap", "gulf", "disco", "pop group", "hardbass", "phonk", "techno", "orchestra", "jazz", "lo-fi", "campfire", "beach", "wedding"] } else if s.0 == "drift" { vec!["drift", "drift by day"] } else { vec![s.0] }) {
         let night = lamp_core::night::Night::from_name(name);
         // "nights" is every place but the rave itself, and nothing at all is the rest
         let other = night.is_some() && name != "rave";
         if !only.as_deref().map_or(!other, |o| (o == "nights" && other) || o.split(',').any(|o| o == name)) { continue; }
         let t0 = std::time::Instant::now();
-        v.plan(std::sync::Arc::new(lamp_core::shape::Plan::default().played(night.unwrap_or_default())));
-        v.show(if night.is_some() { "rave" } else { name });
+        v.plan(std::sync::Arc::new(lamp_core::shape::Plan::default().played(night.unwrap_or_default()).at_night(Some(name != "drift by day"))));
+        v.show(if night.is_some() { "rave" } else if name.starts_with("drift") { "drift" } else { name });
         v.finish();
         let made = t0.elapsed();
         let mut px = vec![];

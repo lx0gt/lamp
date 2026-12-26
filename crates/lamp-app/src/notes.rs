@@ -17,6 +17,7 @@ pub const NOTES: &[Update] = &[Update {
             "just in",
             &[
                 "Eight more nights. Phonk: a car meet on a roof, with a car that goes round and round when it drops. Techno and house: behind the DJ in a dark room. Film music and classical: an orchestra with a choir. Jazz and blues: a small club, from your table. Lo-fi: a desk at a window with rain on it, and a cat. Folk and country: a fire in the woods, with the song in the northern lights. Latin, reggae and afrobeats: a beach while the sun goes down. Arabic songs from outside the Gulf: a wedding, with dabke.",
+                "The drift after dark: the cars on the other side have their headlamps on, the truck lights up its own dust, and the phone can barely see. The song picks day or night, or right-click it.",
                 "The hook goes up on the rave's big screen, word by word. When they sing about fire, there's fire. Money, lights, jumping, lights out: same thing.",
                 "Your keyboard, mouse and headset can play along, SteelSeries or Razer. Settings, connections.",
                 "Press C while a visual is on to copy the picture.",

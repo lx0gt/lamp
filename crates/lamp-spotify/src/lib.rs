@@ -29,7 +29,7 @@ use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex as StdMutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::sync::{Mutex, Notify};
 
 /// librespot's own client, and the address its sign-in comes back to.
@@ -71,6 +71,8 @@ pub struct Spotify {
     on_event: Arc<dyn Fn(Event) + Send + Sync>,
     /// the equalizer lamp wants, and what has been heard so far
     sound: Arc<out::Sound>,
+    /// the public Web API said it was asked too often: not before then
+    rest: Arc<StdMutex<Option<Instant>>>,
 }
 
 /// A playlist in the library.
@@ -163,7 +165,7 @@ impl Spotify {
         let _ = std::fs::remove_file(dir.join("web_token.json"));
         // and this one a player of Spotify's that lamp no longer uses
         let _ = std::fs::remove_dir_all(dir.join("player"));
-        Self { dir: dir.to_path_buf(), live: Mutex::new(None), stop: Notify::new(), volume: StdMutex::new(1.), sound: Default::default(), on_event }
+        Self { dir: dir.to_path_buf(), live: Mutex::new(None), stop: Notify::new(), volume: StdMutex::new(1.), sound: Default::default(), rest: Default::default(), on_event }
     }
 
     /// Where lamp keeps Spotify's sign-in.
@@ -325,10 +327,21 @@ impl Spotify {
 
     /// Ask Spotify's public Web API.
     async fn web(&self, path: &str) -> anyhow::Result<Value> {
+        // asking again and again only makes it last longer
+        if self.rest.lock().unwrap().is_some_and(|t| t > Instant::now()) {
+            anyhow::bail!("asked too often lately");
+        }
+        let rest = self.rest.clone();
         let token = self.session().await?.login5().auth_token().await.map_err(|e| anyhow!("{e}"))?.access_token;
         let url = if path.starts_with("https://api.spotify.com/") { path.to_string() } else { format!("https://api.spotify.com/v1/{path}") };
         tokio::task::spawn_blocking(move || {
-            let mut r = ureq::get(&url).config().timeout_global(Some(Duration::from_secs(20))).build().header("Authorization", format!("Bearer {token}")).call()?;
+            let mut r = ureq::get(&url).config().timeout_global(Some(Duration::from_secs(20))).http_status_as_error(false).build().header("Authorization", format!("Bearer {token}")).call()?;
+            if r.status() == 429 {
+                let secs = r.headers().get("Retry-After").and_then(|h| h.to_str().ok()?.parse::<u64>().ok()).unwrap_or(120).clamp(60, 3600);
+                *rest.lock().unwrap() = Some(Instant::now() + Duration::from_secs(secs));
+                anyhow::bail!("asked too often, not again for {secs} s");
+            }
+            anyhow::ensure!(r.status().is_success(), "http status: {}", r.status().as_u16());
             Ok(serde_json::from_str(&r.body_mut().with_config().limit(20_000_000).read_to_string()?)?)
         })
         .await?
@@ -577,6 +590,7 @@ impl Source for Spotify {
         match self.web(&format!("search?type=track&limit=20&q={q}")).await {
             Ok(v) if v["tracks"]["items"].is_array() => return Ok(v["tracks"]["items"].as_array().into_iter().flatten().filter_map(from_web).collect()),
             Ok(_) => {}
+            Err(e) if self.rest.lock().unwrap().is_some_and(|t| t > Instant::now()) => tracing::debug!("Spotify search, first way: {e:#}"),
             Err(e) => tracing::info!("Spotify search, first way: {e:#}"),
         }
         self.songs_of(&format!("spotify:search:{}", q.replace("%20", "+")), 20).await

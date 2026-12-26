@@ -124,6 +124,8 @@ pub struct Settings {
     pub clip_zoom: std::collections::HashMap<String, f32>,
     /// songs you said are slow ones, or aren't, for the rave
     pub slow_ones: std::collections::HashMap<String, bool>,
+    /// songs you said to drift to at night, or by day
+    pub late_ones: std::collections::HashMap<String, bool>,
     /// what kind of night a song makes of the rave, when lamp had it wrong
     pub nights: std::collections::HashMap<String, String>,
     /// (as it was called before there were more of them)
@@ -224,6 +226,7 @@ impl Default for Settings {
             artist_looks: Default::default(),
             own_look: None,
             slow_ones: Default::default(),
+            late_ones: Default::default(),
             nights: Default::default(),
             rock_ones: Default::default(),
             drops: Default::default(),

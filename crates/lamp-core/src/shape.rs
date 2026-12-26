@@ -258,6 +258,8 @@ pub struct Plan {
     pub parts: Vec<Felt>,
     /// who plays it, and where
     pub night: crate::night::Night,
+    /// the sun is down, where that can be seen
+    pub late: bool,
     /// every beat of it, once that's worked out
     pub grid: std::sync::Arc<crate::grid::Grid>,
 }
@@ -374,7 +376,11 @@ impl Plan {
         self.part(at).map(|p| p.mood).or(self.mood)
     }
     pub fn played(self, night: crate::night::Night) -> Self {
-        Self { night, ..self }
+        Self { night, late: night.late(), ..self }
+    }
+    /// You said if it's day or night.
+    pub fn at_night(self, said: Option<bool>) -> Self {
+        Self { late: said.unwrap_or(self.late), ..self }
     }
     /// How big it is at `at`, if that and the seconds after it are known: without those a drop could still be coming.
     pub fn size(&self, at: f32) -> Option<f32> {

@@ -1035,6 +1035,13 @@ impl Lamp {
                         cx.notify();
                     }))
                 }))
+                .children((self.queue.current().is_some_and(|c| c.id == t.id) && self.settings.visual == "drift").then(|| {
+                    let (late, t) = (self.snd.plan.late, t.clone());
+                    item("m-late", if late { "sun" } else { "moon" }, if late { "Drift by day" } else { "Drift at night" }.into()).on_click(cx.listener(move |this, _, _, cx| {
+                        this.menu = None;
+                        this.drift_at_night(&t, !late, cx);
+                    }))
+                }))
                 .child(item("m-pic", "picture", "Copy as a picture".into()).on_click(Self::menu_act(|this, t, cx| this.copy_card(t, cx), &t, cx)))
                 .child(item("m-copy", "copy", if t.service == Service::Files { "Copy as path" } else { "Copy link" }.into()).on_click(Self::menu_act(
                     |this, t, cx| {

@@ -34,7 +34,7 @@ struct D {
     roll: [f32; 4],
     mood: [f32; 4],
     was: [f32; 4],
-    /// set by hand: the truck's contrast and brightness
+    /// set by hand: the truck's contrast and brightness; how much of a night it is
     tune: [f32; 4],
 }
 #[derive(Clone, Copy)]
@@ -131,6 +131,9 @@ pub struct Drift {
     bangs: (u32, f32, f32),
     gas: bool,
     dropped: bool,
+    /// 0 by day, 1 at night, and what it's supposed to be
+    night: f32,
+    pub dark: bool,
 }
 /// How long the truck lies there before the film goes black.
 const OVER: f32 = 8.;
@@ -173,6 +176,7 @@ impl Drift {
     pub fn new(g: &Gpu) -> Option<Self> {
         let d = &g.device;
         let far = mips(g, &[include_bytes!("viz/drift/pano.jpg")], wgpu::TextureFormat::Rgba8Unorm)?;
+        let late = mips(g, &[include_bytes!("viz/drift/night.jpg")], wgpu::TextureFormat::Rgba8Unorm)?;
         let ground = mips(g, &[include_bytes!("viz/drift/asphalt.jpg"), include_bytes!("viz/drift/sand.jpg")], wgpu::TextureFormat::Rgba8Unorm)?;
         let coat = mips(g, &[include_bytes!("viz/drift/t0.jpg"), include_bytes!("viz/drift/t1.jpg"), include_bytes!("viz/drift/t2.jpg")], wgpu::TextureFormat::Rgba8Unorm)?;
         let marks = tex(d, MARKS, 1, wgpu::TextureFormat::R8Unorm, wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST);
@@ -197,7 +201,7 @@ impl Drift {
             label: Some("drift"),
             entries: &[
                 wgpu::BindGroupLayoutEntry { binding: 0, visibility: both, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }, count: None },
-                s_e(1), s_e(2), t_e(3, d2), t_e(4, da), t_e(5, d2), t_e(6, da),
+                s_e(1), s_e(2), t_e(3, d2), t_e(4, da), t_e(5, d2), t_e(6, da), t_e(7, d2),
             ],
         });
         let three = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("drift in"), entries: &[t_e(0, d2), t_e(1, d2), t_e(2, d2), t_e(3, d2)] });
@@ -217,6 +221,7 @@ impl Drift {
                 wgpu::BindGroupEntry { binding: 4, resource: tv(&ground.1) },
                 wgpu::BindGroupEntry { binding: 5, resource: tv(&marks.1) },
                 wgpu::BindGroupEntry { binding: 6, resource: tv(&coat.1) },
+                wgpu::BindGroupEntry { binding: 7, resource: tv(&late.1) },
             ],
         });
         let module = |src: &str| d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("drift"), source: wgpu::ShaderSource::Wgsl([include_str!("full.wgsl"), include_str!("viz/drift/shared.wgsl"), src].concat().into()) });
@@ -240,7 +245,7 @@ impl Drift {
             pipes, three, uni, puff_buf, shared, none, sun, marks: (marks.0, vec![0; (MARKS.0 * MARKS.1) as usize], vec![], (0, MARKS.1)), fades: 0, body, sized: None, flip: 0,
             car: Car::default(), show: Default::default(), puffs: vec![], knobs: tune::usual(), pace: 1., keys: Keys::default(), hands_off: 99., owe: 0., rng: 0x2545f491,
             cam: vec3(-0.6, -0.04, 0.), cam_v: Vec3::ZERO, seen: Default::default(), guess: (1., Vec2::ZERO), mind: 0., clock: 0., zoom: 0.10, zooming: 0., aspect: 16. / 9., focus: 0., due: 0., time: 0., pictures: 0, before: (Vec3::ZERO, 0.10, Vec2::ZERO, [0.; 2]),
-            beat: 0., punch: 0., wild: 0., flash: 0., blink: 0., brake: 0., over: None, grey: 0., black: 0., since: 99., bangs: (0, 0., 0.), gas: false, dropped: false,
+            beat: 0., punch: 0., wild: 0., flash: 0., blink: 0., brake: 0., over: None, grey: 0., black: 0., since: 99., bangs: (0, 0., 0.), gas: false, dropped: false, night: 0., dark: false,
         };
         me.history();
         Some(me)
@@ -326,6 +331,9 @@ impl Drift {
         let f = |k: f32| 1. - (-dt * k).exp();
         let s = |a: f32, b: f32, x: f32| { let t = ((x - a) / (b - a)).clamp(0., 1.); t * t * (3. - 2. * t) };
         self.hands_off += dt;
+        // the sun goes down in a few seconds, or comes up
+        let want = self.dark as u8 as f32;
+        self.night = if self.pictures == 0 { want } else { self.night + (want - self.night).clamp(-dt / 5., dt / 5.) };
         let mine = self.driven();
         let going = if mine { 1. } else { on };
         let want = s(0.30, 0.78, sho.energy * on);
@@ -627,7 +635,7 @@ impl Drift {
             roll: [c.rolled[0] % std::f32::consts::TAU, c.rolled[1] % std::f32::consts::TAU, ((c.rolled[0] - was.3[0]) / dt).abs(), ((c.rolled[1] - was.3[1]) / dt).abs()],
             mood: [self.blink, self.wild, self.beat, EYE],
             was: [went.x, went.y, c.tumble.is_some() as u8 as f32, 0.],
-            tune: [k[tune::CAR], k[tune::PAINT], 0., 0.],
+            tune: [k[tune::CAR], k[tune::PAINT], s01(self.night), 0.],
         };
         g.queue.write_buffer(&self.uni, 0, bytemuck::bytes_of(&u));
         self.wear_off();

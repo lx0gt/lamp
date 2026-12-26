@@ -45,6 +45,9 @@ fn main() -> anyhow::Result<()> {
         let said: Option<f32> = std::env::var("MOOD").ok().and_then(|m| m.parse().ok());
         let rock = p.night == Night::Band;
         p = p.feel(&mood, |s| said.or_else(|| words.and_then(|w| s.aches(&w))).or_else(|| if rock { s.weeps().map(|w| w - 0.8) } else { s.tender() }));
+        // LATE: the drift at night (1) or by day (0)
+        let mut p = p;
+        p = p.at_night(std::env::var("LATE").ok().map(|l| l == "1"));
         println!("parts {}", p.parts.iter().map(|f| format!("{:.1}: {:.1}/{:.1} big {:.2}{}", f.at, f.mood, f.heavy, f.big, if f.drop { " drop" } else { "" })).collect::<Vec<_>>().join("  "));
         println!("drops {:?}", p.drops);
         p

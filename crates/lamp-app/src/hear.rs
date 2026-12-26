@@ -194,7 +194,7 @@ impl Lamp {
     }
     /// Only the rave needs to know, so only then is anyone asked. Once for every song.
     pub(crate) fn run_kind(&mut self, cx: &mut Context<Self>) {
-        let Some(t) = self.queue.current().filter(|_| self.settings.show_vis && self.settings.visual == "rave" && self.front).cloned() else { return };
+        let Some(t) = self.queue.current().filter(|_| self.settings.show_vis && matches!(self.settings.visual.as_str(), "rave" | "drift") && self.front).cloned() else { return };
         let k = matching::key(&t);
         if self.snd.kind.0 == k {
             return;
@@ -261,7 +261,7 @@ impl Lamp {
     }
     /// The plan with what the song is like in it.
     fn felt(&self, p: Plan) -> Plan {
-        p.feel(&self.snd.mood, |s| self.feels(s)).played(self.night()).with_grid(self.snd.grid.clone())
+        p.feel(&self.snd.mood, |s| self.feels(s)).played(self.night()).at_night(self.queue.current().and_then(|t| self.settings.late_ones.get(&matching::key(t)).copied())).with_grid(self.snd.grid.clone())
     }
     /// Looks for its beats again, once a good deal more of the song is known, or where it drops. Somewhere else: for a whole
     /// song that takes longer than one picture may.
@@ -305,6 +305,13 @@ impl Lamp {
     }
     pub(crate) fn call_it(&mut self, t: &Track, slow: bool, cx: &mut Context<Self>) {
         self.settings.slow_ones.insert(matching::key(t), slow);
+        self.settings.save();
+        self.feel_again();
+        cx.notify();
+    }
+    /// The drift to this song by day, or at night.
+    pub(crate) fn drift_at_night(&mut self, t: &Track, late: bool, cx: &mut Context<Self>) {
+        self.settings.late_ones.insert(matching::key(t), late);
         self.settings.save();
         self.feel_again();
         cx.notify();

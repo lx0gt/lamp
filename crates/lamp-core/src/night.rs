@@ -50,6 +50,10 @@ impl Night {
     pub fn waits(self) -> bool {
         matches!(self, Night::Rave | Night::Band)
     }
+    /// Does it go better with headlamps than with the sun? (for the drift)
+    pub fn late(self) -> bool {
+        matches!(self, Night::Rave | Night::Band | Night::Meet | Night::Club | Night::Den | Night::Lounge | Night::Hall)
+    }
 }
 /// How much it sounds like loud guitars (see mood.rs), and like rap with these words: None when lamp doesn't know yet.
 #[derive(Clone, Copy, Default, Debug)]

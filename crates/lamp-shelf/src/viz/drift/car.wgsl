@@ -35,13 +35,13 @@ fn fs_sun(i: Lit) -> @location(0) vec4<f32> { return vec4<f32>(i.near, 0.0, 0.0,
 /// What shines in it from this way: the sky, the people and dunes behind (and much the same in front), the road or the sand.
 fn around(p: vec3<f32>, r: vec3<f32>, rough: f32) -> vec3<f32> {
     let el = asin(clamp(r.z, -1.0, 1.0)) * 180.0 / PI; let az = atan2(r.x, abs(r.y) + 0.001) * 180.0 / PI; let u = 1.0 - abs(1.0 - abs(az * 75.0 / 7936.0 + 0.5)); let v = (8.4467 - max(el, -2.4) * 0.55) * 75.0 / 896.0;
-    let seen = sq(textureSampleLevel(far_, smp, vec2<f32>(u, clamp(v, 0.01, 0.99)), 2.5 + rough * 6.0).rgb) * 1.15; let above = mix(seen, sky(r.z) * 1.10, smoothstep(6.0, 16.0, el));
-    let hit = p.xy + r.xy * min(p.z / max(-r.z, 0.02), 30.0); let road = smoothstep(9.8, 9.2, abs(hit.y - 43.0)); var below = mix(vec3<f32>(0.44, 0.335, 0.22), vec3<f32>(0.135, 0.125, 0.11), road); below *= mix(0.45, 1.0, smoothstep(0.2, 1.6, distance(hit, p.xy)));
+    let N = d.tune.z; let there = vec2<f32>(u, clamp(v, 0.01, 0.99)); let seen = mix(sq(textureSampleLevel(far_, smp, there, 2.5 + rough * 6.0).rgb) * 1.15, night_(textureSampleLevel(dark_, smp, there, 1.5 + rough * 6.0).rgb), N); let above = mix(seen, sky(r.z) * 1.10, smoothstep(6.0, 16.0, el));
+    let hit = p.xy + r.xy * min(p.z / max(-r.z, 0.02), 30.0); let road = smoothstep(9.8, 9.2, abs(hit.y - 43.0)); var below = mix(vec3<f32>(0.44, 0.335, 0.22), vec3<f32>(0.135, 0.125, 0.11), road); below *= mix(0.45, 1.0, smoothstep(0.2, 1.6, distance(hit, p.xy))) * mix(1.0, 0.03 + 0.30 * near_(hit), N);
     let soft = 1.2 + rough * 40.0; return mix(below, above, smoothstep(-2.6 - soft, -2.6 + soft, el));
 }
 /// The sun in a surface this rough.
 fn glint(n: vec3<f32>, v: vec3<f32>, rough: f32) -> f32 {
-    let h = normalize(SUN - v); let a = max(rough * rough, 0.0025); let nh = max(dot(n, h), 0.0); let nl = max(dot(n, SUN), 0.0); let nv = max(dot(n, -v), 0.05); let t = nh * nh * (a * a - 1.0) + 1.0; let k = a * 0.5 + 0.01;
+    let sun = from_(); let h = normalize(sun - v); let a = max(rough * rough, 0.0025); let nh = max(dot(n, h), 0.0); let nl = max(dot(n, sun), 0.0); let nv = max(dot(n, -v), 0.05); let t = nh * nh * (a * a - 1.0) + 1.0; let k = a * 0.5 + 0.01;
     return a * a / (PI * t * t) * nl / (4.0 * (nl * (1.0 - k) + k) * (nv * (1.0 - k) + k));
 }
 @fragment
@@ -62,7 +62,7 @@ fn fs(i: Car) -> @location(0) vec4<f32> {
         let plastic = (1.0 - paint) * (1.0 - glass) * (1.0 - lens) * (1.0 - smoothstep(0.3, 0.6, metal)); c = mix(c, c * 0.75 + 0.008, plastic); rough = mix(rough, 0.58, plastic);
         c = mix(c, vec3<f32>(0.012, 0.015, 0.016) + c * 0.10, glass); rough = mix(rough, 0.9, glass); metal *= 1.0 - glass; coat_ = max(coat_, max(glass, lens * 0.9)); smooth_ = mix(smooth_, 0.035, max(glass, lens)); f0 = mix(f0, 0.055, glass); metal = mix(metal, 0.0, lens);
         c = mix(c, vec3<f32>(0.43, 0.325, 0.215), dust); rough = mix(rough, 1.0, dust); coat_ *= 1.0 - dust * 1.1; smooth_ += dust * 0.35;
-        let amber = lamp * smoothstep(0.34, 0.46, t.g / max(t.r, 0.01)) * step(1.5, p.x); let tail = lamp * step(p.x, -2.3); glow = vec3<f32>(3.2, 0.13, 0.04) * tail * (0.05 + d.sit.w) + vec3<f32>(4.4, 1.2, 0.08) * amber * d.mood.x + vec3<f32>(3.6, 0.75, 0.05) * tail * smoothstep(1.02, 1.05, p.z) * d.mood.x;
+        let amber = lamp * smoothstep(0.34, 0.46, t.g / max(t.r, 0.01)) * step(1.5, p.x); let tail = lamp * step(p.x, -2.3); let N_ = d.tune.z; glow = vec3<f32>(3.2, 0.13, 0.04) * tail * (0.05 + 0.40 * N_ + d.sit.w) + LAMP * N_ * 7.0 * (lens - lamp * lens) * step(2.05, p.x) * (0.15 + max(dot(w, -v), 0.0)) + vec3<f32>(4.4, 1.2, 0.08) * amber * d.mood.x + vec3<f32>(3.6, 0.75, 0.05) * tail * smoothstep(1.02, 1.05, p.z) * d.mood.x;
     } else if (kind < 1.5) { c = vec3<f32>(0.012); rough = 1.0; metal = 0.0; open = 0.12; }
     else {
         // rubber, dusty on its shoulders; and steel that smears into rings when it turns
@@ -72,14 +72,14 @@ fn fs(i: Car) -> @location(0) vec4<f32> {
         open *= mix(1.0, 0.45, smoothstep(0.38, 0.72, i.wp.z)) * select(1.0, 0.35, n.y < -0.5);
     }
     // near the ground less light comes from below too
-    let ao = clamp(pow(open, 0.80), 0.0, 1.0) * mix(0.55, 1.0, smoothstep(0.05, 0.70, i.wp.z)); let sun = sunny(sunmap, i.wp + w * 0.03, 0.035, 2.2); let direct = SUNLIGHT * 1.45 * sun; let nl = max(dot(w, SUN), 0.0);
-    let up = w.z * 0.5 + 0.5; let from_sky = mix(sky(0.7) * 0.86, vec3<f32>(0.78, 0.66, 0.52) * 0.72, smoothstep(0.55, 0.0, abs(w.z)) * 0.5); let bounce = mix(vec3<f32>(0.46, 0.36, 0.25), vec3<f32>(0.19, 0.17, 0.15), smoothstep(9.8, 9.2, abs(d.car.y - 43.0))) * 1.05;
+    let ao = clamp(pow(open, 0.80), 0.0, 1.0) * mix(0.55, 1.0, smoothstep(0.05, 0.70, i.wp.z)); let sun = sunny(sunmap, i.wp + w * 0.03, 0.035, 2.2); let N = d.tune.z; let direct = key_(d.car.xy) * 1.45 * sun; let nl = max(dot(w, from_()), 0.0);
+    let up = w.z * 0.5 + 0.5; let lamps = 0.018 + 0.10 * near_(d.car.xy); let from_sky = mix(sky(0.7) * 0.86, vec3<f32>(0.78, 0.66, 0.52) * 0.72 * mix(1.0, lamps, N), smoothstep(0.55, 0.0, abs(w.z)) * 0.5) + LAMP * N * 0.22 * max(w.y, 0.0); let bounce = mix(1.0, lamps, N) * mix(vec3<f32>(0.46, 0.36, 0.25), vec3<f32>(0.19, 0.17, 0.15), smoothstep(9.8, 9.2, abs(d.car.y - 43.0))) * 1.05;
     var o = c * (1.0 - metal) * (direct * nl / PI + mix(bounce, from_sky, smoothstep(0.1, 0.9, up)) * ao);
     // light that bounces around in corners takes the colour of what's there
     let r = reflect(v, w); let see = max(dot(-v, w), 0.0); let hidden = clamp(pow(see + ao, 1.0 + 6.0 * (1.0 - rough)) - 1.0 + ao, 0.0, 1.0);
     let base = mix(vec3<f32>(0.04), c, metal); let f = base + (max(vec3<f32>(1.0 - rough), base) - base) * pow(1.0 - see, 5.0); o += f * (around(i.wp, r, rough) * hidden * mix(1.0, 0.6, rough) + direct * glint(w, v, rough));
     let g = turned(n, who); let wc = normalize(mix(w, select(g, w, dot(g, v) > 0.0), 0.35)); let rc = reflect(v, wc); let fc = (f0 + (1.0 - f0) * pow(1.0 - max(dot(-v, wc), 0.0), 5.0)) * coat_; o = o * (1.0 - fc) + fc * around(i.wp, rc, smooth_) * mix(hidden, 1.0, 0.25) + coat_ * direct * glint(wc, v, smooth_ + 0.05) * (f0 + 0.02);
     // the same sun and the same phone as the cars behind it: white paint nearly burns out, glass and rubber are nearly black
-    let was = max(dot(o, vec3<f32>(0.3, 0.59, 0.11)), 1e-4); let now = 0.34 * pow(was / 0.34, d.tune.x) * d.tune.y; o *= min(now / was, 2.4);
-    o = mix(o, vec3<f32>(0.66, 0.55, 0.43), 0.012); return vec4<f32>(min(o, vec3<f32>(14.0)) + glow, 1.0);
+    let was = max(dot(o, vec3<f32>(0.3, 0.59, 0.11)), 1e-4); let now = 0.34 * pow(was / 0.34, d.tune.x) * d.tune.y; o *= mix(min(now / was, 2.4), 1.0, N);
+    o = mix(o, vec3<f32>(0.66, 0.55, 0.43), 0.012 * (1.0 - N)); return vec4<f32>(min(o, vec3<f32>(14.0)) + glow, 1.0);
 }

@@ -86,6 +86,14 @@ impl Fine {
     pub fn from_bytes(b: &[u8]) -> Self {
         Self { v: b.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect() }
     }
+    /// How many there are, known or not.
+    pub fn grains(&self) -> usize {
+        self.v.len()
+    }
+    /// How loud part `b` is in grain `i`, as power; nothing where it isn't known.
+    pub fn power(&self, i: usize, b: usize) -> f32 {
+        self.v.get(i).map(|v| v[b]).filter(|v| *v != NO).map_or(0., |v| 10f32.powf((v as f32 * 0.4 - 80.) / 10.))
+    }
     pub fn seconds(&self) -> f32 {
         self.v.iter().filter(|c| c[0] != NO).count() as f32 * GRAIN
     }

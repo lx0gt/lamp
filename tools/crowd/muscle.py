@@ -163,6 +163,20 @@ for x in(-2.2,.4,3.0):
 area((2.5,-7,2.6),(0,0,.6),(3.5,.7),(1,0,0),210)
 area((-6.0,-3.0,2.2),(0,0,.5),(.8,3.4),(0,1,0),420); area((-4.5,3.0,2.6),(0,0,.9),(2.5,.5),(0,1,0),150)
 area((6.5,-3.5,2.2),(0,0,.5),(.8,3.4),(0,0,1),420); area((5.0,3.0,2.6),(0,0,.9),(2.5,.5),(0,0,1),150)
+
+if 'round' in sys.argv:
+    # from where people stand in a ring round it: forty angles, nine degrees apart, on two sheets of 4 x 10
+    sc.render.resolution_x,sc.render.resolution_y=512,256; sc.cycles.samples=70; W_=5.6
+    cam=bpy.data.cameras.new('c'); co=bpy.data.objects.new('c',cam); bpy.context.collection.objects.link(co); sc.camera=co; D=9.; H_=1.55; co.location=(0,-D,H_); cam.sensor_width=36; cam.lens=36*D/W_; cam.clip_end=100
+    co.rotation_euler=(Vector((0,0,.55))-Vector((0,-D,H_))).to_track_quat('-Z','Y').to_euler(); os_=__import__('os'); os_.makedirs('/tmp/hu/turn',exist_ok=True)
+    for name,second in(('a',False),('b',True)):
+        shell.data.materials.clear(); shell.data.materials.append(coat(second))
+        if second:
+            for m in(chrome,dark,rubber,steel,glassy,amber): p=m.node_tree.nodes['Principled BSDF']; p.inputs['Base Color'].default_value=(0,0,0,1); p.inputs['Metallic'].default_value=0; p.inputs['Specular IOR Level'].default_value=0; p.inputs['Coat Weight'].default_value=0
+        for n in range(40):
+            if os_.path.exists(f'/tmp/hu/turn/{name}{n:02d}.png'): continue
+            car.rotation_euler=(0,0,math.radians(9*n)); mid=Vector((2.45,0,0)); mid.rotate(car.rotation_euler); car.location=(-mid.x,-mid.y,0); sc.render.filepath=f'/tmp/hu/turn/{name}{n:02d}.png'; bpy.ops.render.render(write_still=True)
+    sys.exit()
 cam=bpy.data.cameras.new('c'); co=bpy.data.objects.new('c',cam); bpy.context.collection.objects.link(co); sc.camera=co; D=11.3; WIDE=5.0; co.location=(0,-D,.62); co.rotation_euler=(math.pi/2,0,0); cam.sensor_width=36; cam.lens=36*D/WIDE; cam.shift_y=(704/1536*WIDE/2-.62-.30)/WIDE; cam.clip_end=100
 for name,second in(('a',False),('b',True)):
     shell.data.materials.clear(); shell.data.materials.append(coat(second))

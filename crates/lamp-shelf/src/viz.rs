@@ -51,10 +51,23 @@ fn scene_of(n: Night) -> &'static str {
         Night::Disco => "disco",
         Night::Pop => "pop",
         Night::Yard => "yard",
+        Night::Meet => "meet",
+        Night::Club => "club",
+        Night::Hall => "hall",
+        Night::Lounge => "lounge",
+        Night::Beach => "beach",
+        Night::Wedding => "wedding",
     }
 }
 fn is_rave(scene: &str) -> bool {
-    matches!(scene, "rave" | "gig" | "rap" | "gulf" | "disco" | "pop" | "yard")
+    matches!(scene, "rave" | "gig" | "rap" | "gulf" | "disco" | "pop") || elsewhere(scene)
+}
+/// Nights that aren't in front of a stage with a crowd between: they draw everything themselves.
+fn elsewhere(scene: &str) -> bool {
+    matches!(scene, "yard" | "meet" | "club" | "hall" | "lounge" | "beach" | "wedding")
+}
+macro_rules! place {
+    ($n:literal) => { concat!(include_str!("viz/vj.wgsl"), include_str!("viz/folks.wgsl"), include_str!(concat!("viz/", $n, ".wgsl"))) };
 }
 fn source(name: &str) -> &'static str {
     match name {
@@ -66,6 +79,12 @@ fn source(name: &str) -> &'static str {
         "disco" => night!(4, "3.85, 2.55, 1.85"),
         "pop" => night!(5, "3.85, 2.55, 1.85"),
         "yard" => concat!(include_str!("viz/vj.wgsl"), include_str!("viz/yard.wgsl")),
+        "meet" => place!("meet"),
+        "club" => place!("club"),
+        "hall" => place!("hall"),
+        "lounge" => place!("lounge"),
+        "beach" => place!("beach"),
+        "wedding" => place!("wedding"),
         "glass" => include_str!("viz/glass.wgsl"),
         "void" => include_str!("viz/void.wgsl"),
         "sea" => include_str!("viz/sea.wgsl"),
@@ -470,7 +489,7 @@ impl Show {
         if left.is_some_and(|l| l > 0.) {
             stomp *= 1. - 0.95 * self.build; // holding it in
         }
-        if matches!(self.plan.night, Night::Rap | Night::Gulf | Night::Disco | Night::Pop | Night::Yard) {
+        if !self.plan.night.waits() {
             // nobody here waits for a drop: they dance as soon as there are drums
             stomp = stomp.max(s(0.28, 0.50, self.energy) * on * self.drumming.max(0.6 * self.party) * (0.70 + 0.30 * self.party) * (1. - 0.75 * self.build));
         }
@@ -757,6 +776,7 @@ pub struct Viz {
     /// headbangers, moshers and the band
     mob: Option<(String, Sheet)>,
     props: crate::props::Props,
+    donut: crate::donut::Donut,
     pit: crate::pit::Pit,
     mark: Sheet,
     past: (wgpu::Texture, wgpu::TextureView),
@@ -813,6 +833,12 @@ fn mob(scene: &str) -> &'static [[&'static [u8]; 2]] {
         "disco" => &pictures!("disco"),
         "pop" => &pictures!("group"),
         "yard" => &pictures!("yard"),
+        "club" => &pictures!("club"),
+        "hall" => &pictures!("hall"),
+        "lounge" => &pictures!("lounge"),
+        "beach" => &pictures!("club", "disco"),
+        "wedding" => &pictures!("disco", "feast"),
+        "meet" => &pictures!("hoods", "donut", "donut2", "club"),
         _ => &[],
     }
 }
@@ -940,6 +966,7 @@ impl Viz {
             folk: sheet(g, vec![(1, 1, vec![0; 4]); 2], 1),
             mob: None,
             props: Default::default(),
+            donut: Default::default(),
             pit: Default::default(),
             mark: mark(g).ok_or_else(|| anyhow::anyhow!("no logo"))?,
             past: texture(d, 32, ROWS, 1, wgpu::TextureFormat::Rgba8Unorm, use_),
@@ -1030,7 +1057,7 @@ impl Viz {
             }
             self.scene = self.asked.clone();
         } else if self.making.is_none() {
-            let (name, bgl, crowd) = (self.asked.clone(), self.bgl.clone(), is_rave(&self.asked) && self.asked != "yard" && self.folk.0.width() == 1);
+            let (name, bgl, crowd) = (self.asked.clone(), self.bgl.clone(), is_rave(&self.asked) && !elsewhere(&self.asked) && self.folk.0.width() == 1);
             let new = !mob(&self.asked).is_empty() && self.mob.as_ref().is_none_or(|m| m.0 != self.asked);
             let him = self.asked == "walk" && self.walker.is_none();
             let pet = self.asked == "cat" && self.cat.is_none();
@@ -1192,13 +1219,17 @@ impl Viz {
         self.walk.step(dt, &self.sho, on);
         self.spin.step(dt * self.sho.knobs[tune::SPIN], &self.sho, self.pulse, on);
         self.dance.step(dt, &self.sho, on);
-        if matches!(self.scene.as_str(), "rap" | "gulf" | "yard") {
+        if matches!(self.scene.as_str(), "rap" | "gulf" | "yard" | "beach") {
             let s = &self.sho;
             let (go, drop, beat) = (s.stomp * (1. - s.tender), s.since_drop < dt * 1.5, 60. / s.bpm);
             match self.scene.as_str() {
                 "gulf" => self.props.yoola(dt, go, s.build * on * (1. - s.tender), drop, beat, s.hit, s.count, s.phase),
                 _ => self.props.ball(dt, go, drop, beat, s.hit, s.count),
             }
+        }
+        if self.scene == "meet" {
+            let s = &self.sho;
+            self.donut.step(dt, s.energy * (1. - s.tender), s.build, s.since_drop < dt * 1.5, 60. / s.bpm, s.hit, on);
         }
         if self.scene == "gig" {
             let s = &self.sho;
@@ -1267,7 +1298,7 @@ impl Viz {
             d.numbers(self.sho.drop)
         } else if is_rave(&self.scene) || self.scene == "bones" {
             let s = &self.sho;
-            [[s.stomp * s.knobs[tune::STOMP], s.build, s.power, s.low], [s.wind, if matches!(self.scene.as_str(), "rap" | "gulf" | "disco" | "yard") { 0. } else { s.beast }, s.gust * s.knobs[tune::POWER], s.party * s.flashes as u8 as f32]]
+            [[s.stomp * s.knobs[tune::STOMP], s.build, s.power, s.low], [s.wind, if matches!(self.scene.as_str(), "rap" | "gulf" | "disco") || elsewhere(&self.scene) { 0. } else { s.beast }, s.gust * s.knobs[tune::POWER], s.party * s.flashes as u8 as f32]]
         } else {
             [[0., self.walk.metres, self.walk.rain, self.walk.secs], [now.first_layer, now.between, now.go[0], now.go[1]]]
         };
@@ -1283,7 +1314,7 @@ impl Viz {
             cam: [self.sho.iris, self.sho.since_drop, self.sho.warm, if self.scene == "walk" { let x = crate::walker::snap(self.walk.nods.rem_euclid(1.), self.walk.fall()); 0.5 + (x - 0.5) * self.walk.amp } else { (self.sho.bpm > 165.) as u8 as f32 }],
             road,
             gait,
-            more: if self.scene == "walk" { [self.walk.zone, self.walk.inside, 0., 0.] } else if matches!(self.scene.as_str(), "gig" | "rap" | "gulf" | "disco") { [0., self.sho.tender, 0., 0.] } else { [self.sho.leap[0], self.sho.tender, self.sho.leap[1], self.sho.leap[2]] },
+            more: if self.scene == "walk" { [self.walk.zone, self.walk.inside, 0., 0.] } else if matches!(self.scene.as_str(), "gig" | "rap" | "gulf" | "disco") || elsewhere(&self.scene) { [0., self.sho.tender, 0., 0.] } else { [self.sho.leap[0], self.sho.tender, self.sho.leap[1], self.sho.leap[2]] },
             tune: [k[tune::SMOKE], k[tune::BEAMS] * if is_rave(&self.scene) { self.sho.lit } else { 1. }, self.sho.breath, if self.scene == "drift" { self.drift.as_ref().map_or(0., |d| d.black()) } else { 0. }],
             hops: if self.scene == "bones" { let mut h = [[0.; 4]; 64]; h[..56].copy_from_slice(&self.dance.joints()); h } else if self.scene == "field" { self.field.lines() } else { HOPS },
             c,
@@ -1292,8 +1323,9 @@ impl Viz {
             odds: ODDS,
             pit: match self.scene.as_str() {
                 "gig" => self.pit.numbers(self.sho.bpm > 150.),
+                "meet" => self.donut.numbers(),
                 "gulf" => self.props.numbers(true),
-                "rap" | "yard" => self.props.numbers(false),
+                "rap" | "yard" | "beach" => self.props.numbers(false),
                 _ => [[0.; 4]; 34],
             },
         };
@@ -1408,7 +1440,7 @@ mod tests {
     /// `a % 6.0` is off by a hair on Windows, so nothing may hang on it: rest() is exact. Powers of two are fine.
     #[test]
     fn remainders_are_exact() {
-        for name in SCENES.iter().map(|s| s.0).chain(["yard", "gig", "rap", "gulf", "disco", "pop"]) {
+        for name in SCENES.iter().map(|s| s.0).chain(["yard", "gig", "rap", "gulf", "disco", "pop", "meet", "club", "hall", "lounge", "beach", "wedding"]) {
             for line in source(name).lines().map(|l| l.split("//").next().unwrap_or("")) {
                 for by in line.split(" % ").skip(1) {
                     let n: String = by.chars().take_while(|c| c.is_ascii_digit() || *c == '.').collect();

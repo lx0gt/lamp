@@ -255,6 +255,8 @@ def make(w,out):
                 if kd=='mic': m=(X('head')@V([0,.150,1.585,1]))[:3]; q.matrix_world=Matrix.Translation(m)@to(m-r)
                 elif kd=='up': q.matrix_world=Matrix.Translation(r+V([0,.0,.03]))@to([.05,.05,1])
                 elif kd=='aim': q.matrix_world=Matrix.Translation(r)@to(o['aim'])
+                elif kd=='aimL': q.matrix_world=Matrix.Translation(l)@to(o['aimL'])
+                elif kd=='bow': m=(X(o['on'][0])@np.append(V(o['on'][1]),1))[:3]; q.matrix_world=Matrix.Translation(r)@to(m-r)
                 elif kd=='smoke': q.matrix_world=Matrix.Translation(r+(X('haR')@V([1,0,0,0]))[:3]*.05)@to([-.25,1,.25])
             for n,q in worn: q.matrix_world=Matrix.Translation(l+V([.10,.03,.12]))@Matrix.Rotation(math.radians(14),4,'Y')@Matrix.Rotation(math.radians(-12),4,'Z')
             bpy.context.view_layer.update(); sc.render.filepath=f'{out}_{k//step:02d}.png'; bpy.ops.render.render(write_still=True)

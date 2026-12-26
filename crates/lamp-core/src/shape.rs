@@ -251,8 +251,8 @@ pub struct Plan {
     /// the same for each part of it, from when on, and how heavy that part is: a song can start with a voice and a pad
     /// and still go off
     pub parts: Vec<Felt>,
-    /// rock, metal, punk: a band plays it
-    pub rock: bool,
+    /// who plays it, and where
+    pub night: crate::night::Night,
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Felt {
@@ -355,8 +355,8 @@ impl Plan {
     pub fn mood_at(&self, at: f32) -> Option<f32> {
         self.part(at).map(|p| p.mood).or(self.mood)
     }
-    pub fn played(self, rock: bool) -> Self {
-        Self { rock, ..self }
+    pub fn played(self, night: crate::night::Night) -> Self {
+        Self { night, ..self }
     }
     /// How big it is at `at`, if that and the seconds after it are known: without those a drop could still be coming.
     pub fn size(&self, at: f32) -> Option<f32> {

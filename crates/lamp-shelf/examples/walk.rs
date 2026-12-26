@@ -32,8 +32,9 @@ fn main() -> anyhow::Result<()> {
         let mut mood = lamp_core::mood::Mood::default();
         song.iter().enumerate().for_each(|(i, h)| mood.hear(i as f32 / 60., &h.spec));
         let mut p = if std::env::var("PLAN").is_ok() { s.plan().sharpen(&fine) } else { Default::default() };
-        // ROCK: a band plays it (left out: if it sounds like one)
-        p.rock = std::env::var("ROCK").map(|r| r != "0").unwrap_or(mood.heavy().is_some_and(|h| h > 0.8));
+        // NIGHT: what kind (left out: rock if it sounds like it)
+        use lamp_core::night::Night;
+        p.night = std::env::var("NIGHT").ok().and_then(|n| Night::from_name(&n)).unwrap_or(match std::env::var("ROCK").map(|r| r != "0").unwrap_or(mood.heavy().is_some_and(|h| h > 0.8)) { true => Night::Band, false => Night::Rave });
         println!("heavy {:?} weeps {:?} tender {:?}", mood.heavy(), mood.weeps(), mood.tender());
         // WORDS: a file with what it says, for rap
         let words = std::env::var("WORDS").ok().and_then(|w| lamp_core::words::Words::read(&std::fs::read_to_string(w).ok()?));
@@ -42,7 +43,7 @@ fn main() -> anyhow::Result<()> {
         }
         // MOOD: tender or not, whatever it sounds like
         let said: Option<f32> = std::env::var("MOOD").ok().and_then(|m| m.parse().ok());
-        let rock = p.rock;
+        let rock = p.night == Night::Band;
         p = p.feel(&mood, |s| said.or_else(|| words.and_then(|w| s.aches(&w))).or_else(|| if rock { s.weeps().map(|w| w - 0.8) } else { s.tender() }));
         println!("parts {}", p.parts.iter().map(|f| format!("{:.1}: {:.1}/{:.1} big {:.2}{}", f.at, f.mood, f.heavy, f.big, if f.drop { " drop" } else { "" })).collect::<Vec<_>>().join("  "));
         println!("drops {:?}", p.drops);

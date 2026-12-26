@@ -50,6 +50,8 @@ pub(crate) struct Menu {
     /// which lamp playlist it was clicked in
     pub own: Option<String>,
     pub lists: bool,
+    /// showing the nights this song can have in the rave
+    pub nights: bool,
 }
 /// A queue row being dragged.
 #[derive(Clone)]
@@ -190,7 +192,7 @@ impl Lamp {
                     })))
                     .child(round("mr", "more", 30., None, "More").on_click(cx.listener(move |this, e: &gpui::ClickEvent, _, cx| {
                         cx.stop_propagation();
-                        this.menu = Some(Menu { at: e.position(), track: t3.clone(), queued: None, own: own2.clone(), lists: false });
+                        this.menu = Some(Menu { at: e.position(), track: t3.clone(), queued: None, own: own2.clone(), lists: false, nights: false });
                         cx.notify();
                     }))),
             )
@@ -199,7 +201,7 @@ impl Lamp {
                 let t = t.clone();
                 cx.listener(move |this, e: &MouseDownEvent, _, cx| {
                     cx.stop_propagation();
-                    this.menu = Some(Menu { at: e.position, track: t.clone(), queued: None, own: own.clone(), lists: false });
+                    this.menu = Some(Menu { at: e.position, track: t.clone(), queued: None, own: own.clone(), lists: false, nights: false });
                     cx.notify();
                 })
             })
@@ -450,7 +452,7 @@ impl Lamp {
             .child(round("to-list", "list-add", size, None, "Add to a playlist").on_click(cx.listener(move |this, e: &gpui::ClickEvent, _, cx| {
                 cx.stop_propagation();
                 // the same button puts it away again
-                this.menu = if this.menu.as_ref().is_some_and(|m| m.lists) { None } else { Some(Menu { at: e.position(), track: t2.clone(), queued: None, own: None, lists: true }) };
+                this.menu = if this.menu.as_ref().is_some_and(|m| m.lists) { None } else { Some(Menu { at: e.position(), track: t2.clone(), queued: None, own: None, lists: true, nights: false }) };
                 cx.notify();
             })))
     }
@@ -521,7 +523,7 @@ impl Lamp {
                             .on_click(cx.listener(|this, _, _, cx| if this.page == Page::Now { this.go_back(cx) } else { this.go(Page::Now, cx) }))
                             .when_some(t2, |d, t| {
                                 d.on_mouse_down(MouseButton::Right, cx.listener(move |this, e: &MouseDownEvent, _, cx| {
-                                    this.menu = Some(Menu { at: e.position, track: t.clone(), queued: None, own: None, lists: false });
+                                    this.menu = Some(Menu { at: e.position, track: t.clone(), queued: None, own: None, lists: false, nights: false });
                                     cx.notify();
                                 }))
                             })
@@ -771,7 +773,7 @@ impl Lamp {
                                             }
                                         }))
                                         .on_mouse_down(MouseButton::Right, cx.listener(move |this, e: &MouseDownEvent, _, cx| {
-                                            this.menu = Some(Menu { at: e.position, track: t2.clone(), queued: Some(i), own: None, lists: false });
+                                            this.menu = Some(Menu { at: e.position, track: t2.clone(), queued: Some(i), own: None, lists: false, nights: false });
                                             cx.notify();
                                         }))
                                         .when(!on, |d| d.on_drag(drag, |d, _, _, cx| cx.new(|_| d.clone())))
@@ -934,7 +936,7 @@ impl Lamp {
 
     pub(crate) fn menu_view(&mut self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let Some(m) = &self.menu else { return div().into_any_element() };
-        let (t, at, queued, own, lists) = (m.track.clone(), m.at, m.queued, m.own.clone(), m.lists);
+        let (t, at, queued, own, lists, nights) = (m.track.clone(), m.at, m.queued, m.own.clone(), m.lists, m.nights);
         let vp = window.viewport_size();
         let item = |id: &'static str, ic: &'static str, label: String| {
             div().id(id).h(px(36.)).px(px(10.)).flex().flex_none().items_center().gap(px(11.)).rounded(px(10.)).text_size(px(13.5)).cursor_pointer().hover(|s| s.bg(rgba(0xffffff1c))).child(icon(ic, 16.).text_color(rgb(theme::MUTED))).child(div().min_w_0().truncate().child(label))
@@ -955,6 +957,25 @@ impl Lamp {
                         this.menu = None;
                         this.add_to_own(Some(id.clone()), vec![t.clone()], "", cx);
                     })).child(div().truncate().child(o.name.clone()))
+                }));
+        } else if nights {
+            let (now, said) = (self.night(), self.settings.nights.contains_key(&matching::key(&t)));
+            let row = |id: usize, name: &'static str, on: bool| {
+                div().id(("mn", id)).h(px(34.)).px(px(10.)).flex().items_center().justify_between().rounded(px(10.)).text_size(px(13.5)).cursor_pointer().hover(|s| s.bg(rgba(0xffffff1c))).child(name).when(on, |d| d.child(icon("check", 15.)))
+            };
+            let t0 = t.clone();
+            b = b
+                .child(hand(19.).px(px(10.)).py(px(6.)).child("this song is"))
+                .child(row(0, "whatever lamp hears", !said).on_click(cx.listener(move |this, _, _, cx| {
+                    this.menu = None;
+                    this.call_night(&t0, None, cx);
+                })))
+                .children(lamp_core::night::Night::ALL.into_iter().enumerate().map(|(i, n)| {
+                    let t = t.clone();
+                    row(i + 1, n.name(), said && n == now).on_click(cx.listener(move |this, _, _, cx| {
+                        this.menu = None;
+                        this.call_night(&t, Some(n), cx);
+                    }))
                 }));
         } else {
             b = b
@@ -1007,11 +1028,11 @@ impl Lamp {
                     }))
                 }))
                 .children((self.queue.current().is_some_and(|c| c.id == t.id) && self.settings.visual == "rave").then(|| {
-                    let rock = self.rocks();
-                    let t = t.clone();
-                    item("m-rock", "bolt", if rock { "This one isn't rock" } else { "This one is rock" }.into()).on_click(cx.listener(move |this, _, _, cx| {
-                        this.menu = None;
-                        this.call_rock(&t, !rock, cx);
+                    item("m-night", "people", format!("The rave: {}", self.night().name())).on_click(cx.listener(|this, _, _, cx| {
+                        if let Some(m) = &mut this.menu {
+                            m.nights = true;
+                        }
+                        cx.notify();
                     }))
                 }))
                 .child(item("m-pic", "picture", "Copy as a picture".into()).on_click(Self::menu_act(|this, t, cx| this.copy_card(t, cx), &t, cx)))

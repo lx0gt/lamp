@@ -11,13 +11,17 @@ pub struct Update {
 pub const NOTES: &[Update] = &[Update {
     version: "0.2.0",
     name: "after dark",
-    short: "A band and a moshpit for rock and metal, drops that land on the drop, and a truck you can flip.",
+    short: "The rave dresses for the song: rap, khaleeji, disco, pop and hardbass each get their own night.",
     parts: &[
         (
             "just in",
             &[
+                "Rap: a basement with bare bulbs, the crew on stage, a lowrider, smoke and double cups. A basketball goes over the crowd now and then, and the money comes down on the drop.",
+                "Khaleeji: a fort at night, ayyala in two lines with the drums, and everybody in kanduras. On the drop the crowd opens up, the yoola goes all the way up, and he catches it.",
+                "Hardbass: a yard between the blocks, tracksuits, and very few frames a second.",
+                "Disco: a lit-up floor, a mirror ball and flares. Pop: a group with moves, and light sticks in every hand.",
+                "lamp picks the night from the song. Wrong? Right-click while it plays, then The rave.",
                 "Rock and metal get their own night in the rave: a band on the stage instead of the DJ, heads going down and round instead of jumping, and a pit right in front of you. Before a drop it splits into two sides. Then they run.",
-                "lamp hears whether a song is rock, and asks Apple's shop what it's filed under. Wrong? Right-click the song while it plays and say so.",
                 "Every part of a song counts by itself now. A calm start gets lighters, they go out while it builds, and on the drop everybody goes. What a drop started goes on until that part is over.",
                 "The pit is for a rock song's high points, not for a noisy build-up or somebody breathing.",
                 "Artists' films and moving covers run smoothly. Their pictures came in the wrong order.",

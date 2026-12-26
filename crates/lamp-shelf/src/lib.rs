@@ -24,6 +24,7 @@ mod drift;
 mod skin;
 mod marble;
 mod pit;
+mod props;
 
 use anyhow::anyhow;
 use bytemuck::{Pod, Zeroable};

@@ -1347,6 +1347,11 @@ impl Lamp {
                 }
                 cx.notify();
             }))
+            .on_mouse_down(MouseButton::Right, cx.listener(|this, e: &MouseDownEvent, _, cx| {
+                if let Some(t) = this.queue.current().cloned() {
+                    this.song_menu(&t, e, cx);
+                }
+            }))
             .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, cx| {
                 this.let_go(cx);
                 this.pull = None;

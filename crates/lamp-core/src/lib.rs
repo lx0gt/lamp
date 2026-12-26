@@ -4,6 +4,7 @@
 //! `Source`, `Track` and `Queue`, so it never needs to know which service a song came from.
 
 pub mod mood;
+pub mod night;
 pub mod sound;
 pub mod space;
 pub mod drums;

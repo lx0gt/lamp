@@ -14,6 +14,7 @@ use crate::walker::Walker;
 use bytemuck::{Pod, Zeroable};
 use crate::tune::{self, Knobs};
 use lamp_core::drums::{Drums, Playing};
+use lamp_core::night::Night;
 use lamp_core::shape::Plan;
 use lamp_core::tempo::{Beat, Size, Tempo};
 use std::collections::HashMap;
@@ -37,11 +38,34 @@ pub const SCENES: [(&str, &str); 16] = [
     ("drift", "arrows or WASD drive"),
     ("bones", "he can dance"),
 ];
+macro_rules! night {
+    ($n:literal, $pit:literal) => { concat!("const NIGHT: i32 = ", $n, ";\nconst PIT: vec3<f32> = vec3<f32>(", $pit, ");\n", include_str!("viz/vj.wgsl"), include_str!("viz/rave.wgsl"), include_str!("viz/nights.wgsl")) };
+}
+/// The rave as this song has it.
+fn scene_of(n: Night) -> &'static str {
+    match n {
+        Night::Rave => "rave",
+        Night::Band => "gig",
+        Night::Rap => "rap",
+        Night::Gulf => "gulf",
+        Night::Disco => "disco",
+        Night::Pop => "pop",
+        Night::Yard => "yard",
+    }
+}
+fn is_rave(scene: &str) -> bool {
+    matches!(scene, "rave" | "gig" | "rap" | "gulf" | "disco" | "pop" | "yard")
+}
 fn source(name: &str) -> &'static str {
     match name {
-        "rave" => concat!("const GIG: bool = false;\n", include_str!("viz/vj.wgsl"), include_str!("viz/rave.wgsl")),
-        // the same place when a band plays; nobody asks for it by name, the song does
-        "gig" => concat!("const GIG: bool = true;\n", include_str!("viz/vj.wgsl"), include_str!("viz/rave.wgsl")),
+        "rave" => night!(0, "3.85, 2.55, 1.85"),
+        // the same for other music; nobody asks for these by name, the song does. Last: where the crowd opens, and how far
+        "gig" => night!(1, "3.85, 2.55, 1.85"),
+        "rap" => night!(2, "3.85, 2.55, 1.85"),
+        "gulf" => night!(3, "4.50, 1.75, 1.30"),
+        "disco" => night!(4, "3.85, 2.55, 1.85"),
+        "pop" => night!(5, "3.85, 2.55, 1.85"),
+        "yard" => concat!(include_str!("viz/vj.wgsl"), include_str!("viz/yard.wgsl")),
         "glass" => include_str!("viz/glass.wgsl"),
         "void" => include_str!("viz/void.wgsl"),
         "sea" => include_str!("viz/sea.wgsl"),
@@ -341,7 +365,7 @@ impl Show {
         if left.is_some_and(|l| l > 0.) {
             // the best is kept for the drop. But what a drop started goes on until that part is over, whatever still comes
             let going = self.plan.part(t).is_some_and(|p| p.drop) && self.dropped > 0;
-            want = want.min(if going || self.plan.rock { 1. - 0.64 * self.build } else { 0.60 - 0.24 * self.build });
+            want = want.min(if going || self.plan.night == Night::Band { 1. - 0.64 * self.build } else { 0.60 - 0.24 * self.build });
         }
         self.energy += (want - self.energy) * f(if want > self.energy { 6. } else { 2.6 });
         self.slow += (self.energy - self.slow) * f(0.35);
@@ -419,7 +443,11 @@ impl Show {
         if left.is_some_and(|l| l > 0.) {
             stomp *= 1. - 0.95 * self.build; // holding it in
         }
-        if self.plan.rock {
+        if matches!(self.plan.night, Night::Rap | Night::Gulf | Night::Disco | Night::Pop | Night::Yard) {
+            // nobody here waits for a drop: they dance as soon as there are drums
+            stomp = stomp.max(s(0.28, 0.50, self.energy) * on * self.drumming.max(0.6 * self.party) * (0.70 + 0.30 * self.party) * (1. - 0.75 * self.build));
+        }
+        if self.plan.night == Night::Band {
             // no kick drum has to carry them: loud is enough. But it has to be loud, not breathing or one guitar
             // And the pit is for its high points: a build-up can be noisy too. Where it's one long high point they take turns
             let here = self.plan.part(t).map_or(0., |p| s(-3., 0., p.heavy));
@@ -544,7 +572,7 @@ impl Show {
     }
 }
 
-type Made = (wgpu::RenderPipeline, [Option<Sheet>; 2], Option<Walker>, Option<Cat>, Option<Drift>);
+type Made = (wgpu::RenderPipeline, (Option<Sheet>, Option<(String, Sheet)>), Option<Walker>, Option<Cat>, Option<Drift>);
 
 /// How long a picture takes to reach the screen.
 const SCREEN: f32 = 0.035;
@@ -657,7 +685,8 @@ pub struct Viz {
     /// the people at the show; a single dot until someone needs them
     folk: Sheet,
     /// headbangers, moshers and the band
-    mob: Option<Sheet>,
+    mob: Option<(String, Sheet)>,
+    props: crate::props::Props,
     pit: crate::pit::Pit,
     mark: Sheet,
     past: (wgpu::Texture, wgpu::TextureView),
@@ -705,7 +734,18 @@ macro_rules! pictures {
 }
 /// At a rave: jumping, swaying, and a few who do something else. When a band plays, also: heads going, the pit, the band.
 const CROWD: [[&[u8]; 2]; 3] = pictures!("jump", "calm", "odd");
-const MOB: [[&[u8]; 2]; 3] = pictures!("bang", "pit", "band");
+/// Who comes to each of the other nights, and who's on the stage.
+fn mob(scene: &str) -> &'static [[&'static [u8]; 2]] {
+    match scene {
+        "gig" => &pictures!("bang", "pit", "band"),
+        "rap" => &pictures!("hoods", "crew"),
+        "gulf" => &pictures!("gulf", "ayyala"),
+        "disco" => &pictures!("disco"),
+        "pop" => &pictures!("group"),
+        "yard" => &pictures!("yard"),
+        _ => &[],
+    }
+}
 /// The crowd's pictures (made by tools/crowd): one layer of people jumping, one of people swaying. Each row is
 /// someone, each column a moment. Colour is how light from the stage, the left and the right falls on them.
 fn people(g: &crate::gpu::Gpu, all: &[[&[u8]; 2]]) -> Option<Sheet> {
@@ -829,6 +869,7 @@ impl Viz {
             walk: Walk::default(),
             folk: sheet(g, vec![(1, 1, vec![0; 4]); 2], 1),
             mob: None,
+            props: Default::default(),
             pit: Default::default(),
             mark: mark(g).ok_or_else(|| anyhow::anyhow!("no logo"))?,
             past: texture(d, 32, ROWS, 1, wgpu::TextureFormat::Rgba8Unorm, use_),
@@ -863,8 +904,9 @@ impl Viz {
 
     /// Change scene; the old one stays until the new one is ready and then fades into it. Unknown names are ignored.
     pub fn show(&mut self, name: &str) {
-        let name = if name == "rave" && self.sho.plan.rock && !self.broken.iter().any(|b| b == "gig") { "gig" } else { name };
-        if name == self.asked || name != "gig" && !SCENES.iter().any(|s| s.0 == name) {
+        let own = scene_of(self.sho.plan.night);
+        let name = if name == "rave" && !self.broken.iter().any(|b| b == own) { own } else { name };
+        if name == self.asked || !is_rave(name) && !SCENES.iter().any(|s| s.0 == name) {
             return;
         }
         self.asked = name.into();
@@ -891,7 +933,7 @@ impl Viz {
                     self.walker = walker.or(self.walker.take());
                     self.cat = cat.or(self.cat.take());
                     self.drift = drift.or(self.drift.take());
-                    let [folk, mob] = folk;
+                    let (folk, mob) = folk;
                     if let Some(f) = folk {
                         self.folk = f;
                     }
@@ -918,8 +960,8 @@ impl Viz {
             }
             self.scene = self.asked.clone();
         } else if self.making.is_none() {
-            let (name, bgl, crowd) = (self.asked.clone(), self.bgl.clone(), matches!(self.asked.as_str(), "rave" | "gig") && self.folk.0.width() == 1);
-            let mob = self.asked == "gig" && self.mob.is_none();
+            let (name, bgl, crowd) = (self.asked.clone(), self.bgl.clone(), is_rave(&self.asked) && self.asked != "yard" && self.folk.0.width() == 1);
+            let new = !mob(&self.asked).is_empty() && self.mob.as_ref().is_none_or(|m| m.0 != self.asked);
             let him = self.asked == "walk" && self.walker.is_none();
             let pet = self.asked == "cat" && self.cat.is_none();
             let road = self.asked == "drift" && self.drift.is_none();
@@ -929,7 +971,7 @@ impl Viz {
                 let t = std::time::Instant::now();
                 let src = [include_str!("full.wgsl"), include_str!("viz/common.wgsl"), source(&name)].concat();
                 let pipe = pipeline(&g.device, &name, &src, &bgl, HDR);
-                let folk = [if crowd { people(g, &CROWD) } else { None }, if mob { people(g, &MOB) } else { None }];
+                let folk = (if crowd { people(g, &CROWD) } else { None }, if new { people(g, mob(&name)).map(|m| (name.clone(), m)) } else { None });
                 tracing::info!("visual {name} ready in {:.1?}", t.elapsed());
                 let walker = if him { Walker::new(g) } else { None };
                 (pipe, folk, walker, if pet { Cat::new(g) } else { None }, if road { Drift::new(g) } else { None })
@@ -940,7 +982,7 @@ impl Viz {
         }
     }
     pub fn scene(&self) -> &str {
-        if self.scene == "gig" { "rave" } else { &self.scene }
+        if is_rave(&self.scene) { "rave" } else { &self.scene }
     }
     /// RGBA, any size.
     pub fn set_cover(&mut self, rgba: &[u8], w: u32, h: u32) {
@@ -972,7 +1014,7 @@ impl Viz {
         self.sho.top = p.second();
         self.sho.plan = p;
         // a band, or not: the same place, another night
-        if matches!(self.asked.as_str(), "rave" | "gig") {
+        if is_rave(&self.asked) {
             self.show("rave");
         }
     }
@@ -1074,6 +1116,14 @@ impl Viz {
         self.walk.step(dt, &self.sho, on);
         self.spin.step(dt * self.sho.knobs[tune::SPIN], &self.sho, self.pulse, on);
         self.dance.step(dt, &self.sho, on);
+        if matches!(self.scene.as_str(), "rap" | "gulf" | "yard") {
+            let s = &self.sho;
+            let (go, drop, beat) = (s.stomp * (1. - s.tender), s.since_drop < dt * 1.5, 60. / s.bpm);
+            match self.scene.as_str() {
+                "gulf" => self.props.yoola(dt, go, s.build * on * (1. - s.tender), drop, beat, s.hit, s.count, s.phase),
+                _ => self.props.ball(dt, go, drop, beat, s.hit, s.count),
+            }
+        }
         if self.scene == "gig" {
             let s = &self.sho;
             self.pit.step(dt, s.mosh(), s.build * on * (1. - s.tender), s.since_drop < dt * 1.5, s.hit, s.count);
@@ -1139,9 +1189,9 @@ impl Viz {
             self.field.numbers()
         } else if let (Some(d), "drift") = (&self.drift, self.scene.as_str()) {
             d.numbers(self.sho.drop)
-        } else if matches!(self.scene.as_str(), "rave" | "gig" | "bones") {
+        } else if is_rave(&self.scene) || self.scene == "bones" {
             let s = &self.sho;
-            [[s.stomp * s.knobs[tune::STOMP], s.build, s.power, s.low], [s.wind, s.beast, s.gust * s.knobs[tune::POWER], s.party * s.flashes as u8 as f32]]
+            [[s.stomp * s.knobs[tune::STOMP], s.build, s.power, s.low], [s.wind, if matches!(self.scene.as_str(), "rap" | "gulf" | "disco" | "yard") { 0. } else { s.beast }, s.gust * s.knobs[tune::POWER], s.party * s.flashes as u8 as f32]]
         } else {
             [[0., self.walk.metres, self.walk.rain, self.walk.secs], [now.first_layer, now.between, now.go[0], now.go[1]]]
         };
@@ -1157,17 +1207,22 @@ impl Viz {
             cam: [self.sho.iris, self.sho.since_drop, self.sho.warm, if self.scene == "walk" { let x = crate::walker::snap(self.walk.nods.rem_euclid(1.), self.walk.fall()); 0.5 + (x - 0.5) * self.walk.amp } else { (self.sho.bpm > 165.) as u8 as f32 }],
             road,
             gait,
-            more: if self.scene == "walk" { [self.walk.zone, self.walk.inside, 0., 0.] } else if self.scene == "gig" { [0., self.sho.tender, 0., 0.] } else { [self.sho.leap[0], self.sho.tender, self.sho.leap[1], self.sho.leap[2]] },
-            tune: [k[tune::SMOKE], k[tune::BEAMS] * if matches!(self.scene.as_str(), "rave" | "gig") { self.sho.lit } else { 1. }, self.sho.breath, if self.scene == "drift" { self.drift.as_ref().map_or(0., |d| d.black()) } else { 0. }],
+            more: if self.scene == "walk" { [self.walk.zone, self.walk.inside, 0., 0.] } else if matches!(self.scene.as_str(), "gig" | "rap" | "gulf" | "disco") { [0., self.sho.tender, 0., 0.] } else { [self.sho.leap[0], self.sho.tender, self.sho.leap[1], self.sho.leap[2]] },
+            tune: [k[tune::SMOKE], k[tune::BEAMS] * if is_rave(&self.scene) { self.sho.lit } else { 1. }, self.sho.breath, if self.scene == "drift" { self.drift.as_ref().map_or(0., |d| d.black()) } else { 0. }],
             hops: if self.scene == "bones" { let mut h = [[0.; 4]; 64]; h[..56].copy_from_slice(&self.dance.joints()); h } else if self.scene == "field" { self.field.lines() } else { HOPS },
             c,
             spec: s.spec,
             wave: s.wave,
             odds: ODDS,
-            pit: if self.scene == "gig" { self.pit.numbers(self.sho.bpm > 150.) } else { [[0.; 4]; 34] },
+            pit: match self.scene.as_str() {
+                "gig" => self.pit.numbers(self.sho.bpm > 150.),
+                "gulf" => self.props.numbers(true),
+                "rap" | "yard" => self.props.numbers(false),
+                _ => [[0.; 4]; 34],
+            },
         };
         g.queue.write_buffer(&self.uni, 0, bytemuck::bytes_of(&u));
-        g.queue.write_buffer(&self.funi, 0, bytemuck::cast_slice(&panes(self.fade, w, h, &self.panes, &{ let mut k = k; if matches!(self.scene.as_str(), "rave" | "gig") { k[tune::COLOUR] *= self.sho.hue; } k })));
+        g.queue.write_buffer(&self.funi, 0, bytemuck::cast_slice(&panes(self.fade, w, h, &self.panes, &{ let mut k = k; if is_rave(&self.scene) { k[tune::COLOUR] *= self.sho.hue; } k })));
         g.queue.write_texture(
             self.past.0.as_image_copy(),
             &self.rows,
@@ -1177,7 +1232,7 @@ impl Viz {
         let v = self.views.as_ref().unwrap();
         let (from, to) = (self.flip, 1 - self.flip);
         let tv = wgpu::BindingResource::TextureView;
-        if matches!(self.scene.as_str(), "rave" | "gig") {
+        if is_rave(&self.scene) {
             if self.beast.is_none() {
                 self.beast = Beast::new(g);
             }
@@ -1192,7 +1247,7 @@ impl Viz {
         let [him, fog] = match (&self.walker, &self.cat, self.scene.as_str()) {
             (_, Some(c), "cat") => [c.view(), &self.folk.1],
             (_, _, "drift") => [film.as_ref().unwrap_or(&self.folk.1), &self.folk.1],
-            (_, _, "rave" | "gig") => [self.beast.as_ref().map_or(&self.folk.1, |b| b.view()), self.mob.as_ref().map_or(&self.folk.1, |m| &m.1)],
+            (_, _, s) if is_rave(s) => [self.beast.as_ref().map_or(&self.folk.1, |b| b.view()), self.mob.as_ref().filter(|m| m.0 == s).map_or(&self.folk.1, |m| &m.1 .1)],
             (Some(w), _, _) => w.views(),
             _ => [&self.folk.1; 2],
         };

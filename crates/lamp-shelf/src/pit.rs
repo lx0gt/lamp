@@ -52,7 +52,7 @@ impl Default for Pit {
         p
     }
 }
-fn soft(a: f32, b: f32, x: f32) -> f32 {
+pub(crate) fn soft(a: f32, b: f32, x: f32) -> f32 {
     let t = ((x - a) / (b - a)).clamp(0., 1.);
     t * t * (3. - 2. * t)
 }

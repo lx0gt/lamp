@@ -122,7 +122,10 @@ pub struct Settings {
     pub clip_zoom: std::collections::HashMap<String, f32>,
     /// songs you said are slow ones, or aren't, for the rave
     pub slow_ones: std::collections::HashMap<String, bool>,
-    /// the same for rock
+    /// what kind of night a song makes of the rave, when lamp had it wrong
+    pub nights: std::collections::HashMap<String, String>,
+    /// (as it was called before there were more of them)
+    #[serde(skip_serializing)]
     pub rock_ones: std::collections::HashMap<String, bool>,
     /// where the beat drops in a song and where it doesn't, says whoever listens: seconds, and which of the two
     pub drops: std::collections::HashMap<String, Vec<(f32, bool)>>,
@@ -216,6 +219,7 @@ impl Default for Settings {
             artist_looks: Default::default(),
             own_look: None,
             slow_ones: Default::default(),
+            nights: Default::default(),
             rock_ones: Default::default(),
             drops: Default::default(),
             tuned_in: TUNED,
@@ -246,6 +250,9 @@ impl Settings {
     pub fn load() -> Self {
         let mut s = std::fs::read_to_string(path()).ok().map(|s| Self::read(&s)).unwrap_or_default();
         s.fresh_sliders();
+        for (k, rock) in std::mem::take(&mut s.rock_ones) {
+            s.nights.entry(k).or_insert(if rock { "rock" } else { "rave" }.into());
+        }
         // closed while an artist's look was on
         if let Some(l) = s.own_look.take() {
             s.put_on(l);

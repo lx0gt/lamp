@@ -42,7 +42,7 @@ class Fig:
                 a=smin(a,ell(P,W+u*.055,[.052,.040,.017]),.015)
                 fist=s.w.get('fist',0)
                 for i,(o,l) in enumerate([(-.030,.062),(-.010,.074),(.010,.070),(.029,.054)]):
-                    fold=fist and not (fist=='horns' and k>0 and i in(0,3) or fist=='both' and i in(0,3)); l=l*(1. if fist in(0,1) else 1.22); p=W+u*.088+V([0,o,0]); q=p+u*l*(.35 if fold else 1.)+V([0,o*(.28 if fist in(0,1) else .75),-.004 if not fold else -.03]); a=smin(a,cone(P,p,q,.0092,.0075),.006)
+                    fold=fist and not (fist=='horns' and k>0 and i in(0,3) or fist=='both' and i in(0,3) or fist=='point' and k>0 and i==3 or fist=='gun' and k>0 and i in(2,3)); l=l*(1. if fist in(0,1) else 1.22); p=W+u*.088+V([0,o,0]); q=p+u*l*(.35 if fold else 1.)+V([0,o*(.28 if fist in(0,1) else .75),-.004 if not fold else -.03]); a=smin(a,cone(P,p,q,.0092,.0075),.006)
                 p=W+u*.03+V([0,.03,0]); a=smin(a,cone(P,p,p+u*.045+V([0,.034,-.006]),.012,.0088),.01)
             d=np.minimum(d,a)
         return d

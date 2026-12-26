@@ -6,6 +6,7 @@ use crate::*;
 use gpui::{AnyElement, FontWeight};
 use lamp_core::fine::Fine;
 use lamp_core::mood::{Mood, Part};
+use lamp_core::night::{night, Ear, Night};
 use lamp_core::shape::{thirds, Plan, Shape, STEP};
 use lamp_core::space::{self, Phones, Wish};
 use lamp_core::sound::{self, Heard, Normal, BANDS, PRESETS, REACH, SPEC, WAVE};
@@ -61,27 +62,6 @@ pub(crate) struct Placed {
     /// the same for the pages, as a sound file
     pub wav: String,
     pub gain: f32,
-}
-
-/// `sound`: how much it sounds like loud guitars (see mood.rs), `kind`: what a shop calls it.
-fn rocks(sound: Option<f32>, kind: Option<&str>) -> bool {
-    let k = kind.unwrap_or_default().to_lowercase();
-    let any = |l: &[&str]| l.iter().any(|w| k.contains(w));
-    let filed = if any(&["metal", "hard rock", "punk", "grunge", "hardcore", "rock & roll", "metalcore"]) {
-        4.5
-    } else if any(&["soft rock", "country", "christian"]) {
-        -1.5
-    } else if any(&["rock"]) {
-        1.6
-    } else if any(&["alternative", "indie"]) {
-        -0.2
-    } else if k.is_empty() {
-        // nobody says: then it has to be very clear
-        -1.9
-    } else {
-        -4.5
-    };
-    sound.unwrap_or(-0.5) + filed > 0.
 }
 
 /// Do its words count? `sound`: how much it sounds and reads like rap (see mood.rs), `kind`: what a shop calls it.
@@ -170,27 +150,32 @@ impl Lamp {
             let k = self.queue.current().map(matching::key).unwrap_or_default();
             let kind = Some(&self.snd.kind).filter(|s| s.0 == k).and_then(|s| s.1.as_deref());
             match Some(&self.snd.words).filter(|s| s.0 == k).and_then(|s| s.1) {
-                _ if self.rocks() => sound.weeps().map(|w| w - 0.8),
+                _ if self.night() == Night::Band => sound.weeps().map(|w| w - 0.8),
                 // sad songs with rap drums sound like a party, so there it matters what they say
                 Some(w) if raps(self.snd.mood.raps(&w), kind) => sound.aches(&w),
                 _ => sound.tender(),
             }
         })
     }
-    /// Is there a band behind this one? What you said, or else how it sounds and what kind of music it's filed under.
-    pub(crate) fn rocks(&self) -> bool {
-        let Some(t) = self.queue.current() else { return false };
+    /// What kind of night this song makes of the rave: what you said, or else how it sounds, who it's by and what it's
+    /// filed under.
+    pub(crate) fn night(&self) -> Night {
+        let Some(t) = self.queue.current() else { return Night::Rave };
         let k = matching::key(t);
-        if let Some(s) = self.settings.rock_ones.get(&k) {
-            return *s;
+        if let Some(n) = self.settings.nights.get(&k).and_then(|n| Night::from_name(n)) {
+            return n;
         }
         let kind = Some(&self.snd.kind).filter(|s| s.0 == k).and_then(|s| s.1.as_deref());
-        let was = self.snd.plan.rock;
-        match (self.snd.mood.heavy(), kind) {
-            // nothing is known yet: as it was for the song before, so the band doesn't leave between two of theirs
-            (None, None) => was,
-            (sound, kind) => rocks(sound.map(|s| s + if was { 0.5 } else { -0.2 }), kind),
-        }
+        let words = Some(&self.snd.words).filter(|s| s.0 == k).and_then(|s| s.1);
+        let m = &self.snd.mood;
+        let rap = words.and_then(|w| m.raps(&w));
+        // (a slow one: by its words if it's rap, or the answer would go round in circles)
+        let slow = match self.settings.slow_ones.get(&k) {
+            Some(s) => *s,
+            None => words.filter(|_| raps(rap, kind)).map_or_else(|| m.tender(), |w| m.aches(&w)).is_some_and(|m| m > 0.),
+        };
+        let ear = Ear { rock: m.heavy(), rap, slow, bpm: self.im.live().bpm };
+        night(ear, &t.artists.join(" "), &t.title, kind, self.snd.plan.night)
     }
     /// Only the rave needs to know, so only then is anyone asked. Once for every song.
     pub(crate) fn run_kind(&mut self, cx: &mut Context<Self>) {
@@ -247,13 +232,17 @@ impl Lamp {
     }
     /// The plan with what the song is like in it.
     fn felt(&self, p: Plan) -> Plan {
-        p.feel(&self.snd.mood, |s| self.feels(s)).played(self.rocks())
+        p.feel(&self.snd.mood, |s| self.feels(s)).played(self.night())
     }
     fn feel_again(&mut self) {
         self.snd.plan = Arc::new(self.felt((*self.snd.plan).clone()));
     }
-    pub(crate) fn call_rock(&mut self, t: &Track, rock: bool, cx: &mut Context<Self>) {
-        self.settings.rock_ones.insert(matching::key(t), rock);
+    /// `None`: lamp decides again.
+    pub(crate) fn call_night(&mut self, t: &Track, n: Option<Night>, cx: &mut Context<Self>) {
+        match n {
+            Some(n) => self.settings.nights.insert(matching::key(t), n.name().into()),
+            None => self.settings.nights.remove(&matching::key(t)),
+        };
         self.settings.save();
         self.feel_again();
         cx.notify();
@@ -851,13 +840,7 @@ mod phones {
 
 #[cfg(test)]
 mod tests {
-    use super::{raps, rocks};
-    #[test]
-    fn a_shop_and_an_ear_agree_on_rock() {
-        assert!(rocks(None, Some("Metal")) && rocks(Some(-2.), Some("Hard Rock")) && rocks(Some(0.), Some("Rock")));
-        assert!(!rocks(Some(3.9), Some("Dance")) && !rocks(Some(-2.), Some("Rock")) && !rocks(Some(0.5), None) && !rocks(None, None));
-        assert!(rocks(Some(2.), None) && rocks(Some(1.), Some("Alternative")) && !rocks(Some(1.), Some("Hip-Hop/Rap")));
-    }
+    use super::raps;
     #[test]
     fn knows_when_the_words_count() {
         assert!(raps(None, Some("Hip-Hop/Rap")) && raps(Some(-2.), Some("Hip-Hop/Rap")));

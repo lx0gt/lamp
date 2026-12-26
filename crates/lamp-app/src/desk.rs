@@ -250,7 +250,7 @@ impl Lamp {
             .into_any_element()
     }
     pub(crate) fn song_menu(&mut self, t: &Track, e: &MouseDownEvent, cx: &mut Context<Self>) {
-        self.menu = Some(view::Menu { at: e.position, track: t.clone(), queued: None, own: None, lists: false });
+        self.menu = Some(view::Menu { at: e.position, track: t.clone(), queued: None, own: None, lists: false, nights: false });
         cx.notify();
     }
 

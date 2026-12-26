@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        v: [base, who, sel, group, stick, style, folk, co2, col, bg, air, through, early]
+        v: [base, who, sel, group, stick, style, folk, co2, early]
     env:
       CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
       SWAP: look/${{ matrix.v }}.txt
@@ -21,7 +21,7 @@ jobs:
         with:
           shared-key: look
           save-if: false
-      - run: cargo run --release -p lamp-shelf --example viz -- shots - "pop group"
+      - run: cargo run --release -p lamp-shelf --example viz -- shots - "pop group,disco"
       - uses: actions/upload-artifact@v4
         with:
           name: look-${{ matrix.v }}

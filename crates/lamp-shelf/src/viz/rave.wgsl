@@ -106,7 +106,8 @@ const SMOKE1: mat3x2<f32> = mat3x2<f32>(vec2<f32>(0.1106, 0.7581), vec2<f32>(0.0
 /// There's one devil and one of him, always in the same place.
 fn odd_one(i: i32, id: f32, gap: f32) -> i32 {
     if (NIGHT == 3) { return -1; }
-    if (NIGHT == 2 || NIGHT == 4) { let h = hash2(vec2<f32>(id, f32(i) + 131.0)); if (i < 1 || h > 0.16) { return -1; } return select(select(2, 3, h > 0.13), select(0, 1, h > 0.05), h < 0.10 && NIGHT == 2); }
+    // (nobody smokes at a pop concert)
+    if (NIGHT == 2 || NIGHT == 4 || NIGHT == 5) { let h = hash2(vec2<f32>(id, f32(i) + 131.0)); if (i < 1 || h > 0.16) { return -1; } return select(select(2, 3, h > 0.13), select(0, 1, h > 0.05), h < 0.10 && NIGHT == 2); }
     let at = 13.0 * f32(i) + 0.37 * f32(i % 3);
     if (i == 4) { let d = id - round(at - 1.25 / gap); if (d == 0.0) { return 5; } if (abs(d) == 1.0) { return -1; } }
     if (i == 8) { let d = id - round(at + 2.9 / gap); if (d == 0.0) { return 7; } if (abs(d) == 1.0) { return -1; } }
@@ -622,7 +623,7 @@ fn draw(uv: vec2<f32>, p0: vec2<f32>) -> vec3<f32> {
                 warmth = light_ * puff * exp(-far_ * far_ / 0.075);
                 }
             }
-            if (odd == 0 || odd == 1) {
+            if (NIGHT != 3 && NIGHT != 4 && NIGHT != 5 && (odd == 0 || odd == 1)) {
                 // the end of it glows when they draw on it; smoke climbs from it, breaks up, and now and then they breathe some out
                 let t = u.res.w + h * 70.0; let sw = TAU * calm * 0.125; let go_ = vec3<f32>(1.0, cos(sw), sin(sw)); let at = select(SMOKE0 * go_, SMOKE1 * go_, odd == 1);
                 var d = (q - vec2<f32>(at.x, 1.0 - at.y)) * vec2<f32>(1.13, 1.554); d.y = -d.y; let draw_ = smoothstep(0.80, 0.86, fract(t * 0.13)) * smoothstep(0.98, 0.93, fract(t * 0.13));

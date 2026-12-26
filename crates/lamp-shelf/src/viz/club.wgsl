@@ -86,7 +86,7 @@ fn draw(uv: vec2<f32>, p0: vec2<f32>) -> vec3<f32> {
         var back = vec3<f32>(0.0); for (var k = 0; k < GATES; k++) { let d = gate_z(k) - zi; if (d > 0.0) { back += tint * gate(k, w) * 1.5 / (1.0 + d * 0.9); } }
         let lod = max(log2(164.0 * zi / (LENS * u.res.y)) + smoothstep(4.0, 9.0, zi) * 0.7, 0.0); let id0 = floor(x / gap + off);
         for (var j = 0; j < 2; j++) {
-            let id = id0 + select(f32(j), 1.0 - f32(j), fract(id0 * 0.5) > 0.25); let h = hash2(vec2<f32>(id, fi + 2.0)); let h2 = hash2(vec2<f32>(id, fi + 21.0)); let cx = (id - off + 0.0 + (h - 0.5) * 0.30) * gap; if (abs(cx) > WIDE_ - 0.35 || i == 0 && (abs(cx) < 0.42 || h2 < 0.25)) { continue; }
+            let id = id0 + select(f32(j), 1.0 - f32(j), fract(id0 * 0.5) > 0.25); let h = hash2(vec2<f32>(id, other_(fi + 2.0))); let h2 = hash2(vec2<f32>(id, other_(fi + 21.0))); let cx = (id - off + 0.0 + (h - 0.5) * 0.30) * gap; if (abs(cx) > WIDE_ - 0.35 || i == 0 && (abs(cx) < 0.42 || h2 < 0.25)) { continue; }
             let who = 1.0 + rest(id * 3.0 + fi * 5.0, 7.0); let long = select(2.0, 1.0, who == 1.0 || who == 3.0) * select(1.0, 2.0, w.e < 0.30); let flip = select(1.0, -1.0, h2 > 0.5 && who != 7.0); let tall = 0.96 + 0.10 * h;
             let a = fract(w.b + (h2 - 0.5) * 0.14); let hop = (0.045 * w.loud + 0.17 * w.stomp * hit + 0.10 * w.stomp * step(0.45, h2) * w.loud) * 4.0 * a * (1.0 - a);
             let m = whole(0, who, step_(long, h * 0.16 + select(0.0, 0.5, h2 > 0.7)), vec2<f32>((x - cx) * flip, y - hop) / tall, lod); if (m.a < 0.01) { continue; }

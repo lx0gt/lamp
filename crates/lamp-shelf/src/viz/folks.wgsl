@@ -5,6 +5,8 @@
 /// How it is right now: how big the music is, the kick, seconds since the drop, how far a build-up is, how slow and
 /// tender, the lights on, a blackout.
 struct Now { e: f32, loud: f32, kick: f32, since: f32, build: f32, tender: f32, on: f32, dark: f32, n: f32, b: f32, flash: f32, stomp: f32 };
+/// Other people for every song (see `folk_` in rave.wgsl).
+fn other_(k: f32) -> f32 { return floor(fract(u.c0.w * 7.13) * 9.999) * 211.0 + k; }
 fn now() -> Now {
     let e = u.rave.x;
     return Now(e, smoothstep(0.35, 0.65, e), u.beat.x * u.beat.w, u.cam.y, u.road.y, u.more.y, 0.25 + 0.75 * u.beat.w, u.show.x, floor(u.show.y + 0.5), u.show.y + u.rave.y, u.rave.w, u.road.x);
@@ -25,7 +27,7 @@ fn upper(layer: i32, row: f32, frame: f32, q0: vec2<f32>, lod: f32) -> vec4<f32>
     let down = max(0.83 - q0.y, 0.0); let q = vec2<f32>(q0.x * (1.0 + 0.35 * down), max(q0.y, 0.83)); let uv = vec2<f32>(q.x / 1.13 + 0.5, 1.0 - (q.y - 0.80) / 1.554); if (!in_cell(uv, lod) || down > 0.86) { return vec4<f32>(0.0); }
     let f0 = floor(frame) % 8.0; let e = vec2<f32>(0.004 + 0.0022 * exp2(lod)); let w = clamp(uv, e, 1.0 - e); let c = mix(one(layer, row, f0, w, lod), one(layer, row, (f0 + 1.0) % 8.0, w, lod), smoothstep(0.25, 0.75, fract(frame)));
     if (down <= 0.0) { return vec4<f32>(c.rgb * c.rgb, c.a); }
-    let t = down / 0.86; let legs = smoothstep(0.012, 0.0, abs(abs(q0.x) - mix(0.070, 0.115, t)) - mix(0.105, 0.058, t)); let k = smoothstep(0.0, 0.16, down); return vec4<f32>(c.rgb * c.rgb * exp(-down * 3.5), 1.0) * mix(c.a, legs, k);
+    let t = down / 0.86; let legs = smoothstep(0.012, 0.0, abs(abs(q0.x) - mix(0.070, 0.115, t)) - mix(0.105, 0.058, t)) * smoothstep(0.84, 0.83, down); let foot = (vec2<f32>(abs(q0.x), down) - vec2<f32>(0.130, 0.805)) / vec2<f32>(0.078, 0.048); let k = smoothstep(0.0, 0.16, down); return vec4<f32>(c.rgb * c.rgb * exp(-down * 3.5), 1.0) * mix(c.a, max(legs, smoothstep(1.06, 0.94, length(foot))), k);
 }
 /// The song's colour without its grey, as a light has it.
 fn gel(x: f32) -> vec3<f32> { let c = pal(x); let g = min(c.r, min(c.g, c.b)); let d = c - g * 0.8; return d / max(max(d.r, d.g), max(d.b, 0.06)); }

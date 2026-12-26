@@ -209,11 +209,27 @@ impl YouTubeMusic {
         self.read(&q.raw(ClientType::DesktopMusic, &format!("browse?ctoken={t}&continuation={t}&type=next&x="), &body).await?, m.visitor.clone())
     }
 
+    /// The songs with a thumbs up. None at all isn't an error.
+    pub(crate) async fn liked_songs(&self, limit: usize) -> anyhow::Result<Vec<Track>> {
+        match self.songs_on("VLLM", limit).await {
+            Err(e) if e.to_string() == EMPTY => {
+                tracing::info!("no liked songs on this YouTube Music account");
+                Ok(vec![])
+            }
+            r => r,
+        }
+    }
+
     /// The songs on a page rustypipe can't read: shows, and some mixes.
     pub(crate) async fn songs_on(&self, browse: &str, limit: usize) -> anyhow::Result<Vec<Track>> {
         let q = self.query();
         let s = q.raw(ClientType::DesktopMusic, "browse", &json!({ "browseId": browse })).await?;
         let v: Value = serde_json::from_str(&s)?;
+        if v.get("contents").is_none() && v.get("continuationContents").is_none() {
+            // nothing there, or not for whoever YouTube takes us for
+            anyhow::ensure!(find(&v, "mainAppWebResponseContext", 0).is_none_or(|c| c["loggedOut"] != true), "YouTube Music doesn't see the sign-in");
+            anyhow::bail!(EMPTY);
+        }
         // only the list itself, not what's suggested under it
         let list = find(&v, "musicPlaylistShelfRenderer", 0).unwrap_or(&v);
         let mut out = self.songs_in(list);
@@ -229,7 +245,7 @@ impl YouTubeMusic {
             more = next_part(&v).filter(|n| *n != t);
         }
         out.truncate(limit);
-        anyhow::ensure!(!out.is_empty(), "there's nothing on that page lamp can play");
+        anyhow::ensure!(!out.is_empty(), EMPTY);
         Ok(out)
     }
     fn songs_in(&self, v: &Value) -> Vec<Track> {
@@ -248,6 +264,7 @@ impl YouTubeMusic {
         out
     }
 }
+const EMPTY: &str = "there's nothing on that page lamp can play";
 fn next_part(v: &Value) -> Option<String> {
     find(v, "continuationCommand", 0).and_then(|n| n["token"].as_str()).or_else(|| find(v, "nextContinuationData", 0).and_then(|n| n["continuation"].as_str())).map(|s| s.to_string())
 }

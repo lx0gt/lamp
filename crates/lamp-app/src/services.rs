@@ -288,7 +288,8 @@ impl Lamp {
                     return; // the source changed while this was loading
                 }
                 this.library_loading = false;
-                if !liked.is_empty() {
+                // (an empty answer doesn't wipe out what was there: YouTube has bad moments)
+                if liked.iter().any(|l: &Vec<Track>| !l.is_empty()) {
                     this.liked = if liked.len() == 1 { liked.pop().unwrap() } else { matching::merge(liked) };
                     this.blend_favs();
                 }

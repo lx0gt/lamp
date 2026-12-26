@@ -328,6 +328,7 @@ impl Lamp {
     }
     pub(crate) fn plan_now(&mut self) {
         {
+            self.snd.shape.lasts(if self.dur > 0. { self.dur as f32 } else { self.told_length() });
             let own = self.snd.shape.plan().sharpen(&self.snd.fine);
             let p = match &self.snd.told {
                 Some((id, p)) if *id == self.snd.shape_of && !own.whole => p.clone(),
@@ -346,6 +347,10 @@ impl Lamp {
             self.count_beats();
         }
     }
+    /// How long whoever it came from says the song is, in seconds.
+    fn told_length(&self) -> f32 {
+        self.queue.current().and_then(|t| t.duration_ms).unwrap_or(0) as f32 / 1000.
+    }
     /// Another song: put away what was learned about the last one, and look for what's known of this one.
     fn shape_for_now(&mut self) {
         let is = match (self.voice(), self.alt.as_ref().or(self.queue.current().map(|t| &t.id))) {
@@ -362,6 +367,7 @@ impl Lamp {
         self.snd.fine_kept = self.snd.fine.seconds();
         self.snd.mood = store::get_bytes("mood2", &is).and_then(|b| Mood::from_bytes(&b)).unwrap_or_default();
         self.snd.mood_kept = self.snd.mood.seconds();
+        self.snd.shape.lasts(self.told_length()); // `dur` is still the last song's
         let plan = if self.snd.kept > 0. { self.snd.shape.plan().sharpen(&self.snd.fine) } else { Plan::default() };
         let plan = match self.queue.current().and_then(|t| self.settings.drops.get(&matching::key(t))) {
             Some(said) => plan.said(said),

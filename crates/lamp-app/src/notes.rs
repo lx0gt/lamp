@@ -42,6 +42,7 @@ pub const NOTES: &[Update] = &[Update {
             "on time",
             &[
                 "lamp knows every beat, bar and drop of a song before it plays.",
+                "The first time you play a song, drums coming in during the intro aren't taken for the drop.",
                 "If the music holds its breath before the drop, the crowd hangs in the air until it hits.",
                 "Your keyboard, mouse and headset can play along, SteelSeries or Razer. Settings, connections.",
             ],

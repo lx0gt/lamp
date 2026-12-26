@@ -27,8 +27,10 @@ pub struct YouTubeMusic {
 impl YouTubeMusic {
     /// `storage_dir` keeps rustypipe's cache (and, later, the sign-in) between runs.
     pub fn new(storage_dir: Option<&std::path::Path>) -> anyhow::Result<Self> {
-        let mut b = RustyPipe::builder().user_agent(BROWSER);
+        // (it would write a file for everything it can't read)
+        let mut b = RustyPipe::builder().user_agent(BROWSER).no_reporter();
         if let Some(dir) = storage_dir {
+            let _ = std::fs::remove_dir_all(dir.join("rustypipe_reports"));
             b = b.storage_dir(dir);
         }
         Ok(Self { rp: b.build().context("starting the YouTube Music client")?, known: Default::default(), country: Default::default() })
@@ -329,8 +331,7 @@ impl YouTubeMusic {
 
     /// Liked songs (needs sign-in). Up to `limit`.
     pub async fn liked(&self, limit: usize) -> anyhow::Result<Vec<Track>> {
-        // rustypipe can't read this list any more
-        self.playlist_tracks("LM", limit).await
+        self.liked_songs(limit).await
     }
 
     /// Playlists saved in the library (needs sign-in).
@@ -350,9 +351,7 @@ impl YouTubeMusic {
         let q = if self.is_signed_in() { self.rp.query().authenticated() } else { self.rp.query() };
         // rustypipe can't read this one any more, and tries three times first
         if id == "LM" {
-            if let Ok(t) = self.songs_on("VLLM", limit).await {
-                return Ok(t);
-            }
+            return self.liked_songs(limit).await;
         }
         let mut pl = match q.music_playlist(id).await {
             Ok(pl) if !pl.tracks.items.is_empty() => pl,

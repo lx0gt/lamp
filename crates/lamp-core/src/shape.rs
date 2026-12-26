@@ -29,8 +29,14 @@ pub struct Shape {
     planned: usize,
     /// worked out from the song itself, not while it played: what's heard later doesn't change it any more
     sure: Vec<bool>,
+    /// how long the song is, in seconds; 0 when nobody said
+    long: f32,
 }
 impl Shape {
+    /// How long the song is. Without it, the first two minutes of one look like all of it.
+    pub fn lasts(&mut self, seconds: f32) {
+        self.long = seconds;
+    }
     /// The song itself says so, before it's played.
     pub fn know(&mut self, at: f32, t: [f32; 3]) {
         let i = (at.max(0.) / STEP) as usize;
@@ -93,7 +99,7 @@ impl Shape {
     }
     pub fn from_bytes(b: &[u8]) -> Self {
         let cells: Vec<[u8; 3]> = b.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect();
-        Self { known: cells.iter().filter(|c| c[0] != 255).count(), planned: 0, sure: cells.iter().map(|c| c[0] != 255).collect(), cells }
+        Self { known: cells.iter().filter(|c| c[0] != 255).count(), planned: 0, sure: cells.iter().map(|c| c[0] != 255).collect(), long: 0., cells }
     }
 
     pub fn plan(&mut self) -> Plan {
@@ -101,6 +107,8 @@ impl Shape {
         let n = self.cells.len();
         let cell = |i: usize| -> Option<[f32; 3]> { self.cells.get(i).filter(|c| c[0] != 255).map(|c| c.map(|v| v as f32 / 254.)) };
         let w: Vec<Option<f32>> = (0..n).map(|i| cell(i).map(weight)).collect();
+        // (the same song is a few seconds shorter in one place than in another)
+        let whole = n > 600 && w.iter().filter(|v| v.is_none()).count() * 12 < n && n as f32 * STEP > self.long * 0.94 - 6.;
         // the ordinary quiet and the ordinary loud of this song, without the odd ends
         let mut all: Vec<f32> = w.iter().flatten().copied().filter(|v| *v > 0.03).collect();
         if all.len() < 30 {
@@ -150,10 +158,16 @@ impl Shape {
         let dspan = (dhi - dlo).max(0.10);
         // how far up between this song's quiet and its loud
         let high = |v: f32| (v - dlo) / dspan;
+        // While most of it is still to come, the first drums of an intro are the biggest thing there is so far. Nearly every
+        // song gets louder than this in the end, so that's what a drop has to be until the rest is known
+        let least = if whole { 0. } else if all.len() < 900 { 0.535 } else { (dhi * 0.85).min(0.535) };
         let mut found: Vec<(f32, usize)> = vec![];
         for i in 25..n as i32 {
             let (Some(after), Some(before)) = (mean(i, i + 32).or_else(|| mean(i, i + 14)), mean(i - 28, i - 2)) else { continue };
             let rise = (after - before) / dspan;
+            if after < least {
+                continue;
+            }
             if rise > 0.40 && after - before > 0.075 && after > dlo + dspan * 0.55 {
                 found.push((rise, i as usize));
                 continue;
@@ -213,7 +227,6 @@ impl Shape {
             d.power = d.power.max(std::mem::take(&mut up));
             true
         });
-        let whole = n > 600 && size.iter().filter(|v| **v < 0.).count() * 12 < n;
         // rock is loud nearly all the time: its high points are only a little over the rest, so they're measured against the
         // loudest it gets. (Not all of it known: then it may well get louder than it has been.)
         let bar: Vec<f32> = (0..n)
@@ -412,7 +425,8 @@ impl Plan {
     /// The one hit in it that's harder than nearly anything in other songs, if it has one. Most don't.
     pub fn hardest(&self) -> Option<f32> {
         let d = self.drops.iter().max_by(|a, b| a.hit.total_cmp(&b.hit))?;
-        (self.whole && d.hit > 0.58 && d.at > 25.).then_some(d.at)
+        // (not all of it known: a harder one could still come, so it takes more)
+        (d.hit > if self.whole { 0.58 } else { 0.62 } && d.at > 25.).then_some(d.at)
     }
     /// The next drop at or after `at`.
     pub fn next(&self, at: f32) -> Option<Drop> {
@@ -496,6 +510,21 @@ mod tests {
         let p = s.plan();
         assert!(p.drops.is_empty(), "{:?}", p.drops);
         assert!(p.size(60.).unwrap() > 0.6);
+    }
+    #[test]
+    fn the_first_drums_of_an_intro_are_no_drop() {
+        // drums at 7 s, half as loud as it gets, and everything at 60
+        let level = |t: f32| if t < 7. { 0.05 } else if t < 60. { 0.45 } else { 0.72 };
+        let upto = |end: usize, long: f32| {
+            let mut s = Shape::default();
+            (0..end * 10).for_each(|i| s.know(i as f32 * STEP + 0.05, [level(i as f32 * STEP); 3]));
+            s.lasts(long);
+            s.plan()
+        };
+        assert!(upto(30, 150.).drops.is_empty(), "{:?}", upto(30, 150.).drops);
+        // two minutes of a four minute song aren't all of it
+        assert!(!upto(120, 240.).whole && upto(120, 120.).whole && upto(120, 0.).whole && upto(117, 124.).whole);
+        assert!(upto(70, 150.).drops.iter().any(|d| (d.at - 60.).abs() < 0.5));
     }
     #[test]
     fn it_only_speaks_of_what_it_knows() {

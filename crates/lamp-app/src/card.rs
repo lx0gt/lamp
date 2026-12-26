@@ -62,6 +62,16 @@ impl Lamp {
         });
         self.hand_out(job, cx);
     }
+    /// The visual, as it is on screen right now.
+    pub(crate) fn copy_visual(&mut self, cx: &mut Context<Self>) {
+        let Some(i) = self.im.visual() else { return };
+        let job = rt().spawn_blocking(move || {
+            let (size, px) = (i.size(0), i.as_bytes(0).ok_or_else(|| anyhow::anyhow!("no picture"))?);
+            let px = px.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0], 255]).collect();
+            png((px, i32::from(size.width) as u32, i32::from(size.height) as u32))
+        });
+        self.hand_out(job, cx);
+    }
     /// These words and the ones that belong to them, as a picture. `at`: when they're sung.
     pub(crate) fn copy_words(&mut self, at: f64, cx: &mut Context<Self>) {
         let (Some(t), Some((_, lyrics::Lyrics::Synced(l)))) = (self.queue.current().cloned(), &self.lyrics) else { return };

@@ -204,6 +204,16 @@ impl Board {
     }
 }
 
+/// The last ten seconds of a year and the first of the next, zero being midnight.
+pub fn countdown(year: i32) -> Sung {
+    let mut cards: Vec<Card> = (1..=10).rev().map(|k| Card { at: -(k as f32), till: 1. - k as f32, text: k.to_string() }).collect();
+    for k in 0..15 {
+        let at = k as f32 * 2.;
+        cards.push(Card { at, till: at + 2., text: if k % 2 == 0 { year.to_string() } else { "HAPPY NEW YEAR".into() } });
+    }
+    Sung { cards, cues: vec![(0.01, Cue::Fire), (4., Cue::Fire), (8., Cue::Fire)] }
+}
+
 /// How large the picture of a card is, and how many of its pixels its edge can be seen from.
 pub const SIZE: (u32, u32) = (512, 240);
 const REACH: f32 = 16.;
@@ -342,6 +352,12 @@ mod tests {
         let s = Sung::of(&[line(0., "set it on fire fire"), line(10., "turn off the lights now"), line(20., "see the lights")], "x");
         let has = |c: Cue| s.cues.iter().filter(|q| q.1 == c).count();
         assert_eq!((has(Cue::Fire), has(Cue::Dark), has(Cue::Lights)), (1, 1, 1), "{:?}", s.cues);
+    }
+    #[test]
+    fn a_year_ends_on_time() {
+        let s = countdown(2027);
+        let at = |t: f32| s.at(t).map(|i| s.cards[i].text.clone()).unwrap_or_default();
+        assert_eq!((at(-10.5), at(-9.7), at(-0.2), at(0.1), at(2.5)), ("".into(), "10".into(), "1".into(), "2027".into(), "HAPPY NEW YEAR".into()));
     }
     #[test]
     fn letters_fill_the_card() {

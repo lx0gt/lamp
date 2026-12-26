@@ -90,10 +90,11 @@ fn draw(uv: vec2<f32>, p0: vec2<f32>) -> vec3<f32> {
             let who = 1.0 + rest(id * 3.0 + fi * 5.0, 7.0); let long = select(2.0, 1.0, who == 1.0 || who == 3.0) * select(1.0, 2.0, w.e < 0.30); let flip = select(1.0, -1.0, h2 > 0.5 && who != 7.0); let tall = 0.96 + 0.10 * h;
             let a = fract(w.b + (h2 - 0.5) * 0.14); let hop = (0.045 * w.loud + 0.17 * w.stomp * hit + 0.10 * w.stomp * step(0.45, h2) * w.loud) * 4.0 * a * (1.0 - a);
             let m = whole(0, who, step_(long, h * 0.16 + select(0.0, 0.5, h2 > 0.7)), vec2<f32>((x - cx) * flip, y - hop) / tall, lod); if (m.a < 0.01) { continue; }
-            let front = tint * (0.10 + 0.22 * w.e) * (0.35 + 0.65 * w.kick) + vec3<f32>(0.10, 0.11, 0.14) * 0.35; var l = pow(m.r, 1.15) * back * 2.6 + (select(m.g, m.b, flip < 0.0) * front * 1.1 + select(m.b, m.g, flip < 0.0) * front.zxy * 0.7) * w.on + (m.g + m.b) * (vec3<f32>(1.0, 0.97, 0.92) * 1.1 * hit * w.loud * exp(-(zi - 3.0) * 0.28) + tint * w.flash * 0.45);
+            let front = tint * (0.10 + 0.22 * w.e) * (0.35 + 0.65 * w.kick) + vec3<f32>(0.10, 0.11, 0.14) * 0.35; var l = pow(m.r, 1.15) * back * 2.6 + (select(m.g, m.b, flip < 0.0) * front * 1.1 + select(m.b, m.g, flip < 0.0) * front.zxy * 0.7) * w.on + (m.g + m.b) * (vec3<f32>(1.0, 0.97, 0.92) * 0.55 * hit * w.loud * exp(-(zi - 3.0) * 0.28) + tint * w.flash * 0.28);
             // the phone he films it with lights his face
             if (who == 7.0) { let s = vec2<f32>((x - cx) * flip / tall, (y - hop) / tall - 1.66); l += (m.g + m.b) * vec3<f32>(0.5, 0.6, 0.8) * 0.5 * exp(-dot(s, s) * 26.0) * w.on; }
             l *= smoothstep(0.7, 1.45, y); l = mix(l, tint * (0.020 + 0.07 * w.e) * (0.4 + hz) * m.a, air * 0.8); c = c * (1.0 - m.a) + l;
+            if (who == 7.0) { let q = vec2<f32>((x - cx) * flip, y - hop) / tall - vec2<f32>(0.0, 1.655); let bl = 0.006 + 0.002 * exp2(lod); c = mix(c, vec3<f32>(0.012) + tint * 0.02, smoothstep(bl, -bl, sd_rect(q, vec2<f32>(0.080, 0.040), 0.010))); let e_ = q - vec2<f32>(0.058, 0.018); c += vec3<f32>(0.95, 0.97, 1.0) * w.on * (1.0 - 0.7 * w.dark) * (0.9 * smoothstep(0.013 + bl, 0.004, length(e_)) + 0.05 * glow(length(e_), 0.05)); }
         }
     }
     // smoke between them and the DJ
@@ -101,7 +102,7 @@ fn draw(uv: vec2<f32>, p0: vec2<f32>) -> vec3<f32> {
     // ---- the DJ, lit by what's on the table
     { let zi = 2.30; let x = p.x * zi / LENS + 0.03 * sin(w.b * PI * 0.25); let y = p.y * zi / LENS + EYE; let lod = max(log2(164.0 * zi / (LENS * u.res.y)), 0.0); let m = whole(0, 0.0, step_(2.0, 0.0), vec2<f32>(x, y + 0.02 * w.kick), lod);
       if (m.a > 0.01) { var back = vec3<f32>(0.0); for (var k = 0; k < GATES; k++) { back += tint * gate(k, w) * 1.2 / (1.0 + (gate_z(k) - zi) * 0.7); } let below = (mix(vec3<f32>(0.12, 0.40, 1.0), tint, 0.5) * (0.16 + 0.25 * w.kick) + vec3<f32>(0.10)) * smoothstep(1.75, 1.0, y) * w.on;
-        c = c * (1.0 - m.a) + m.r * back * 2.4 + (m.g + m.b) * (tint * (0.10 + 0.25 * w.e) * w.on + below + vec3<f32>(1.0, 0.97, 0.92) * hit * w.loud * 0.9 + tint * w.flash * 0.4 + vec3<f32>(0.030)); } }
+        c = c * (1.0 - m.a) + m.r * back * 2.4 + (m.g + m.b) * (tint * (0.10 + 0.25 * w.e) * w.on + below + vec3<f32>(1.0, 0.97, 0.92) * hit * w.loud * 0.5 + tint * w.flash * 0.28 + vec3<f32>(0.030)); } }
     // ---- the table
     if (p.y < 0.0) {
         let zt = (EYE - 0.98) * LENS / -p.y; if (zt < 2.04) { let q = vec2<f32>(p.x * zt / LENS, zt); c = decks(vec2<f32>(q.x, q.y - 1.62) / 1.22 + vec2<f32>(0.0, 1.70), w, tint);

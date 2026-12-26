@@ -557,7 +557,7 @@ impl Lamp {
 
     fn key_list(&self) -> Opt {
         let c = if cfg!(target_os = "macos") { "\u{2318}" } else { "Ctrl" };
-        let k: [(String, &str); 23] = [
+        let k: [(String, &str); 24] = [
             (format!("{c} K"), "search"),
             (format!("{c} 1  2  3  4"), "home, now playing, records, your listening"),
             ("Space".into(), "play or pause"),
@@ -577,6 +577,7 @@ impl Lamp {
             ("V".into(), "visuals"),
             ("T".into(), "in visuals: sliders for everything"),
             ("J".into(), "in visuals: the beat drops here"),
+            ("C".into(), "in visuals: copy the picture"),
             ("E".into(), "equalizer, over the visuals too"),
             ("W".into(), "lyrics over your screen"),
             ("Esc".into(), "close what's open"),

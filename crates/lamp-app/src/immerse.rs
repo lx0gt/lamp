@@ -73,6 +73,14 @@ struct Now {
 type Alive = Arc<Mutex<lamp_shelf::tune::Live>>;
 type Frames = Arc<Mutex<[Option<Arc<gpui::RenderImage>>; 4]>>;
 
+/// The last twelve seconds of a year and the first half minute of the next: seconds from midnight, and which one begins.
+fn new_year(now: chrono::NaiveDateTime) -> Option<(f32, i32)> {
+    use chrono::{Datelike, Timelike};
+    let y = now.year() + (now.month() == 12) as i32;
+    let at = chrono::NaiveDate::from_ymd_opt(y, 1, 1)?.and_hms_opt(0, 0, 0)?;
+    let s = (now.with_nanosecond(now.nanosecond() % 1_000_000_000)? - at).num_milliseconds() as f32 / 1000.;
+    (-12. ..30.).contains(&s).then_some((s, y))
+}
 /// Everything here is drawn on its own thread, each part only as often as it changes.
 fn start(rx: mpsc::Receiver<Cmd>, out: Frames, alive: Alive, on_frame: impl Fn() + Send + 'static) {
     let _ = std::thread::Builder::new().name("lamp-immersive".into()).spawn(move || {
@@ -223,6 +231,7 @@ fn start(rx: mpsc::Receiver<Cmd>, out: Frames, alive: Alive, on_frame: impl Fn()
                     moving = true;
                     continue;
                 }
+                v.year(new_year(chrono::Local::now().naive_local()));
                 moving = v.step(dt, w.playing) || !coming.is_empty();
                 *alive.lock().unwrap() = v.live();
                 if moving || due[VISUAL] || due[WALL] {
@@ -401,6 +410,9 @@ impl Immersive {
             let due = Instant::now() + Duration::from_secs_f32(late.clamp(0., 1.));
             let _ = tx.send(Cmd::Heard(Heard { how: Box::new(h), at, rate, plan, sung, due, ahead: (-late).clamp(0., 0.3) }));
         }
+    }
+    pub(crate) fn visual(&self) -> Option<Arc<gpui::RenderImage>> {
+        self.img[VISUAL].clone()
     }
     fn hide_mouse(&mut self, hide: bool) {
         if hide != self.hidden {
@@ -1383,5 +1395,17 @@ impl Lamp {
             .child(div().absolute().top(px(40.)).w_full().flex().flex_col().items_center().gap(px(8.)).children(self.toasts.iter().map(|t| div().px(px(18.)).py(px(9.)).max_w(px(620.)).rounded(px(15.)).bg(rgba(theme::GLASS_DEEP)).font_family(theme::HAND).text_size(px(19.)).child(t.0.clone()))))
             .children(menu)
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod new_year_tests {
+    use super::new_year;
+    #[test]
+    fn once_a_year() {
+        let t = |s: &str| new_year(chrono::NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M:%S").unwrap());
+        assert_eq!(t("2026-12-31 23:59:50"), Some((-10., 2027)));
+        assert_eq!(t("2027-01-01 00:00:05"), Some((5., 2027)));
+        assert!(t("2026-12-31 23:59:40").is_none() && t("2027-01-01 00:01:00").is_none() && t("2026-07-01 00:00:00").is_none());
     }
 }

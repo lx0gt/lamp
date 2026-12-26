@@ -627,6 +627,14 @@ impl Show {
         self.plan.size(t + 0.10)?;
         self.plan.next(self.past + 1.).map(|d| (d.at + self.knobs[tune::SHIFT] / 1000. - t) / self.rate.max(0.1)).filter(|l| *l > 0. && self.tender < 0.5)
     }
+    /// Midnight, once a year: as if it had just dropped.
+    fn midnight(&mut self) {
+        self.since_drop = 0.;
+        (self.drop, self.party, self.gust, self.power) = (1., 1., 2.6, 1.);
+        self.energy = self.energy.max(0.92);
+        self.told = 30.;
+        self.cue(crate::sung::Cue::Lights);
+    }
     /// The song says something, and it happens.
     pub fn cue(&mut self, c: crate::sung::Cue) {
         use crate::sung::Cue::*;
@@ -848,6 +856,9 @@ pub struct Viz {
     /// the words on the big screen
     say: Sheet,
     board: crate::sung::Board,
+    /// the last seconds of a year: how long until midnight (below zero) or since
+    year: Option<f32>,
+    countdown: Option<crate::sung::Board>,
     past: (wgpu::Texture, wgpu::TextureView),
     rows: Vec<u8>,
     row_due: f32,
@@ -1040,6 +1051,8 @@ impl Viz {
             mark: mark(g).ok_or_else(|| anyhow::anyhow!("no logo"))?,
             say: texture(d, crate::sung::SIZE.0, crate::sung::SIZE.1, 1, wgpu::TextureFormat::R8Unorm, use_),
             board: Default::default(),
+            year: None,
+            countdown: None,
             past: texture(d, 32, ROWS, 1, wgpu::TextureFormat::Rgba8Unorm, use_),
             rows: vec![0; (32 * ROWS * 4) as usize],
             row_due: 0.,
@@ -1254,6 +1267,25 @@ impl Viz {
     pub fn sing(&mut self, s: std::sync::Arc<crate::sung::Sung>) {
         self.board.sing(s);
     }
+    /// It's New Year's Eve and nearly midnight, or just past it: seconds from there, and which year begins.
+    pub fn year(&mut self, t: Option<(f32, i32)>) {
+        match t {
+            Some((_, y)) if self.countdown.is_none() => {
+                let mut b = crate::sung::Board::default();
+                b.sing(std::sync::Arc::new(crate::sung::countdown(y)));
+                self.countdown = Some(b);
+            }
+            None => self.countdown = None,
+            _ => {}
+        }
+        // everything goes off at once
+        if let (Some(was), Some((now, _)), true) = (self.year, t, self.sho.playing) {
+            if was < 0. && now >= 0. {
+                self.sho.midnight();
+            }
+        }
+        self.year = t.map(|t| t.0);
+    }
     /// The hook goes on the big screen while it's loud; some words make something happen.
     fn read(&mut self, dt: f32, playing: bool) {
         use crate::sung::{Cue, SIZE};
@@ -1261,7 +1293,19 @@ impl Viz {
         let up = matches!(self.scene.as_str(), "rave" | "gig" | "pop") && s.tender < 0.4 && s.energy > if self.board.on > 0.5 { 0.40 } else { 0.50 };
         // (a moment before it's sung: letters take longer to read than to hear)
         let t = s.at + (s.ahead + 0.06) * s.rate;
-        let new = self.board.step(dt, t, up, playing);
+        let mut new = self.board.step(dt, t, up, playing);
+        // (nothing they sing is more important than that)
+        if let (Some(c), Some(t)) = (&mut self.countdown, self.year) {
+            let there = matches!(self.scene.as_str(), "rave" | "gig" | "pop");
+            let n = c.step(dt, t, there, playing);
+            if c.on > 0.01 {
+                new = n;
+                (self.board.on, self.board.age, self.board.n) = (c.on, c.age, c.n);
+                if c.since[0] == 0. {
+                    self.board.since[0] = 0.;
+                }
+            }
+        }
         for (k, c) in [Cue::Fire, Cue::Money, Cue::Lights, Cue::Jump, Cue::Dark].into_iter().enumerate() {
             if self.board.since[k] == 0. {
                 self.sho.cue(c);

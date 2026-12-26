@@ -1547,6 +1547,7 @@ impl Lamp {
             (false, "s") => self.toggle_shuffle(cx),
             (false, "t") if self.im.on && self.settings.show_vis => self.flip_tuning(cx),
             (false, "j") if self.im.on && self.settings.show_vis => self.mark_drop(true, cx),
+            (_, "c") if self.im.on && self.settings.show_vis => self.copy_visual(cx),
             (false, "f") => self.immerse(window, cx),
             (false, "b") if self.film_on() => self.size_film(!(self.settings.film_big && self.im.on), window, cx),
             (false, k @ ("1" | "2" | "3" | "4")) if self.im.on => self.flip_look(immerse::LOOKS[k.parse::<usize>().unwrap() - 1].0),

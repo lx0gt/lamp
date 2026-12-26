@@ -13,6 +13,13 @@ use lamp_core::sound::{self, Heard, Normal, BANDS, PRESETS, REACH, SPEC, WAVE};
 use lamp_core::words::Words;
 use crate::lyrics::Lyrics;
 
+/// A moment; at first, long ago enough.
+pub(crate) struct Lit(Instant);
+impl Default for Lit {
+    fn default() -> Self {
+        Self(Instant::now())
+    }
+}
 #[derive(Default)]
 pub(crate) struct Hearing {
     normal: Normal,
@@ -27,6 +34,8 @@ pub(crate) struct Hearing {
     grid: Arc<lamp_core::grid::Grid>,
     grid_from: (f32, String),
     counting: bool,
+    /// when the keyboard was last told how it sounds
+    lit: Lit,
     /// is it one to hold up a light to?
     mood: Mood,
     mood_kept: f32,
@@ -448,9 +457,20 @@ impl Lamp {
     /// `late`: how long until this comes out of the speakers.
     fn show_sound(&mut self, h: Heard, at: Option<f32>, late: f32) {
         let at = at.unwrap_or(self.clock() as f32);
+        if self.settings.rgb_on {
+            self.snd.lit = Lit::default();
+            let _ = self.rgb.send(rgb::Cmd::Heard(Box::new(h.clone()), at, self.rate() as f32, self.snd.plan.clone(), Instant::now() + Duration::from_secs_f32((late + self.settings.sound_late as f32 / 1000.).clamp(0., 1.))));
+        }
         self.im.hear(h, at, self.rate() as f32, self.snd.plan.clone(), self.snd.sung.clone(), late + self.settings.sound_late as f32 / 1000.);
     }
 
+    /// Twice a second: whoever plays may not say how it sounds while lamp is out of sight. The beat goes on.
+    pub(crate) fn keep_lit(&mut self) {
+        if self.settings.rgb_on && self.playing && self.snd.lit.0.elapsed() > Duration::from_secs(1) {
+            let h = Heard { spec: [0.25; SPEC], level: 0.6, ..Default::default() };
+            let _ = self.rgb.send(rgb::Cmd::Heard(Box::new(h), self.clock() as f32, self.rate() as f32, self.snd.plan.clone(), Instant::now()));
+        }
+    }
     /// Everyone who makes sound hears how it should sound.
     pub(crate) fn tell_sound(&self) {
         let gains = self.settings.eq_on.then(|| sound::settle(&self.settings.eq));

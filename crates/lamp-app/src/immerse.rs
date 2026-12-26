@@ -587,7 +587,7 @@ impl Lamp {
 
     /// Once per redraw, before anything is laid out.
     pub(crate) fn run_immersive(&mut self, window: &mut Window) {
-        let looking = self.im.on && self.settings.show_vis;
+        let looking = self.im.on && self.settings.show_vis || self.settings.rgb_on;
         if looking != self.snd.looking {
             self.snd.looking = looking;
             self.tell_sound();

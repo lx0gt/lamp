@@ -11,13 +11,14 @@ pub struct Update {
 pub const NOTES: &[Update] = &[Update {
     version: "0.2.0",
     name: "after dark",
-    short: "Twelve nights now, from a jazz club to a car meet, and every one of them on the beat from the first second.",
+    short: "Fourteen nights now, from a jazz club to a car meet, and every one of them on the beat from the first second.",
     parts: &[
         (
             "just in",
             &[
-                "Six more nights. Phonk: a car meet on a roof, with a car that goes round and round when it drops. Techno and house: behind the DJ in a dark room. Film music and classical: an orchestra with a choir. Jazz and blues: a small club, from your table. Latin, reggae and afrobeats: a beach while the sun goes down. Arabic songs from outside the Gulf: a wedding, with dabke.",
+                "Seven more nights. Phonk: a car meet on a roof, with a car that goes round and round when it drops. Techno and house: behind the DJ in a dark room. Film music and classical: an orchestra with a choir. Jazz and blues: a small club, from your table. Lo-fi: a desk at a window with rain on it, and a cat. Latin, reggae and afrobeats: a beach while the sun goes down. Arabic songs from outside the Gulf: a wedding, with dabke.",
                 "The hook goes up on the rave's big screen, word by word. When they sing about fire, there's fire. Money, lights, jumping, lights out: same thing.",
+                "Your keyboard, mouse and headset can play along, SteelSeries or Razer. Settings, connections.",
                 "Press C while a visual is on to copy the picture.",
                 "lamp knows every beat and bar of a song before it plays. Jumps, lights and colours go by that: right from the first second, through every break, and a drop starts a new round.",
                 "Nobody drops out of the air any more. If the music holds its breath before the drop, they hang up there until it hits. The jump isn't as high.",

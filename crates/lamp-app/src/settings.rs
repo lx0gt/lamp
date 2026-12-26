@@ -148,6 +148,8 @@ pub struct Settings {
     pub hue_ip: String,
     pub hue_key: String,
     pub hue_on: bool,
+    /// the song on the keyboard, mouse and headset
+    pub rgb_on: bool,
     pub name: String,
     /// where YouTube Music says you are
     pub country: String,
@@ -236,6 +238,7 @@ impl Default for Settings {
             hue_ip: String::new(),
             hue_key: String::new(),
             hue_on: false,
+            rgb_on: false,
             name: String::new(),
             country: String::new(),
             relay: String::new(),

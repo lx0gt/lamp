@@ -10,6 +10,7 @@ pub mod space;
 pub mod drums;
 pub mod fine;
 pub mod grid;
+pub mod keys;
 pub mod shape;
 pub mod tempo;
 pub mod voice;

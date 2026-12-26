@@ -14,11 +14,12 @@ pub enum Night {
     Club,
     Hall,
     Lounge,
+    Den,
     Beach,
     Wedding,
 }
 impl Night {
-    pub const ALL: [Night; 13] = [Night::Rave, Night::Band, Night::Rap, Night::Gulf, Night::Wedding, Night::Meet, Night::Club, Night::Disco, Night::Pop, Night::Beach, Night::Lounge, Night::Hall, Night::Yard];
+    pub const ALL: [Night; 14] = [Night::Rave, Night::Band, Night::Rap, Night::Gulf, Night::Wedding, Night::Meet, Night::Club, Night::Disco, Night::Pop, Night::Beach, Night::Lounge, Night::Den, Night::Hall, Night::Yard];
     /// What it's called, for people and in the settings.
     pub fn name(self) -> &'static str {
         match self {
@@ -33,6 +34,7 @@ impl Night {
             Night::Club => "techno",
             Night::Hall => "orchestra",
             Night::Lounge => "jazz",
+            Night::Den => "lo-fi",
             Night::Beach => "beach",
             Night::Wedding => "wedding",
         }
@@ -64,6 +66,8 @@ const HARD: &str = "hard bass school|xs project|dj blyatman|gopnik mcblyat|tri p
 const PHONK: &str = "phonk|kordhell|dvrst|interworld|hensonn|s3bzs|moondeity|ghostface playa|lxst cxntury|kaito shoma|shadxwbxrn|eternxlkz|mxzi|mc orsen|nueki|tolchonov|isq|zodivk|sma$her|sma$h|kslv noh|vøj|narvent|playaphonk|freddie dredd|soudiere|montagem|automotivo|mtg|bruxaria|dxvn|ryan gosling drive|slowboy|yb wasg'ood|akiaura|fyex|crystalkiller|hr. troels|ogryzek|sayfalse|repsaj|crazy mano|scythermane|roland jones|hxvrmxn|g3ox_em|pr funk|devilish trio|bearded legend|1nonly|killa bunnies|gxmz|zwette phonk";
 /// Whose nights are long and dark, whatever a shop calls it.
 const CLUB: &str = "boris brejcha|charlotte de witte|amelie lens|peggy gou|fred again|black coffee|anyma|keinemusik|adam port|&me|rampa|vintage culture|disclosure|carl cox|adam beyer|reinier zonneveld|i hate models|sara landry|nico moreno|mau p|john summit|dom dolla|chris lake|solomun|tale of us|artbat|kaytranada|fisher|kerri chandler|frankie knuckles|green velvet|nina kraviz|ben klock|marcel dettmann|jeff mills|robert hood|richie hawtin|plastikman|klangkarussell|paul kalkbrenner|stephan bodzin|worakls|n'to|hot since 82|patrick topping|eli brown|maceo plex|kolsch|kölsch|bicep|four tet|overmono|ross from friends|lsdxoxo|vtss|999999999|hi-lo|space 92|umek|deborah de luca|pan-pot|enrico sangiuliano|mochakk|cloonee|michael bibi|franky rizardo|purple disco machine|meduza|gorgon city|duke dumont|chris stussy|skream|conducta|interplanetary criminal|eliza rose|sammy virji|salute";
+/// Music to do nothing to.
+const QUIET: &str = "lofi|lo-fi|lo fi|chillhop|chilledcow|study beats|sleepy|nujabes|jinsang|idealism|tomppabeats|potsu|kudasai|sleepy fish|in love with a ghost|saib|philanthrope|rook1e|mondo loops|kupla|purrple cat|homeless on earth|j'san|bsd.u|fun boy|øfdream|powfu";
 /// People who write for an orchestra, and those who play it.
 const SCORE: &str = "hans zimmer|john williams|ramin djawadi|ludwig göransson|ludwig goransson|joe hisaishi|久石譲|howard shore|hildur guðnadóttir|two steps from hell|thomas bergersen|max richter|ludovico einaudi|yiruma|hiroyuki sawano|澤野弘之|ennio morricone|jeremy soule|alan menken|danny elfman|james horner|james newton howard|alexandre desplat|john powell|michael giacchino|bear mccreary|clint mansell|cliff martinez|jóhann jóhannsson|dario marianelli|rachel portman|yann tiersen|philip glass|ólafur arnalds|olafur arnalds|nils frahm|audiomachine|epic score|gustavo santaolalla|austin wintory|christopher larkin|orchestra|philharmonic|symphony|ensemble|quartet|beethoven|mozart|chopin|tchaikovsky|vivaldi|debussy|bach|rachmaninoff|satie|liszt|omar khairat|عمر خيرت|yanni";
 
@@ -90,6 +94,9 @@ pub fn night(ear: Ear, who: &str, title: &str, kind: Option<&str>, was: Night) -
     if has(&all, PHONK) || any(&["phonk"]) {
         return Night::Meet;
     }
+    if has(&all, QUIET) || any(&["lo-fi", "lofi", "chillhop", "downtempo"]) {
+        return Night::Den;
+    }
     let arabic = script(&all, '\u{0621}', '\u{064a}') || any(&["arab", "worldwide", "middle east"]);
     if any(&["khaleeji", "khaliji", "gulf", "shailat", "jalsat", "emirati", "saudi", "kuwait"]) || has(&who, GULF) && (arabic || k.is_empty() || any(&["pop", "folk", "world"])) {
         return Night::Gulf;
@@ -110,7 +117,7 @@ pub fn night(ear: Ear, who: &str, title: &str, kind: Option<&str>, was: Night) -
     if any(&["latin", "reggae", "dancehall", "afro", "amapiano", "salsa", "bachata", "tropical", "soca", "urbano", "samba", "sertanejo", "mpb", "cumbia", "merengue", "caribbean", "african"]) {
         return Night::Beach;
     }
-    if any(&["jazz", "blues", "bossa", "swing", "lounge", "easy listening", "vocal", "lo-fi", "lofi", "big band"]) {
+    if any(&["jazz", "blues", "bossa", "swing", "lounge", "easy listening", "vocal", "big band"]) {
         return Night::Lounge;
     }
     if !k.contains("rock") && any(&["techno", "house", "minimal", "garage", "jungle", "drum & bass", "drum'n'bass", "breakbeat", "trance"]) || has(&who, CLUB) && (k.is_empty() || any(&["dance", "electronic", "pop"])) {
@@ -177,6 +184,7 @@ mod tests {
         assert_eq!(n(e(-3., 0., false), "Hans Zimmer", "Time", Some("Soundtrack")), Night::Hall);
         assert_eq!(n(e(-3., 0., false), "Idina Menzel", "Let It Go", Some("Soundtrack")), Night::Rave);
         assert_eq!(n(e(-3., 0., false), "Bad Bunny", "DtMF", Some("Latin")), Night::Beach);
+        assert_eq!(n(e(-3., 0., true), "potsu", "just friends", Some("Hip-Hop/Rap")), Night::Den);
         assert_eq!(n(e(-3., 0., false), "Miles Davis", "So What", Some("Jazz")), Night::Lounge);
         assert_eq!(n(e(-3., 0., true), "SZA", "Nobody Gets Me", Some("R&B/Soul")), Night::Rave);
         assert_eq!(n(e(-3., 0., false), "Beyonce", "CUFF IT", Some("R&B/Soul")), Night::Rave);

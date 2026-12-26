@@ -478,6 +478,13 @@ impl Lamp {
             }, cx),
             self.opt("Philips Hue bridge", "Press its button, then connect within 30 seconds. Empty address: lamp looks for it.", hue),
         ];
+        links.push(self.flip("t-rgb", "Keyboard, mouse and headset lights", "SteelSeries and Razer.", |s| s.rgb_on, |l, v, _| {
+            l.settings.rgb_on = v;
+            let p = l.now_art().map_or(l.palette, |a| a.1);
+            let _ = l.rgb.send(crate::rgb::Cmd::Colours(p));
+            let _ = l.rgb.send(crate::rgb::Cmd::On(v));
+            let _ = l.rgb.send(crate::rgb::Cmd::Playing(l.playing));
+        }, cx));
         links.insert(0, self.flip("t-phone", "Phone remote", "", |s| s.phone_on, |l, v, cx| l.use_phone(v, cx), cx));
         if let Some(r) = &self.phone {
             let code = div().flex().items_center().gap(px(22.)).child(img(r.code.clone()).size(px(188.)).rounded(px(14.))).child(div().flex().flex_col().gap(px(8.)).child(hand(26.).child("point your phone at it")).child(muted(13.5).child("On the same Wi-Fi. Add it to your home screen to keep it.")).child(muted(13.).text_color(rgb(theme::FG)).child(r.address.clone())));

@@ -55,6 +55,7 @@ fn scene_of(n: Night) -> &'static str {
         Night::Club => "club",
         Night::Hall => "hall",
         Night::Lounge => "lounge",
+        Night::Den => "den",
         Night::Beach => "beach",
         Night::Wedding => "wedding",
     }
@@ -64,7 +65,7 @@ fn is_rave(scene: &str) -> bool {
 }
 /// Nights that aren't in front of a stage with a crowd between: they draw everything themselves.
 fn elsewhere(scene: &str) -> bool {
-    matches!(scene, "yard" | "meet" | "club" | "hall" | "lounge" | "beach" | "wedding")
+    matches!(scene, "yard" | "meet" | "club" | "hall" | "lounge" | "den" | "beach" | "wedding")
 }
 macro_rules! place {
     ($n:literal) => { concat!(include_str!("viz/vj.wgsl"), include_str!("viz/folks.wgsl"), include_str!(concat!("viz/", $n, ".wgsl"))) };
@@ -83,6 +84,7 @@ fn source(name: &str) -> &'static str {
         "club" => place!("club"),
         "hall" => place!("hall"),
         "lounge" => place!("lounge"),
+        "den" => place!("den"),
         "beach" => place!("beach"),
         "wedding" => place!("wedding"),
         "glass" => include_str!("viz/glass.wgsl"),
@@ -915,6 +917,7 @@ fn mob(scene: &str) -> &'static [[&'static [u8]; 2]] {
         "yard" => &pictures!("yard"),
         "club" => &pictures!("club"),
         "hall" => &pictures!("hall"),
+        "den" => &pictures!("lounge"),
         "lounge" => &pictures!("lounge"),
         "beach" => &pictures!("club", "disco"),
         "wedding" => &pictures!("disco", "feast"),
@@ -1592,7 +1595,7 @@ mod tests {
     /// `a % 6.0` is off by a hair on Windows, so nothing may hang on it: rest() is exact. Powers of two are fine.
     #[test]
     fn remainders_are_exact() {
-        for name in SCENES.iter().map(|s| s.0).chain(["yard", "gig", "rap", "gulf", "disco", "pop", "meet", "club", "hall", "lounge", "beach", "wedding"]) {
+        for name in SCENES.iter().map(|s| s.0).chain(["yard", "gig", "rap", "gulf", "disco", "pop", "meet", "club", "hall", "lounge", "den", "beach", "wedding"]) {
             for line in source(name).lines().map(|l| l.split("//").next().unwrap_or("")) {
                 for by in line.split(" % ").skip(1) {
                     let n: String = by.chars().take_while(|c| c.is_ascii_digit() || *c == '.').collect();

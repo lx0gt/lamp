@@ -35,6 +35,7 @@ mod paste;
 mod phone;
 mod player;
 mod records;
+mod rgb;
 mod room;
 mod rope;
 mod saved;
@@ -365,6 +366,7 @@ pub(crate) struct Lamp {
     save_soon: bool,
     discord: std::sync::mpsc::Sender<discord::Cmd>,
     hue: std::sync::mpsc::Sender<hue::Cmd>,
+    pub(crate) rgb: std::sync::mpsc::Sender<rgb::Cmd>,
     island: Option<WindowHandle<island::Island>>,
     float: Option<WindowHandle<float::Float>>,
     phone: Option<phone::Remote>,
@@ -491,6 +493,13 @@ impl Lamp {
         });
         if settings.hue_on {
             let _ = hue.send(hue::Cmd::Link(settings.hue_ip.clone(), settings.hue_key.clone()));
+        }
+        let say = tx.clone();
+        let rgb = rgb::start(move |s| {
+            let _ = say.try_send(Msg::Say(s));
+        });
+        if settings.rgb_on {
+            let _ = rgb.send(rgb::Cmd::On(true));
         }
         // the next lamp to be opened comes here instead
         let door = tx.clone();
@@ -696,6 +705,7 @@ impl Lamp {
             save_soon: false,
             discord,
             hue,
+            rgb,
             island: None,
             float: None,
             phone: None,
@@ -950,6 +960,9 @@ impl Lamp {
             if self.settings.hue_on && p != self.hue_sent {
                 self.hue_sent = p;
                 let _ = self.hue.send(hue::Cmd::Colours(p));
+            }
+            if self.settings.rgb_on {
+                let _ = self.rgb.send(rgb::Cmd::Colours(p));
             }
             let p = match self.settings.room.as_str() {
                 "cover" => p,
@@ -1289,6 +1302,7 @@ impl Lamp {
                 }
             },
             Msg::Tick => {
+                self.keep_lit();
                 if let (Some((at, from)), Some(Service::Spotify)) = (self.sp_anchor, voice) {
                     let p = from + at.elapsed().as_secs_f64() * self.rate();
                     self.hear(if self.dur > 0. { p.min(self.dur) } else { p });
@@ -1551,15 +1565,16 @@ impl Shell {
                         },
                         st.easy,
                         s.active,
+                        st.rgb_on,
                     )
                 }) else {
                     break;
                 };
-                let (inp, easy, active) = inp;
+                let (inp, easy, active, rgb) = inp;
                 // asleep: only look for a reason to wake up
                 let wait = match (rest && !inp.playing, active, easy) {
                     (true, ..) => 250,
-                    (_, false, _) => 90,
+                    (_, false, _) => if rgb { 45 } else { 90 },
                     (_, _, true) => 66,
                     _ => 33,
                 };

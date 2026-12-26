@@ -485,6 +485,9 @@ impl Lamp {
         if self.settings.hue_on {
             let _ = self.hue.send(hue::Cmd::Playing(self.playing));
         }
+        if self.settings.rgb_on {
+            let _ = self.rgb.send(rgb::Cmd::Playing(self.playing));
+        }
         self.tell_clip();
         self.tell_discord();
     }

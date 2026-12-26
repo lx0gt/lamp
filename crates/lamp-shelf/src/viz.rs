@@ -906,6 +906,16 @@ macro_rules! pictures {
 }
 /// At a rave: jumping, swaying, and a few who do something else. When a band plays, also: heads going, the pit, the band.
 const CROWD: [[&[u8]; 2]; 3] = pictures!("jump", "calm", "odd");
+/// A rave has no colour until it gets going. A sunset does, and so does a room with a lamp on.
+fn least_colour(scene: &str) -> f32 {
+    match scene {
+        "den" => 1.,
+        "lounge" | "beach" | "hall" | "wedding" => 0.85,
+        "meet" => 0.45,
+        "club" => 0.35,
+        _ => 0.,
+    }
+}
 /// Who comes to each of the other nights, and who's on the stage.
 fn mob(scene: &str) -> &'static [[&'static [u8]; 2]] {
     match scene {
@@ -1484,7 +1494,7 @@ impl Viz {
             cue: [self.board.since[0], self.board.since[1], self.board.since[2], self.board.since[3]],
         };
         g.queue.write_buffer(&self.uni, 0, bytemuck::bytes_of(&u));
-        g.queue.write_buffer(&self.funi, 0, bytemuck::cast_slice(&panes(self.fade, w, h, &self.panes, &{ let mut k = k; if is_rave(&self.scene) { k[tune::COLOUR] *= self.sho.hue; } k })));
+        g.queue.write_buffer(&self.funi, 0, bytemuck::cast_slice(&panes(self.fade, w, h, &self.panes, &{ let mut k = k; if is_rave(&self.scene) { k[tune::COLOUR] *= self.sho.hue.max(least_colour(&self.scene)); } k })));
         g.queue.write_texture(
             self.past.0.as_image_copy(),
             &self.rows,

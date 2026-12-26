@@ -351,7 +351,7 @@ pub(crate) struct Immersive {
     hidden: bool,
     /// which visual shuffle is on, since when, and the song it came with
     vis: (&'static str, Instant, String),
-    /// "by the song" has made up its mind about this one
+    /// "auto" has made up its mind about this one
     pub settled: bool,
     /// those shuffle has yet to show
     bag: Vec<&'static str>,

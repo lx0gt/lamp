@@ -374,7 +374,7 @@ impl Lamp {
     pub(crate) fn open_place(&mut self, place: Place, from: Option<Service>, cx: &mut Context<Self>) {
         self.leave_immersive(); // its page is out there
         cx.notify();
-        if self.page == Page::Place && self.spot.as_ref().is_some_and(|s| s.place == place) {
+        if self.page == Page::Place && self.spot.as_ref().is_some_and(|s| s.place == place && s.failed.is_none()) {
             return;
         }
         let can = self.players();
@@ -390,32 +390,55 @@ impl Lamp {
         self.leave();
         self.page = Page::Place;
         self.menu = None;
-        let key = format!("{from:?} {place:?}").to_lowercase();
+        // Where to look, one after the other. A free Spotify account can't play an album, but it knows what's on it
+        let mut order = vec![from];
+        if !matches!(place, Place::Mood(_)) {
+            let knows = [(Service::YouTubeMusic, true), (Service::Spotify, self.spotify.is_some() && self.sp_account.is_some()), (Service::AppleMusic, self.apple.is_some() && self.am_signed_in)];
+            order.extend(can.into_iter().chain(knows.into_iter().filter(|k| k.1).map(|k| k.0)));
+            let mut seen = vec![];
+            order.retain(|s| !seen.contains(s) && { seen.push(*s); true });
+        }
+        let key = |s: Service| format!("{s:?} {place:?}").to_lowercase();
         let mut spot = Spot { place: place.clone(), from, art: None, year: None, tracks: Arc::default(), albums: vec![], loading: true, failed: None };
-        if let Some((art, year, tracks, albums)) = (from != Service::Files).then(|| store::get::<(Option<String>, Option<u16>, Vec<Track>, Vec<Album>)>("place", &key, 24 * 3)).flatten() {
-            (spot.art, spot.year, spot.tracks, spot.albums, spot.loading) = (art, year, Arc::new(tracks), albums, false);
-            self.spot = Some(spot);
-            return cx.notify();
+        for s in order.iter().filter(|s| **s != Service::Files) {
+            if let Some((art, year, tracks, albums)) = store::get::<(Option<String>, Option<u16>, Vec<Track>, Vec<Album>)>("place", &key(*s), 24 * 3) {
+                (spot.from, spot.art, spot.year, spot.tracks, spot.albums, spot.loading) = (*s, art, year, Arc::new(tracks), albums, false);
+                self.spot = Some(spot);
+                return cx.notify();
+            }
         }
         self.spot = Some(spot);
         cx.notify();
-        let ask = self.ask_place(&place, from);
         cx.spawn(async move |this, cx| {
-            let mut res = ask.await;
-            let mut by = from;
-            if from != Service::YouTubeMusic && !matches!(&res, Ok(r) if !r.2.is_empty()) {
-                tracing::info!("{place:?} on {}: {:?}", from.name(), res.as_ref().err());
-                by = Service::YouTubeMusic;
-                let Ok(ask) = this.update(cx, |this, _| this.ask_place(&place, by)) else { return };
-                res = ask.await;
+            let (mut res, mut by) = (Err(String::new()), from);
+            for (i, s) in order.into_iter().enumerate() {
+                let Ok(Some(ask)) = this.update(cx, |this, _| this.spot.as_ref().is_some_and(|s| s.place == place).then(|| this.ask_place(&place, s))) else { return };
+                let got = ask.await;
+                if matches!(&got, Ok(r) if !r.2.is_empty()) {
+                    (res, by) = (got, s);
+                    break;
+                }
+                tracing::info!("{place:?} on {}: {:?}", s.name(), got.as_ref().err());
+                // if nobody has it, say what the first one said
+                if i == 0 {
+                    res = got;
+                }
+            }
+            // no page for it anywhere: then the songs that say they're on it
+            if let (Err(_), Place::Album { name, artist }) = (&res, &place) {
+                let Ok(y) = this.update(cx, |this, _| this.ytm.clone()) else { return };
+                let (name, artist) = (name.clone(), artist.clone());
+                if let Ok((a, t)) = services::job(async move { y.album_from_songs(&name, &artist).await }).await {
+                    (res, by) = (Ok((a.artwork, a.year, t, vec![])), Service::YouTubeMusic);
+                }
             }
             let _ = this.update(cx, |this, cx| {
                 let Some(s) = this.spot.as_mut().filter(|s| s.place == place) else { return };
                 s.loading = false;
                 match res {
                     Ok(r) => {
-                        if by == from && !r.2.is_empty() && from != Service::Files {
-                            store::put("place", &key, &r);
+                        if !r.2.is_empty() && by != Service::Files {
+                            store::put("place", &format!("{by:?} {place:?}").to_lowercase(), &r);
                         }
                         (s.from, s.art, s.year, s.tracks, s.albums) = (by, r.0, r.1, Arc::new(r.2), r.3);
                     }
@@ -515,7 +538,7 @@ impl Lamp {
                 let sub = match (&s.failed, s.loading) {
                     (Some(e), _) => why(e),
                     (_, true) => "loading\u{2026}".into(),
-                    _ => format!("{n} songs · {} · from {}", view::long(ms), s.from.name()),
+                    _ => format!("{} · {} · from {}", view::many(n, "song"), view::long(ms), s.from.name()),
                 };
                 let mut extra: Vec<AnyElement> = Vec::new();
                 if let Place::Album { artist, .. } = &s.place {
@@ -540,7 +563,7 @@ impl Lamp {
             (Some(e), _) => why(e),
             (_, true) => "loading\u{2026}".into(),
             _ if self.has_top() => String::new(),
-            _ => format!("{n} top songs · {} records · from {}", s.albums.len(), s.from.name()),
+            _ => format!("{} · {} · from {}", view::many(n, "top song"), view::many(s.albums.len(), "record"), s.from.name()),
         };
         let h = match self.artist_top(name, &sub, &s.tracks, cx) {
             Some(h) => h,

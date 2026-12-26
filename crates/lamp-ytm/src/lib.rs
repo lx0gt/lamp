@@ -180,7 +180,7 @@ impl Source for YouTubeMusic {
 
     async fn search_tracks(&self, query: &str) -> anyhow::Result<Vec<Track>> {
         let res = self.rp.query().music_search_tracks(query).await?;
-        Ok(res.items.items.into_iter().map(to_track).collect())
+        Ok(res.items.items.into_iter().map(|t| self.noted(t)).collect())
     }
 
     async fn stream(&self, track: &Track) -> anyhow::Result<Stream> {
@@ -203,7 +203,7 @@ impl Source for YouTubeMusic {
             Some(r) => r,
             None => self.rp.query().music_radio_track(&track.id).await?,
         };
-        Ok(radio.items.into_iter().map(to_track).collect())
+        Ok(radio.items.into_iter().map(|t| self.noted(t)).collect())
     }
 }
 
@@ -225,6 +225,13 @@ pub struct Home {
     pub playlists: Vec<PlaylistSummary>,
 }
 
+/// An album's name however it's written: "Eye of Ra - Single" and "eye of ra" are the same one.
+fn loose(s: &str) -> String {
+    let l = s.to_lowercase();
+    let cut = [" - single", " - ep", " (", " ["].iter().filter_map(|c| l.find(c)).filter(|i| *i > 0).min().unwrap_or(l.len());
+    let o: String = l[..cut].chars().filter(|c| c.is_alphanumeric()).collect();
+    if o.is_empty() { l } else { o } // "$$$" is a name too
+}
 fn to_album(a: rustypipe::model::AlbumItem) -> Album {
     Album { artwork: best_thumb(&a.cover), artist: a.artists.first().map(|x| x.name.clone()).unwrap_or_default(), year: a.year, single: a.album_type != rustypipe::model::AlbumType::Album, name: a.name }
 }
@@ -252,8 +259,8 @@ impl YouTubeMusic {
         let here = *self.country.read().unwrap();
         let charts = q.music_charts(here).await?;
         let mut home = Home {
-            top: charts.top_tracks.into_iter().map(to_track).collect(),
-            trending: charts.trending_tracks.into_iter().map(to_track).collect(),
+            top: charts.top_tracks.into_iter().map(|t| self.noted(t)).collect(),
+            trending: charts.trending_tracks.into_iter().map(|t| self.noted(t)).collect(),
             playlists: charts
                 .playlists
                 .into_iter()
@@ -265,7 +272,7 @@ impl YouTubeMusic {
         if self.is_signed_in() {
             if let Ok(h) = q.music_history().await {
                 let mut seen = std::collections::HashSet::new();
-                home.recent = h.items.into_iter().map(|i| to_track(i.item)).filter(|t| seen.insert(t.id.clone())).take(20).collect();
+                home.recent = h.items.into_iter().map(|i| self.noted(i.item)).filter(|t| seen.insert(t.id.clone())).take(20).collect();
             }
         }
         Ok(home)
@@ -299,29 +306,73 @@ impl YouTubeMusic {
             tracks = self.playlist_tracks(p, 30).await.unwrap_or_default();
         }
         if tracks.is_empty() {
-            tracks = a.tracks.into_iter().map(to_track).collect();
+            tracks = a.tracks.into_iter().map(|t| self.noted(t)).collect();
         }
         Ok(Artist { artwork: best_thumb(&hit.avatar).or_else(|| best_thumb(&a.header_image)), name: a.name, tracks, albums: a.albums.into_iter().map(to_album).collect() })
     }
 
     pub async fn album(&self, name: &str, artist: &str) -> anyhow::Result<(Album, Vec<Track>)> {
-        let q = self.rp.query();
         let known = self.known.lock().unwrap().get(&feed::key(name, artist)).cloned();
         if let Some(id) = known {
-            if let Ok(a) = q.music_album(&id).await {
-                let card = Album { name: a.name.clone(), artist: a.artists.first().map(|x| x.name.clone()).unwrap_or_else(|| artist.into()), artwork: best_thumb(&a.cover), year: a.year, single: a.album_type != rustypipe::model::AlbumType::Album };
-                return Ok((card.clone(), album_songs(a.tracks, &card)));
+            if let Ok(a) = self.album_at(&id, artist).await {
+                return Ok(a);
             }
         }
-        let found = q.music_search_albums(format!("{name} {artist}")).await?.items.items;
-        let (n, by) = (name.to_lowercase(), artist.to_lowercase());
-        let of = |a: &&rustypipe::model::AlbumItem| by.is_empty() || a.artists.iter().any(|x| x.name.to_lowercase().contains(&by) || by.contains(&x.name.to_lowercase()));
-        let hit = found.iter().filter(of).find(|a| a.name.to_lowercase() == n).or_else(|| found.iter().filter(of).find(|a| a.name.to_lowercase().starts_with(&n) || n.starts_with(&a.name.to_lowercase()))).ok_or_else(|| anyhow!("that album isn't on YouTube Music"))?;
-        let a = q.music_album(&hit.id).await?;
-        let mut card = to_album(hit.clone());
-        card.artwork = best_thumb(&a.cover).or(card.artwork);
+        let q = self.rp.query();
+        let (n, by) = (loose(name), loose(artist));
+        let theirs = |l: &[rustypipe::model::ArtistId]| by.is_empty() || l.iter().map(|x| loose(&x.name)).any(|x| !x.is_empty() && (x.contains(&by) || by.contains(&x)));
+        let words = format!("{name} {artist}");
+        let (albums, songs) = tokio::join!(q.music_search_albums(&words), q.music_search_tracks(&words));
+        let albums = albums.map(|a| a.items.items).unwrap_or_default();
+        let songs = songs.map(|a| a.items.items);
+        let of: Vec<_> = albums.iter().filter(|a| theirs(&a.artists)).collect();
+        // Its search leaves out albums it does have, singles most of all, but not their songs, and those say where they're from
+        let on: Vec<_> = songs.iter().flatten().filter(|t| theirs(&t.artists)).filter_map(|t| t.album.as_ref()).collect();
+        let same = |x: &str| loose(x) == n;
+        let near = |x: &str| { let x = loose(x); !x.is_empty() && (x.starts_with(&n) || n.starts_with(&x)) };
+        let exact = |x: &str| x.to_lowercase() == name.to_lowercase(); // "1989" before "1989 (Taylor's Version)"
+        let id = of.iter().find(|a| exact(&a.name)).map(|a| &a.id)
+            .or_else(|| on.iter().find(|a| exact(&a.name)).map(|a| &a.id))
+            .or_else(|| of.iter().find(|a| same(&a.name)).map(|a| &a.id))
+            .or_else(|| on.iter().find(|a| same(&a.name)).map(|a| &a.id))
+            .or_else(|| of.iter().find(|a| near(&a.name)).map(|a| &a.id))
+            .or_else(|| on.iter().find(|a| near(&a.name)).map(|a| &a.id));
+        let Some(id) = id else {
+            songs?; // it didn't answer, which isn't the same as not having it
+            return Err(anyhow!("that album isn't on YouTube Music"));
+        };
+        self.album_at(id, artist).await
+    }
+    /// An album whose page is gone, or never was, while its songs are there: those of them that turn up.
+    pub async fn album_from_songs(&self, name: &str, artist: &str) -> anyhow::Result<(Album, Vec<Track>)> {
+        let found = self.rp.query().music_search_tracks(format!("{name} {artist}")).await?.items.items;
+        let (n, by) = (loose(name), loose(artist));
+        let on: Vec<Track> = found.into_iter().filter(|t| t.album.as_ref().is_some_and(|a| loose(&a.name) == n) && t.artists.iter().any(|a| loose(&a.name) == by)).map(to_track).collect();
+        let first = on.first().ok_or_else(|| anyhow!("that album isn't on YouTube Music"))?;
+        let card = Album { name: name.into(), artist: artist.into(), artwork: first.artwork.clone(), year: None, single: on.len() == 1 };
+        Ok((card, on))
+    }
+    async fn album_at(&self, id: &str, artist: &str) -> anyhow::Result<(Album, Vec<Track>)> {
+        // (now and then a page comes back with nothing on it, and is fine a moment later)
+        let q = self.rp.query();
+        let a = match q.music_album(id).await {
+            Ok(a) => a,
+            Err(_) => {
+                tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+                q.music_album(id).await?
+            }
+        };
+        let card = Album { name: a.name.clone(), artist: a.artists.first().map(|x| x.name.clone()).unwrap_or_else(|| artist.into()), artwork: best_thumb(&a.cover), year: a.year, single: a.album_type != rustypipe::model::AlbumType::Album };
         let tracks = album_songs(a.tracks, &card);
         Ok((card, tracks))
+    }
+    /// A song as lamp knows it. Which album it's on is written down on the way.
+    fn noted(&self, t: TrackItem) -> Track {
+        if let Some(a) = &t.album {
+            let by = t.artists.first().map(|x| x.name.as_str()).unwrap_or_default();
+            self.known.lock().unwrap().insert(feed::key(&a.name, by), a.id.clone());
+        }
+        to_track(t)
     }
 
     /// Music videos for a song.
@@ -358,7 +409,7 @@ impl YouTubeMusic {
             other => {
                 // endless mixes are asked for another way, and shows have a page of their own
                 if id.starts_with("RD") {
-                    if let Ok(r) = q.music_radio(id).await.map(|r| r.items.into_iter().map(to_track).collect::<Vec<_>>()) {
+                    if let Ok(r) = q.music_radio(id).await.map(|r| r.items.into_iter().map(|t| self.noted(t)).collect::<Vec<_>>()) {
                         if !r.is_empty() {
                             return Ok(r);
                         }
@@ -373,12 +424,12 @@ impl YouTubeMusic {
             }
         };
         pl.tracks.extend_limit(&q, limit).await?;
-        Ok(pl.tracks.items.into_iter().take(limit).map(to_track).collect())
+        Ok(pl.tracks.items.into_iter().take(limit).map(|t| self.noted(t)).collect())
     }
 
     /// One song or video by its id.
     pub async fn track(&self, id: &str) -> anyhow::Result<Track> {
-        Ok(to_track(self.rp.query().music_details(id).await?.track))
+        Ok(self.noted(self.rp.query().music_details(id).await?.track))
     }
     /// What a playlist is called, and its picture.
     pub async fn playlist_name(&self, id: &str) -> anyhow::Result<(String, Option<String>)> {
@@ -393,5 +444,17 @@ impl YouTubeMusic {
         let d = q.music_details(&track.id).await?;
         let Some(lid) = d.lyrics_id else { return Ok(None) };
         Ok(Some(q.music_lyrics(&lid).await?.body))
+    }
+}
+
+#[cfg(test)]
+mod names {
+    #[test]
+    fn an_albums_name_however_its_written() {
+        use super::loose;
+        assert_eq!(loose("Eye of Ra - Single"), loose("eye of ra"));
+        assert_eq!(loose("AT.LONG.LAST.A$AP (Deluxe)"), "atlonglastaap");
+        assert!(!loose("$$$").is_empty() && !loose("(What's the Story)").is_empty());
+        assert_eq!(loose("ألبوم"), "ألبوم");
     }
 }

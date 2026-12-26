@@ -62,6 +62,10 @@ impl Render for Drag {
     }
 }
 
+/// "1 song", "2 songs".
+pub(crate) fn many(n: usize, what: &str) -> String {
+    format!("{n} {what}{}", if n == 1 { "" } else { "s" })
+}
 pub(crate) fn clock(secs: f64) -> String {
     let s = secs.max(0.) as u64;
     if s >= 3600 { format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60) } else { format!("{}:{:02}", s / 60, s % 60) }
@@ -1339,7 +1343,7 @@ impl Lamp {
                     (_, true) => "loading\u{2026}".into(),
                     _ if hunting => format!("{n} of {whole} songs match \u{201c}{q}\u{201d}"),
                     _ if n == 0 => "empty. right-click a song to add it".into(),
-                    _ => format!("{n} songs · {}", long(ms)),
+                    _ => format!("{} · {}", many(n, "song"), long(ms)),
                 };
                 let mut extra: Vec<AnyElement> = Vec::new();
                 match bringing {
@@ -1451,7 +1455,7 @@ impl Lamp {
                     .items_center()
                     .gap(px(14.))
                     .child(c)
-                    .child(div().flex_1().min_w_0().child(hand(if i == 0 { 30. } else { 23. }).truncate().child(a_.to_lowercase())).child(muted(13.).child(format!("{n} plays"))))
+                    .child(div().flex_1().min_w_0().child(hand(if i == 0 { 30. } else { 23. }).truncate().child(a_.to_lowercase())).child(muted(13.).child(many(*n as usize, "play"))))
                     .child(icon("right", 16.).text_color(rgb(theme::MUTED)))
                     .into_any_element()
             })

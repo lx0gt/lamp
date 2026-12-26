@@ -87,6 +87,8 @@ fn script(s: &str, from: char, to: char) -> bool {
     s.chars().filter(|c| (from..=to).contains(c)).count() >= 2
 }
 
+/// Rappers whose songs shops put anywhere: NOKIA is R&B there.
+const RAPPERS: &str = "drake|travis scott|kanye west|ye|future|metro boomin|21 savage|kendrick lamar|j. cole|playboi carti|lil uzi vert|lil baby|gunna|young thug|a$ap rocky|asap rocky|lil wayne|nicki minaj|cardi b|megan thee stallion|doechii|glorilla|latto|ice spice|baby keem|don toliver|yeat|ken carson|destroy lonely|jack harlow|eminem|50 cent|jay-z|snoop dogg|dr. dre|2pac|the notorious b.i.g.|wiz khalifa|meek mill|big sean|central cee|dave|stormzy|skepta|pop smoke|juice wrld|xxxtentacion|lil tecca|nle choppa|kodak black|dababy|roddy ricch|offset|quavo|migos|tyler, the creator|denzel curry|jid|joey bada$$|freddie gibbs|vince staples|freek|marwan pablo|wegz|marwan moussa|afroto|shabjdeed";
 /// `who`: its artists, `title`: its name, `kind`: what a shop files it under. `was`: the night it is now: with nothing
 /// known yet, or right between two, it stays.
 pub fn night(ear: Ear, who: &str, title: &str, kind: Option<&str>, was: Night) -> Night {
@@ -136,6 +138,10 @@ pub fn night(ear: Ear, who: &str, title: &str, kind: Option<&str>, was: Night) -
     // sad rap stays where the lighters are
     if any(&["hip-hop", "hip hop", "rap", "trap", "drill", "grime"]) {
         return if ear.slow { Night::Rave } else { Night::Rap };
+    }
+    let first = who.split([',', '&', ';']).next().unwrap_or_default().trim();
+    if !ear.slow && (k.is_empty() || any(&["r&b", "soul", "pop"])) && (RAPPERS.split('|').any(|r| r == first) || who.starts_with("tyler, the creator")) {
+        return Night::Rap;
     }
     if ear.rock.is_none() && kind.is_none() {
         return was; // nothing is known: the band doesn't leave between two of theirs
@@ -200,6 +206,10 @@ mod tests {
         assert_eq!(n(e(-3., 0., false), "Miles Davis", "So What", Some("Jazz")), Night::Lounge);
         assert_eq!(n(e(-3., 0., true), "SZA", "Nobody Gets Me", Some("R&B/Soul")), Night::Rave);
         assert_eq!(n(e(-3., 0., false), "Beyonce", "CUFF IT", Some("R&B/Soul")), Night::Rave);
+        assert_eq!(n(e(-3., 0., false), "Drake", "NOKIA", Some("R&B/Soul")), Night::Rap);
+        assert_eq!(n(e(-3., 0., true), "Drake", "Marvins Room", Some("R&B/Soul")), Night::Rave);
+        assert_eq!(n(e(-3., 0., false), "Drake", "Flight's Booked", Some("Dance")), Night::Rave);
+        assert_eq!(n(e(-3., 0., false), "Rihanna, Drake", "Work", Some("Pop")), Night::Rave);
         assert_eq!(n(e(-3., -1., false), "Zedd", "Clarity", Some("Dance")), Night::Rave);
         assert_eq!(night(Ear::default(), "x", "y", None, Night::Band), Night::Band);
         // the numbers a shop and an ear agree on

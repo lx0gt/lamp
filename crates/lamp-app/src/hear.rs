@@ -102,6 +102,8 @@ impl Lamp {
     pub(crate) fn on_levels(&mut self, e: f32, beat: bool, spec: &[u8], wave: &[u8], at: Option<f32>, late: f32) {
         self.level = Some(e);
         self.level_at = Instant::now();
+        // somewhere else in the song than it is: that's not about what's playing, and the visuals would jump there and back
+        let at = at.filter(|p| self.loading || (*p as f64 - self.clock()).abs() < 2.5);
         if beat {
             self.on_beat(e);
             let at = at.unwrap_or(self.clock() as f32);

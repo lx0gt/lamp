@@ -5,6 +5,7 @@ const lampSound = (send, onDeaf, patience = 6000) => {
   const LIFT = [5200, 10500, 9500, 110, 420, 0.85, 0.3];
   const BANDS = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
   let ctx = null, an = null, big = null, bins = null, shape = null, tapped = null, silent = 0, filters = [], post = null, end = null, pre = 1, vol = 1, on = false, gains = BANDS.map(() => 0), look = false, sent = 0, speed = 1, wet = 0, room = null, door = null, hall = null, made = null, place = 0, asked = 0, much = 0, hush = 0, sing = null, up = null, ears = null, gone = 0;
+  const mine = new WeakMap(); // the elements that play through here, each with its way in
   const db = (x) => Math.pow(10, x / 20);
   const ramp = (p, x) => { try { p.setTargetAtTime(x, ctx.currentTime, 0.04); } catch (e) { p.value = x; } };
   function tune() {
@@ -88,22 +89,30 @@ const lampSound = (send, onDeaf, patience = 6000) => {
     v.preservesPitch = v.webkitPreservesPitch = false; v.defaultPlaybackRate = speed; v.playbackRate = speed;
   }
   // the element's sound can only be taken over once, and never given back: true if it's lamp's now
+  const level = () => { if (!tapped || !post) return; vol = Math.max(0.02, Math.min(1, tapped.volume || 0)); up.gain.value = 1 / vol; if (Date.now() < gone) return; post.gain.cancelScheduledValues(0); post.gain.value = vol * (on ? pre : 1); };
+  // The page may play the next song on another element, and go back to this one after. They all come in by the same door,
+  // and there's only one set of works behind it: with one each, the old ones went on telling the time of a song long over
+  function enter(v, src) {
+    mine.set(v, src); src.connect(up);
+    v.addEventListener("volumechange", () => { if (tapped === v) level(); });
+    for (const e of ["emptied", "playing"]) v.addEventListener(e, () => { if (tapped === v && gone) { gone = 0; level(); } });
+  }
   function tap(v) {
     if (!v || tapped === v) return !!an;
+    if (an && mine.has(v)) { tapped = v; silent = 0; gone = 0; level(); return true; }
     try { ctx = ctx || new AudioContext(); } catch (e) { return false; }
     if (ctx.state !== "running") { ctx.resume().catch(() => {}); return false; }
     let src; try { src = ctx.createMediaElementSource(v); } catch (e) { tapped = v; return false; }
     tapped = v; silent = 0; gone = 0;
+    if (an) { enter(v, src); level(); return true; }
     try {
       an = ctx.createAnalyser(); an.fftSize = 1024; an.smoothingTimeConstant = 0.5;
       big = ctx.createAnalyser(); big.fftSize = 4096; big.smoothingTimeConstant = 0.62;
       // turned back up before measuring and down again after, so it reads the same at any volume
       up = ctx.createGain(); post = ctx.createGain(); sing = null;
-      const level = () => { vol = Math.max(0.02, Math.min(1, v.volume || 0)); up.gain.value = 1 / vol; if (Date.now() < gone) return; post.gain.cancelScheduledValues(0); post.gain.value = vol * (on ? pre : 1); };
       filters = BANDS.map((f) => { const b = ctx.createBiquadFilter(); b.type = "peaking"; b.frequency.value = f; b.Q.value = 1.1; b.gain.value = 0; return b; });
-      level(); v.addEventListener("volumechange", level);
-      for (const e of ["emptied", "playing"]) v.addEventListener(e, () => { if (gone) { gone = 0; level(); } });
-      src.connect(up); up.connect(an); up.connect(big);
+      level(); enter(v, src);
+      up.connect(an); up.connect(big);
       door = ctx.createGain(); door.channelCount = 2; door.channelCountMode = "explicit"; an.connect(door);
       hall = { id: 0, node: null, gain: ctx.createGain() }; door.connect(hall.gain); asked = 0; made = null;
       let last = hall.gain; for (const f of filters) { last.connect(f); last = f; }
@@ -131,7 +140,7 @@ const lampSound = (send, onDeaf, patience = 6000) => {
         if (!beat && now - sent < (look ? 15 : 40)) return; sent = now;
         an.getByteFrequencyData(bins);
         let sum = 0; for (let i = 1; i < 160; i++) sum += bins[i];
-        const o = { ev: "levels", e: Math.min(1, sum / 159 / 255 * 2.4), b: beat, p: v.currentTime, l: late() };
+        const o = { ev: "levels", e: Math.min(1, sum / 159 / 255 * 2.4), b: beat, p: tapped.currentTime, l: late() };
         big.getByteFrequencyData(fine);
         o.s = []; for (let k = 0; k < 32; k++) { const a = Math.max(1, Math.floor(edge(k) / hz)), b = Math.max(a + 1, Math.ceil(edge(k + 1) / hz)); let m = 0; for (let i = a; i < b && i < fine.length; i++) m = Math.max(m, fine[i]); o.s.push(m); }
         if (look) {

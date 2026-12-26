@@ -54,6 +54,7 @@ struct Now {
     colours: [u32; 3],
     visual: &'static str,
     flashes: bool,
+    captions: bool,
     knobs: lamp_shelf::tune::Knobs,
     /// the song, so the visuals start listening afresh with every new one
     song: String,
@@ -133,6 +134,7 @@ fn start(rx: mpsc::Receiver<Cmd>, out: Frames, alive: Alive, on_frame: impl Fn()
                             v.set_colours(w.colours);
                             v.show(w.visual);
                             v.flashes = w.flashes;
+                            v.captions = w.captions;
                             v.tune(w.knobs);
                             v.panes = w.panes;
                             if now.as_ref().is_some_and(|o| o.song != w.song) {
@@ -212,6 +214,7 @@ fn start(rx: mpsc::Receiver<Cmd>, out: Frames, alive: Alive, on_frame: impl Fn()
                             v.set_colours(w.colours);
                             v.show(w.visual);
                             v.flashes = w.flashes;
+                            v.captions = w.captions;
                             v.tune(w.knobs);
                             v.panes = w.panes;
                             if let Some(p) = &pic {
@@ -686,6 +689,7 @@ impl Lamp {
             colours: pal,
             visual: self.visual(),
             flashes: self.settings.flashes,
+            captions: self.can_sing(),
             knobs: self.knobs(),
             song: self.queue.current().map(|t| t.id.clone()).unwrap_or_default(),
             panes: self.panes((v.width.into(), v.height.into())),

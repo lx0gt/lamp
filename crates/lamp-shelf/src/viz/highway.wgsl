@@ -5,6 +5,7 @@ const EYE: f32 = 1.28;
 const S: f32 = 28.0;      // from lamp to lamp, as in highway.rs
 const TUBE: vec2<f32> = vec2<f32>(9.6, 6.1);
 const SODIUM: vec3<f32> = vec3<f32>(1.0, 0.60, 0.26);
+@group(0) @binding(10) var say: texture_2d<f32>;    // what they sing, see sung.rs
 struct Ride { way: f32, fast: f32, from_: f32, to: f32, x: f32, wheel: f32, rain: f32, wipe: f32, boost: f32, swing: f32, dial: f32, e: f32, loud: f32, kick: f32, since: f32, build: f32, b: f32, px: f32, on: f32 };
 fn ride() -> Ride {
     let a = u.pit[0]; let b = u.pit[1]; let c = u.pit[2]; let e = u.rave.x;
@@ -124,6 +125,8 @@ fn cabin(c0: vec3<f32>, p: vec2<f32>, w: Ride) -> vec3<f32> {
     // the bonnet, with the lamps sliding over it
     let hood = -0.262 - 0.55 * (p.x + 0.04) * (p.x + 0.04); if (p.y < hood) { let k = (hood - p.y) / 0.09; let slide = fract(w.way / S); let shine = exp(-pow((k - 1.15 + slide * 1.3) / 0.16, 2.0)) * exp(-pow((abs(p.x + 0.04) - 0.30 + 0.12 * k) / 0.10, 2.0)); c = mix(c, vec3<f32>(0.005, 0.005, 0.008) + c0 * 0.10 + mix(SODIUM, gel(0.12), 0.35) * shine * 0.55 * w.on * select(1.0, 0.0, w.from_ < 0.0 && w.to > 0.0) + ring * 0.05 + smoothstep(0.10, 0.0, k) * bounce * 0.18, smoothstep(0.0, px, hood - p.y)); }
     let wipe = arms(p, w); c = mix(c, vec3<f32>(0.004), wipe);
+    // the hook, thrown onto the windscreen from below
+    if (u.say.x > 0.004) { let in_ = exp(-u.say.y * 9.0); var h = (p - vec2<f32>(0.02, -0.135 - 0.05 * in_)) / (0.94 + 0.03 * w.kick); h.x *= 1.0 + 0.9 * h.y; let at = vec2<f32>(h.x / 0.44 + 0.5, 0.5 - h.y / 0.206); if (at.x > 0.0 && at.x < 1.0 && at.y > 0.0 && at.y < 1.0) { let k = (textureSampleLevel(say, smp, at, 0.0).r - 0.502) * 0.2677; let line = 0.80 + 0.20 * step(0.5, fract(p.y / (w.px * 4.0))); let own = mix(gel(0.12 + 0.17 * u.say.z), vec3<f32>(1.0), 0.35); c = c * (1.0 - 0.55 * smoothstep(-0.05, 0.0, k) * u.say.x) + own * (smoothstep(-0.014, 0.014, k) * line * (0.95 + 0.4 * w.kick) + 0.16 * exp(min(k, 0.0) * 26.0)) * u.say.x * (1.0 - 0.7 * in_); } }
     let top = -0.338 + 0.016 * cos(p.x * 2.6) + 0.022 * smoothstep(0.20, 0.0, abs(p.x + 0.45) - 0.10); let d = top - p.y; if (d > -px) {
         let grain = 0.8 + 0.4 * noise(p * 420.0); var i = vec3<f32>(0.0045, 0.0042, 0.0050) * grain + bounce * 0.055 * exp(-d * 30.0) * grain + bounce * 0.012;
         // the dials: how fast, and the song's three

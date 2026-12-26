@@ -899,6 +899,8 @@ pub struct Viz {
     year: Option<f32>,
     /// the night of New Year's Eve
     pub eve: bool,
+    /// the words are on screen already, under the picture
+    pub captions: bool,
     countdown: Option<crate::sung::Board>,
     past: (wgpu::Texture, wgpu::TextureView),
     rows: Vec<u8>,
@@ -1107,6 +1109,7 @@ impl Viz {
             board: Default::default(),
             year: None,
             eve: false,
+            captions: false,
             countdown: None,
             past: texture(d, 32, ROWS, 1, wgpu::TextureFormat::Rgba8Unorm, use_),
             rows: vec![0; (32 * ROWS * 4) as usize],
@@ -1356,7 +1359,7 @@ impl Viz {
     fn read(&mut self, dt: f32, playing: bool) {
         use crate::sung::{Cue, SIZE};
         let s = &self.sho;
-        let up = big(&self.scene) && s.tender < 0.4 && s.energy > if self.board.on > 0.5 { 0.40 } else { 0.50 };
+        let up = (big(&self.scene) || self.scene == "highway" && !self.captions) && s.tender < 0.4 && s.energy > if self.board.on > 0.5 { 0.40 } else { 0.50 };
         // (a moment before it's sung: letters take longer to read than to hear)
         let t = s.at + (s.ahead + 0.06) * s.rate;
         let mut new = self.board.step(dt, t, up, playing);

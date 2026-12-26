@@ -20,7 +20,7 @@ use lamp_core::tempo::{Beat, Size, Tempo};
 use std::collections::HashMap;
 
 /// id, what it is
-pub const SCENES: [(&str, &str); 16] = [
+pub const SCENES: [(&str, &str); 17] = [
     ("rave", "in the crowd"),
     ("embers", "a ring of fire"),
     ("void", "a black hole"),
@@ -36,6 +36,7 @@ pub const SCENES: [(&str, &str); 16] = [
     ("walk", "LX22 in the city"),
     ("cat", "it spins"),
     ("drift", "arrows or WASD drive"),
+    ("highway", "a city at night"),
     ("bones", "he can dance"),
 ];
 macro_rules! night {
@@ -133,6 +134,7 @@ fn source(name: &str) -> &'static str {
         "walk" => include_str!("viz/walk/walk.wgsl"),
         "cat" => include_str!("viz/cat/cat.wgsl"),
         "drift" => include_str!("viz/drift/drift.wgsl"),
+        "highway" => include_str!("viz/highway.wgsl"),
         _ => include_str!("viz/embers.wgsl"),
     }
 }
@@ -865,6 +867,7 @@ pub struct Viz {
     cat: Option<Cat>,
     spin: Spin,
     drift: Option<Drift>,
+    highway: crate::highway::Highway,
     /// a number only this song has: which stage it gets, and who comes
     own: f32,
     beast: Option<Beast>,
@@ -1082,6 +1085,7 @@ impl Viz {
             cat: None,
             spin: Spin::default(),
             drift: None,
+            highway: Default::default(),
             own: 0.,
             beast: None,
             keys: Keys::default(),
@@ -1448,6 +1452,9 @@ impl Viz {
         }
         let landed = std::mem::take(&mut self.landed);
         self.field.step(dt, &self.sho, self.pulse, landed, on);
+        if self.scene == "highway" {
+            self.highway.step(dt, &self.sho, on);
+        }
         if let (Some(d), "drift") = (&mut self.drift, self.scene.as_str()) {
             d.keys(self.keys);
             d.dark = self.sho.plan.late;
@@ -1508,7 +1515,7 @@ impl Viz {
             self.field.numbers()
         } else if let (Some(d), "drift") = (&self.drift, self.scene.as_str()) {
             d.numbers(self.sho.drop)
-        } else if is_rave(&self.scene) || self.scene == "bones" {
+        } else if is_rave(&self.scene) || matches!(self.scene.as_str(), "bones" | "highway") {
             let s = &self.sho;
             [[s.stomp * s.knobs[tune::STOMP], s.build, s.power, s.low], [s.wind, if matches!(self.scene.as_str(), "rap" | "gulf" | "disco") || elsewhere(&self.scene) { 0. } else { s.beast }, s.gust * s.knobs[tune::POWER], s.party * s.flashes as u8 as f32]]
         } else {
@@ -1540,6 +1547,7 @@ impl Viz {
             pit: match self.scene.as_str() {
                 "gig" => self.pit.numbers(self.sho.bpm > 150.),
                 "meet" => self.donut.numbers(),
+                "highway" => self.highway.numbers(),
                 "gulf" => self.props.numbers(true),
                 "rap" | "yard" | "beach" => self.props.numbers(false),
                 _ => [[0.; 4]; 34],

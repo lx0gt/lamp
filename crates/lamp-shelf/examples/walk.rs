@@ -99,7 +99,7 @@ fn main() -> anyhow::Result<()> {
     }
     // KEYS: who's driving, "0 U 2.5 UL 4 -": from when, which arrows
     let keys: Vec<(f32, String)> = std::env::var("KEYS").map(|s| s.split(' ').collect::<Vec<_>>().chunks_exact(2).map(|k| (k[0].parse().unwrap(), k[1].to_string())).collect()).unwrap_or_default();
-    let covers: Vec<_> = a.filter_map(|f| image::open(f).ok()).map(|p| p.into_rgba8()).collect();
+    let covers: Vec<_> = a.filter_map(|f| image::load_from_memory(&std::fs::read(f).ok()?).ok()).map(|p| p.into_rgba8()).collect();
     let mut worn = usize::MAX;
     let t0 = std::time::Instant::now();
     for i in 0..(long * fps) as usize {
@@ -107,7 +107,7 @@ fn main() -> anyhow::Result<()> {
         let loud = if t < 5. { 0.28 } else if t < 6.5 { 0.28 + 0.11 * (t - 5.) } else if t < 10.5 { 0.72 } else if t < 12.5 { 0.34 } else { 0.74 };
         let at = t * bpm / 60.;
         let wear = (t / long * covers.len() as f32) as usize;
-        if wear != worn && wear < covers.len() {
+        if (wear != worn || t == 0.) && wear < covers.len() {
             worn = wear;
             v.set_cover(covers[wear].as_raw(), covers[wear].width(), covers[wear].height());
         }

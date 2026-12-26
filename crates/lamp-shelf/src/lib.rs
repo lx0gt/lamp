@@ -21,6 +21,7 @@ mod field;
 mod dance;
 pub mod drive;
 mod drift;
+mod highway;
 mod skin;
 mod marble;
 mod pit;

@@ -17,9 +17,10 @@ pub enum Night {
     Den,
     Beach,
     Wedding,
+    Camp,
 }
 impl Night {
-    pub const ALL: [Night; 14] = [Night::Rave, Night::Band, Night::Rap, Night::Gulf, Night::Wedding, Night::Meet, Night::Club, Night::Disco, Night::Pop, Night::Beach, Night::Lounge, Night::Den, Night::Hall, Night::Yard];
+    pub const ALL: [Night; 15] = [Night::Rave, Night::Band, Night::Rap, Night::Gulf, Night::Wedding, Night::Meet, Night::Club, Night::Disco, Night::Pop, Night::Beach, Night::Lounge, Night::Den, Night::Hall, Night::Camp, Night::Yard];
     /// What it's called, for people and in the settings.
     pub fn name(self) -> &'static str {
         match self {
@@ -37,6 +38,7 @@ impl Night {
             Night::Den => "lo-fi",
             Night::Beach => "beach",
             Night::Wedding => "wedding",
+            Night::Camp => "campfire",
         }
     }
     pub fn from_name(s: &str) -> Option<Self> {
@@ -104,7 +106,8 @@ pub fn night(ear: Ear, who: &str, title: &str, kind: Option<&str>, was: Night) -
     if any(&["k-pop", "korean", "j-pop", "boy band", "girl group"]) || script(&all, '\u{ac00}', '\u{d7a3}') {
         return Night::Pop;
     }
-    if arabic || any(&["levant", "egypt", "dabke", "maghreb", "raï", "chaabi"]) {
+    let rapped = any(&["hip-hop", "hip hop", "rap", "trap", "drill"]);
+    if arabic && !rapped || any(&["levant", "egypt", "dabke", "maghreb", "raï", "chaabi"]) {
         // the slow ones are for lighters
         return if ear.slow { Night::Rave } else { Night::Wedding };
     }
@@ -120,8 +123,11 @@ pub fn night(ear: Ear, who: &str, title: &str, kind: Option<&str>, was: Night) -
     if any(&["jazz", "blues", "bossa", "swing", "lounge", "easy listening", "vocal", "big band"]) {
         return Night::Lounge;
     }
-    if !k.contains("rock") && any(&["techno", "house", "minimal", "garage", "jungle", "drum & bass", "drum'n'bass", "breakbeat", "trance"]) || has(&who, CLUB) && (k.is_empty() || any(&["dance", "electronic", "pop"])) {
+    if !k.contains("rock") && any(&["techno", "house", "minimal", "garage"]) || has(&who, CLUB) && (k.is_empty() || any(&["dance", "electronic", "pop"])) {
         return Night::Club;
+    }
+    if any(&["country", "folk", "singer/songwriter", "acoustic", "bluegrass", "americana", "new age", "ambient"]) {
+        return Night::Camp;
     }
     // sad rap stays where the lighters are
     if any(&["hip-hop", "hip hop", "rap", "trap", "drill", "grime"]) {
@@ -185,6 +191,8 @@ mod tests {
         assert_eq!(n(e(-3., 0., false), "Idina Menzel", "Let It Go", Some("Soundtrack")), Night::Rave);
         assert_eq!(n(e(-3., 0., false), "Bad Bunny", "DtMF", Some("Latin")), Night::Beach);
         assert_eq!(n(e(-3., 0., true), "potsu", "just friends", Some("Hip-Hop/Rap")), Night::Den);
+        assert_eq!(n(e(-3., 0., false), "Marwan Pablo", "فري", Some("Hip-Hop/Rap")), Night::Rap);
+        assert_eq!(n(e(-3., 0., true), "Bon Iver", "Skinny Love", Some("Folk")), Night::Camp);
         assert_eq!(n(e(-3., 0., false), "Miles Davis", "So What", Some("Jazz")), Night::Lounge);
         assert_eq!(n(e(-3., 0., true), "SZA", "Nobody Gets Me", Some("R&B/Soul")), Night::Rave);
         assert_eq!(n(e(-3., 0., false), "Beyonce", "CUFF IT", Some("R&B/Soul")), Night::Rave);

@@ -194,7 +194,7 @@ impl Lamp {
     }
     /// Only the rave needs to know, so only then is anyone asked. Once for every song.
     pub(crate) fn run_kind(&mut self, cx: &mut Context<Self>) {
-        let Some(t) = self.queue.current().filter(|_| self.settings.show_vis && matches!(self.settings.visual.as_str(), "rave" | "drift") && self.front).cloned() else { return };
+        let Some(t) = self.queue.current().filter(|_| self.settings.show_vis && matches!(self.settings.visual.as_str(), "rave" | "drift" | "bones") && self.front).cloned() else { return };
         let k = matching::key(&t);
         if self.snd.kind.0 == k {
             return;

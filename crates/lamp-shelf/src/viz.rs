@@ -39,12 +39,14 @@ pub const SCENES: [(&str, &str); 16] = [
     ("bones", "he can dance"),
 ];
 macro_rules! night {
-    ($n:literal, $pit:literal) => { concat!("const NIGHT: i32 = ", $n, ";\nconst PIT: vec3<f32> = vec3<f32>(", $pit, ");\n", include_str!("viz/vj.wgsl"), include_str!("viz/rave.wgsl"), include_str!("viz/nights.wgsl")) };
+    ($n:literal, $pit:literal) => { night!($n, $pit, 0) };
+    ($n:literal, $pit:literal, $rig:literal) => { concat!("const NIGHT: i32 = ", $n, ";\nconst RIG: i32 = ", $rig, ";\nconst PIT: vec3<f32> = vec3<f32>(", $pit, ");\n", include_str!("viz/vj.wgsl"), include_str!("viz/rave.wgsl"), include_str!("viz/nights.wgsl")) };
 }
-/// The rave as this song has it.
-fn scene_of(n: Night) -> &'static str {
+/// The rave as this song has it. `own`: a number from 0 to 1 only this song has; it says what stands around the stage.
+/// (A program for each of those: all in one took the graphics card twice as long to get ready.)
+fn scene_of(n: Night, own: f32) -> &'static str {
     match n {
-        Night::Rave => "rave",
+        Night::Rave => ["rave", "rave: arch", "rave: columns", "rave: wings", "rave: sun", "rave: wires"][((own * 3.77).fract() * 5.999) as usize],
         Night::Band => "gig",
         Night::Rap => "rap",
         Night::Gulf => "gulf",
@@ -61,8 +63,31 @@ fn scene_of(n: Night) -> &'static str {
         Night::Wedding => "wedding",
     }
 }
+/// What the skeleton puts on for it (bones.wgsl knows them by number).
+fn outfit(n: lamp_core::night::Night) -> u8 {
+    use lamp_core::night::Night::*;
+    match n {
+        Gulf => 1,
+        Rap => 2,
+        Rave | Club | Meet => 3,
+        Band => 4,
+        Disco => 5,
+        Hall => 6,
+        Lounge => 7,
+        Den => 8,
+        Camp => 9,
+        Beach => 10,
+        Wedding => 11,
+        Yard => 12,
+        Pop => 14,
+    }
+}
+/// Those with a big screen.
+fn big(scene: &str) -> bool {
+    scene.starts_with("rave") || matches!(scene, "gig" | "pop")
+}
 fn is_rave(scene: &str) -> bool {
-    matches!(scene, "rave" | "gig" | "rap" | "gulf" | "disco" | "pop") || elsewhere(scene)
+    big(scene) || matches!(scene, "rap" | "gulf" | "disco") || elsewhere(scene)
 }
 /// Nights that aren't in front of a stage with a crowd between: they draw everything themselves.
 fn elsewhere(scene: &str) -> bool {
@@ -74,6 +99,11 @@ macro_rules! place {
 fn source(name: &str) -> &'static str {
     match name {
         "rave" => night!(0, "3.85, 2.55, 1.85"),
+        "rave: arch" => night!(0, "3.85, 2.55, 1.85", 1),
+        "rave: columns" => night!(0, "3.85, 2.55, 1.85", 2),
+        "rave: wings" => night!(0, "3.85, 2.55, 1.85", 3),
+        "rave: sun" => night!(0, "3.85, 2.55, 1.85", 4),
+        "rave: wires" => night!(0, "3.85, 2.55, 1.85", 5),
         // the same for other music; nobody asks for these by name, the song does. Last: where the crowd opens, and how far
         "gig" => night!(1, "3.85, 2.55, 1.85"),
         "rap" => night!(2, "3.85, 2.55, 1.85"),
@@ -864,6 +894,8 @@ pub struct Viz {
     board: crate::sung::Board,
     /// the last seconds of a year: how long until midnight (below zero) or since
     year: Option<f32>,
+    /// the night of New Year's Eve
+    pub eve: bool,
     countdown: Option<crate::sung::Board>,
     past: (wgpu::Texture, wgpu::TextureView),
     rows: Vec<u8>,
@@ -1070,6 +1102,7 @@ impl Viz {
             say: texture(d, crate::sung::SIZE.0, crate::sung::SIZE.1, 1, wgpu::TextureFormat::R8Unorm, use_),
             board: Default::default(),
             year: None,
+            eve: false,
             countdown: None,
             past: texture(d, 32, ROWS, 1, wgpu::TextureFormat::Rgba8Unorm, use_),
             rows: vec![0; (32 * ROWS * 4) as usize],
@@ -1103,7 +1136,7 @@ impl Viz {
 
     /// Change scene; the old one stays until the new one is ready and then fades into it. Unknown names are ignored.
     pub fn show(&mut self, name: &str) {
-        let own = scene_of(self.sho.plan.night);
+        let own = scene_of(self.sho.plan.night, self.sho.plan.own);
         let name = if name == "rave" && !self.broken.iter().any(|b| b == own) { own } else { name };
         if name == self.asked || !is_rave(name) && !SCENES.iter().any(|s| s.0 == name) {
             return;
@@ -1319,13 +1352,13 @@ impl Viz {
     fn read(&mut self, dt: f32, playing: bool) {
         use crate::sung::{Cue, SIZE};
         let s = &self.sho;
-        let up = matches!(self.scene.as_str(), "rave" | "gig" | "pop") && s.tender < 0.4 && s.energy > if self.board.on > 0.5 { 0.40 } else { 0.50 };
+        let up = big(&self.scene) && s.tender < 0.4 && s.energy > if self.board.on > 0.5 { 0.40 } else { 0.50 };
         // (a moment before it's sung: letters take longer to read than to hear)
         let t = s.at + (s.ahead + 0.06) * s.rate;
         let mut new = self.board.step(dt, t, up, playing);
         // (nothing they sing is more important than that)
         if let (Some(c), Some(t)) = (&mut self.countdown, self.year) {
-            let there = matches!(self.scene.as_str(), "rave" | "gig" | "pop");
+            let there = big(&self.scene);
             let n = c.step(dt, t, there, playing);
             if c.on > 0.01 {
                 new = n;
@@ -1483,6 +1516,9 @@ impl Viz {
         };
         let mut c = if self.scene == "walk" { self.skin.0 } else { self.colours.0 }.map(|c| [c[0], c[1], c[2], 1.]);
         c[0][3] = self.own;
+        if self.scene == "bones" {
+            c[1][3] = if self.eve { 13. } else { outfit(self.sho.plan.night) as f32 };
+        }
         let (s, k) = (&self.s, self.sho.knobs);
         let u = U {
             res: [w as f32, h as f32, w as f32 / h as f32, self.time],

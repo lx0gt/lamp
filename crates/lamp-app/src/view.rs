@@ -1027,8 +1027,8 @@ impl Lamp {
                         this.call_it(&t, !slow, cx);
                     }))
                 }))
-                .children((self.queue.current().is_some_and(|c| c.id == t.id) && self.settings.visual == "rave").then(|| {
-                    item("m-night", "people", format!("The rave: {}", self.night().name())).on_click(cx.listener(|this, _, _, cx| {
+                .children((self.queue.current().is_some_and(|c| c.id == t.id) && matches!(self.settings.visual.as_str(), "rave" | "bones")).then(|| {
+                    item("m-night", "people", format!("{}: {}", if self.settings.visual == "rave" { "The rave" } else { "Dressed for" }, self.night().name())).on_click(cx.listener(|this, _, _, cx| {
                         if let Some(m) = &mut this.menu {
                             m.nights = true;
                         }

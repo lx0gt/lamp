@@ -6,6 +6,7 @@ fn main() -> anyhow::Result<()> {
     let all = a.next().is_some_and(|a| a == "all");
     std::fs::create_dir_all(&out)?;
     let mut v = Viz::new()?;
+    v.eve = std::env::var("EVE").is_ok();
     v.set_colours([0x7a5cff, 0xff3d8b, 0x2fb8ff]);
     v.show(&std::env::var("SCENE").unwrap_or("walk".into()));
     v.finish();

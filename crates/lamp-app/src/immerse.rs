@@ -81,6 +81,11 @@ fn new_year(now: chrono::NaiveDateTime) -> Option<(f32, i32)> {
     let s = (now.with_nanosecond(now.nanosecond() % 1_000_000_000)? - at).num_milliseconds() as f32 / 1000.;
     (-12. ..30.).contains(&s).then_some((s, y))
 }
+/// From six in the evening of the last day until six in the morning of the first.
+fn eve(now: chrono::NaiveDateTime) -> bool {
+    use chrono::{Datelike, Timelike};
+    (now.month(), now.day()) == (12, 31) && now.hour() >= 18 || (now.month(), now.day()) == (1, 1) && now.hour() < 6
+}
 /// Everything here is drawn on its own thread, each part only as often as it changes.
 fn start(rx: mpsc::Receiver<Cmd>, out: Frames, alive: Alive, on_frame: impl Fn() + Send + 'static) {
     let _ = std::thread::Builder::new().name("lamp-immersive".into()).spawn(move || {
@@ -231,7 +236,9 @@ fn start(rx: mpsc::Receiver<Cmd>, out: Frames, alive: Alive, on_frame: impl Fn()
                     moving = true;
                     continue;
                 }
-                v.year(new_year(chrono::Local::now().naive_local()));
+                let clock = chrono::Local::now().naive_local();
+                v.year(new_year(clock));
+                v.eve = eve(clock);
                 moving = v.step(dt, w.playing) || !coming.is_empty();
                 *alive.lock().unwrap() = v.live();
                 if moving || due[VISUAL] || due[WALL] {

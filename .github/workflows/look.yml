@@ -1,0 +1,28 @@
+name: look
+on:
+  push:
+    branches: [look]
+permissions:
+  contents: read
+jobs:
+  look:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        v: [base, who, sel, group, stick, style, folk, co2, col, bg, air, through, early]
+    env:
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
+      SWAP: look/${{ matrix.v }}.txt
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: look
+          save-if: false
+      - run: cargo run --release -p lamp-shelf --example viz -- shots - "pop group"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: look-${{ matrix.v }}
+          path: shots

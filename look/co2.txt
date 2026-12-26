@@ -1,0 +1,3 @@
+if ((NIGHT == 0 || NIGHT == 5) && age < 3.4) {
+=>
+if (false) {

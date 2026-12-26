@@ -1,0 +1,3 @@
+let stick = NIGHT == 5 && odd < 0 &&
+=>
+let stick = false && odd < 0 &&

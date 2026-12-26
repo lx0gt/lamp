@@ -33,6 +33,7 @@ fn main() -> anyhow::Result<()> {
             v.hear(Sound::pretend(t), (t * 1.9).fract() < b);
             v.step(1. / 30., true);
             px = v.draw(w, h, 1. / 30.)?;
+            if std::env::var("SWAP").is_ok() { let m = px.chunks(4).map(|p| p[1] as u64).sum::<u64>() as f32 / (w * h) as f32; print!("{m:.1} "); }
         }
         px.chunks_mut(4).for_each(|p| p.swap(0, 2));
         image::save_buffer(format!("{out}/{name}.png"), &px, w, h, image::ColorType::Rgba8)?;

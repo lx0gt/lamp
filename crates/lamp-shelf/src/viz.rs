@@ -1211,6 +1211,15 @@ impl Viz {
                 let g = gpu().expect("it was there a moment ago");
                 let t = std::time::Instant::now();
                 let src = [include_str!("full.wgsl"), include_str!("viz/common.wgsl"), source(&name)].concat();
+                let src = std::env::var("SWAP").ok().filter(|_| name == "pop").map_or(src.clone(), |f| {
+                    let mut s = src;
+                    for l in std::fs::read_to_string(f).unwrap().replace('\r', "").split("\n===\n") {
+                        let Some((a, b)) = l.split_once("\n=>\n") else { continue };
+                        assert!(s.contains(a), "no such text: {a}");
+                        s = s.replace(a, b.trim_end_matches('\n'));
+                    }
+                    s
+                });
                 let pipe = pipeline(&g.device, &name, &src, &bgl, HDR);
                 let folk = (if crowd { people(g, &CROWD) } else { None }, if new { people(g, mob(&name)).map(|m| (name.clone(), m)) } else { None });
                 tracing::info!("visual {name} ready in {:.1?}", t.elapsed());

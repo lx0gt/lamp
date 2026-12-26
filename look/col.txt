@@ -1,0 +1,3 @@
+var c = col + through * bg + air;
+=>
+var c = col;

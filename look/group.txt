@@ -1,0 +1,2 @@
+if (NIGHT == 5) { bg = group(p, bg, Lit(key, wash, wash2, room, wall_on, tender, e, since, zoom, eye, sm)); }
+=>

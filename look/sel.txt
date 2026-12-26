@@ -1,0 +1,3 @@
+var who = rest(floor(h * 97.0), 8.0); if (i < 2 && who == 1.0) { who = 4.0; }
+=>
+let who_1 = rest(floor(h * 97.0), 8.0); let who = select(who_1, 4.0, i < 2 && who_1 == 1.0);

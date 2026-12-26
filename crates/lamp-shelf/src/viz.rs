@@ -835,6 +835,8 @@ pub struct Viz {
     cat: Option<Cat>,
     spin: Spin,
     drift: Option<Drift>,
+    /// a number only this song has: which stage it gets, and who comes
+    own: f32,
     beast: Option<Beast>,
     keys: Keys,
     landed: bool,
@@ -1048,6 +1050,7 @@ impl Viz {
             cat: None,
             spin: Spin::default(),
             drift: None,
+            own: 0.,
             beast: None,
             keys: Keys::default(),
             landed: false,
@@ -1144,16 +1147,18 @@ impl Viz {
         if self.broken.contains(&self.asked) {
             self.asked = if !self.scene.is_empty() { self.scene.clone() } else { SCENES.iter().map(|s| s.0).find(|s| !self.broken.iter().any(|b| b == s)).unwrap_or("").into() };
         }
+        // another song: another stage, and other people in front of you
+        let own = if self.sho.plan.own > 0. { self.sho.plan.own } else { self.own };
         if self.scene == self.asked {
+            if own != self.own && is_rave(&self.scene) {
+                self.dissolve();
+            }
+            self.own = own;
             return;
         }
         if self.scenes.contains_key(&self.asked) {
-            if let (Ok(g), Some(v), false) = (gpu(), &self.views, self.scene.is_empty()) {
-                let mut enc = g.device.create_command_encoder(&Default::default());
-                enc.copy_texture_to_texture(v.hdr[self.flip].0.as_image_copy(), v.hdr[2].0.as_image_copy(), wgpu::Extent3d { width: v.size.0, height: v.size.1, depth_or_array_layers: 1 });
-                g.queue.submit(Some(enc.finish()));
-                self.fade = 0.;
-            }
+            self.dissolve();
+            self.own = own;
             self.scene = self.asked.clone();
         } else if self.making.is_none() {
             let (name, bgl, crowd) = (self.asked.clone(), self.bgl.clone(), is_rave(&self.asked) && !elsewhere(&self.asked) && self.folk.0.width() == 1);
@@ -1175,6 +1180,15 @@ impl Viz {
             if let Ok(job) = job {
                 self.making = Some((self.asked.clone(), job));
             }
+        }
+    }
+    /// What's on now stays for a moment, and the next one comes through it.
+    fn dissolve(&mut self) {
+        if let (Ok(g), Some(v), false) = (gpu(), &self.views, self.scene.is_empty()) {
+            let mut enc = g.device.create_command_encoder(&Default::default());
+            enc.copy_texture_to_texture(v.hdr[self.flip].0.as_image_copy(), v.hdr[2].0.as_image_copy(), wgpu::Extent3d { width: v.size.0, height: v.size.1, depth_or_array_layers: 1 });
+            g.queue.submit(Some(enc.finish()));
+            self.fade = 0.;
         }
     }
     pub fn scene(&self) -> &str {
@@ -1467,7 +1481,8 @@ impl Viz {
         } else {
             [[0., self.walk.metres, self.walk.rain, self.walk.secs], [now.first_layer, now.between, now.go[0], now.go[1]]]
         };
-        let c = if self.scene == "walk" { self.skin.0 } else { self.colours.0 }.map(|c| [c[0], c[1], c[2], 1.]);
+        let mut c = if self.scene == "walk" { self.skin.0 } else { self.colours.0 }.map(|c| [c[0], c[1], c[2], 1.]);
+        c[0][3] = self.own;
         let (s, k) = (&self.s, self.sho.knobs);
         let u = U {
             res: [w as f32, h as f32, w as f32 / h as f32, self.time],

@@ -135,7 +135,7 @@ fn head(i: i32) -> Beam {
     let k = select((f32(i) - 8.0) / 5.0, f32(i) / 7.0, up); let s = k * 2.0 - 1.0;
     b.o = select(vec3<f32>(s * 6.4, -0.55 + UP, STAGE + 0.5), vec3<f32>(s * 7.6, 6.9 + UP - 0.25 * s * s, STAGE - 1.5), up);
     let fi = f32(i);
-    let style = hash2(vec2<f32>(look, 2.0));
+    let style = hash2(vec2<f32>(look, 2.0 + floor(u.c0.w * 53.0)));
     // slow: each drifts by itself. Hard: all of them together, in shapes that change with the bar
     let ya = 0.60 * sin(t * 0.42 + fi * 1.7) + 0.25 * sin(t * 0.23 + fi * 0.6) - s * 0.25;
     let pa = select(0.62 + 0.22 * sin(t * 0.33 + fi * 2.1), -0.50 + 0.26 * sin(t * 0.37 + fi * 1.3), up);
@@ -337,6 +337,43 @@ fn words_(c: vec3<f32>, q: vec2<f32>, torn: f32, kick: f32) -> vec3<f32> {
         o = c * 0.10 + mix(own * 1.2 * smoothstep(0.040, 0.012, abs(d3)), vec3<f32>(1.5) * smoothstep(-0.03, 0.03, d3), mid); }
     return mix(c, o, u.say.x);
 }
+// Every song has its own stage and its own people around you: u.c0.w is a number from 0 to 1 that only this song has.
+fn folk_(k: f32) -> f32 { return floor(fract(u.c0.w * 7.13) * 9.999) * 211.0 + k; }
+fn rig() -> i32 { if (NIGHT != 0) { return 0; } return i32(fract(u.c0.w * 3.77) * 5.999); }
+/// What stands around the big screen, `s` on the wall behind it: nothing, an arch, columns, wings, a sun, or lights on wires
+/// over everybody's heads.
+fn around_(p: vec2<f32>, s: vec2<f32>, which: i32, e: f32, since: f32, devil: f32) -> vec3<f32> {
+    let n = floor(u.show.y + 0.5); let ph = u.rave.y; let hard = smoothstep(0.45, 0.75, e); let kick = u.beat.x * hard; let look = floor(n / 16.0) * 0.31; var c = vec3<f32>(0.0);
+    if (which == 1) {
+        // four ribs over all of it; the light runs outwards with the beat, or up both sides while it's calm
+        let q = vec2<f32>(s.x / 1.30, s.y - 0.1); let r = length(q); let a = abs(atan2(q.x, q.y)) / 1.75;
+        for (var k = 0; k < 4; k++) { let d = abs(r - 11.1 - 1.35 * f32(k)); let run = mix(0.12 + 0.55 * smoothstep(0.24, 0.0, abs(fract(a * 0.5 - (u.show.y + ph) * 0.125 + 0.2 * f32(k)) - 0.5)), exp(-3.2 * fract(ph - 0.16 * f32(k) + 1.0)) * 1.5 + 0.10, hard); let dots = 0.75 + 0.25 * step(0.25, fract(a * 70.0));
+            c += neon(look + 0.13 * f32(k)) * run * (smoothstep(0.17, 0.12, d) * dots + 0.050 / (d * d + 0.12) * 0.35); }
+        c *= smoothstep(-1.2, 0.2, s.y);
+    } else if (which == 2) {
+        // columns, as high as what they stand for is loud
+        let x = abs(s.x) - 9.9; let k = floor(x / 1.55); if (k >= 0.0 && k < 7.0) { let f = abs(fract(x / 1.55) - 0.5) * 1.55; let tall = 10.8 - 0.75 * k; let up = (s.y + 0.5) / tall; let high = clamp(0.10 + band(0.04 + 0.125 * k) * (0.55 + 0.75 * hard), 0.06, 1.0); let seg = smoothstep(0.10, 0.16, fract(up * tall / 0.34)); let own = mix(neon(look + 0.1 + 0.05 * k), neon(look + 0.55), clamp(up, 0.0, 1.0));
+            let in_ = step(0.0, up) * step(up, 1.0); c += own * in_ * (smoothstep(0.52, 0.47, f) * seg * (0.035 + 1.15 * smoothstep(0.02, -0.02, up - high)) + 0.10 * smoothstep(0.78, 0.5, f) * smoothstep(0.08, -0.08, up - high)); }
+    } else if (which == 3) {
+        // wings: slanted blades, lit one after the other from the screen outwards
+        let y = s.y - 4.75; let x = abs(s.x) - 9.2 - (3.0 - abs(y - 0.4)) * -0.62; let k = floor(x / 2.4); if (k >= 0.0 && k < 5.0) { let f = abs(fract(x / 2.4) - 0.5) * 2.4; let half = 6.0 - 0.85 * k; let d = max(f - 0.84, (abs(y - 0.4) - half) * 0.85); let go = mix(0.16 + 0.35 * (0.5 + 0.5 * sin((u.show.y + ph) * 0.8 - k * 0.9)), exp(-3.4 * fract(ph - 0.13 * k + 1.0)) * 1.35 + 0.08, hard); let own = neon(look + 0.09 * k); let lines = 0.40 + 0.60 * step(0.45, fract(x * 1.67 - (u.show.y + ph)));
+            c += own * go * (smoothstep(0.02, -0.04, d) * 0.75 * lines + smoothstep(0.12, 0.04, abs(d + 0.06)) * 1.4 + 0.10 * exp(-max(d, 0.0) * 3.0)); }
+    } else if (which == 4) {
+        // a sun behind it: rays that take turns, and one ring that goes out on the drop
+        let q = s - vec2<f32>(0.0, 4.6); let r = length(q * vec2<f32>(0.86, 1.0)); let a = atan2(q.x, q.y) / TAU * 28.0 + 0.5 + u.run.x * 0.10; let id = rest(floor(a), 28.0); let f = abs(fract(a) - 0.5) / 28.0 * TAU * r; let long = 15.5 + 2.5 * step(0.5, fract(id * 0.5));
+        let turn = mix(0.22 + 0.22 * sin(id * 0.9 + (u.show.y + ph) * 0.8), 0.22 + 1.45 * step(0.47, fract((id + n) * 0.25 + 0.01)) * exp(-1.6 * ph) + 0.35 * exp(-3.0 * abs(fract((u.show.y + ph) * 0.25 - r * 0.05) - 0.5) * 2.0), hard); let in_ = smoothstep(long, long - 0.6, r) * smoothstep(9.0, 9.5, r);
+        c += neon(look + 0.02 * r + 0.15 * step(0.5, fract(id * 0.5))) * turn * in_ * (smoothstep(0.20, 0.13, f) * (0.7 + 0.3 * step(0.3, fract(r * 2.6))) + 0.030 / (f * f + 0.10) * 0.5);
+        let front = abs(r - 9.0 - since * 16.0); c += neon(look + 0.5) * 1.2 * smoothstep(0.7, 0.1, front) * step(since, 0.8);
+    }
+    else if (which == 5) {
+        // eighty lights on wires: they rise and fall in waves, over two bars, and all of them jump up on the drop
+        for (var j = 0; j < 8; j++) { let z = 8.0 + 1.9 * f32(j); let q = p * z / F - vec2<f32>(0.0, UP); let i = clamp(round(q.x / 1.7), -5.0, 5.0); let w = (u.show.y + ph) * TAU / 8.0; let wave = mix(sin(i * 0.45 + w * 0.5), sin(length(vec2<f32>(i, f32(j) - 3.5)) * 0.95 - w * 2.0), hard);
+            let at = vec2<f32>(i * 1.7, 6.9 + (0.45 + 0.75 * hard) * wave + 1.6 * exp(-since * 2.2) * step(since, 4.0)); let d = length(q - at); let far = exp(-z * 0.035); let lit = mix(0.30 + 0.25 * wave, 0.35 + 1.2 * smoothstep(-0.2, 1.0, wave) + 0.5 * kick, hard);
+            c += far * (mix(neon(look + 0.05 * i + 0.06 * f32(j)), vec3<f32>(1.0), 0.35 * smoothstep(0.12, 0.0, d)) * lit * (smoothstep(0.17, 0.11, d) * 1.8 + 0.022 / (d * d + 0.03) * 0.42) + vec3<f32>(0.020) * smoothstep(0.03, 0.012, abs(q.x - at.x)) * step(at.y, q.y)); }
+    }
+    c = mix(c, vec3<f32>(1.0, 0.030, 0.018) * dot(c, vec3<f32>(0.4)), devil);
+    return c * (0.30 + 0.75 * e + 0.35 * kick);
+}
 /// What's on the big screen, `q` with 1 at its top: loops cut to the bars, torn by the beat, and the logo.
 fn screen(q: vec2<f32>) -> vec3<f32> {
     if (u.gait.y > 0.5) { return min(beast(q), vec3<f32>(3.0)) * 1.6; }
@@ -355,7 +392,7 @@ fn screen(q: vec2<f32>) -> vec3<f32> {
     let strip = floor(q.y * 7.0 + 11.0 * hash2(vec2<f32>(n, 1.0))); let torn = step(0.72, hash2(vec2<f32>(strip, n)));
     var g = q; g.x += torn * (hash2(vec2<f32>(strip, n + 9.0)) - 0.5) * 0.7 * kick;
     if (on < 0.99) {
-        let len = select(16.0, 4.0, hard > 0.5); let cut = floor(n / len); let look = floor(hash2(vec2<f32>(cut, 4.0)) * 5.0);
+        let len = select(16.0, 4.0, hard > 0.5); let cut = floor(n / len) + floor(u.c0.w * 97.0); let look = floor(hash2(vec2<f32>(cut, 4.0)) * 5.0);
         // sometimes side by side with itself, sometimes four of it
         if (hard > 0.5 && look > 3.5) { g.x = abs(g.x) - 1.0667; }
         if (hard > 0.5 && look == 1.0) { g = (fract(g * vec2<f32>(0.46875, 1.0) * 0.5 + 0.5 + 0.5) - 0.5) * vec2<f32>(4.267, 2.0); g = vec2<f32>(abs(g.x) - 1.0667, abs(g.y) - 0.5) * 2.0 * vec2<f32>(sign(g.x + 0.0001), sign(g.y + 0.0001)); }
@@ -503,7 +540,7 @@ fn draw(uv: vec2<f32>, p0: vec2<f32>) -> vec3<f32> {
         for (var j = 0; j < 3; j++) {
             // always the same ones in front, or two neighbours would be cut where they meet
             var by = vec3<f32>(-1.0, 1.0, 0.0); if (fract(id0 * 0.5) < 0.25) { by = vec3<f32>(0.0, -1.0, 1.0); } let id = id0 + by[j];
-            let h = hash2(vec2<f32>(id, f32(i) + 1.0)); let h2 = hash2(vec2<f32>(id, f32(i) + 31.0)); let h3 = hash2(vec2<f32>(id, f32(i) + 57.0));
+            let h = hash2(vec2<f32>(id, folk_(f32(i) + 1.0))); let h2 = hash2(vec2<f32>(id, folk_(f32(i) + 31.0))); let h3 = hash2(vec2<f32>(id, folk_(f32(i) + 57.0)));
             // leave yourself some view: whoever is right next to you stands to a side
             if (i == 0 && (abs(id - 0.2) < 1.2 || h < 0.12)) { continue; }
             if (i == 1 && h < 0.22) { continue; }
@@ -535,7 +572,7 @@ fn draw(uv: vec2<f32>, p0: vec2<f32>) -> vec3<f32> {
             let q = vec2<f32>(lx * flip / (1.13 * tall) + 0.5, 1.0 - ((y - hop + duck) / tall - 0.80 + dip * 0.6) / 1.554);
             if (q.x < 0.0 || q.x > 1.0 || q.y < 0.0) { continue; }
             let below = q.y > 0.985;
-            let who = rest(floor(h * 97.0), 8.0); let whoc = rest(floor(h2 * 89.0), 6.0);
+            var who = rest(floor(h * 97.0), 8.0); if (i < 2 && who == 1.0) { who = 4.0; } let whoc = rest(floor(h2 * 89.0), 6.0);
             var m = vec4<f32>(0.0); let sx0 = id * gap;
             // slow songs: all of them sway together, over two bars when it's counted fast, and most hold up a light
             let sway_ = fract((u.show.y + ph) * 0.125 + h3 * 0.10 + sx0 * 0.012);
@@ -677,7 +714,7 @@ fn draw(uv: vec2<f32>, p0: vec2<f32>) -> vec3<f32> {
     if (NIGHT == 2) { bg = basement(p, L); } else if (NIGHT == 3) { bg = fort(p, L); } else { bg = disco_(p, L); }
     } else {
     if (main_ < 0.0) { bg = (screen((s - vec2<f32>(0.0, 4.75)) / 3.94) * wall_on + strobe * 0.10 * (1.0 - devil)) ; bg *= 1.0 - 0.35 * step(0.97, max(fract(s.x / 0.5), fract(s.y / 0.5))) * 0.5; }
-    let sidem = s.x - sign(s.x) * 11.2; let sidesc = sd_rect(vec2<f32>(sidem, s.y - 5.6), vec2<f32>(2.0, 2.3), 0.0);
+    let stands = rig(); let sidem = s.x - sign(s.x) * 11.2; let sidesc = select(sd_rect(vec2<f32>(sidem, s.y - 5.6), vec2<f32>(2.0, 2.3), 0.0), 1.0, stands == 2 || stands == 3);
     if (sidesc < 0.0) {
         // the song's own cover on both sides, unless the logo is up
         bg = cover(vec2<f32>(sidem / 4.7 + 0.5, 0.5 - (s.y - 5.6) / 4.7), 0.4) * (0.8 + 1.0 * e);
@@ -690,6 +727,8 @@ fn draw(uv: vec2<f32>, p0: vec2<f32>) -> vec3<f32> {
     wall = bg;
     // its light in the smoke
     bg += screen_glow(wall_on) * (0.16 * exp(-max(main_, 0.0) * 0.30) * smoothstep(-0.2, 0.3, main_) + 0.03 * exp(-max(main_, 0.0) * 0.08)) * (0.4 + sm);
+
+    if (stands == 5 || stands > 0 && main_ > 0.12 && sidesc > 0.12) { bg += around_(p, s, stands, e, since, devil) * wall_on * (1.0 - u.more.y * 0.7) * (0.75 + 0.5 * sm); }
 
     // trusses: black steel against the light, its edges catching it
     for (var tr = 0; tr < 2; tr++) {

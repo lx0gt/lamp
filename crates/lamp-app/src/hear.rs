@@ -261,7 +261,7 @@ impl Lamp {
     }
     /// The plan with what the song is like in it.
     fn felt(&self, p: Plan) -> Plan {
-        p.feel(&self.snd.mood, |s| self.feels(s)).played(self.night()).at_night(self.queue.current().and_then(|t| self.settings.late_ones.get(&matching::key(t)).copied())).with_grid(self.snd.grid.clone())
+        p.feel(&self.snd.mood, |s| self.feels(s)).played(self.night()).of_song(&self.queue.current().map(matching::key).unwrap_or_default()).at_night(self.queue.current().and_then(|t| self.settings.late_ones.get(&matching::key(t)).copied())).with_grid(self.snd.grid.clone())
     }
     /// Looks for its beats again, once a good deal more of the song is known, or where it drops. Somewhere else: for a whole
     /// song that takes longer than one picture may.

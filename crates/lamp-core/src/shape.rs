@@ -260,6 +260,8 @@ pub struct Plan {
     pub night: crate::night::Night,
     /// the sun is down, where that can be seen
     pub late: bool,
+    /// a number between 0 and 1 that belongs to this song; 0 when nobody said
+    pub own: f32,
     /// every beat of it, once that's worked out
     pub grid: std::sync::Arc<crate::grid::Grid>,
 }
@@ -377,6 +379,11 @@ impl Plan {
     }
     pub fn played(self, night: crate::night::Night) -> Self {
         Self { night, late: night.late(), ..self }
+    }
+    /// Whose it is: always the same number for the same song.
+    pub fn of_song(self, key: &str) -> Self {
+        let h = key.bytes().fold(0xcbf29ce484222325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100000001b3));
+        Self { own: ((h >> 17) % 9973 + 1) as f32 / 9975., ..self }
     }
     /// You said if it's day or night.
     pub fn at_night(self, said: Option<bool>) -> Self {

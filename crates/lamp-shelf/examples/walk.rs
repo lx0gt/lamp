@@ -53,6 +53,24 @@ fn main() -> anyhow::Result<()> {
     let moods: Vec<f32> = std::env::var("MOODS").map(|s| s.split(' ').filter_map(|a| a.parse().ok()).collect()).unwrap_or_default();
     v.plan(plan);
     v.finish(); // (it may be a rock show now)
+    // SUNG: what goes on the screen, "43.6 OVER THE;44.1 HILLS;44.6 ", and what they sing of, "=43.7 fire;"
+    if let Ok(l) = std::env::var("SUNG") {
+        use lamp_shelf::sung::{Card, Cue, Sung};
+        let mut s = Sung::default();
+        for l in l.split(';').filter_map(|l| l.split_once(' ')) {
+            if let Some(at) = l.0.strip_prefix('=') {
+                s.cues.push((at.parse().unwrap(), match l.1 { "fire" => Cue::Fire, "money" => Cue::Money, "lights" => Cue::Lights, "jump" => Cue::Jump, _ => Cue::Dark }));
+                continue;
+            }
+            let at: f32 = l.0.parse().unwrap();
+            if let Some(c) = s.cards.last_mut() {
+                c.till = at;
+            }
+            s.cards.push(Card { at, till: at + 2., text: l.1.into() });
+        }
+        v.sing(std::sync::Arc::new(s));
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+    }
     // PEAK: when its biggest moment is
     if let Some(t) = std::env::var("PEAK").ok().and_then(|s| s.parse().ok()) {
         v.sho.top = Some(t);

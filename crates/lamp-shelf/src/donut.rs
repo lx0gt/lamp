@@ -43,6 +43,10 @@ impl Donut {
         let side = [-h[1] * self.way, h[0] * self.way];
         ([self.middle[0] - h[0] * out - side[0] * 0.35 * out, self.middle[1] - h[1] * out - side[1] * 0.35 * out], h)
     }
+    /// They sing of fire: out of the exhaust it comes.
+    pub fn spit(&mut self) {
+        self.flame = 0.;
+    }
     /// `go`: how much the music goes off, `build`: how far a build-up is. `beat`: seconds to one.
     pub fn step(&mut self, dt: f32, go: f32, build: f32, drop: bool, beat: f32, hit: bool, on: f32) {
         self.clock += dt * on;

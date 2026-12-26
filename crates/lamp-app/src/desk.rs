@@ -416,6 +416,7 @@ impl Lamp {
             self.wide("Visual", "visuals visualizer milkdrop shuffle", visual),
             self.opt("When shuffling, change every", "And with every new song.", pick("v-secs", &[("15", "15 s"), ("25", "25 s"), ("60", "1 min"), ("0", "song")], &secs, |s, k| s.visual_secs = k.parse().unwrap_or(25))),
             self.flip("v-flash", "Flashing lights", "For the rave, when a song goes hard. Turn it off if flashing bothers you.", |s| s.flashes, |l, v, _| l.settings.flashes = v, cx),
+            self.flip("v-sing", "Words on the big screen", "The hook, at the rave.", |s| s.sing_along, |l, v, _| { l.settings.sing_along = v; l.put_up_words() }, cx),
             self.opt("Timing", "Later, for wireless headphones that play late.", pick("v-late", &[("-60", "−60"), ("0", "auto"), ("60", "+60"), ("120", "+120"), ("180", "+180"), ("240", "+240 ms")], &late, |s, k| s.sound_late = k.parse().unwrap_or(0))),
         ];
 

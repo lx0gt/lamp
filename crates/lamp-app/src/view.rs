@@ -970,13 +970,13 @@ impl Lamp {
                     this.menu = None;
                     this.call_night(&t0, None, cx);
                 })))
-                .children(lamp_core::night::Night::ALL.into_iter().enumerate().map(|(i, n)| {
+                .child(div().flex().flex_wrap().children(lamp_core::night::Night::ALL.into_iter().enumerate().map(|(i, n)| {
                     let t = t.clone();
-                    row(i + 1, n.name(), said && n == now).on_click(cx.listener(move |this, _, _, cx| {
+                    row(i + 1, n.name(), said && n == now).w_1_2().on_click(cx.listener(move |this, _, _, cx| {
                         this.menu = None;
                         this.call_night(&t, Some(n), cx);
                     }))
-                }));
+                })));
         } else {
             b = b
                 .child(item("m-next", "next-up", "Play next".into()).on_click(Self::menu_act(

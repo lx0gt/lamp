@@ -26,6 +26,7 @@ mod marble;
 mod pit;
 mod props;
 mod donut;
+pub mod sung;
 
 use anyhow::anyhow;
 use bytemuck::{Pod, Zeroable};

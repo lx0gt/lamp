@@ -47,6 +47,10 @@ impl Props {
         self.shake *= (-dt * 6.).exp();
         self.money += dt;
     }
+    /// They sing of money.
+    pub fn pay(&mut self) {
+        self.money = 0.;
+    }
     /// `go`: how much it's going off. `drop`: right now. `beat`: seconds from one to the next, `hit`: one just fell, the
     /// `n`th.
     pub fn ball(&mut self, dt: f32, go: f32, drop: bool, beat: f32, hit: bool, n: f32) {

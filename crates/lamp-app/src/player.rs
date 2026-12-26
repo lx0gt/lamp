@@ -658,6 +658,7 @@ impl Lamp {
             return;
         }
         self.lyrics = None;
+        self.put_up_words();
         let t0 = t.clone();
         let t = t.clone();
         let ytm = self.ytm.clone();

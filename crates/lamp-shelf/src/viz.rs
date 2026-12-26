@@ -135,6 +135,10 @@ struct U {
     odds: [[f32; 4]; 32],
     /// the pit at a rock show, see pit.rs
     pit: [[f32; 4]; 34],
+    /// words on the big screen, see sung.rs: how much, for how long already, the how manieth
+    say: [f32; 4],
+    /// seconds since they sang of fire, money, lights, jumping
+    cue: [f32; 4],
 }
 
 struct Views {
@@ -280,6 +284,11 @@ pub struct Show {
     pub drums: Playing,
     drumming: f32,
     guess: Option<f32>,
+    /// the song tells them to jump, and to turn the lights off: seconds left of it
+    pub told: f32,
+    pub out: f32,
+    /// since the song asked for all the lights
+    lamps: f32,
     pub flashes: bool,
     gaps: Vec<f32>,
     since: f32,
@@ -287,7 +296,7 @@ pub struct Show {
 }
 impl Default for Show {
     fn default() -> Self {
-        Self { energy: 0., phase: 0., bpm: 110., flash: 0., dark: 0., drop: 0., count: 0., iris: 1., since_drop: 99., warm: 0., lights: 0., crowd: 0., size: 0.3, lift: 0., slow: 0., locked: false, double: false, hit: false, plan: Default::default(), at: 0., rate: 1., past: 0., playing: true, spot: 0., said: 99., hue: 0., lit: 0., breath: 0.4, dropped: 0, build: 0., power: 1., groove: 0., hits: 0., low: 0., deep: 0., stomp: 0., party: 0., crest: 0., wind: 0., gust: 0., top: None, beast: 0., beast_for: 9999., tender: 0., slow_song: false, heavy: 0., top_now: 0., leap: [0.; 3], falls: None, lean: 0., afresh: false, sinks: 0., loud: 0., often: 0., hush: 0., thin: 0., usual: 0., guessed: 99., guess: None, ahead: SCREEN, on_grid: false, skip: 0., knobs: tune::usual(), drums: Default::default(), drumming: 0., flashes: true, gaps: vec![], since: 9., last_flash: 9. }
+        Self { energy: 0., phase: 0., bpm: 110., flash: 0., dark: 0., drop: 0., count: 0., iris: 1., since_drop: 99., warm: 0., lights: 0., crowd: 0., size: 0.3, lift: 0., slow: 0., locked: false, double: false, hit: false, plan: Default::default(), at: 0., rate: 1., past: 0., playing: true, spot: 0., said: 99., hue: 0., lit: 0., breath: 0.4, dropped: 0, build: 0., power: 1., groove: 0., hits: 0., low: 0., deep: 0., stomp: 0., party: 0., crest: 0., wind: 0., gust: 0., top: None, beast: 0., beast_for: 9999., tender: 0., slow_song: false, heavy: 0., top_now: 0., leap: [0.; 3], falls: None, lean: 0., afresh: false, sinks: 0., loud: 0., often: 0., hush: 0., thin: 0., usual: 0., guessed: 99., guess: None, ahead: SCREEN, on_grid: false, skip: 0., knobs: tune::usual(), drums: Default::default(), drumming: 0., told: 0., out: 0., lamps: 99., flashes: true, gaps: vec![], since: 9., last_flash: 9. }
     }
 }
 impl Show {
@@ -539,6 +548,11 @@ impl Show {
         if self.since_drop < beat * 8. {
             stomp = stomp.max(on);
         }
+        self.told -= dt * on;
+        self.out -= dt * on;
+        if self.told > 0. && self.build < 0.3 {
+            stomp = stomp.max(0.9 * on);
+        }
         stomp *= 1. - self.tender;
         self.stomp += (stomp - self.stomp) * f(if stomp > self.stomp { 14. } else { 2.6 });
         // nobody nods to a voice and a pad: only while there are drums, and a beat to nod to
@@ -589,14 +603,16 @@ impl Show {
             self.last_flash = 0.;
         }
         let light = if self.last_flash < 0.03 { self.last_flash / 0.03 } else { (-(self.last_flash - 0.03) * 7.5).exp() };
-        self.flash = light * hard * self.knobs[tune::FLASH];
+        let lit = (-self.lamps * 5.).exp() * 0.8 * on * (1. - self.tender);
+        self.lamps += dt;
+        self.flash = (light * hard).max(lit) * self.knobs[tune::FLASH];
         self.warm = (self.warm * (-dt * 5.).exp()).max(self.flash * self.flash);
         let want = 1.30 / (0.80 + 0.42 * self.energy + 1.7 * self.flash * self.flash + 0.5 * self.warm);
         self.iris += (want - self.iris) * f(if want < self.iris { 9. } else { 2.6 });
         // dark between the bursts, but only for half of the bars, so the lights get their turn
         let bar = ((self.count / 8.) as i32) % 2 == 0 && self.since_drop > beat * 4.;
         let breath = left.is_some_and(|l| (0. ..beat * 0.9).contains(&l)) && flashes && !burst;
-        self.dark += ((hard * (bar as i32 as f32) * 0.95).max(breath as u8 as f32 * (1. - 0.55 * self.leap[2])) - self.dark) * f(if breath { 22. } else { 12. });
+        self.dark += ((hard * (bar as i32 as f32) * 0.95).max((self.out > 0. && flashes) as u8 as f32 * 0.92 * (1. - self.tender)).max(breath as u8 as f32 * (1. - 0.55 * self.leap[2])) - self.dark) * f(if breath { 22. } else { 12. });
         self.lights += dt * still * self.knobs[tune::SPEED] * (0.10 + 0.90 * on) * (0.35 + 2.5 * e * e * self.bpm / 120.);
         self.crowd += dt * still * self.knobs[tune::SPEED] * (0.15 + 0.85 * on) * (0.8 + 1.5 * e);
     }
@@ -610,6 +626,18 @@ impl Show {
         let t = self.at + self.ahead * self.rate;
         self.plan.size(t + 0.10)?;
         self.plan.next(self.past + 1.).map(|d| (d.at + self.knobs[tune::SHIFT] / 1000. - t) / self.rate.max(0.1)).filter(|l| *l > 0. && self.tender < 0.5)
+    }
+    /// The song says something, and it happens.
+    pub fn cue(&mut self, c: crate::sung::Cue) {
+        use crate::sung::Cue::*;
+        let beat = 60. / self.bpm;
+        match c {
+            Jump => self.told = beat * 8.,
+            Dark => self.out = beat,
+            // (still never more than three a second)
+            Lights if self.flashes && self.last_flash >= 0.334 => (self.lamps, self.last_flash) = (0., 0.),
+            _ => {}
+        }
     }
     /// How high somebody in the crowd is right now, in metres: the same sum as in rave.wgsl, to check that nobody teleports.
     pub fn height(&self, h: f32, h2: f32, h3: f32) -> f32 {
@@ -817,6 +845,9 @@ pub struct Viz {
     donut: crate::donut::Donut,
     pit: crate::pit::Pit,
     mark: Sheet,
+    /// the words on the big screen
+    say: Sheet,
+    board: crate::sung::Board,
     past: (wgpu::Texture, wgpu::TextureView),
     rows: Vec<u8>,
     row_due: f32,
@@ -969,7 +1000,7 @@ impl Viz {
         let tex_e = |b| wgpu::BindGroupLayoutEntry { binding: b, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, count: None };
         let smp_e = |b| wgpu::BindGroupLayoutEntry { binding: b, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None };
         let arr_e = |b| wgpu::BindGroupLayoutEntry { binding: b, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2Array, multisampled: false }, count: None };
-        let bgl = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("visuals"), entries: &[uni_e(0), tex_e(1), tex_e(2), tex_e(3), smp_e(4), smp_e(5), arr_e(6), tex_e(7), arr_e(8), arr_e(9)] });
+        let bgl = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("visuals"), entries: &[uni_e(0), tex_e(1), tex_e(2), tex_e(3), smp_e(4), smp_e(5), arr_e(6), tex_e(7), arr_e(8), arr_e(9), tex_e(10)] });
         let fbgl = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("visuals end"), entries: &[uni_e(0), tex_e(1), tex_e(2), smp_e(3), tex_e(4)] });
         let end = pipeline(d, "visuals end", concat!(include_str!("full.wgsl"), include_str!("viz/final.wgsl")), &fbgl, wgpu::TextureFormat::Bgra8Unorm);
         let down = pipeline(d, "glow down", concat!(include_str!("full.wgsl"), include_str!("viz/down.wgsl")), &fbgl, HDR);
@@ -1007,6 +1038,8 @@ impl Viz {
             donut: Default::default(),
             pit: Default::default(),
             mark: mark(g).ok_or_else(|| anyhow::anyhow!("no logo"))?,
+            say: texture(d, crate::sung::SIZE.0, crate::sung::SIZE.1, 1, wgpu::TextureFormat::R8Unorm, use_),
+            board: Default::default(),
             past: texture(d, 32, ROWS, 1, wgpu::TextureFormat::Rgba8Unorm, use_),
             rows: vec![0; (32 * ROWS * 4) as usize],
             row_due: 0.,
@@ -1209,6 +1242,7 @@ impl Viz {
         self.sho.plan = Default::default();
         (self.sho.at, self.sho.past, self.sho.build) = (0., 0., 0.);
         (self.sho.spot, self.sho.said, self.sho.dropped, self.sho.hue, self.sho.lit) = (0., 99., 0, 0., 0.);
+        (self.sho.told, self.sho.out) = (0., 0.);
         (self.sho.slow_song, self.sho.party, self.sho.guess, self.sho.usual, self.sho.thin, self.sho.crest) = (false, 0., None, 0., 0., 0.);
     }
     /// The arrow keys, for the visual that can be driven.
@@ -1216,6 +1250,38 @@ impl Viz {
         self.keys = k;
     }
 
+    /// What the song says, and when.
+    pub fn sing(&mut self, s: std::sync::Arc<crate::sung::Sung>) {
+        self.board.sing(s);
+    }
+    /// The hook goes on the big screen while it's loud; some words make something happen.
+    fn read(&mut self, dt: f32, playing: bool) {
+        use crate::sung::{Cue, SIZE};
+        let s = &self.sho;
+        let up = matches!(self.scene.as_str(), "rave" | "gig" | "pop") && s.tender < 0.4 && s.energy > if self.board.on > 0.5 { 0.40 } else { 0.50 };
+        // (a moment before it's sung: letters take longer to read than to hear)
+        let t = s.at + (s.ahead + 0.06) * s.rate;
+        let new = self.board.step(dt, t, up, playing);
+        for (k, c) in [Cue::Fire, Cue::Money, Cue::Lights, Cue::Jump, Cue::Dark].into_iter().enumerate() {
+            if self.board.since[k] == 0. {
+                self.sho.cue(c);
+                if c == Cue::Money && self.scene == "rap" {
+                    self.props.pay();
+                }
+                if c == Cue::Fire && self.scene == "meet" {
+                    self.donut.spit();
+                }
+            }
+        }
+        if let (Some(p), Ok(g)) = (new, gpu()) {
+            g.queue.write_texture(
+                self.say.0.as_image_copy(),
+                &p,
+                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(SIZE.0), rows_per_image: Some(SIZE.1) },
+                wgpu::Extent3d { width: SIZE.0, height: SIZE.1, depth_or_array_layers: 1 },
+            );
+        }
+    }
     /// Move on by `dt` seconds. True while something can still be seen moving.
     pub fn step(&mut self, dt: f32, playing: bool) -> bool {
         let dt = dt.clamp(0.001, 0.05);
@@ -1226,6 +1292,7 @@ impl Viz {
         self.quiet += dt;
         self.sho.playing = playing;
         self.sho.step(dt, self.want.bass, on, self.flashes);
+        self.read(dt, playing);
         if self.sho.locked && self.sho.hit {
             self.pulse_to = 1.;
             self.beats_to += 1.;
@@ -1366,6 +1433,8 @@ impl Viz {
                 "rap" | "yard" | "beach" => self.props.numbers(false),
                 _ => [[0.; 4]; 34],
             },
+            say: [self.board.on * self.on, self.board.age, self.board.n, 0.],
+            cue: [self.board.since[0], self.board.since[1], self.board.since[2], self.board.since[3]],
         };
         g.queue.write_buffer(&self.uni, 0, bytemuck::bytes_of(&u));
         g.queue.write_buffer(&self.funi, 0, bytemuck::cast_slice(&panes(self.fade, w, h, &self.panes, &{ let mut k = k; if is_rave(&self.scene) { k[tune::COLOUR] *= self.sho.hue; } k })));
@@ -1411,6 +1480,7 @@ impl Viz {
                 wgpu::BindGroupEntry { binding: 7, resource: tv(&self.mark.1) },
                 wgpu::BindGroupEntry { binding: 8, resource: tv(him) },
                 wgpu::BindGroupEntry { binding: 9, resource: tv(fog) },
+                wgpu::BindGroupEntry { binding: 10, resource: tv(&self.say.1) },
             ],
         });
         let mut enc = g.device.create_command_encoder(&Default::default());

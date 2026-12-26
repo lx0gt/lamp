@@ -14,6 +14,7 @@
 // sides wait for the drop, how much it's a circle, whether two beats are one nod; what you're shoved, who's carried past,
 // fire; then everyone in it, the nearest first: x, z, moment, which picture; which way, lean, speed, height.
 @group(0) @binding(9) var mob: texture_2d_array<f32>;
+@group(0) @binding(10) var say: texture_2d<f32>;    // the hook, see sung.rs
 // PIT, also in front of this file: how far away the middle of the opening is, how wide and how deep it gets.
 const GIG: bool = NIGHT == 1;
 const OWN: bool = NIGHT >= 2 && NIGHT <= 4;    // people of its own, on another stage
@@ -119,6 +120,9 @@ fn blurred(layer: i32, row: f32, frame: f32, uv: vec2<f32>, r: f32, lod: f32) ->
     for (var i = 0; i < 7; i++) { let w = f32(i) * 2.4 + 0.5; c += figure(layer, row, frame, uv + vec2<f32>(cos(w), sin(w) * 0.73) * r * sqrt((f32(i) + 0.3) / 7.0), lod); }
     return c / 7.0;
 }
+/// How much light in the air at `z` is seen past the first person there, at `first`: it fades past them, or the edge of a beam
+/// would lie over the crowd like a cut.
+fn nearer(z: f32, first: f32, through: f32, close: f32) -> f32 { return mix(through, close, smoothstep(first * 1.10 + 0.5, first * 0.72, z)); }
 struct Beam { o: vec3<f32>, d: vec3<f32>, c: vec3<f32>, w: f32, i: f32 };
 fn aim(yaw: f32, pitch: f32) -> vec3<f32> { return vec3<f32>(sin(yaw) * cos(pitch), sin(pitch), -cos(yaw) * cos(pitch)); }
 /// The moving heads: 8 up on the front truss, 6 on the stage floor.
@@ -312,6 +316,27 @@ fn dusk_(q: vec2<f32>) -> vec3<f32> {
     }
     return c * (0.80 + 0.12 * u.beat.x * u.beat.w);
 }
+/// The letters that are up now: how far inside of them `q` is, in the screen's own measure.
+fn said(q: vec2<f32>) -> f32 { let v = vec2<f32>(q.x / 4.267 + 0.5, 0.5 - q.y * 0.5); if (v.x < 0.0 || v.x > 1.0 || v.y < 0.0 || v.y > 1.0) { return -0.134; } return (textureSampleLevel(say, smp, v, 0.0).r - 0.502) * 0.2677; }
+/// The hook over whatever is on the screen (`c`), word by word: a new way of showing it for every card.
+fn words_(c: vec3<f32>, q: vec2<f32>, torn: f32, kick: f32) -> vec3<f32> {
+    let age = u.say.y; let n = u.say.z; let look = rest(n * 3.0 + floor(n / 5.0), 5.0); let in_ = exp(-age * 13.0); let own = neon(0.17 * n + 0.1); let e = 0.012;
+    // it comes in too large, and jumps a little with every kick
+    var p = q / (1.0 + 0.22 * in_ + 0.035 * kick); p.x += torn * (0.30 * in_ + 0.06 * kick); let off = 0.045 * in_ + 0.012 * kick;
+    let d = said(p); let f = smoothstep(-e, e, d);
+    // red and blue a little apart while it lands
+    let rb = vec3<f32>(smoothstep(-e, e, said(p + vec2<f32>(off, 0.0))), f, smoothstep(-e, e, said(p - vec2<f32>(off, 0.0)))); var o = c;
+    if (look == 0.0) { o = mix(c * 0.16, vec3<f32>(1.45), rb); }
+    else if (look == 1.0) { let lit = own * (0.95 + 0.4 * kick) + in_ * 0.5; o = mix(lit, vec3<f32>(0.0), rb) + vec3<f32>(1.2) * smoothstep(0.022, 0.008, abs(d + 0.012)); }
+    else if (look == 2.0) { // its outline goes out in rings
+        let ring = smoothstep(0.28, 0.42, abs(fract(d * 16.0 + age * 1.6) - 0.5)) * smoothstep(-0.13, -0.02, d) * (1.0 - f); o = c * 0.10 + own * ring * 1.3 * (0.6 + kick); o = mix(o, vec3<f32>(1.45), rb); }
+    else if (look == 3.0) { // the loop is only in the letters
+        let line = smoothstep(0.020, 0.008, abs(d)); o = mix(c * 0.02, min(c * 2.2 + own * 0.35, vec3<f32>(2.2)), rb) + vec3<f32>(1.1) * line; }
+    else { // a wall of it, row by row the other way; the one in the middle is lit
+        let r = (p.y + 1.0) * 1.5; let row = floor(r); let x = p.x / 1.4223 + (row - 1.0) * (0.30 + age * 0.14) + 0.5; let d3 = said(vec2<f32>((fract(x) - 0.5) * 4.267, (fract(r) - 0.5) * 2.0)); let mid = select(0.0, 1.0, row == 1.0 && floor(x) == 0.0);
+        o = c * 0.10 + mix(own * 1.2 * smoothstep(0.040, 0.012, abs(d3)), vec3<f32>(1.5) * smoothstep(-0.03, 0.03, d3), mid); }
+    return mix(c, o, u.say.x);
+}
 /// What's on the big screen, `q` with 1 at its top: loops cut to the bars, torn by the beat, and the logo.
 fn screen(q: vec2<f32>) -> vec3<f32> {
     if (u.gait.y > 0.5) { return min(beast(q), vec3<f32>(3.0)) * 1.6; }
@@ -324,6 +349,7 @@ fn screen(q: vec2<f32>) -> vec3<f32> {
         var g_ = camera_(q, 0.0); let own = pal(0.1 * n + 0.3); let d = logo((q - vec2<f32>(0.0, 0.05)) / 1.34);
         // midnite's logo burned over it
         let edge_ = exp(min(d, 0.0) * 14.0); g_ = mix(g_, mix(own * 0.4 * edge_, vec3<f32>(1.5, 1.42, 1.30), smoothstep(-0.008, 0.008, d + 0.05 * (fbm(q * 7.0) - 0.5))), on * mix(0.55, 1.0, smoothstep(-0.6, 0.0, d)));
+        if (u.say.x > 0.004) { g_ = words_(g_, q, 0.0, kick); }
         return mix(min(g_, vec3<f32>(3.0)) * (1.15 + 0.6 * e), dusk_(q), smoothstep(0.0, 0.97, u.more.y));
     }
     let strip = floor(q.y * 7.0 + 11.0 * hash2(vec2<f32>(n, 1.0))); let torn = step(0.72, hash2(vec2<f32>(strip, n)));
@@ -344,6 +370,7 @@ fn screen(q: vec2<f32>) -> vec3<f32> {
         if (flat_) { l = mix(l, vec3<f32>(1.25), smoothstep(-0.008, 0.008, d)); } else { let m = chrome(vec2<f32>(mix(q.x, g.x, 0.25), at.y) * 0.92, u.rave.z * 0.8 + u.res.w * 0.25, kick); l = mix(l * 0.8, m.rgb, m.a); }
         c = mix(c, l, on);
     }
+    if (u.say.x > 0.004) { c = words_(c, q, torn * (hash2(vec2<f32>(strip, n + 9.0)) - 0.5) * 2.0, kick); }
     c = min(c, vec3<f32>(3.0));
     return mix(c * (1.25 + 0.75 * e + 0.4 * kick) * mix(1.35, 1.0, on), dusk_(q), smoothstep(0.0, 0.97, u.more.y));
 }
@@ -375,7 +402,8 @@ fn draw(uv: vec2<f32>, p0: vec2<f32>) -> vec3<f32> {
     // in the air they're cut out against one cold light from the stage
     let cold = vec3<f32>(0.60, 0.80, 1.05) * (0.10 * leap + 0.50 * fly);
     // the fire lights all of them
-    let burn = select(0.0, 1.0, GIG) * smoothstep(0.0, 0.06, since) * exp(-since * 2.1) * (0.8 + 0.4 * noise(vec2<f32>(u.res.w * 17.0, 2.0))) * (1.0 - tender);
+    let lit_ = select(u.cue.x, min(since, u.cue.x), GIG);   // (the drop, or they sang of it)
+    let burn = select(1.0, 0.0, OWN) * smoothstep(0.0, 0.06, lit_) * exp(-lit_ * 2.1) * (0.8 + 0.4 * noise(vec2<f32>(u.res.w * 17.0, 2.0))) * (1.0 - tender);
     var key = (strobe * 2.2 + tung * 1.5 + cold + FIRE * 1.6 * burn) * select(1.0, 0.22, NIGHT == 3);
     // nobody has a wall of strobes in a basement: there it's somebody with a work lamp
     if (NIGHT == 2) { key = BULB * dot(key, vec3<f32>(0.30, 0.45, 0.25)) * 0.42; }
@@ -718,9 +746,9 @@ fn draw(uv: vec2<f32>, p0: vec2<f32>) -> vec3<f32> {
     }
     // CO2: up from the front of the stage when it drops, white and boiling
     let age = u.cam.y;
-    if (GIG && age < 1.75 && tender < 0.5) {
+    if (!OWN && lit_ < 1.75 && tender < 0.5) {
         let q = p * (STAGE + 0.4) / F + vec2<f32>(0.0, 0.42 - UP);
-        for (var k = 0; k < 6; k++) { let ox = (f32(k) - 2.5) * 2.9; bg += jet(q - vec2<f32>(ox, 0.0), age - 0.03 * abs(f32(k) - 2.5), f32(k)); }
+        for (var k = 0; k < 6; k++) { let ox = (f32(k) - 2.5) * 2.9; bg += jet(q - vec2<f32>(ox, 0.0), lit_ - 0.03 * abs(f32(k) - 2.5), f32(k)); }
         bg += FIRE * burn * 0.16 * exp(-abs(q.y - 2.0) * 0.32) * (0.4 + sm);
     }
     if ((NIGHT == 0 || NIGHT == 5) && age < 3.4) {
@@ -744,7 +772,7 @@ fn draw(uv: vec2<f32>, p0: vec2<f32>) -> vec3<f32> {
         if (v.x > 0.0006) {
             let q = rd * v.y;
             // a beam that comes out over the crowd passes in front of the people behind it
-            let front = select(through, close, v.y < first);
+            let front = nearer(v.y, first, through, close);
             air += b.c * b.i * v.x * (0.25 + 1.15 * smoke(q)) * front * 2.1;
         }
         if (NIGHT == 2) { continue; }
@@ -760,8 +788,8 @@ fn draw(uv: vec2<f32>, p0: vec2<f32>) -> vec3<f32> {
 
     if (tender > 0.01 && NIGHT != 3 && NIGHT != 2) {
         let o = vec3<f32>(-3.2, 7.2 + UP, STAGE - 1.0); let to = normalize(vec3<f32>(0.05, 0.3 + UP, 19.0) - o); let v = see(rd, o, to, 0.05, 0.075);
-        air += vec3<f32>(1.0, 0.80, 0.58) * v.x * tender * (0.35 + 1.0 * smoke(rd * v.y)) * select(through, close, v.y < first) * 2.6 * u.beat.w;
-        let o2 = vec3<f32>(3.2, 7.2 + UP, STAGE - 1.0); let v2 = see(rd, o2, normalize(vec3<f32>(0.05, 0.3 + UP, 19.0) - o2), 0.05, 0.075); air += vec3<f32>(0.62, 0.72, 1.0) * v2.x * tender * (0.35 + 1.0 * smoke(rd * v2.y)) * select(through, close, v2.y < first) * 1.7 * u.beat.w;
+        air += vec3<f32>(1.0, 0.80, 0.58) * v.x * tender * (0.35 + 1.0 * smoke(rd * v.y)) * nearer(v.y, first, through, close) * 2.6 * u.beat.w;
+        let o2 = vec3<f32>(3.2, 7.2 + UP, STAGE - 1.0); let v2 = see(rd, o2, normalize(vec3<f32>(0.05, 0.3 + UP, 19.0) - o2), 0.05, 0.075); air += vec3<f32>(0.62, 0.72, 1.0) * v2.x * tender * (0.35 + 1.0 * smoke(rd * v2.y)) * nearer(v2.y, first, through, close) * 1.7 * u.beat.w;
     }
     // lasers: fans, and now and then a whole sheet of light just over your head, with the smoke rolling through it
     let las = select(1.0, 0.0, GROUND) * smoothstep(0.56, 0.82, e) * (1.0 - 0.9 * u.show.x) * (1.0 - tender) * min(u.tune.y, 1.5);
@@ -776,7 +804,7 @@ fn draw(uv: vec2<f32>, p0: vec2<f32>) -> vec3<f32> {
                 for (var k = 0; k < 9; k++) {
                     let f = f32(k) - 4.0;
                     let v = see(rd, o, aim(y0 + f * sp, pt + 0.02 * f * sin(lt * 0.7)), 0.016, 0.0010);
-                    air += lcol * min(v.x * 0.055, 2.2) * (0.35 + 1.2 * smoke(rd * v.y)) * las * select(through, close, v.y < first);
+                    air += lcol * min(v.x * 0.055, 2.2) * (0.35 + 1.2 * smoke(rd * v.y)) * las * nearer(v.y, first, through, close);
                 }
                 bg += lcol * lamp_(p, px(o), 0.0035) * las * 0.5;
             }
@@ -789,7 +817,7 @@ fn draw(uv: vec2<f32>, p0: vec2<f32>) -> vec3<f32> {
                 let sheet = smoothstep(0.95, 0.80, abs(ang)) * step(r.z, 0.0) / (0.6 + 0.10 * length(r));
                 let roll = fbm(vec2<f32>(q.x * 0.8 - clock * 0.35, q.z * 0.8 + clock * 0.22)) ; let fine = fbm(vec2<f32>(q.x * 2.6 + clock * 0.3, q.z * 2.6));
                 let graze = min(0.10 / max(abs(dot(rd, nor)), 0.02), 2.6);
-                air += lcol * sheet * graze * (0.10 + 2.6 * roll * roll * fine * 1.6) * las * 1.5 * select(through, close, d < first);
+                air += lcol * sheet * graze * (0.10 + 2.6 * roll * roll * fine * 1.6) * las * 1.5 * nearer(d, first, through, close);
             }
             bg += lcol * lamp_(p, px(o), 0.0045) * las * 0.9;
         }
@@ -838,12 +866,12 @@ fn draw(uv: vec2<f32>, p0: vec2<f32>) -> vec3<f32> {
                 // sparks from the fire, going up
                 let g2 = vec2<f32>(w.x + 0.30 * sin(clock * 1.7 + w.y * 1.9 + f32(l)), w.y - age * 0.85) * sc; let i2 = floor(g2); let h_ = hash2(i2 + f32(l) * 17.0); if (h_ > 0.55 * some) { continue; }
                 let c2 = fract(g2) - 0.5 - 0.6 * (vec2<f32>(hash2(i2 + 3.0), hash2(i2 + 8.0)) - 0.5); let r_ = length(c2 * vec2<f32>(1.0, 0.7)) / sc;
-                col += select(through, close, z < first) * FIRE * vec3<f32>(1.0, 1.15, 1.2) * (smoothstep(0.013, 0.004, r_) * 2.4 + 0.10 * glow(r_, 0.02)) * (0.35 + 0.65 * noise(vec2<f32>(u.res.w * 9.0, h_ * 60.0))) * smoothstep(5.2, 2.0, w.y);
+                col += nearer(z, first, through, close) * FIRE * vec3<f32>(1.0, 1.15, 1.2) * (smoothstep(0.013, 0.004, r_) * 2.4 + 0.10 * glow(r_, 0.02)) * (0.35 + 0.65 * noise(vec2<f32>(u.res.w * 9.0, h_ * 60.0))) * smoothstep(5.2, 2.0, w.y);
                 continue;
             }
             let bit = smoothstep(0.004, 0.0, sd_rect(q, vec2<f32>(0.022, 0.012 * abs(cos(spin)) + 0.0015), 0.0));
             let up_ = smoothstep(4.6, 3.2, w.y);
-            col += select(through, close, z < first) * bit * up_ * (mix(pal(h * 9.0), vec3<f32>(1.0, 0.16, 0.04) * 1.6, devil) * (room * 1.5 + 0.12) + key * 1.6) * (0.25 + 1.3 * pow(abs(sin(spin)), 6.0));
+            col += nearer(z, first, through, close) * bit * up_ * (mix(pal(h * 9.0), vec3<f32>(1.0, 0.16, 0.04) * 1.6, devil) * (room * 1.5 + 0.12) + key * 1.6) * (0.25 + 1.3 * pow(abs(sin(spin)), 6.0));
         }
     }
 

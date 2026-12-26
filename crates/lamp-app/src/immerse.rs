@@ -37,6 +37,7 @@ struct Heard {
     at: f32,
     rate: f32,
     plan: Arc<lamp_core::shape::Plan>,
+    sung: Arc<lamp_shelf::sung::Sung>,
     /// when it's heard, and how much earlier than that the visuals should be
     due: Instant,
     ahead: f32,
@@ -167,6 +168,7 @@ fn start(rx: mpsc::Receiver<Cmd>, out: Frames, alive: Alive, on_frame: impl Fn()
                 if let (Some(c), Some(v)) = (coming.pop_front(), &mut viz) {
                     let h = c.how;
                     v.plan(c.plan);
+                    v.sing(c.sung);
                     v.ahead(c.ahead);
                     v.place(c.at, c.rate);
                     v.hear(Sound { spec: h.spec, wave: h.wave, bass: h.bass, mid: h.mid, high: h.high, level: h.level }, h.beat);
@@ -394,10 +396,10 @@ impl Immersive {
         self.told.as_ref().map_or("", |t| t.visual)
     }
     /// The visuals hear the music the moment you do. `late`: how long that is from now, in seconds.
-    pub(crate) fn hear(&self, h: lamp_core::sound::Heard, at: f32, rate: f32, plan: Arc<lamp_core::shape::Plan>, late: f32) {
+    pub(crate) fn hear(&self, h: lamp_core::sound::Heard, at: f32, rate: f32, plan: Arc<lamp_core::shape::Plan>, sung: Arc<lamp_shelf::sung::Sung>, late: f32) {
         if let (Some(tx), true) = (&self.tx, self.told.as_ref().is_some_and(|t| t.scene == "visuals")) {
             let due = Instant::now() + Duration::from_secs_f32(late.clamp(0., 1.));
-            let _ = tx.send(Cmd::Heard(Heard { how: Box::new(h), at, rate, plan, due, ahead: (-late).clamp(0., 0.3) }));
+            let _ = tx.send(Cmd::Heard(Heard { how: Box::new(h), at, rate, plan, sung, due, ahead: (-late).clamp(0., 0.3) }));
         }
     }
     fn hide_mouse(&mut self, hide: bool) {

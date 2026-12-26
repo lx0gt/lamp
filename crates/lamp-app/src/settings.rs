@@ -89,6 +89,8 @@ pub struct Settings {
     pub visual_secs: u32,
     /// the rave visual goes dark and bursts on the beat
     pub flashes: bool,
+    /// the hook on the rave's big screen
+    pub sing_along: bool,
     /// how much later the visuals should be, in thousandths of a second: for headphones that play late
     pub sound_late: i32,
     /// the equalizer: on, its bands in dB, and your own presets
@@ -198,6 +200,7 @@ impl Default for Settings {
             visual: "shuffle".into(),
             visual_secs: 25,
             flashes: true,
+            sing_along: true,
             sound_late: 0,
             eq_on: false,
             eq: [0.; 10],

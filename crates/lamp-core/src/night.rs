@@ -110,7 +110,7 @@ pub fn night(ear: Ear, who: &str, title: &str, kind: Option<&str>, was: Night) -
     if any(&["latin", "reggae", "dancehall", "afro", "amapiano", "salsa", "bachata", "tropical", "soca", "urbano", "samba", "sertanejo", "mpb", "cumbia", "merengue", "caribbean", "african"]) {
         return Night::Beach;
     }
-    if any(&["jazz", "blues", "bossa", "swing", "lounge", "easy listening", "vocal", "lo-fi", "lofi", "big band"]) || ear.slow && any(&["r&b", "soul"]) {
+    if any(&["jazz", "blues", "bossa", "swing", "lounge", "easy listening", "vocal", "lo-fi", "lofi", "big band"]) {
         return Night::Lounge;
     }
     if !k.contains("rock") && any(&["techno", "house", "minimal", "garage", "jungle", "drum & bass", "drum'n'bass", "breakbeat", "trance"]) || has(&who, CLUB) && (k.is_empty() || any(&["dance", "electronic", "pop"])) {
@@ -178,7 +178,7 @@ mod tests {
         assert_eq!(n(e(-3., 0., false), "Idina Menzel", "Let It Go", Some("Soundtrack")), Night::Rave);
         assert_eq!(n(e(-3., 0., false), "Bad Bunny", "DtMF", Some("Latin")), Night::Beach);
         assert_eq!(n(e(-3., 0., false), "Miles Davis", "So What", Some("Jazz")), Night::Lounge);
-        assert_eq!(n(e(-3., 0., true), "SZA", "Nobody Gets Me", Some("R&B/Soul")), Night::Lounge);
+        assert_eq!(n(e(-3., 0., true), "SZA", "Nobody Gets Me", Some("R&B/Soul")), Night::Rave);
         assert_eq!(n(e(-3., 0., false), "Beyonce", "CUFF IT", Some("R&B/Soul")), Night::Rave);
         assert_eq!(n(e(-3., -1., false), "Zedd", "Clarity", Some("Dance")), Night::Rave);
         assert_eq!(night(Ear::default(), "x", "y", None, Night::Band), Night::Band);

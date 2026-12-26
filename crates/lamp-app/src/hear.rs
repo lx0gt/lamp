@@ -34,6 +34,8 @@ pub(crate) struct Hearing {
     kind: (String, Option<String>),
     /// what it's about: which song, and what its words say
     words: (String, Option<Words>),
+    /// the same for the big screen, and for what happens when they sing of it
+    sung: Arc<lamp_shelf::sung::Sung>,
     /// how much of it was known when it was last put away
     kept: f32,
     pub(crate) plan: Arc<Plan>,
@@ -215,6 +217,7 @@ impl Lamp {
     }
     /// The words are here.
     pub(crate) fn read_words(&mut self) {
+        self.put_up_words();
         let (Some(t), Some((id, l))) = (self.queue.current(), &self.lyrics) else { return };
         let k = matching::key(t);
         if t.id != *id || self.snd.words.0 == k && self.snd.words.1.is_some() {
@@ -229,6 +232,19 @@ impl Lamp {
         if self.snd.words.1.is_some() {
             self.feel_again();
         }
+    }
+    /// The hook for the rave's screen.
+    pub(crate) fn put_up_words(&mut self) {
+        self.snd.sung = match (self.queue.current(), &self.lyrics) {
+            (Some(t), Some((id, Lyrics::Synced(l)))) if t.id == *id => {
+                let mut s = lamp_shelf::sung::Sung::of(&crate::lyrics::verses(l, &t.title), &t.title);
+                if !self.settings.sing_along {
+                    s.cards.clear();
+                }
+                Arc::new(s)
+            }
+            _ => Default::default(),
+        };
     }
     /// Is the song as a whole a slow one?
     pub(crate) fn slow(&self) -> bool {
@@ -432,7 +448,7 @@ impl Lamp {
     /// `late`: how long until this comes out of the speakers.
     fn show_sound(&mut self, h: Heard, at: Option<f32>, late: f32) {
         let at = at.unwrap_or(self.clock() as f32);
-        self.im.hear(h, at, self.rate() as f32, self.snd.plan.clone(), late + self.settings.sound_late as f32 / 1000.);
+        self.im.hear(h, at, self.rate() as f32, self.snd.plan.clone(), self.snd.sung.clone(), late + self.settings.sound_late as f32 / 1000.);
     }
 
     /// Everyone who makes sound hears how it should sound.

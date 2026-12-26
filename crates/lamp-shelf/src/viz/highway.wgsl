@@ -1,4 +1,4 @@
-// Through a city at night, from the seat beside the driver. A street lamp goes by on every beat, a tunnel begins when the
+// Through a city, along the sea or out through the dunes at night, whichever the song gets, from the seat beside the driver. A street lamp goes by on every beat, a tunnel begins when the
 // song builds up and ends exactly where it drops, slow songs get rain and wipers, and the columns of light on some of the
 // towers are the song's own bands. highway.rs drives. Metres: x across (the road is 7.2 to both sides), y up, z ahead.
 const EYE: f32 = 1.28;
@@ -13,18 +13,26 @@ fn ride() -> Ride {
 }
 fn gel(x: f32) -> vec3<f32> { let c = pal(x); let g = min(c.r, min(c.g, c.b)); let d = c - g * 0.8; return d / max(max(d.r, d.g), max(d.b, 0.06)); }
 
+fn by_sea() -> bool { return u.pit[3].x == 1.0; }
+fn in_sand() -> bool { return u.pit[3].x == 2.0; }
+const MOON: vec2<f32> = vec2<f32>(-0.36, 0.215);
 /// Over the roofs: a haze with the city's light in it, some stars, a very tall tower a long way off, lights that sweep.
 fn heaven(q: vec2<f32>, w: Ride) -> vec3<f32> {
     let h = max(q.y, 0.0); let own = gel(0.10); let other = gel(0.55); var c = mix(vec3<f32>(0.018, 0.012, 0.026), vec3<f32>(0.0016, 0.0022, 0.008), smoothstep(0.0, 0.42, h));
     c += mix(own, other, smoothstep(-0.7, 0.7, q.x)) * (0.050 + 0.10 * w.loud) * exp(-h * 6.0) * (0.55 + 0.75 * fbm(q * vec2<f32>(2.2, 6.0) + vec2<f32>(u.res.w * 0.01, 0.0)));
-    let g = floor(q * 190.0); c += vec3<f32>(0.75, 0.82, 1.0) * step(0.9975, hash2(g)) * smoothstep(0.16, 0.45, h) * 0.35 * (0.5 + 0.5 * noise(g + u.res.w * 1.5));
+    let g = floor(q * 190.0); c += vec3<f32>(0.75, 0.82, 1.0) * step(select(0.9975, 0.9935, in_sand()), hash2(g)) * smoothstep(select(0.16, 0.03, in_sand()), 0.45, h) * select(0.35, 0.80, in_sand()) * (0.5 + 0.5 * noise(g + u.res.w * 1.5));
+    if (by_sea() || in_sand()) {
+        // the moon: full over the sea, a thin one over the sand
+        let m = q - MOON; let r = length(m); let full = smoothstep(0.0310 + w.px, 0.0310 - w.px, r); let bite = select(0.0, smoothstep(0.0285 - w.px, 0.0285 + w.px, length(m - vec2<f32>(0.0125, 0.0060))), in_sand()); let face = select(0.80 + 0.35 * fbm(m * 46.0 + 3.0), bite, in_sand());
+        c = mix(c, vec3<f32>(1.0, 0.93, 0.80) * face, full * select(1.0, 0.98, in_sand()) * select(1.0, step(0.02, bite), in_sand())); c += vec3<f32>(0.75, 0.72, 0.80) * (0.10 * glow(r, 0.045) + 0.035 * exp(-r * 5.0)) * select(1.0, 0.45, in_sand());
+    }
     // sweeping lights, once it's loud
     for (var i = 0; i < 4; i++) { let f = f32(i); let at = vec2<f32>(-0.52 + 0.36 * f, 0.02); let a = 0.55 * sin(w.b * 0.3927 + f * 1.9) + 0.12 * (f - 1.5); let d = vec2<f32>(sin(a), cos(a)); let v = q - at; let l = dot(v, d); let o = abs(v.x * d.y - v.y * d.x); if (l > 0.0) { c += gel(0.2 + 0.27 * f) * w.loud * 0.13 * smoothstep(0.012 + 0.05 * l, 0.0, o) * exp(-l * 2.1); } }
     // the tall one: it gets narrower in steps, and its lights climb with the bass
     let t = vec2<f32>(q.x - 0.135, q.y); let y = t.y / 0.47; if (y > 0.0 && y < 1.0) { let wide = 0.030 * (1.0 - floor(y * 9.0) / 10.5) * smoothstep(1.0, 0.86, y) + 0.0012; let i = smoothstep(wide + w.px * 1.5, wide, abs(t.x)); let climb = smoothstep(0.03, 0.0, y - 0.15 - 0.85 * u.now.x * 0.55 * (0.4 + w.loud)); let line = 0.4 + 0.6 * step(0.35, fract(t.x / max(wide, 0.002) * 2.5 + 0.5)); let step_ = smoothstep(0.012, 0.0, abs(fract(y * 9.0) - 0.02) / 9.0); c = mix(c, vec3<f32>(0.010, 0.012, 0.020) + own * (0.05 + 0.75 * climb * line * (0.35 + 0.65 * w.kick)) + vec3<f32>(1.0, 0.9, 0.7) * step_ * 0.35, i); }
     c += vec3<f32>(1.0, 0.08, 0.05) * glow(length(q - vec2<f32>(0.135, 0.475)), 0.0045) * step(0.5, fract(w.b * 0.25)) * 1.2;
     // roofs far away
-    let far = q.x * 17.0; let id = floor(far); let k = hash2(vec2<f32>(id, 5.0)); let roof = 0.028 + 0.105 * k * k; if (q.y < roof) { let win = step(0.62, hash2(floor(vec2<f32>(far * 7.0, q.y * 210.0)) + 3.0)); c = vec3<f32>(0.007, 0.007, 0.013) + own * 0.012 + vec3<f32>(1.0, 0.75, 0.45) * win * 0.085 * step(0.12, fract(far)); }
+    let far = q.x * 17.0; let id = floor(far); let k = hash2(vec2<f32>(id, 5.0)); let roof = (0.028 + 0.105 * k * k) * select(1.0, select(0.30, 0.13, by_sea()), in_sand() || by_sea() && q.x < 0.0); if (q.y < roof) { let win = step(0.62, hash2(floor(vec2<f32>(far * 7.0, q.y * 210.0)) + 3.0)); c = vec3<f32>(0.007, 0.007, 0.013) + own * 0.012 + vec3<f32>(1.0, 0.75, 0.45) * win * 0.085 * step(0.12, fract(far)); }
     return c;
 }
 /// What goes up over the roofs when it drops.
@@ -60,6 +68,49 @@ fn houses(ro: vec3<f32>, q: vec2<f32>, w: Ride) -> vec4<f32> {
     }
     return vec4<f32>(0.0, 0.0, 0.0, -1.0);
 }
+/// Dunes: four rows of them, each a wall along the road with sand on it up to the ridge.
+fn ridge(l: f32, f: f32, s: f32) -> f32 { let a = noise(vec2<f32>(l, f * 9.0 + s)); let b = abs(noise(vec2<f32>(l * 2.3 + 5.0, f * 3.0 + s)) - 0.5) * 2.0; return 0.6 + 2.6 * f + (4.2 + 7.5 * f) * a * a * 1.6 + (1.6 + 2.4 * f) * (1.0 - b); }
+fn dunes(ro: vec3<f32>, q: vec2<f32>, w: Ride) -> vec4<f32> {
+    let s = select(-1.0, 1.0, q.x > 0.0); let dx = max(abs(q.x), 1e-4);
+    for (var i = 0; i < 4; i++) {
+        let f = f32(i); let t = (14.5 + 12.0 * f + 10.0 * f * f - ro.x * s) / dx; if (t > 1400.0) { break; } let y = ro.y + q.y * t; if (y < -0.4) { continue; }
+        let long = 0.016 / (1.0 + 0.55 * f); let l = (t + w.way + ro.z) * long + 31.0 * f; let h = ridge(l, f, s); if (y > h) { continue; }
+        // one side of a ridge has the moon on it, the other hasn't; the wind has drawn lines on both
+        let lean = (ridge(l + 0.03, f, s) - h) / 0.03 * long; let lit = smoothstep(-0.16, 0.22, lean * -s); let down = h - y; let line = 0.86 + 0.28 * noise(vec2<f32>((t + w.way + ro.z) * 0.9, y * 5.0 + 2.0 * noise(vec2<f32>(l * 40.0, 1.0)))) * smoothstep(160.0, 20.0, t);
+        let near = exp(-f * 1.5); let along = (fract((t + w.way + ro.z) / S + 0.5) - 0.5) * S; var c = vec3<f32>(0.036, 0.029, 0.026) * (0.22 + 1.25 * lit) * line * (0.55 + 0.45 * exp(-down * 0.25)) + vec3<f32>(0.075, 0.062, 0.055) * lit * smoothstep(0.35 + t * w.px * 1.5, 0.0, down);
+        c += mix(SODIUM, gel(0.12), 0.3) * 0.085 * near * exp(-y * 0.30) * (0.35 + 0.65 * exp(-along * along / 60.0)) * line * w.on; c += gel(0.12) * 0.05 * near * w.kick * w.loud;
+        return vec4<f32>(mix(c, mix(gel(0.10), gel(0.55), smoothstep(-0.7, 0.7, q.x)) * 0.030 + vec3<f32>(0.012, 0.009, 0.013), 1.0 - exp(-t * 0.0026)), t);
+    }
+    return vec4<f32>(0.0, 0.0, 0.0, -1.0);
+}
+/// The sea on the left, lower than the road: the moon and the city lie on it in pieces.
+fn water(ro: vec3<f32>, q: vec2<f32>, w: Ride) -> vec4<f32> {
+    if (q.y > -1e-4 || q.x > 0.0) { return vec4<f32>(0.0, 0.0, 0.0, -1.0); } let t = (ro.y + 2.4) / -q.y; let x = ro.x + q.x * t; if (x > -9.0) { return vec4<f32>(0.0, 0.0, 0.0, -1.0); }
+    let along = t + w.way + ro.z; let far = smoothstep(20.0, 500.0, t); let a = noise(vec2<f32>(x * 0.42 + u.res.w * 0.5, along * 0.16 - u.res.w * 0.35)); let b = noise(vec2<f32>(x * 1.5 - u.res.w * 0.8, along * 0.55 + u.res.w * 0.6)); let wave = mix(a * 0.6 + b * 0.4, 0.5, far * 0.6);
+    let m = vec2<f32>(q.x + (wave - 0.5) * 0.10, -q.y); var c = vec3<f32>(0.0035, 0.006, 0.012) + mix(gel(0.10), gel(0.55), smoothstep(-0.7, 0.0, q.x)) * (0.055 + 0.07 * w.loud) * exp(-m.y * 6.0) * (0.25 + 1.5 * wave * wave) + vec3<f32>(0.030, 0.036, 0.052) * smoothstep(0.56, 0.80, wave) * (1.0 - 0.6 * far);
+    let path = (q.x - MOON.x) / (0.034 + 0.45 * m.y); let glint = smoothstep(0.56 - 0.10 * far, 0.80, a * 0.5 + b * 0.5 + 0.10 * noise(vec2<f32>(x * 5.0, along * 2.0 + u.res.w * 2.0))); c += vec3<f32>(1.0, 0.93, 0.80) * exp(-path * path) * (0.045 + 0.80 * glint + 0.16 * far);
+    // surf along the stones
+    let edge = -24.0 - x - 3.0 * noise(vec2<f32>(along * 0.12, u.res.w * 0.35)); c += vec3<f32>(0.10, 0.11, 0.13) * smoothstep(2.6, 0.2, abs(edge - 0.8)) * (0.3 + 0.9 * b) * exp(-t * 0.006);
+    return vec4<f32>(c, t);
+}
+fn beside(ro: vec3<f32>, q: vec2<f32>, w: Ride) -> vec4<f32> { if (in_sand()) { return dunes(ro, q, w); } if (by_sea() && q.x < 0.0) { return water(ro, q, w); } return houses(ro, q, w); }
+/// Palms, halfway between the lamps, so one goes by on every other half of a beat. Somebody has wound lights round them.
+fn palms(c0: vec3<f32>, ro: vec3<f32>, q: vec2<f32>, w: Ride, far: f32) -> vec3<f32> {
+    var c = c0; let k0 = floor(w.way / S + 0.5);
+    for (var i = 6; i >= 0; i--) {
+        let k = k0 + f32(i); let z = (k + 0.5) * S - w.way; if (z < 1.2 || z > w.from_ && w.to > 0.0) { continue; }
+        for (var j = 0; j < 2; j++) {
+            let sx = select(-1.0, 1.0, j == 1); let h = hash2(vec2<f32>(rest(k, 4096.0), 7.0 + sx)); let o = vec2<f32>((q.x * z + ro.x) * sx - select(11.6 + 0.8 * h, 9.7, by_sea() && j == 0), EYE + q.y * z); let tall = 6.2 + 2.6 * h; if (o.y < 0.0 || o.y > tall + 2.4 || abs(o.x) > 3.4) { continue; }
+            let foot = z * w.px; let k_ = o.y / tall; let mid = (h - 0.5) * 1.6 * k_ * k_; let thick = 0.19 - 0.07 * k_ + 0.05 * exp(-o.y * 2.0); let trunk = smoothstep(thick + foot, thick - foot, abs(o.x - mid)) * step(o.y, tall);
+            let v = o - vec2<f32>((h - 0.5) * 1.6, tall); let r = length(v); let turn = atan2(v.x, v.y + 0.30 * r * r - 0.10 * r) / TAU * 17.0 + h * 5.0; let off = abs(fract(turn) - 0.5) / 17.0 * TAU * r; let long = 2.6 + 0.7 * hash2(vec2<f32>(floor(turn), h)); let leaf = 0.20 * smoothstep(0.0, 0.5, r) * smoothstep(long, 1.0, r) * (0.40 + 0.60 * smoothstep(0.0, 0.5, fract(r * 5.0 - off * 5.0))); let crown = smoothstep(leaf + foot, leaf - foot * 0.5, off) * step(r, long) * smoothstep(-2.4, -1.6, v.y - abs(v.x) * 0.25);
+            let sod = mix(SODIUM, gel(0.12), 0.3); c = mix(c, vec3<f32>(0.007, 0.009, 0.006) + sod * 0.030 * (0.4 + 0.6 * k_) * w.on + gel(0.12) * 0.02 * w.kick, max(trunk, crown) * 0.98);
+            // round and round, up to where the leaves begin; they run upwards with the song
+            let coil = fract(o.y * 2.6 + (o.x - mid) * 1.1); let bead = smoothstep(0.30 + foot * 3.0, 0.10, abs(coil - 0.5)) * mix(smoothstep(0.42, 0.20, abs(fract((o.x - mid) * 9.0) - 0.5)), 0.6, smoothstep(0.02, 0.07, foot)); let run = 0.45 + 0.35 * w.kick + 0.9 * exp(-6.0 * fract(k_ * 0.8 - (w.b) * 0.5)) * (0.25 + w.loud); let own = mix(vec3<f32>(1.0, 0.72, 0.36), gel(0.12 + 0.43 * step(0.5, fract(k * 0.5))), 0.35 + 0.45 * w.loud);
+            c += own * (trunk * bead * step(k_, 0.93) * 0.85 + 0.035 * exp(-max(abs(o.x - mid) - thick, 0.0) * 2.6) * step(k_, 0.98)) * run * w.on / (1.0 + z * 0.012);
+        }
+    }
+    return c;
+}
 /// The lamps over the road, and how they smear while the shutter is open. `tall`: stretched, for the wet road.
 fn lamps(ro: vec3<f32>, q: vec2<f32>, w: Ride, tall: f32) -> vec3<f32> {
     var c = vec3<f32>(0.0); let k0 = floor((w.way + ro.z) / S) + 1.0; let own = mix(SODIUM, gel(0.12), 0.30 + 0.25 * w.loud);
@@ -81,7 +132,7 @@ fn traffic(c0: vec3<f32>, ro: vec3<f32>, q: vec2<f32>, w: Ride, inside: bool) ->
         // and red on the wet road under them
         let m = vec2<f32>(x, -0.88 - ro.y) / z; c += vec3<f32>(1.0, 0.05, 0.03) * exp(-abs(q.x - m.x) * z * 0.9) * exp(-abs(q.y - m.y) * z * 1.1) * 0.10 * (0.4 + w.rain) * step(q.y, -ro.y / z);
     }
-    if (inside) { return c; }
+    if (inside || by_sea()) { return c; }
     for (var i = 0; i < 7; i++) {
         let f = f32(i); let z = 3.0 + 262.0 * fract(f / 7.0 + hash2(vec2<f32>(f, 4.0)) * 0.10 - w.way * 1.85 / 262.0); let x = select(-13.2, -17.0, i % 2 == 0) - ro.x; let at = vec2<f32>(x, 0.70 - ro.y) / z; if (z > w.from_ && w.to > 0.0) { continue; }
         for (var j = 0; j < 2; j++) { let r = length(q - at - vec2<f32>(select(-0.68, 0.68, j == 1), 0.0) / z); c += vec3<f32>(0.92, 0.96, 1.0) * (smoothstep(0.17 / z + w.px, 0.05 / z, r) * 4.0 + 0.45 * glow(r, 0.28 / z + 0.0015)) * smoothstep(265.0, 180.0, z); }
@@ -102,6 +153,7 @@ fn road(ro: vec3<f32>, q: vec2<f32>, z: f32, w: Ride, inside: bool) -> vec3<f32>
     let x = ro.x + q.x * z; let along = z + w.way + ro.z; let foot = z * w.px * 2.0; let grit = noise(vec2<f32>(x * 9.0, along * 2.0)); let worn = 0.8 + 0.35 * fbm(vec2<f32>(x * 0.8, along * 0.05)); var a = vec3<f32>(0.050, 0.050, 0.056) * worn * (0.85 + 0.3 * grit * smoothstep(0.4, 0.0, foot));
     let far = z * z * w.px / EYE; let dash = smoothstep(0.5 + far * 0.6, 0.5 - far * 0.6 - 0.02, abs(fract(along / 12.0) - 0.5) * 3.0); for (var k = -1; k < 2; k++) { a = mix(a, vec3<f32>(0.62), dash * smoothstep(0.075 + foot, 0.05, abs(x - 3.6 * f32(k))) * 0.8 * min(1.0, 0.09 / (foot + 0.03))); }
     a = mix(a, vec3<f32>(0.62, 0.45, 0.12), smoothstep(0.09 + foot, 0.05, abs(abs(x) - 7.2)) * 0.8 * min(1.0, 0.12 / (foot + 0.03))); if (abs(x) > 9.4 && !inside) { a = vec3<f32>(0.036, 0.034, 0.033) * worn; }
+    if (in_sand()) { let t = u.res.w; let blown = noise(vec2<f32>(x * 0.45 - t * 1.6, along * 0.05 + 3.0)) * noise(vec2<f32>(x * 1.6 - t * 3.4, along * 0.22)); a = mix(a, vec3<f32>(0.21, 0.165, 0.12), clamp(smoothstep(0.22, 0.55, blown) * 0.55 + smoothstep(5.8, 9.0, abs(x) + 1.4 * noise(vec2<f32>(along * 0.13, 4.0))) * 0.8, 0.0, 0.9)); }
     // light: from the lamps, and from this car
     let l = (fract(along / S + 0.5) - 0.5) * S; var light = vec3<f32>(0.10) * (gel(0.1) * 0.25 + 0.10); if (!inside) { for (var j = 0; j < 2; j++) { let d = x - select(-5.8, 5.8, j == 1); light += mix(SODIUM, gel(0.12), 0.3) * 1.25 * exp(-(d * d) / 26.0 - l * l / 46.0) * w.on; } } else { let id = floor(along / 14.0); let ring = abs(fract(along / 14.0) - 0.5) * 14.0; light += mix(gel(0.12), gel(0.55), step(0.5, fract(id * 0.5))) * 0.55 * exp(-ring * 0.35) * (0.4 + 0.7 * w.kick + w.build) + vec3<f32>(1.0, 0.85, 0.62) * 0.10; }
     let own = x - w.x; light += vec3<f32>(0.95, 0.97, 1.0) * 1.5 * exp(-own * own / (2.2 + z * z * 0.020)) * smoothstep(2.5, 9.0, z) * 60.0 / (z * z + 120.0) * w.on; return a * light * exp(-z * 0.0035);
@@ -155,16 +207,18 @@ fn draw(uv: vec2<f32>, p0: vec2<f32>) -> vec3<f32> {
     if (w.to > 0.0 && z > w.from_ && z < w.to) {
         open = false; if (z == flat_) { c = road(ro, q, z, w, true); let m = vec2<f32>(q.x, -q.y); let zz = min(wall, (TUBE.y + EYE) / max(m.y, 1e-4)); if (zz < w.to) { c += tube(vec3<f32>(ro.x + q.x * zz, clamp(m.y * zz - EYE, 0.0, TUBE.y), zz), zz, w) * (0.10 + 0.30 * smoothstep(0.35, 0.0, -q.y)); } } else { c = tube(vec3<f32>(ro.x + q.x * z, EYE + q.y * z, z), z, w); }
     } else {
-        let h = houses(ro, q, w); let far = select(1e5, h.w, h.w > 0.0); c = select(heaven(q, w) + fire(q, w), h.rgb, h.w > 0.0);
-        if (flat_ < far) {
+        let h = beside(ro, q, w); let far = select(1e5, h.w, h.w > 0.0); c = select(heaven(q, w) + fire(q, w), h.rgb, h.w > 0.0);
+        let ashore = !by_sea() || ro.x + q.x * flat_ > -9.0;
+        if (flat_ < far && ashore) {
             c = road(ro, q, flat_, w, false);
             // wet, or worn smooth: the city upside down
-            let zz = flat_ + w.way; let n = (vec2<f32>(noise(vec2<f32>((ro.x + q.x * flat_) * 2.2, zz * 0.9)), noise(vec2<f32>((ro.x + q.x * flat_) * 1.4 + 9.0, zz * 0.35))) - 0.5) * vec2<f32>(0.05, 0.11) * smoothstep(90.0, 5.0, flat_); let grain = vec2<f32>(hash2(uv * u.res.xy + fract(t) * 37.0), hash2(uv.yx * u.res.yx + fract(t) * 53.0)) - 0.5; let m = vec2<f32>(q.x, -q.y) + n * (0.4 + 0.6 * w.rain) + grain * vec2<f32>(0.020, 0.10) * (1.0 - 0.8 * w.rain) * smoothstep(0.0, 0.12, -q.y); let at = vec3<f32>(ro.x + q.x * flat_, 0.0, flat_); let away = min(1.0, pow(1.0 - clamp(-q.y * 0.9, 0.0, 1.0), 5.0)); let much = (0.10 + 0.55 * away) * (0.45 + 0.75 * w.rain); let over = houses(vec3<f32>(at.x, 0.05, at.z), m, w); c += select(heaven(m, w) + fire(m, w), over.rgb, over.w > 0.0) * much; c += lamps(ro * vec3<f32>(1.0, -1.0, 1.0) , m + vec2<f32>(0.0, 0.0), w, 5.0) * much * 0.55;
+            let zz = flat_ + w.way; let n = (vec2<f32>(noise(vec2<f32>((ro.x + q.x * flat_) * 2.2, zz * 0.9)), noise(vec2<f32>((ro.x + q.x * flat_) * 1.4 + 9.0, zz * 0.35))) - 0.5) * vec2<f32>(0.05, 0.11) * smoothstep(90.0, 5.0, flat_); let grain = vec2<f32>(hash2(uv * u.res.xy + fract(t) * 37.0), hash2(uv.yx * u.res.yx + fract(t) * 53.0)) - 0.5; let m = vec2<f32>(q.x, -q.y) + n * (0.4 + 0.6 * w.rain) + grain * vec2<f32>(0.020, 0.10) * (1.0 - 0.8 * w.rain) * smoothstep(0.0, 0.12, -q.y); let at = vec3<f32>(ro.x + q.x * flat_, 0.0, flat_); let away = min(1.0, pow(1.0 - clamp(-q.y * 0.9, 0.0, 1.0), 5.0)); let much = (0.10 + 0.55 * away) * (0.45 + 0.75 * w.rain); let over = beside(vec3<f32>(at.x, 0.05, at.z), m, w); c += select(heaven(m, w) + fire(m, w), over.rgb, over.w > 0.0) * much; c += lamps(ro * vec3<f32>(1.0, -1.0, 1.0) , m + vec2<f32>(0.0, 0.0), w, 5.0) * much * 0.55;
             // a low wall on both sides, with reflectors
         }
-        for (var k = 0; k < 2; k++) { let x = select(-9.2, 9.2, k == 1) - ro.x; let zw = x / select(min(q.x, -1e-4), max(q.x, 1e-4), q.x > 0.0); if (zw > 0.4 && zw < far && x * q.x > 0.0) { let y = EYE + q.y * zw; if (y > 0.0 && y < 0.82) { let along = zw + w.way; let l = (fract(along / S + 0.5) - 0.5) * S; c = vec3<f32>(0.040, 0.038, 0.040) * (0.35 + 0.65 * y) * (mix(SODIUM, gel(0.12), 0.3) * 1.1 * exp(-l * l / 60.0) * w.on + 0.12 + 1.4 / (1.0 + zw * 0.10)) + gel(0.12) * smoothstep(0.08 + zw * w.px, 0.02, abs(y - 0.70)) * (0.10 + 0.55 * w.kick * w.loud) + vec3<f32>(1.0, 0.45, 0.12) * smoothstep(0.10, 0.05, length(vec2<f32>((fract(along / 7.0) - 0.5) * 7.0, y - 0.45))) * 0.9 / (1.0 + zw * 0.03); } } }
+        for (var k = 0; k < 2; k++) { let x = select(-9.2, 9.2, k == 1) - ro.x; let zw = x / select(min(q.x, -1e-4), max(q.x, 1e-4), q.x > 0.0); if (zw > 0.4 && zw < far && x * q.x > 0.0) { let y = EYE + q.y * zw; let foot = zw * w.px; let rail = k == 1 || !by_sea() || abs(y - 0.78) < 0.035 + foot * 0.5 || abs(y - 0.42) < 0.022 + foot * 0.4 || y < 0.10 || fract((zw + w.way) / 2.8) < 0.025 + foot * 0.2 && zw < 60.0; if (y > 0.0 && y < 0.82 && rail) { let along = zw + w.way; let l = (fract(along / S + 0.5) - 0.5) * S; c = vec3<f32>(0.040, 0.038, 0.040) * (0.35 + 0.65 * y) * (mix(SODIUM, gel(0.12), 0.3) * 1.1 * exp(-l * l / 60.0) * w.on + 0.12 + 1.4 / (1.0 + zw * 0.10)) + gel(0.12) * smoothstep(0.08 + zw * w.px, 0.02, abs(y - 0.70)) * (0.10 + 0.55 * w.kick * w.loud) + vec3<f32>(1.0, 0.45, 0.12) * smoothstep(0.10, 0.05, length(vec2<f32>((fract(along / 7.0) - 0.5) * 7.0, y - 0.45))) * 0.9 / (1.0 + zw * 0.03); } } }
         // the poles
         let k0 = floor(w.way / S) + 1.0; for (var i = 5; i >= 0; i--) { let zp = (k0 + f32(i)) * S - w.way; if (zp > far || zp > w.from_ && w.to > 0.0) { continue; } for (var j = 0; j < 2; j++) { let sx = select(-1.0, 1.0, j == 1); let o = vec2<f32>(q.x * zp + ro.x - sx * 9.6, EYE + q.y * zp); let y = o.y; if (y > 0.0 && y < 9.2) { let bend = smoothstep(6.6, 8.9, y); let arm = min(abs(o.x + sx * 2.6 * bend * bend) - 0.07, 1.0); let across_ = max(abs(y - 8.85) - 0.05, max(-(o.x * sx + 2.9), o.x * sx - 0.1)); c = mix(c, vec3<f32>(0.010, 0.010, 0.013) + SODIUM * 0.05 * smoothstep(5.0, 9.0, y), smoothstep(zp * w.px, -zp * w.px, min(arm, across_))); } } }
+        if (in_sand() || by_sea()) { c = palms(c, ro, q, w, far); }
         if (w.from_ > 0.0 && w.to > 0.0 && w.from_ < far) {
             // the mouth of the tunnel
             let o = vec2<f32>(ro.x + q.x * w.from_, EYE + q.y * w.from_); if (o.y > 0.0 && o.y < 9.5 + 1.2 * cos(o.x * 0.06) && abs(o.x) < 46.0 && (abs(o.x) > TUBE.x || o.y > TUBE.y)) { let e = max(abs(o.x) - TUBE.x, o.y - TUBE.y); c = vec3<f32>(0.020, 0.019, 0.022) * (0.7 + 0.5 * fbm(o * 0.7)) * (0.4 + 40.0 / (w.from_ + 40.0)) + gel(0.12) * (smoothstep(0.35, 0.15, abs(e - 0.45)) * 1.6 + 0.25 * exp(-e * 0.7)) * (0.5 + 0.8 * w.kick); }

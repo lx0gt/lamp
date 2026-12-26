@@ -544,15 +544,16 @@ impl Lamp {
             Meet => &["drift", "highway", "rave"],
             Band => &["rave", "bones", "rave", "embers"],
             Rap => &["rave", "highway", "walk"],
-            Gulf => &["rave", "drift"],
+            Gulf => &["rave", "highway", "drift"],
             Disco => &["rave", "bones", "mirror"],
             Pop => &["rave", "glass", "cat"],
             Yard => &["rave", "rave", "bones"],
             Hall => &["rave", "void", "sea"],
             Lounge => &["rave", "record"],
             Den => &["rave", "rain", "lava"],
-            Camp | Beach => &["rave", "field"],
-            Wedding => &["rave"],
+            Camp => &["rave", "field"],
+            Beach => &["rave", "highway", "field"],
+            Wedding => &["rave", "rave", "highway"],
         };
         let own = self.queue.current().map_or(0., |t| lamp_core::shape::Plan::default().of_song(&matching::key(t)).own);
         l[((own * 5.31).fract() * l.len() as f32) as usize % l.len()]

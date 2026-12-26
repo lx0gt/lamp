@@ -1478,6 +1478,11 @@ impl Viz {
         let landed = std::mem::take(&mut self.landed);
         self.field.step(dt, &self.sho, self.pulse, landed, on);
         if self.scene == "highway" {
+            let place = crate::highway::Place::of(self.sho.plan.night, self.sho.plan.own);
+            if place != self.highway.place {
+                self.dissolve();
+                self.highway.place = place;
+            }
             self.highway.step(dt, &self.sho, on);
         }
         if let (Some(d), "drift") = (&mut self.drift, self.scene.as_str()) {

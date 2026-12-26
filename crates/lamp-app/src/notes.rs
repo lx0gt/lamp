@@ -16,7 +16,7 @@ pub const NOTES: &[Update] = &[Update {
         (
             "visuals",
             &[
-                "Highway, a new one: you're in a car at night. A street lamp on every beat, a tunnel when the song builds up, and out of it on the drop. Slow songs get rain, and wipers that keep time.",
+                "Highway, a new one: you're in a car at night. A street lamp on every beat, a tunnel when the song builds up, and out of it on the drop. Slow songs get rain, and wipers that keep time. Some songs go along the sea, and Khaleeji goes out through the dunes, past palms with lights round them.",
                 "Drift at night, by headlamps. The song picks day or night, or right-click it.",
                 "The skeleton dresses for the song: a ghutra, a cap and a chain, a mohawk. When it drops, his shades come down.",
                 "Auto, at the top of the list, picks one that fits the song.",

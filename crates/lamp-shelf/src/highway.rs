@@ -10,6 +10,8 @@ const SOON: f32 = 16.;
 const LONG: f32 = 32.;
 
 pub struct Highway {
+    /// through the city, along the sea, or out through the dunes
+    pub place: Place,
     /// how far it has come, and how fast it goes (metres, metres a second)
     pub way: f32,
     pub fast: f32,
@@ -28,9 +30,30 @@ pub struct Highway {
     count: f32,
     dial: f32,
 }
+#[derive(Clone, Copy, Default, PartialEq, Debug)]
+pub enum Place {
+    #[default]
+    City,
+    Sea,
+    Sand,
+}
+impl Place {
+    /// Where a song is driven to: songs from the Gulf go through the dunes, the beach's along the sea, and the others
+    /// wherever they like, but always to the same place.
+    pub fn of(night: lamp_core::night::Night, own: f32) -> Self {
+        use lamp_core::night::Night::*;
+        match (night, (own * 11.3).fract()) {
+            (Gulf | Camp, _) => Place::Sand,
+            (Beach | Wedding, _) => Place::Sea,
+            (_, k) if k < 0.52 => Place::City,
+            (_, k) if k < 0.80 => Place::Sea,
+            _ => Place::Sand,
+        }
+    }
+}
 impl Default for Highway {
     fn default() -> Self {
-        Self { way: 0., fast: 20., rate: 1., tunnel: None, x: 1.8, lane: 0, wheel: 0., rain: 0., wipe: 0., boost: 0., swing: (0., 0.), count: 0., dial: 0. }
+        Self { place: Place::City, way: 0., fast: 20., rate: 1., tunnel: None, x: 1.8, lane: 0, wheel: 0., rain: 0., wipe: 0., boost: 0., swing: (0., 0.), count: 0., dial: 0. }
     }
 }
 impl Highway {
@@ -91,7 +114,7 @@ impl Highway {
         let went = (x - self.x) * f(1.3);
         self.x += went;
         self.wheel += ((x - self.x) * 0.16 - self.wheel) * f(3.);
-        self.rain += (slow as u8 as f32 - self.rain) * f(0.35);
+        self.rain += ((slow && self.place != Place::Sand) as u8 as f32 - self.rain) * f(0.35);
         // once over in two beats (it's counted double when it's slow)
         self.wipe = (s.count + s.phase) * 0.25;
         self.dial += ((0.18 + 0.30 * self.rate + 0.12 * self.boost).min(1.) * on - self.dial) * f(1.8);
@@ -106,6 +129,7 @@ impl Highway {
         o[0] = [self.way.rem_euclid(LAMPS * 4096.), self.fast, from, to];
         o[1] = [self.x, self.wheel, self.rain, self.wipe.fract()];
         o[2] = [self.boost, self.swing.0, self.dial, self.rate];
+        o[3][0] = self.place as u8 as f32;
         o
     }
 }
@@ -113,6 +137,14 @@ impl Highway {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn every_song_has_its_road() {
+        use lamp_core::night::Night;
+        assert_eq!(Place::of(Night::Gulf, 0.4), Place::Sand);
+        assert_eq!(Place::of(Night::Beach, 0.4), Place::Sea);
+        let n = |p| (1..=9973).filter(|h| Place::of(Night::Rave, *h as f32 / 9975.) == p).count();
+        assert!(n(Place::City) > 4500 && n(Place::Sea) > 2000 && n(Place::Sand) > 1500);
+    }
     #[test]
     fn out_of_the_tunnel_on_the_drop() {
         let mut s = Show::default();

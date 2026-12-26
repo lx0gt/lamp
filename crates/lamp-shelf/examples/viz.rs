@@ -13,17 +13,18 @@ fn main() -> anyhow::Result<()> {
     let mut t = 0f32;
     let mut black = vec![];
     // the rave is another place when there's a band
-    for name in SCENES.iter().flat_map(|s| if s.0 == "rave" { vec!["rave", "rock", "rap", "gulf", "disco", "pop group", "hardbass", "phonk", "techno", "orchestra", "jazz", "lo-fi", "campfire", "beach", "wedding", "arch", "columns", "wings", "sun", "wires"] } else if s.0 == "drift" { vec!["drift", "drift by day"] } else { vec![s.0] }) {
-        let night = lamp_core::night::Night::from_name(name);
+    for name in SCENES.iter().flat_map(|s| if s.0 == "rave" { vec!["rave", "rock", "rap", "gulf", "disco", "pop group", "hardbass", "phonk", "techno", "orchestra", "jazz", "lo-fi", "campfire", "beach", "wedding", "arch", "columns", "wings", "sun", "wires"] } else if s.0 == "drift" { vec!["drift", "drift by day"] } else if s.0 == "highway" { vec!["highway", "highway by the sea", "highway in the sand"] } else { vec![s.0] }) {
+        let road = name.starts_with("highway");
+        let night = lamp_core::night::Night::from_name(if name.ends_with("sand") { "gulf" } else { name });
         // "nights" is every place but the rave itself, and nothing at all is the rest
         let stage = ["arch", "columns", "wings", "sun", "wires"].iter().position(|s| *s == name);
-        let other = night.is_some() && name != "rave" || stage.is_some();
+        let other = night.is_some() && name != "rave" && !road || stage.is_some();
         if !only.as_deref().map_or(!other, |o| (o == "nights" && other) || o.split(',').any(|o| o == name)) { continue; }
         let t0 = std::time::Instant::now();
         let mut p = lamp_core::shape::Plan::default().played(night.unwrap_or_default()).at_night(Some(name != "drift by day"));
-        p.own = stage.map_or(0., |k| (k as f32 + 1.5) / 6. / 3.77);
+        p.own = if name.ends_with("sea") { 0.0531 } else { stage.map_or(0., |k| (k as f32 + 1.5) / 6. / 3.77) };
         v.plan(std::sync::Arc::new(p));
-        v.show(if night.is_some() || stage.is_some() { "rave" } else if name.starts_with("drift") { "drift" } else { name });
+        v.show(if road { "highway" } else if night.is_some() || stage.is_some() { "rave" } else if name.starts_with("drift") { "drift" } else { name });
         v.finish();
         let made = t0.elapsed();
         let mut px = vec![];
@@ -42,7 +43,7 @@ fn main() -> anyhow::Result<()> {
         }
         // the same place for another song: other people, other lamps. And in every kind of moment
         let mut p = lamp_core::shape::Plan::default().played(night.unwrap_or_default()).at_night(Some(name != "drift by day"));
-        p.own = stage.map_or(0.02, |k| (k as f32 + 1.5) / 6. / 3.77);
+        p.own = if name.ends_with("sea") { 0.0532 } else { stage.map_or(0.02, |k| (k as f32 + 1.5) / 6. / 3.77) };
         v.plan(std::sync::Arc::new(p));
         for pose in 0..=4 {
             v.pose = pose;

@@ -125,6 +125,11 @@ impl Lamp {
             }
         }
     }
+    /// The same recording on YouTube Music.
+    pub(crate) fn ask_twin(&self, t: &Track) -> Ask<Track> {
+        let (y, t) = (self.ytm.clone(), t.clone());
+        job(async move { on_youtube(&y, &t).await })
+    }
     /// Songs that go well after this one, best first. YouTube Music's radio is the best at this, so every song uses
     /// it, wherever it's played; the service's own mix is the way out when it can't be found there.
     pub(crate) fn ask_radio(&self, seed: &Track) -> Ask<Vec<Track>> {
@@ -133,8 +138,7 @@ impl Lamp {
             let m = if t.service == Service::YouTubeMusic {
                 t
             } else {
-                let found = y.search_tracks(&format!("{} {}", t.title, t.artist_line())).await?;
-                matching::best(&t, &found).cloned().ok_or_else(|| anyhow::anyhow!("not on YouTube Music"))?
+                on_youtube(&y, &t).await?
             };
             y.mix(&m).await
         });
@@ -486,4 +490,24 @@ impl Lamp {
         .detach();
         cx.notify();
     }
+}
+
+/// This song on YouTube Music, by the same people. The first search doesn't always have it, however well known it is,
+/// and what it has then are covers: so it's asked once more in fewer words, and after that among the videos.
+async fn on_youtube(y: &lamp_ytm::YouTubeMusic, t: &Track) -> anyhow::Result<Track> {
+    let first = y.search_tracks(&format!("{} {}", t.title, t.artist_line())).await;
+    if let Some(m) = first.as_ref().ok().and_then(|f| matching::best(t, f)) {
+        return Ok(m.clone());
+    }
+    let short = format!("{} {}", t.artists.first().cloned().unwrap_or_default(), matching::core_title(&t.title));
+    let second = y.search_tracks(&short).await;
+    if let Some(m) = second.as_ref().ok().and_then(|f| matching::best(t, f)) {
+        return Ok(m.clone());
+    }
+    if let Some(v) = y.videos(&short).await.ok().and_then(|f| f.into_iter().find(|v| matching::same_artist(t, v) == Some(true) && matching::score(t, v) >= 0.6)) {
+        return Ok(v);
+    }
+    let found = first?;
+    tracing::info!("nothing by {} among {} for {}", t.artist_line(), found.len(), t.title);
+    matching::perhaps(t, &found).cloned().ok_or_else(|| anyhow::anyhow!("not on YouTube Music"))
 }

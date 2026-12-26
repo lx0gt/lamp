@@ -34,13 +34,13 @@ pub(crate) fn rank(t: &Track, found: Vec<Track>) -> Vec<Track> {
         .filter(|v| matching::same_title(&t.title, &v.title))
         .map(|v| {
             let title = v.title.to_lowercase();
-            let own = t.artists.iter().any(|a| v.artist_line().to_lowercase().contains(&a.to_lowercase()));
+            let own = matching::same_artist(t, &v) == Some(true) || t.artists.iter().any(|a| title.contains(&a.to_lowercase()));
             let not = ["lyric", "letra", "legendado", "sub.", "cover", "karaoke", "reaction", "8d", "slowed", "sped up", "nightcore", "tutorial", "instrumental", "audio"].iter().filter(|w| title.contains(**w)).count();
             let far = match (t.duration_ms, v.duration_ms) {
                 (Some(a), Some(b)) => (a.abs_diff(b) as f32 / 1000. / 60.).min(2.),
                 _ => 0.5,
             };
-            (matching::score(t, &v) + own as u8 as f32 * 0.5 - not as f32 * 0.35 - far * 0.25 + title.contains("official") as u8 as f32 * 0.1, v)
+            (matching::alike(t, &v) + own as u8 as f32 * 0.5 - not as f32 * 0.35 - far * 0.25 + title.contains("official") as u8 as f32 * 0.1, v)
         })
         .filter(|(s, _)| *s > 0.45)
         .collect();

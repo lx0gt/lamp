@@ -182,7 +182,10 @@ impl Shape {
                 (Some(a), Some(b), Some(c)) if c - a > 0.05 => (1. - (b - a) / (c - a)).clamp(0., 1.) * 0.06,
                 _ => 0.,
             };
-            drops.push(Drop { at: k as f32 * STEP + 0.025 + part, power: (0.45 + 0.55 * rise).clamp(0., 1.), exact: false });
+            // from the quietest moment just before it to the second after it: a breath of silence and then everything is the hardest
+            let hush = (k - 14..=k - 3).filter_map(|j| mean(j, j + 3)).fold(9., f32::min);
+            let hit = if mean(k, k + 80).is_some_and(|m| m > 0.58) { mean(k + 1, k + 11).map_or(0., |a| (a - hush).max(0.)) } else { 0. };
+            drops.push(Drop { at: k as f32 * STEP + 0.025 + part, power: (0.45 + 0.55 * rise).clamp(0., 1.), exact: false, hit });
         }
         drops.sort_by(|a, b| a.at.total_cmp(&b.at));
         // A song often goes up in stairs: the bass comes in, that goes on for a while, and only then everything does. The
@@ -235,6 +238,8 @@ pub struct Drop {
     pub power: f32,
     /// known to the hundredth of a second: it isn't moved to the nearest beat
     pub exact: bool,
+    /// how hard it hits, 0..1
+    pub hit: f32,
 }
 #[derive(Clone, Default, Debug)]
 pub struct Plan {
@@ -279,7 +284,7 @@ impl Plan {
         for (at, real) in marks {
             self.drops.retain(|d| (d.at - at).abs() > if *real { 9. } else { 3. });
             if *real {
-                self.drops.push(Drop { at: *at, power: 0.95, exact: true });
+                self.drops.push(Drop { at: *at, power: 0.95, exact: true, hit: 0. });
             }
         }
         self.drops.sort_by(|a, b| a.at.total_cmp(&b.at));
@@ -378,10 +383,10 @@ impl Plan {
         let after = |d: &Drop| (0..8).filter_map(|k| self.size(d.at + 0.5 + k as f32)).sum::<f32>() / 8.;
         self.drops.iter().map(|d| (d.power * 0.5 + after(d), d.at)).max_by(|a, b| a.0.total_cmp(&b.0)).map(|d| d.1)
     }
-    /// The second real drop of the song, if it has one: not something in its first moments, and not the same one again.
-    pub fn second(&self) -> Option<f32> {
-        let first = self.drops.first()?.at;
-        self.drops.iter().skip(1).map(|d| d.at).find(|a| *a > 40. && a - first > 15.)
+    /// The one hit in it that's harder than nearly anything in other songs, if it has one. Most don't.
+    pub fn hardest(&self) -> Option<f32> {
+        let d = self.drops.iter().max_by(|a, b| a.hit.total_cmp(&b.hit))?;
+        (self.whole && d.hit > 0.58 && d.at > 25.).then_some(d.at)
     }
     /// The next drop at or after `at`.
     pub fn next(&self, at: f32) -> Option<Drop> {

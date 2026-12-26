@@ -376,7 +376,9 @@ fn draw(uv: vec2<f32>, p0: vec2<f32>) -> vec3<f32> {
     let cold = vec3<f32>(0.60, 0.80, 1.05) * (0.10 * leap + 0.50 * fly);
     // the fire lights all of them
     let burn = select(0.0, 1.0, GIG) * smoothstep(0.0, 0.06, since) * exp(-since * 2.1) * (0.8 + 0.4 * noise(vec2<f32>(u.res.w * 17.0, 2.0))) * (1.0 - tender);
-    let key = (strobe * 2.2 + tung * 1.5 + cold + FIRE * 1.6 * burn) * select(1.0, 0.22, NIGHT == 3);
+    var key = (strobe * 2.2 + tung * 1.5 + cold + FIRE * 1.6 * burn) * select(1.0, 0.22, NIGHT == 3);
+    // nobody has a wall of strobes in a basement: there it's somebody with a work lamp
+    if (NIGHT == 2) { key = BULB * dot(key, vec3<f32>(0.30, 0.45, 0.25)) * 0.42; }
     // what the light does in the haze: the show's colours, not the lamps' white
     let veil = mix(key, tint / max(max(tint.r, tint.g), max(tint.b, 0.05)) * dot(key, vec3<f32>(0.33)), 0.75);
     // slow songs: one colour of the song and candlelight, not a party
@@ -394,7 +396,7 @@ fn draw(uv: vec2<f32>, p0: vec2<f32>) -> vec3<f32> {
     var col = vec3<f32>(0.0); var through = 1.0; var first = 30.0; var close = 1.0; // close: past whoever is right in front, out of focus
     var phones = array<vec3<f32>, 3>(vec3<f32>(0.531, 0.722, 0.0), vec3<f32>(0.559, 0.742, 0.085), vec3<f32>(0.500, 0.702, 0.085));
     let lampy_ = (vec3<f32>(1.0, 0.60, 0.30) * 0.040 + tint * 0.05) * smoothstep(0.35, 0.7, e) * u.beat.w * (0.5 + 0.8 * u.beat.x);
-    var next_ = 0; var over = select(0.0, 1.0, GIG && u.pit[1].z >= 0.0); let pit_ = select(0.0, u.pit[0].x, OPENS); var him_ = select(0.0, 1.0, NIGHT == 3 && pit_ > 0.05); var ball_ = select(0.0, 1.0, NIGHT == 2 && u.pit[2].w > 0.5);
+    var next_ = 0; var over = select(0.0, 1.0, GIG && u.pit[1].z >= 0.0); let pit_ = select(0.0, u.pit[0].x, OPENS); var him_ = select(0.0, 1.0, NIGHT == 3 && pit_ > 0.05); var ball_ = select(0.0, 1.0, NIGHT == 2 && u.pit[2].w > 0.5); var bill_ = 0;
     let bulbs = BULB * (0.20 + 0.55 * e + 0.25 * u.beat.x * u.beat.w) * (1.0 - 0.9 * u.show.x) * (1.0 - 0.5 * build) * (0.3 + 0.7 * u.beat.w);
     for (var i = 0; i < ROWS; i++) {
         if (through < 0.02) { break; }
@@ -436,9 +438,18 @@ fn draw(uv: vec2<f32>, p0: vec2<f32>) -> vec3<f32> {
             let feet = mix(0.45, 1.0, smoothstep(0.0, 1.2, at_.y)); let lit = (m_.r * (warm_ * 0.9 + key * 2.0 + vec3<f32>(1.0, 0.85, 0.7) * fires * 0.9) + m_.g * warm_ * 1.15 + m_.b * (warm_ * 0.75 + wash2 * room * 0.7)) * feet;
             col += through * lit; first = select(first, zh, first > 29.0 && m_.a > 0.4); through *= 1.0 - m_.a;
         }
-        if (ball_ > 0.5 && z > u.pit[2].z) {
-            ball_ = 0.0; let b_ = u.pit[2].xyz; let R_ = 0.155; let d_ = (p * b_.z / F + vec2<f32>(0.0, eye) - b_.xy) / R_; let o_ = basketball(d_, u.pit[3].x, bulbs * 2.4 + (wash + wash2) * room * 0.8, key * 1.5 + bulbs);
-            col += through * o_.rgb * o_.a; through *= 1.0 - o_.a;
+        if (NIGHT == 2) {
+            // money and the ball are among them, not in front of them: whoever is closer hides it
+            loop {
+                if (bill_ >= BILLS || bill_z(bill_) > z) { break; }
+                if (u.pit[3].y < 9.0) { let o_ = bills(p, bill_, u.pit[3].y, bulbs * 0.5 + (wash + wash2) * room * 0.8 + key * 0.5); let ar = exp(-bill_z(bill_) * 0.052); col += through * (o_.rgb * ar + lampy_ * (1.0 - ar) * o_.a); through *= 1.0 - o_.a; }
+                bill_ += 1;
+            }
+            if (ball_ > 0.5 && z > u.pit[2].z) {
+                ball_ = 0.0; let b_ = u.pit[2].xyz; let R_ = 0.142; let d_ = (p * b_.z / F + vec2<f32>(0.0, eye) - b_.xy) / R_; let ar = exp(-b_.z * 0.052);
+                let o_ = basketball(d_, u.pit[3].zw * 0.013 / R_, u.pit[3].x, vec3<f32>(b_.x, b_.y - eye, b_.z), bulbs * 0.9 + (wash + wash2) * room * 0.8 + key * 0.4, key * 1.6 + bulbs * 0.8 + (wash + wash2) * room * 0.6, 0.02 + 0.34 * smoothstep(4.6, 2.2, b_.z) + 0.0016 * b_.z / R_);
+                col += through * (o_.rgb * ar + lampy_ * (1.0 - ar) * o_.a); through *= 1.0 - o_.a;
+            }
         }
         if (over > 0.5 && z > 5.2) {
             // somebody comes by on their hands
@@ -486,9 +497,9 @@ fn draw(uv: vec2<f32>, p0: vec2<f32>) -> vec3<f32> {
             var go = select(max(smoothstep(0.0, 0.20, stomp - 0.14 - 0.62 * h), leap), 0.0, stays);
             // before a drop everybody winds up, goes up together, hangs there, and comes down on it
             let m_ = u.more.z + (h2 - 0.5) * 0.045 * fly; let held = mix(mix(0.05, 0.22, smoothstep(0.0, 0.17, m_)), 0.50, smoothstep(0.17, 0.44, m_)) + 0.14 * smoothstep(0.44, 0.84, m_) + 0.30 * smoothstep(0.84, 1.0, m_);
-            let b = select(select(fract(jump(ph, fract(h3 * 7.31) < u.tune.z) + (h2 - 0.5) * 0.13 + 1.0), nod_((h2 - 0.5) * 0.11 + 1.0), GROUND), held, leap > 0.0);
+            let b0 = select(fract(jump(ph, fract(h3 * 7.31) < u.tune.z) + (h2 - 0.5) * 0.13 + 1.0), nod_((h2 - 0.5) * 0.11 + 1.0), GROUND); let b = fract(b0 + (fract(held - b0 + 1.5) - 0.5) * leap + 1.0);
             let a = clamp((b - 0.22) / 0.68, 0.0, 1.0);
-            let hop = mix((0.20 * 4.0 * a * (1.0 - a)) * (0.35 + 0.80 * stomp + 0.35 * hit) * (0.7 + 0.5 * h3) * go, fly * (0.80 + 0.45 * h3) * f32(!stays), step(0.0001, leap)) * select(1.0, 0.0, GROUND);
+            let hop = mix((0.20 * 4.0 * a * (1.0 - a)) * (0.35 + 0.80 * stomp + 0.35 * hit) * (0.7 + 0.5 * h3) * go, 0.0, leap) * select(1.0, 0.0, GROUND) + fly * (0.80 + 0.45 * h3) * f32(!stays) * select(1.0, 0.0, GROUND);
             // nobody stands between you and the goat
             let duck = 0.62 * devil * step(f32(i), 5.5) * smoothstep(0.46, 0.30, abs(((id - x) * gap + w.x) / z * F + 0.02));
             let dip = 0.115 * exp(-pow((fract(b + 0.4) - 0.5) / 0.115, 2.0)) * go * (1.0 + 0.9 * leap) * select(1.0, 0.0, GROUND);
@@ -618,6 +629,9 @@ fn draw(uv: vec2<f32>, p0: vec2<f32>) -> vec3<f32> {
             if (NIGHT == 3) { g_ = vec3<f32>(0.42, 0.29, 0.18) * (bulbs * 0.55 + vec3<f32>(0.010, 0.013, 0.024)) * (0.7 + 0.6 * wet) * (0.85 + 0.3 * noise(vec2<f32>(xf * 7.0, zf * 3.0))); }
             g_ *= (0.75 + 0.5 * grit) * mix(sh_, 1.0, 0.12); col += through * in_ * g_; first = select(first, zf, first > 29.0 && in_ > 0.5); through *= 1.0 - in_;
         }
+    }
+    if (NIGHT == 2 && u.pit[3].y < 9.0) {
+        for (; bill_ < BILLS; bill_++) { let o_ = bills(p, bill_, u.pit[3].y, bulbs * 0.5 + (wash + wash2) * room * 0.8 + key * 0.5); let ar = exp(-bill_z(bill_) * 0.052); col += through * (o_.rgb * ar + lampy_ * (1.0 - ar) * o_.a); through *= 1.0 - o_.a; }
     }
     // past the last row they are one dark mass
     let mass = smoothstep(-0.018, -0.045, p.y + 0.010 * (noise(vec2<f32>(p.x * 60.0, 1.0)) - 0.5));
@@ -811,7 +825,6 @@ fn draw(uv: vec2<f32>, p0: vec2<f32>) -> vec3<f32> {
     bg += (wash * exp(-abs(p.x + 0.4) * 2.0) + wash2 * exp(-abs(p.x - 0.4) * 2.0)) * room * 0.055 * (0.3 + sm) * exp(-max(p.y - 0.1, 0.0) * 2.2) * smoothstep(-0.16, 0.02, p.y);
 
     // confetti after the drop, tumbling through the light
-    if (NIGHT == 2) { let b_ = notes_(p, u.pit[3].y, bulbs * 1.5 + (wash + wash2) * room + key, max(first, 4.0)); col = mix(col, b_.rgb * mix(1.0, through, 0.0), b_.a * (0.15 + 0.85 * max(through, close))); through *= 1.0 - b_.a; }
     if (age < 11.0 && u.cam.y > 0.25 && !OWN) {
         let some = smoothstep(11.0, 6.0, age);
         for (var l = 0; l < 3; l++) {

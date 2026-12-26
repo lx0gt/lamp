@@ -16,7 +16,10 @@ pub const NOTES: &[Update] = &[Update {
         (
             "just in",
             &[
-                "Rap: a basement with bare bulbs, the crew on stage, a lowrider, smoke and double cups. A basketball goes over the crowd now and then, and the money comes down on the drop.",
+                "Nobody drops out of the air any more. If the music holds its breath before the drop, they hang up there until it hits. The jump isn't as high.",
+                "The goat only comes for the hardest hit there is. Most songs never see it.",
+                "A song that has to come from YouTube Music is the real one, by the same artist. Covers are out.",
+                "Rap: a basement with bare bulbs, the crew on stage, a muscle car in the song's colour, smoke and double cups. A basketball goes over the crowd now and then, and the money comes down on the drop.",
                 "Khaleeji: a fort at night, ayyala in two lines with the drums, and everybody in kanduras. On the drop the crowd opens up, the yoola goes all the way up, and he catches it.",
                 "Hardbass: a yard between the blocks, tracksuits, and very few frames a second.",
                 "Disco: a lit-up floor, a mirror ball and flares. Pop: a group with moves, and light sticks in every hand.",

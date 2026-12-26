@@ -19,7 +19,7 @@ pub const COUNT: usize = 26;
 pub const KNOBS: [Knob; COUNT] = [
     k("shift", "drop lands", "drop", -400., 400., 0., "ms"),
     k("before", "jump starts", "drop", 2., 12., 3., "beats before"),
-    k("high", "jump height", "drop", 0., 2.4, 1.4, "\u{d7}"),
+    k("high", "jump height", "drop", 0., 2.4, 0.8, "\u{d7}"),
     k("slow", "slow motion", "drop", 0., 1., 0.95, "%"),
     k("power", "drop power", "drop", 0., 2.6, 1.8, "\u{d7}"),
     k("flash", "flash", "drop", 0., 1.6, 1., "\u{d7}"),

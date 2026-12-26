@@ -328,11 +328,11 @@ impl Lamp {
         // not the last record's while this one is looked up
         self.sh.want = None;
         // Spotify and Apple don't give apps snippets: find the same song on YouTube Music
-        let ask = self.ask_search(Service::YouTubeMusic, &format!("{} {}", t.title, t.artist_line()));
+        let ask = self.ask_twin(&t);
         cx.spawn(async move |this, cx| {
-            if let Ok(found) = ask.await {
+            if let Ok(m) = ask.await {
                 let _ = this.update(cx, |this, _| {
-                    if let (Some(m), true) = (matching::best(&t, &found), this.preview_rec == Some(i)) {
+                    if this.preview_rec == Some(i) {
                         this.sh.want = Some((m.id.clone(), start));
                     }
                 });

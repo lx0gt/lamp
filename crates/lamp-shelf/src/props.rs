@@ -57,7 +57,7 @@ impl Props {
         }
         self.since_ball += dt;
         if self.left == 0 {
-            if self.since_ball > 24. && hit && go > 0.35 && n % 8. == 0. {
+            if self.since_ball > 15. && hit && go > 0.35 && n % 8. == 0. {
                 // somebody on the stage throws it in
                 self.ball = [0.8 - 1.6 * self.chance(), 2.6, 8.8];
                 self.left = 9 + (self.chance() * 6.) as u32;
@@ -78,14 +78,14 @@ impl Props {
                 return;
             }
             self.ball[1] = HANDS;
-            let long = if self.chance() > 0.5 { 2. } else { 3. };
+            let long = if self.chance() > 0.4 { 2. } else { 1. };
             self.aim(beat * long);
         }
     }
     /// To somebody else's hands, `t` seconds from here.
     fn aim(&mut self, t: f32) {
-        let t = t.clamp(0.75, 1.7);
-        let z = 3.0 + 4.2 * self.chance();
+        let t = t.clamp(0.62, 1.2); // (higher, and you'd only see it come down)
+        let z = 3.8 + 3.8 * self.chance();
         let to = [(self.chance() - 0.5) * z * 1.05, HANDS, z];
         self.speed = [(to[0] - self.ball[0]) / t, (to[1] - self.ball[1]) / t + G * t / 2., (to[2] - self.ball[2]) / t];
     }
@@ -129,7 +129,8 @@ impl Props {
         if !gulf {
             o[1] = [0., 0., -1., 0.];
             o[2] = [self.ball[0], self.ball[1], self.ball[2], (self.left > 0) as u8 as f32];
-            o[3] = [self.roll, self.money, 0., 0.];
+            // (and how fast it goes, for the blur)
+            o[3] = [self.roll, self.money, self.speed[0], self.speed[1]];
             return o;
         }
         let shove = (self.beats * 1.7).sin() * self.shake;

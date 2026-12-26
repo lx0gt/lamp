@@ -5,3 +5,4 @@ Working files go to `/tmp/hu`, so copy these scripts there first.
 - `atlas.py`: puts them on the two sheets in `crates/lamp-shelf/src/viz/crowd`
 - `gig.py`: the same people when a band plays: headbangers, the pit, somebody carried overhead, and the band with its instruments. `gig.py b0 p3 s1` draws rows, `gig.py -q b0` a rough one to look at; `gig_atlas.py` puts them on their three sheets
 - `nights.py`: everybody for the other nights: rap (`r*`, `t*`), khaleeji (`g*`, `a*`), disco (`d*`), pop (`k*`) and hardbass (`h*`), with what they wear and hold. Same use as `gig.py`; `nights_atlas.py` puts them on their seven sheets
+- `muscle.py`: the car in the rap night, out of formulas, twice: how everything but its paint catches the light, and how the paint does, so it can be any colour. `ride.py` puts both on a sheet

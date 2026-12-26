@@ -94,10 +94,12 @@ impl Lamp {
                 taste.had = this.queue.tracks().iter().chain(this.past.iter().rev().take(120)).chain(plays.iter().rev().take(40).map(|p| &p.track)).map(matching::key).collect();
                 upnext::order(&seed, radio, &taste)
             });
+            // a service that can't play them has no use for its own copies: each would have to be found again
+            let on = this.update(cx, |this, _| if this.plays(seed.service) { seed.service } else { Service::YouTubeMusic }).unwrap_or(Service::YouTubeMusic);
             for (n, group) in ready.unwrap_or_default().chunks(6).enumerate() {
                 // the queue may have been replaced while they were on their way
                 let same = |l: &Lamp| l.queue.tracks().first().map(|t| t.id.clone()) == home;
-                let Ok(Some(found)) = this.update(cx, |this, _| same(this).then(|| this.ask_same(group.to_vec(), seed.service))) else { break };
+                let Ok(Some(found)) = this.update(cx, |this, _| same(this).then(|| this.ask_same(group.to_vec(), on))) else { break };
                 let found = found.await.unwrap_or_default();
                 let _ = this.update(cx, |this, cx| {
                     if same(this) {
@@ -219,6 +221,14 @@ impl Lamp {
         self.play_elsewhere(&t, why, cx);
     }
 
+    /// Can this one play whole songs right now?
+    fn plays(&self, s: Service) -> bool {
+        match s {
+            Service::Spotify => self.spotify_plays(),
+            Service::AppleMusic => self.apple.is_some() && !self.am_taste,
+            _ => true,
+        }
+    }
     /// Why a service can't be asked at all right now.
     fn why_not(&self, s: Service) -> String {
         match s {
@@ -353,7 +363,7 @@ impl Lamp {
             self.play_on_web(&id, cx);
             return;
         }
-        let ask = self.ask_search(Service::YouTubeMusic, &format!("{} {}", t.title, t.artist_line()));
+        let ask = self.ask_twin(t);
         let t = t.clone();
         cx.spawn(async move |this, cx| {
             let res = ask.await;
@@ -361,8 +371,9 @@ impl Lamp {
                 if this.queue.current().map(|c| &c.id) != Some(&t.id) {
                     return;
                 }
-                match res.ok().and_then(|f| matching::best(&t, &f).cloned()) {
+                match res.ok() {
                     Some(m) => {
+                        tracing::info!("that's {} by {} there", m.title, m.artist_line());
                         this.found.insert(t.id.clone(), m.id.clone());
                         this.alt = Some(m.id.clone());
                         this.play_on_web(&m.id, cx);

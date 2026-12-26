@@ -6,6 +6,8 @@ const BULB: vec3<f32> = vec3<f32>(1.0, 0.70, 0.42);
 const DECK: f32 = -0.04;
 /// The same in the basement: only a low one.
 const FLOOR_: f32 = -0.12;
+/// The loading dock the car stands on.
+const DOCK: f32 = 0.86;
 /// And on the square.
 const BOARDS: f32 = 0.10;
 
@@ -52,26 +54,27 @@ fn sprayed(q: vec2<f32>, wall: vec3<f32>) -> vec3<f32> {
     c = mix(c, fill * (0.75 + 0.5 * n1) + shine * 0.45, max(smoothstep(-0.004, 0.012, d), drip));
     return c;
 }
-/// A long low car from the front, up and down on its own springs with the beat. rgb and how much of it is there.
-fn lowrider(q0: vec2<f32>, l: vec3<f32>, sky: vec3<f32>) -> vec4<f32> {
-    let b = u.show.y + u.rave.y; let hop = abs(sin(b * PI)) * smoothstep(0.35, 0.65, u.rave.x) * u.beat.w; let side = select(-1.0, 1.0, fract(floor(b) * 0.5) > 0.25);
-    var q = rot(0.10 * hop * side) * (q0 - vec2<f32>(0.0, 0.34 * hop)); let x = abs(q.x);
-    // wheels stay down
-    let tyre = sd_rect(vec2<f32>(abs(q0.x) - 0.74, q0.y - 0.24), vec2<f32>(0.10, 0.24), 0.06); var c = vec4<f32>(0.0); if (tyre < 0.0) { c = vec4<f32>(vec3<f32>(0.006) + l * 0.02, 1.0); }
-    let body = sd_rect(q - vec2<f32>(0.0, 0.62), vec2<f32>(0.96, 0.27), 0.10); let hood_ = sd_rect(q - vec2<f32>(0.0, 0.88), vec2<f32>(0.86, 0.10), 0.09);
-    let up = clamp((q.y - 0.94) / 0.44, 0.0, 1.0); let cabin = max(x - mix(0.80, 0.60, up), max(0.94 - q.y, q.y - 1.38)); let all = min(min(body, hood_), cabin);
-    if (all < 0.0) {
-        let paint = mix(pal(0.62), vec3<f32>(0.5), 0.1); let flake = 0.8 + 0.4 * hash2(floor(q * 160.0));
-        var k = paint * (0.05 + 0.10 * smoothstep(0.65, 0.98, q.y)) * (l * 1.5 + sky) * flake + paint * 0.012;
-        k += (l + sky) * 0.30 * smoothstep(0.03, 0.0, abs(q.y - 0.955)) * step(hood_, 0.0);
-        let glass = max(x - mix(0.72, 0.54, up), max(0.99 - q.y, q.y - 1.33)); if (glass < 0.0) { k = vec3<f32>(0.004) + (l + sky) * 0.05 * smoothstep(0.2, 0.0, abs(q.x * 0.7 + q.y - 1.35)); }
-        // the grille, the lamps, the bumper: chrome
-        let grille = sd_rect(q - vec2<f32>(0.0, 0.66), vec2<f32>(0.44, 0.105), 0.02); if (grille < 0.0) { k = (l + sky) * 0.45 * (0.25 + 0.75 * step(0.5, fract(q.x * 24.0))) * (0.3 + 0.7 * step(0.35, fract(q.y * 17.0))); }
-        let bump = sd_rect(q - vec2<f32>(0.0, 0.44), vec2<f32>(0.97, 0.055), 0.05); if (bump < 0.0) { k = (l * 1.3 + sky) * (0.10 + 0.75 * smoothstep(0.03, 0.0, abs(q.y - 0.462))); }
-        for (var i = 0; i < 2; i++) { let r = length(vec2<f32>(x - 0.60 - 0.19 * f32(i), q.y - 0.67)); if (r < 0.088) { k = mix((l + sky) * 0.5, vec3<f32>(1.0, 0.86, 0.62) * (1.2 + 3.0 * u.beat.x) * u.beat.w * (1.0 - 0.9 * u.show.x), smoothstep(0.075, 0.066, r)); } }
-        c = vec4<f32>(k, smoothstep(0.0, -0.012, all));
+/// What the six bulbs do to something small at `at` that faces `n` (toward you: z below zero). `thin`: how much of it
+/// comes through from the other side; `gloss`: how much shines.
+fn by_bulbs(at: vec3<f32>, n: vec3<f32>, thin: f32, gloss: f32) -> vec3<f32> {
+    var l = vec3<f32>(0.0); let v = -normalize(at);
+    for (var k = 0; k < 6; k++) {
+        let d = bulb_at(k) - at; let r2 = dot(d, d); let s = d / sqrt(r2); let c = dot(n, s);
+        l += BULB * bulb_on(k) * 2.6 * (max(c, 0.0) + thin * max(-c, 0.0) + 0.05 + gloss * pow(max(dot(n, normalize(s + v)), 0.0), 26.0)) / (0.7 + r2);
     }
-    return c;
+    return l;
+}
+/// The car they came in (tools/crowd/muscle.py), `q` in metres from its middle on the floor. It sits on its springs: the
+/// kick rocks it, and on the drop its nose comes up. `front` falls on it from the bulbs, the others from the sides.
+fn ride(q0: vec2<f32>, front: vec3<f32>, left_: vec3<f32>, right_: vec3<f32>, lod: f32) -> vec4<f32> {
+    let kick = u.beat.x * u.beat.w; let up = smoothstep(0.30, 0.62, q0.y); let rev = exp(-u.pit[3].y * 1.1);
+    let roll = 0.016 * kick * select(-1.0, 1.0, fract(floor(u.show.y + 0.5) * 0.5) > 0.25) + 0.0016 * sin(u.res.w * 71.0) * (0.4 + 2.0 * rev);
+    let q = q0 - up * vec2<f32>(roll * (q0.y - 0.3), 0.020 * kick * -0.6 + 0.022 * rev * (q0.x + 0.6));
+    let uv = vec2<f32>(q.x / 5.0 + 0.5, 1.0 - (q.y + 0.30) / 2.2917); if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) { return vec4<f32>(0.0); }
+    let at = clamp(uv, vec2<f32>(0.004), vec2<f32>(0.996)) * vec2<f32>(0.75, 0.25); let a = textureSampleLevel(mob, smp, at, 2, lod); if (a.a < 0.004) { return vec4<f32>(0.0); }
+    let b = textureSampleLevel(mob, smp, at + vec2<f32>(0.0, 0.25), 2, lod); let g = a.rgb * a.rgb; let c = b.rgb * b.rgb;
+    let paint = mix(pal(0.62), vec3<f32>(dot(pal(0.62), vec3<f32>(0.33))), 0.05) * 0.30;
+    return vec4<f32>((g.r * front + g.g * left_ + g.b * right_) * 1.05 + paint * (c.r * front + c.g * left_ + c.b * right_), a.a);
 }
 fn basement(p: vec2<f32>, L: Lit) -> vec3<f32> {
     let t = u.res.w; let kick = u.beat.x * u.beat.w; let H = 3.35; let W = 6.1; let Z = 12.0;
@@ -97,29 +100,50 @@ fn basement(p: vec2<f32>, L: Lit) -> vec3<f32> {
     // the haze of a room with no window
     c += (BULB * 0.020 + (L.wash + L.wash2) * L.room * 0.030) * (z / Z) * (0.5 + 0.8 * L.sm) + L.key * 0.02 * L.sm;
     let front = vec3<f32>(1.0, 0.82, 0.62) * (0.42 + 0.75 * L.e + 0.35 * kick) * (1.0 - 0.9 * u.show.x) * (1.0 - 0.5 * u.road.y) * (0.3 + 0.7 * u.beat.w);
-    // the car they came in
-    let qc = (p * 11.3 / F - vec2<f32>(-3.75, FLOOR_)) / 1.28; if (abs(qc.x) < 1.4 && qc.y < 2.2 && qc.y > -0.1) { let k = lowrider(qc, front, (L.wash + L.wash2) * L.room); c = mix(c, k.rgb, k.a); }
+    // (what's on the left of the screen is behind the song's cover: the car's on the right, all of it the other way round)
+    let pm = vec2<f32>(-p.x, p.y);
+    // the car they came in, its lamps on
+    // (up on the loading dock, its edge worn and striped)
+    let dk = pm * 11.0 / F; let qc = (pm * 11.3 / F - vec2<f32>(-3.72, DOCK)) / 1.12;
+    if (dk.x < -0.98 && dk.y < DOCK + 0.02) {
+        let up = DOCK + 0.02 - dk.y; let worn = fbm(dk * 2.6); let grit = noise(dk * 40.0); let stripe = step(0.5, fract((dk.x + dk.y) * 2.4)); var k = vec3<f32>(0.115, 0.105, 0.095) * (0.55 + 0.7 * worn) * (0.85 + 0.3 * grit);
+        if (up < 0.17) { k = mix(k, mix(vec3<f32>(0.42, 0.27, 0.030), vec3<f32>(0.020), stripe) * (0.6 + 0.5 * worn), 0.85 * smoothstep(0.30, 0.44, worn + 0.12 * grit)); }
+        k *= front * (0.50 + 0.9 * exp(-up * 5.0)) + L.wash2 * L.room * 0.7 + L.key * 0.10 + BULB * 0.05; k += front * 0.10 * smoothstep(0.022, 0.004, abs(up - 0.012));
+        c = mix(c, k * (1.0 - 0.55 * exp(-abs(dk.x + 0.98) * 14.0)), smoothstep(-0.98, -0.995, dk.x));
+    }
+    if (abs(qc.x) < 3.6 && qc.y < 2.6 && qc.y > -0.4) {
+        c *= 1.0 - 0.80 * smoothstep(0.30, 0.0, qc.y) * smoothstep(-0.32, -0.02, qc.y) * smoothstep(2.4, 1.6, abs(qc.x - 0.1));
+        let k = ride(qc, front * 1.15, L.wash2 * L.room * 1.5 + front * 0.10, L.wash * L.room * 1.5 + front * 0.16, max(log2(307.0 * 11.3 / 1.12 / L.zoom), 0.0)); c = c * (1.0 - k.a) + k.rgb;
+        let on = (0.55 + 0.9 * kick) * (0.25 + 0.75 * u.beat.w) * (1.0 - 0.85 * u.show.x) * (1.0 - 0.5 * u.road.y);
+        for (var i = 0; i < 4; i++) { let d = qc - vec2<f32>(select(select(1.0, 1.208, i == 1), select(2.05, 2.183, i == 3), i > 1), 0.605); let r = length(d); c += vec3<f32>(1.0, 0.84, 0.58) * on * (1.7 * smoothstep(0.085, 0.045, r) + 0.26 * glow(r, 0.09) + 0.016 * glow(r, 0.9) + 0.07 * exp(-abs(d.y) * 26.0) * exp(-abs(d.x) * 1.6)); }
+        // it spins its tyres on the drop
+        let burn = exp(-u.pit[3].y * 0.42) * smoothstep(0.0, 0.25, u.pit[3].y); if (burn > 0.02) {
+            let s = qc - vec2<f32>(-1.35, 0.15); let n1 = fbm(vec2<f32>(s.x * 1.5 + t * 0.5, s.y * 1.7 - t * 0.9)); let n2 = fbm(vec2<f32>(s.x * 3.6 - t * 0.4 + n1 * 1.5, s.y * 3.4 - t * 1.5));
+            let grown = 0.7 + 1.0 * (1.0 - exp(-u.pit[3].y * 0.8)); let there = burn * smoothstep(1.0, 0.1, length(s * vec2<f32>(0.62, 0.95) / grown - vec2<f32>(-0.12, 0.28))) * smoothstep(0.25, 0.75, n1 * 0.75 + n2 * 0.55);
+            c = mix(c, front * (0.16 + 0.20 * n2) + (L.wash2 + L.wash) * L.room * 0.30 * n1 + vec3<f32>(0.10, 0.08, 0.055) * on * exp(-length(qc - vec2<f32>(1.2, 0.6))), clamp(there * 1.15, 0.0, 0.92));
+        }
+    }
     // speakers, piled up, their cones moving
-    let sp = (p * 11.4 / F - vec2<f32>(4.35, FLOOR_)) / 0.66; if (abs(sp.x) < 1.55 && sp.y > 0.0 && sp.y < 4.1) {
+    let sp = (pm * 11.4 / F - vec2<f32>(4.35, FLOOR_)) / 0.66; if (abs(sp.x) < 1.55 && sp.y > 0.0 && sp.y < 4.1) {
         let g = vec2<f32>(sp.x / 1.55, sp.y / 2.05); let id = floor(g); let o = (fract(g) - 0.5) * vec2<f32>(1.55, 2.05); let bx = sd_rect(o, vec2<f32>(0.74, 0.99), 0.03); let big = length(o + vec2<f32>(0.0, 0.32)) / (0.56 + 0.035 * kick); let small_ = length(o - vec2<f32>(0.0, 0.62)) / 0.22;
         var k = vec3<f32>(0.004) + front * 0.018; k += front * 0.05 * smoothstep(-0.05, 0.0, bx); if (big < 1.0) { k = vec3<f32>(0.002) + front * (0.05 * smoothstep(0.80, 0.98, big) + 0.035 * smoothstep(0.34, 0.26, big) + 0.02 * big); } if (small_ < 1.0) { k = front * 0.05 * smoothstep(0.5, 1.0, small_); }
         c = mix(c, k, smoothstep(0.0, -0.02, bx));
     }
     // the crew. The two in front trade lines
     let turn = step(0.5, fract(floor((u.show.y + 0.5) / 8.0) * 0.5)); let away = smoothstep(0.40, 0.55, L.e);
-    let lit1 = L.wash * L.room * 1.6 + front * 1.3; let lit2 = L.wash2 * L.room * 1.6 + front * 1.1; let back = BULB * 0.35 + L.key * 1.6 + (L.wash + L.wash2) * L.room * 0.9;
+    let lit1 = L.wash2 * L.room * 1.6 + front * 1.3; let lit2 = L.wash * L.room * 1.6 + front * 1.1; let back = BULB * 0.35 + L.key * 1.6 + (L.wash2 + L.wash) * L.room * 0.9;
     for (var k = 0; k < 6; k++) {
         var layer = 1; var row = 0.0; var f = 0.0; var at_ = vec3<f32>(0.0); var flip = false;
-        if (k == 0) { layer = 0; row = 7.0; f = step_(8.0, 0.1); at_ = vec3<f32>(2.62, FLOOR_, 10.5); } else if (k == 1) { layer = 0; row = 6.0; f = step_(4.0, 0.4); at_ = vec3<f32>(-1.72, FLOOR_, 10.6); }
-        else if (k == 2) { row = 3.0; f = step_(2.0, 0.3); at_ = vec3<f32>(1.62, FLOOR_, 10.1); } else if (k == 3) { row = 2.0; f = step_(select(2.0, 1.0, away > 0.5), 0.0); at_ = vec3<f32>(-2.45 + 0.2 * sin(t * 0.4), FLOOR_, 9.8); }
+        if (k == 0) { layer = 0; row = 7.0; f = step_(8.0, 0.1); at_ = vec3<f32>(2.62, FLOOR_, 10.5); } else if (k == 1) { layer = 0; row = 6.0; f = step_(4.0, 0.4); at_ = vec3<f32>(3.30, FLOOR_, 10.7); }
+        else if (k == 2) { row = 3.0; f = step_(2.0, 0.3); at_ = vec3<f32>(1.62, FLOOR_, 10.1); } else if (k == 3) { row = 2.0; f = step_(select(2.0, 1.0, away > 0.5), 0.0); at_ = vec3<f32>(-1.16 + 0.05 * sin(t * 0.4), FLOOR_, 10.4); }
         else if (k == 4) { row = 1.0; f = step_(2.0, 0.5); at_ = vec3<f32>(mix(0.98, 0.62, turn) + 0.12 * sin(t * 0.31), FLOOR_, mix(9.6, 9.1, turn)); } else { row = 0.0; f = step_(2.0, 0.0); at_ = vec3<f32>(mix(-0.40, -0.88, turn) + 0.12 * sin(t * 0.27 + 2.0), FLOOR_, mix(9.1, 9.6, turn)); }
-        let m = someone(p, layer, row, f, at_, 1.42, flip, L.zoom); if (m.a < 0.004) { continue; }
+        let m = someone(pm, layer, row, f, at_, 1.42, flip, L.zoom); if (m.a < 0.004) { continue; }
         // whoever has the word is in the light
         let word = select(1.0, select(0.55, 1.35, (k == 4) == (turn > 0.5)), k > 3);
         c = c * (1.0 - m.a) + m.r * back + (m.g * lit1 + m.b * lit2) * word;
     }
     // what he smokes
-    let f8 = step_(8.0, 0.1) / 8.0; let em = vec2<f32>(2.62, FLOOR_) + 1.42 * vec2<f32>(-0.007 - 0.042 * cos(TAU * (f8 - 0.06)) + 0.05, 1.47 - 0.122 * cos(TAU * f8)); let eq = p * 10.5 / F - em; let pull = smoothstep(0.40, 0.48, f8) * smoothstep(0.64, 0.56, f8);
+    let f8 = step_(8.0, 0.1) / 8.0; let em = vec2<f32>(2.62, FLOOR_) + 1.42 * vec2<f32>(-0.007 - 0.042 * cos(TAU * (f8 - 0.06)) + 0.05, 1.47 - 0.122 * cos(TAU * f8)); let eq = pm * 10.5 / F - em; let pull = smoothstep(0.40, 0.48, f8) * smoothstep(0.64, 0.56, f8);
     c += vec3<f32>(1.0, 0.30, 0.06) * glow(length(eq), 0.013) * (0.7 + 3.5 * pull);
     let up_ = clamp(eq.y / 2.2, 0.0, 1.0); let curl = (noise(vec2<f32>(eq.y * 2.4 - t * 0.8, 3.0)) - 0.5) * 0.9 * up_; c += front * 0.16 * exp(-pow((eq.x - curl) / (0.03 + 0.24 * up_), 2.0)) * smoothstep(0.0, 0.06, eq.y) * (1.0 - up_) * (0.3 + noise(vec2<f32>(eq.x * 8.0, eq.y * 4.0 - t)));
     // the bulbs in their cages, and the wire they hang on
@@ -130,26 +154,52 @@ fn basement(p: vec2<f32>, L: Lit) -> vec3<f32> {
     }
     return c;
 }
-/// The ball: `d` from its middle in its own size. Lit from the bulbs; lines go round with it.
-fn basketball(d: vec2<f32>, roll: f32, l: vec3<f32>, back: vec3<f32>) -> vec4<f32> {
-    let r = length(d); if (r > 1.0) { return vec4<f32>(0.0); }
-    let n = vec3<f32>(d, sqrt(1.0 - r * r)); let a = rot(roll) * n.yz; let b = rot(roll * 0.31) * vec2<f32>(n.x, a.x); let q = vec3<f32>(b.x, b.y, a.y);
-    let seam = min(min(abs(q.x), abs(q.y)), abs(abs(q.x * 0.82) - 0.42 - 0.26 * (q.y * q.y))); let skin = vec3<f32>(0.50, 0.22, 0.10) * (0.85 + 0.25 * hash2(floor(q.xy * 34.0)));
-    let c = mix(vec3<f32>(0.012), skin, smoothstep(0.022, 0.050, seam));
-    return vec4<f32>(c * (l * (0.18 + 0.9 * max(n.y, 0.0)) + back * pow(1.0 - n.z, 2.0) * 1.6) + l * 0.10 * pow(max(dot(n, normalize(vec3<f32>(0.2, 0.8, 0.5))), 0.0), 20.0), smoothstep(1.0, 0.93, r));
+/// The ball at `at`: `d` from its middle in its own size. It turns, it's leather, and it's faster than the shutter: `run`
+/// is how far it goes while that's open. `blur`: how far out of focus it is.
+fn basketball(d: vec2<f32>, run: vec2<f32>, roll: f32, at: vec3<f32>, amb: vec3<f32>, back: vec3<f32>, blur: f32) -> vec4<f32> {
+    let long = length(run); let dir = run / max(long, 1e-4); let al = dot(d, dir); let c0 = d - dir * clamp(al, -0.5 * long, 0.5 * long); let r = length(c0); if (r > 1.0 + blur) { return vec4<f32>(0.0); }
+    let off = dot(d, vec2<f32>(-dir.y, dir.x)); let half_ = sqrt(max(1.0 - off * off, 0.0)); let here = clamp((min(al + half_, 0.5 * long) - max(al - half_, -0.5 * long)) / max(long, 1e-3), 0.0, 1.0);
+    let cover_ = smoothstep(1.0 + blur, 1.0 - blur, r) * mix(1.0, here, smoothstep(0.02, 0.15, long));
+    let f = c0 * min(1.0, 0.995 / max(r, 1e-4)); let n = vec3<f32>(f, sqrt(max(1.0 - dot(f, f), 0.0))); let a = rot(roll) * n.yz; let b = rot(roll * 0.31) * vec2<f32>(n.x, a.x); let q = vec3<f32>(b.x, b.y, a.y);
+    let mush = 0.5 * blur + 0.35 * long; let seam = min(min(abs(q.x), abs(q.y)), abs(abs(q.x * 0.82) - 0.42 - 0.26 * (q.y * q.y)));
+    let grain = (hash2(floor(q.xy * 46.0) + floor(q.z * 46.0) * 7.0) - 0.5) * (1.0 - smoothstep(0.0, 0.10, mush)); let worn = 0.75 + 0.35 * noise(q.xy * 3.0 + q.z * 2.0);
+    let skin = vec3<f32>(0.200, 0.108, 0.062) * worn * (1.0 + 0.30 * grain); let line = smoothstep(0.010, 0.026 + mush, seam); let al_ = mix(vec3<f32>(0.010), skin, mix(line, 0.86, smoothstep(0.05, 0.4, mush)));
+    // toward you is -z out there. The crowd under it keeps the light off its lower half
+    let nn = normalize(vec3<f32>(n.xy + grain * 0.10, -n.z)); let open_ = mix(0.22, 1.0, smoothstep(-0.75, 0.35, n.y));
+    let l = by_bulbs(at, nn, 0.0, 0.35 * line) * 3.0 * open_ + amb * open_ * (0.35 + 0.35 * n.y);
+    return vec4<f32>((al_ * l + (al_ * 0.7 + 0.03) * back * pow(1.0 - n.z, 2.6) * open_) * cover_, cover_);
 }
-/// Banknotes in the air for a while after `age` began: midnite's own.
-fn notes_(p: vec2<f32>, age: f32, l: vec3<f32>, zfar: f32) -> vec4<f32> {
-    var o = vec4<f32>(0.0); if (age > 9.0) { return o; } let some = smoothstep(9.0, 5.0, age);
-    for (var k = 0; k < 4; k++) {
-        let f = f32(k); let z = 3.6 + f * 3.1; if (z > zfar) { continue; } let w = p * z / F; let sc = 1.55;
-        let g = vec2<f32>(w.x + 0.35 * sin(u.show.w * 1.1 + w.y * 1.3 + f), w.y + age * 0.72 - 4.2 * exp(-age * 1.5)) * sc; let id = floor(g); let h = hash2(id + f * 17.0); if (h > 0.46 * some) { continue; }
-        let c = fract(g) - 0.5 - 0.5 * (vec2<f32>(hash2(id + 3.0), hash2(id + 8.0)) - 0.5); let spin = u.res.w * (1.7 + 3.0 * h) + h * 50.0; let q = rot(spin * 0.35 + h * 20.0) * c / sc; let flat_ = abs(cos(spin)); let hs = vec2<f32>(0.088, 0.040 * flat_ + 0.002);
-        let d = sd_rect(q, hs, 0.002); if (d > 0.004) { continue; }
-        let s = q / hs; var ink = vec3<f32>(0.21, 0.40, 0.27); ink = mix(ink, vec3<f32>(0.10, 0.17, 0.10), 0.8 * smoothstep(0.80, 0.86, max(abs(s.x), abs(s.y)))); ink = mix(ink, vec3<f32>(0.10, 0.17, 0.10), 0.85 * smoothstep(0.02, 0.0, abs(length(s * vec2<f32>(2.1, 1.0)) - 0.62) - 0.04)); ink = mix(ink, vec3<f32>(0.12, 0.20, 0.12), smoothstep(-0.02, 0.03, logo(s * vec2<f32>(2.4, 1.1) / 0.55)) * step(0.35, flat_));
-        let a = smoothstep(0.003, -0.001, d) * smoothstep(5.2, 3.4, w.y); o = vec4<f32>(mix(o.rgb, ink * mix(l, vec3<f32>(dot(l, vec3<f32>(0.33))), 0.7) * (0.35 + 0.9 * flat_ + 1.2 * pow(abs(sin(spin)), 8.0)), a), max(o.a, a));
-    }
-    return o;
+/// Money in the air since `age` ago, at the depth of layer `k`: real paper, thrown up from the stage, that swings and
+/// tumbles down through the light. midnite's own notes. Colour, already times how much of it is there, and that.
+const BILLS: i32 = 5;
+fn bill_z(k: i32) -> f32 { let f = f32(k); return 1.75 + 1.15 * f + 0.21 * f * f; }
+fn bills(p: vec2<f32>, k: i32, age: f32, amb: vec3<f32>) -> vec4<f32> {
+    let z = bill_z(k); let w = p * z / F; let f = f32(k); let t = u.res.w; let wide = 0.60; let tall = 0.72;
+    let column = floor(w.x / wide + f * 0.37); let hc = hash2(vec2<f32>(column, f + 3.0)); let v = 0.34 + 0.34 * hc;
+    let rise = 5.0 * (1.0 - exp(-1.3 * age)) - 2.2 - v * age; let gy = (w.y - rise) / tall + hc * 7.0; let row = floor(gy);
+    let from_ = (row + 0.5 - hc * 7.0) * tall; if (from_ > 1.6 || from_ < -2.2) { return vec4<f32>(0.0); }
+    let id = vec2<f32>(column + f * 31.0, row); let h = hash2(id); let h2 = hash2(id + 57.0); let h3 = hash2(id + 91.0);
+    // most of it comes down where they threw it
+    if (h > mix(0.80, 0.40, smoothstep(0.5, 4.5, abs(w.x))) * select(1.0, 0.5, k == 0)) { return vec4<f32>(0.0); }
+    let ph = t * (2.0 + 1.7 * h2) + h3 * TAU; let sway = sin(ph);
+    var c = (vec2<f32>(fract(w.x / wide + f * 0.37), fract(gy)) - 0.5) * vec2<f32>(wide, tall) - vec2<f32>((h2 - 0.5) * 0.16 + 0.085 * sway, (h3 - 0.5) * 0.26 + 0.035 * cos(2.0 * ph));
+    if (dot(c, c) > 0.030) { return vec4<f32>(0.0); }
+    // how it lies in the air: along, across, and what it faces
+    let yaw = h3 * 9.0 + t * (h2 - 0.5) * 2.4; let tip = 0.85 * cos(ph); let roll = select(0.95 * sin(ph + 0.8) + 0.35, t * (4.5 + 4.0 * h2), h3 > 0.68);
+    let A = vec3<f32>(cos(yaw) * cos(tip), sin(tip), sin(yaw) * cos(tip)); let U = vec3<f32>(-cos(yaw) * sin(tip), cos(tip), -sin(yaw) * sin(tip)); let B = cos(roll) * cross(A, U) + sin(roll) * U; let N = cross(A, B);
+    let hx = 0.098; let hy = 0.042; let a = A.xy * hx; let b = B.xy * hy; var det = a.x * b.y - a.y * b.x; det = select(det, select(-1e-5, 1e-5, det >= 0.0), abs(det) < 1e-5);
+    let bent = 0.55 * (h2 - 0.35); var s = vec2<f32>(c.x * b.y - c.y * b.x, a.x * c.y - a.y * c.x) / det; let sx = clamp(s.x, -1.3, 1.3);
+    c -= N.xy * hx * bent * (sx * sx - 0.33); s = vec2<f32>(c.x * b.y - c.y * b.x, a.x * c.y - a.y * c.x) / det;
+    // close to you it's out of focus, and all of it is a little smeared
+    let blur = 0.0008 * z + 0.034 * smoothstep(4.4, 1.5, z) + 0.004 * v; let la = max(length(a), 0.012); let ex = blur / la; let ey = blur / max(abs(det) / la, 0.0022);
+    let there = smoothstep(1.0 + ex, 1.0 - ex, abs(s.x)) * smoothstep(1.0 + ey, 1.0 - ey, abs(s.y)) / ((1.0 + 0.9 * ex) * (1.0 + 0.55 * ey)); if (there < 0.004) { return vec4<f32>(0.0); }
+    let fine = 1.0 - smoothstep(0.004, 0.016, blur); let e = max(abs(s.x) + 0.05, abs(s.y)); var ink = 0.75 * smoothstep(0.80, 0.84, e) * smoothstep(0.95, 0.91, e);
+    ink = max(ink, 0.8 * smoothstep(0.05, 0.0, abs(length(s * vec2<f32>(2.2, 1.05)) - 0.66) - 0.03)); ink = max(ink, 0.85 * smoothstep(-0.02, 0.04, logo(s * vec2<f32>(2.33, 1.0) / 0.62)));
+    ink = max(ink, 0.35 * step(0.4, abs(s.x)) * step(e, 0.80) * (0.5 + 0.5 * sin(s.x * 95.0 + 5.0 * sin(s.y * 14.0)))); ink = max(ink, 0.7 * smoothstep(0.10, 0.07, max(abs(abs(s.x) - 0.70), 1.6 * abs(abs(s.y) - 0.55))));
+    ink = mix(0.30, ink, fine); let back_ = N.z > 0.0; let paper = select(vec3<f32>(0.50, 0.50, 0.40), vec3<f32>(0.40, 0.47, 0.35), back_);
+    let n = select(N, -N, back_); let curl = normalize(n - A * select(1.0, -1.0, back_) * 2.0 * bent * clamp(s.x, -1.0, 1.0) * 0.8);
+    let l = by_bulbs(vec3<f32>(w, z), curl, 0.45, 0.22) * 4.6 + amb * (0.40 + 0.35 * curl.y);
+    return vec4<f32>(mix(paper, vec3<f32>(0.055, 0.115, 0.070), ink) * l * there, there);
 }
 
 // ---------------------------------------------------------------- the Gulf: a fort at night

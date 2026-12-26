@@ -62,25 +62,111 @@ pub fn same_title(song: &str, video: &str) -> bool {
     core_title(song).split_whitespace().all(|w| have.contains(&w) || have.concat().contains(w))
 }
 
-/// 0..1: how sure we are that `b` is the song `a`. Versions (live, remix, sped up…) must agree.
-pub fn score(a: &Track, b: &Track) -> f32 {
+/// A name without what services write differently: "Beyoncé" and "Beyonce", "A$AP Rocky" and "ASAP Rocky", "SZA - Topic".
+fn plain(s: &str) -> String {
+    let s: String = s
+        .to_lowercase()
+        .chars()
+        .map(|c| match c {
+            'à'..='å' | 'ā' | 'ă' | 'ą' => 'a',
+            'ç' | 'ć' | 'č' => 'c',
+            'è'..='ë' | 'ē' | 'ę' | 'ě' => 'e',
+            'ì'..='ï' | 'ī' | 'ı' => 'i',
+            'ñ' | 'ń' | 'ň' => 'n',
+            'ò'..='ö' | 'ø' | 'ō' | 'ő' => 'o',
+            'ù'..='ü' | 'ū' | 'ů' | 'ű' => 'u',
+            'ý' | 'ÿ' => 'y',
+            'ś' | 'š' | 'ş' | '$' => 's',
+            'ź' | 'ž' | 'ż' => 'z',
+            'ğ' => 'g',
+            'ł' => 'l',
+            'أ' | 'إ' | 'آ' => 'ا',
+            'ة' => 'ه',
+            'ى' => 'ي',
+            '\'' | '\u{2019}' | '.' => '\u{0}',
+            c if c.is_alphanumeric() => c,
+            _ => ' ',
+        })
+        .filter(|c| *c != '\u{0}')
+        .collect();
+    s.split_whitespace().filter(|w| !matches!(*w, "the" | "and" | "topic" | "official" | "vevo")).collect::<Vec<_>>().join(" ")
+}
+/// Which alphabet it's written in: Latin 0, Arabic 1, anything else 2.
+fn alphabet(s: &str) -> u8 {
+    match s.chars().find(|c| c.is_alphabetic()) {
+        Some(c) if ('\u{0600}'..='\u{06ff}').contains(&c) => 1,
+        Some(c) if c as u32 > 0x024f => 2,
+        _ => 0,
+    }
+}
+/// Is it by the same people? None: that can't be told, one of them doesn't say or writes it in another alphabet.
+pub fn same_artist(a: &Track, b: &Track) -> Option<bool> {
+    let names = |t: &Track| t.artists.iter().map(|n| plain(n)).filter(|n| !n.is_empty()).collect::<Vec<_>>();
+    let (x, y) = (names(a), names(b));
+    if x.is_empty() || y.is_empty() {
+        return None;
+    }
+    let within = |l: &[String], all: &[String]| {
+        let line = format!(" {} ", all.join(" "));
+        l.iter().any(|n| line.contains(&format!(" {n} ")) || all.iter().any(|m| { let m = m.replace(' ', ""); m == n.replace(' ', "") || m.strip_suffix("vevo") == Some(&n.replace(' ', "")) }))
+    };
+    if within(&x, &y) || within(&y, &x) {
+        return Some(true);
+    }
+    let all = |l: &[String]| l.iter().fold(0u8, |k, n| k | 1 << alphabet(n));
+    if all(&x) & all(&y) == 0 { None } else { Some(false) }
+}
+/// Names of people who record other people's hits, for gyms, parties and karaoke.
+fn copies(t: &Track) -> bool {
+    const WORDS: [&str; 22] = ["karaoke", "tribute", "hits", "hitz", "originally performed", "in the style of", "made famous", "cover", "covers", "workout", "fitness", "party", "kids", "playlist", "chart", "charts", "lullaby", "piano tribute", "instrumental", "soundalike", "ringtone", "dj team"];
+    let all = format!(" {} {} {} ", plain(&t.title), plain(&t.artist_line()), plain(t.album.as_deref().unwrap_or("")));
+    WORDS.iter().any(|w| all.contains(&format!(" {w} ")))
+}
+
+/// 0..1: how alike they are, title, people and length, whoever it's by. Versions (live, remix, sped up…) must agree.
+pub fn alike(a: &Track, b: &Track) -> f32 {
     let words = |s: &str| s.split_whitespace().map(String::from).collect::<std::collections::HashSet<_>>();
     let (x, y) = (words(&core_title(&a.title)), words(&core_title(&b.title)));
     let title = x.intersection(&y).count() as f32 / x.union(&y).count().max(1) as f32;
-    let (aa, ba) = (a.artist_line().to_lowercase(), b.artist_line().to_lowercase());
-    let artist = a.artists.iter().any(|n| ba.contains(&n.to_lowercase())) || b.artists.iter().any(|n| !n.is_empty() && aa.contains(&n.to_lowercase()));
+    let artist = match same_artist(a, b) {
+        Some(true) => 0.3,
+        None => 0.12,
+        Some(false) => 0.,
+    };
     let time = match (a.duration_ms, b.duration_ms) {
         (Some(p), Some(q)) => 1. - (p.abs_diff(q) as f32 / 1000. / 12.).min(1.),
         _ => 0.5,
     };
     let (la, lb) = (a.title.to_lowercase(), b.title.to_lowercase());
     let odd = VERSIONS.iter().filter(|w| la.contains(**w) != lb.contains(**w)).count();
-    (title * 0.5 + artist as u8 as f32 * 0.3 + time * 0.2 - 0.25 * odd as f32).clamp(0., 1.)
+    (title * 0.5 + artist + time * 0.2 - 0.25 * odd as f32).clamp(0., 1.)
+}
+/// 0..1: how sure we are that `b` is the song `a`. The same title by somebody else is a cover, or another song.
+pub fn score(a: &Track, b: &Track) -> f32 {
+    let s = alike(a, b);
+    if same_artist(a, b) == Some(false) { s.min(0.4) } else { s }
 }
 
 /// The best match in a list of search results, if any is good enough to play in its place.
 pub fn best<'a>(want: &Track, found: &'a [Track]) -> Option<&'a Track> {
-    found.iter().map(|t| (score(want, t), t)).filter(|(s, _)| *s >= 0.6).max_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, t)| t)
+    let mut top: Option<(f32, &Track)> = None;
+    for t in found {
+        let s = score(want, t);
+        // of two that fit as well, the one the service put first
+        if s >= 0.6 && top.is_none_or(|b| s > b.0) {
+            top = Some((s, t));
+        }
+    }
+    top.map(|t| t.1)
+}
+/// Nothing in it goes by the same name. Then it may be written differently (another alphabet, an artist who changed
+/// names): what the search put right on top, as long as it's exactly as long and not one of the copies.
+pub fn perhaps<'a>(want: &Track, found: &'a [Track]) -> Option<&'a Track> {
+    found.iter().take(3).enumerate().find(|(i, t)| {
+        let long = matches!((want.duration_ms, t.duration_ms), (Some(a), Some(b)) if a.abs_diff(b) < 2500);
+        let title = core_title(&want.title) == core_title(&t.title);
+        long && !copies(t) && alike(want, t) >= 0.12 && (title && *i == 0 || alphabet(&want.title) != alphabet(&t.title))
+    }).map(|(_, t)| t)
 }
 
 /// Many libraries in one: taken in turns so no service buries the others, each song once.
@@ -130,6 +216,28 @@ mod tests {
         assert_eq!(best(&t("Midnight City - Live", "M83", 290), &found).unwrap().title, "Midnight City (Live)");
         // titles in other scripts survive the clean-up
         assert!(score(&t("نسم علينا الهوى", "فيروز", 200), &t("نسم علينا الهوى", "فيروز", 201)) > 0.9);
+    }
+    /// What YouTube Music gave for Ariana Grande's Break Free, on a day the real one was missing.
+    #[test]
+    fn never_somebody_elses_version() {
+        let want = Track { artists: vec!["Ariana Grande".into(), "Zedd".into()], ..t("Break Free", "", 215) };
+        let mut found = vec![t("Touch It", "Ariana Grande", 260), t("Break Free", "MIYAVI", 292), t("Break Free", "#1 Hip Hop Hits", 215), t("Break Free", "Chart Hitz", 218), t("Break Free", "Jessica Lowe", 214)];
+        assert!(best(&want, &found).is_none() && perhaps(&want, &found).is_none());
+        found.push(t("Break Free (feat. Zedd)", "Ariana Grande", 215));
+        assert_eq!(best(&want, &found).unwrap().artists[0], "Ariana Grande");
+        assert!(perhaps(&want, &[t("Break Free", "#1 Hip Hop Hits", 215)]).is_none());
+    }
+    #[test]
+    fn the_same_people_written_differently() {
+        let s = |a: &str, b: &str| same_artist(&t("x", a, 1), &t("x", b, 1));
+        for (a, b) in [("Beyoncé", "Beyonce"), ("A$AP Rocky", "ASAP Rocky"), ("The Weeknd", "Weeknd"), ("Ariana Grande", "ArianaGrandeVEVO"), ("Ariana Grande", "Ariana Grande - Topic"), ("Tyler, The Creator", "Tyler The Creator"), ("أحلام", "احلام"), ("P!nk", "P!NK")] {
+            assert_eq!(s(a, b), Some(true), "{a} {b}");
+        }
+        assert_eq!(s("MO", "Monsta X"), Some(false));
+        assert_eq!(s("Hussain Al Jassmi", "حسين الجسمي"), None);
+        // the same song under a name in another alphabet, right on top and just as long
+        assert!(perhaps(&t("Boshret Kheir", "Hussain Al Jassmi", 252), &[t("بشرة خير", "حسين الجسمي", 251)]).is_some());
+        assert!(perhaps(&t("Runaway", "Kanye West", 548), &[t("Runaway", "Ye", 547)]).is_some());
     }
     #[test]
     fn merges_without_doubles() {

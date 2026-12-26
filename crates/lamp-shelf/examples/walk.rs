@@ -123,7 +123,7 @@ fn main() -> anyhow::Result<()> {
         v.step(1. / fps, true);
         if std::env::var("SAY").is_ok() && i % 15 == 0 {
             let o = &v.sho;
-            println!("{:5.1} pit {:.2} top {:.2} energy {:.2} size {:.2} stomp {:.2} party {:.2} build {:.2} tender {:.2} leap {:.2?} low {:.2} bpm {:.0} drop {:.1} hue {:.2} lit {:.2} breath {:.2}", from + t, o.mosh(), v.sho.plan.top(from + t, false), o.energy, o.size, o.stomp, o.party, o.build, o.tender, o.leap, o.low, o.bpm, o.since_drop, o.hue, o.lit, o.breath);
+            println!("{:5.1} pit {:.2} top {:.2} energy {:.2} size {:.2} stomp {:.2} party {:.2} build {:.2} tender {:.2} leap {:.2?} low {:.2} bpm {:.0} drop {:.1} hue {:.2} lit {:.2} breath {:.2} count {} ball {:?}", from + t, o.mosh(), v.sho.plan.top(from + t, false), o.energy, o.size, o.stomp, o.party, o.build, o.tender, o.leap, o.low, o.bpm, o.since_drop, o.hue, o.lit, o.breath, o.count, v.ball());
         }
         if !at_.is_empty() && !at_.iter().any(|a| (0. ..0.17).contains(&(a - from - t))) {
             continue;

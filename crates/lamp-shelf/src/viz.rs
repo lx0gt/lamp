@@ -204,6 +204,10 @@ pub struct Show {
     /// a slow, tender song: nobody jumps
     pub tender: f32,
     slow_song: bool,
+    /// how much this part of a rock song has its guitars and drums in it
+    heavy: f32,
+    /// and whether it's one of its high points
+    top_now: f32,
     /// everybody goes up before a drop and lands on it: how high they are, how far into the move, how much of it is on
     pub leap: [f32; 3],
     /// a drop lamp only expects, because the lows went away a while ago: beats since then, and how long ago one was expected
@@ -225,7 +229,7 @@ pub struct Show {
 }
 impl Default for Show {
     fn default() -> Self {
-        Self { energy: 0., phase: 0., bpm: 110., flash: 0., dark: 0., drop: 0., count: 0., iris: 1., since_drop: 99., warm: 0., lights: 0., crowd: 0., size: 0.3, lift: 0., slow: 0., locked: false, double: false, hit: false, plan: Default::default(), at: 0., rate: 1., past: 0., playing: true, spot: 0., said: 99., hue: 0., lit: 0., breath: 0.4, dropped: 0, build: 0., power: 1., groove: 0., hits: 0., low: 0., deep: 0., stomp: 0., party: 0., crest: 0., wind: 0., gust: 0., top: None, beast: 0., beast_for: 999., tender: 0., slow_song: false, leap: [0.; 3], thin: 0., usual: 0., guessed: 99., guess: None, ahead: SCREEN, knobs: tune::usual(), drums: Default::default(), drumming: 0., flashes: true, gaps: vec![], since: 9., last_flash: 9. }
+        Self { energy: 0., phase: 0., bpm: 110., flash: 0., dark: 0., drop: 0., count: 0., iris: 1., since_drop: 99., warm: 0., lights: 0., crowd: 0., size: 0.3, lift: 0., slow: 0., locked: false, double: false, hit: false, plan: Default::default(), at: 0., rate: 1., past: 0., playing: true, spot: 0., said: 99., hue: 0., lit: 0., breath: 0.4, dropped: 0, build: 0., power: 1., groove: 0., hits: 0., low: 0., deep: 0., stomp: 0., party: 0., crest: 0., wind: 0., gust: 0., top: None, beast: 0., beast_for: 999., tender: 0., slow_song: false, heavy: 0., top_now: 0., leap: [0.; 3], thin: 0., usual: 0., guessed: 99., guess: None, ahead: SCREEN, knobs: tune::usual(), drums: Default::default(), drumming: 0., flashes: true, gaps: vec![], since: 9., last_flash: 9. }
     }
 }
 impl Show {
@@ -323,17 +327,21 @@ impl Show {
         self.build += (coming * on - self.build) * f(if coming > self.build { 6. } else { 14. });
         let mut want = known.unwrap_or(self.size) * on;
         // slow and tender: it swells, but it never goes off
-        if let Some(m) = self.plan.mood {
+        // (as this part of the song is. Once a drop is on its way it's about what comes after it: the lighters go out)
+        let ahead = next.filter(|_| left.is_some_and(|l| l < (beat * 16.).clamp(5., 9.))).map(|d| d.at + 0.1);
+        if let Some(m) = self.plan.mood_at(ahead.unwrap_or(t).max(t)) {
             self.slow_song = m > if self.slow_song { -0.35 } else { 0.35 };
         }
-        self.tender += (self.slow_song as u8 as f32 - self.tender) * f(0.9);
+        self.tender += (self.slow_song as u8 as f32 - self.tender) * f(if self.slow_song { 0.9 } else { 1.8 });
         want *= 1. - 0.42 * self.tender;
         if self.since > 2.5 && !self.locked && known.is_none() {
             want = want.min(0.42); // no beat, nothing to jump to
         }
         want = (want + 0.10 * (bass - 1.).clamp(-1., 1.) * want).clamp(0., 1.);
         if left.is_some_and(|l| l > 0.) {
-            want = want.min(0.60 - 0.24 * self.build); // the best is kept for the drop
+            // the best is kept for the drop. But what a drop started goes on until that part is over, whatever still comes
+            let going = self.plan.part(t).is_some_and(|p| p.drop) && self.dropped > 0;
+            want = want.min(if going || self.plan.rock { 1. - 0.64 * self.build } else { 0.60 - 0.24 * self.build });
         }
         self.energy += (want - self.energy) * f(if want > self.energy { 6. } else { 2.6 });
         self.slow += (self.energy - self.slow) * f(0.35);
@@ -412,8 +420,19 @@ impl Show {
             stomp *= 1. - 0.95 * self.build; // holding it in
         }
         if self.plan.rock {
-            // no kick drum has to carry them: loud is enough
-            stomp = s(0.40, 0.60, self.energy) * on * (0.45 + 0.55 * self.party.max(s(0.55, 0.75, self.energy))) * (1. - 0.6 * self.build);
+            // no kick drum has to carry them: loud is enough. But it has to be loud, not breathing or one guitar
+            // And the pit is for its high points: a build-up can be noisy too. Where it's one long high point they take turns
+            let here = self.plan.part(t).map_or(0., |p| s(-3., 0., p.heavy));
+            let mut top = self.plan.top(t, self.top_now > 0.5) * (1. - s(0.02, 0.2, self.build));
+            if self.plan.flat && self.since_drop > beat * 32. && (self.count / 64.) as i32 % 2 == 0 {
+                top = 0.;
+            }
+            if self.since_drop < beat * 32. {
+                top = 1.; // a drop is one, however loud the rest is
+            }
+            self.heavy += (here - self.heavy) * f(1.5);
+            self.top_now += (top - self.top_now) * f(if self.since_drop < 0.1 { 60. } else if top > self.top_now { 2.5 } else { 0.8 });
+            stomp = s(0.48, 0.64, self.energy) * self.heavy * on * (0.45 + 0.55 * self.party.max(s(0.55, 0.75, self.energy))) * (1. - 0.6 * self.build) * (0.45 + 0.55 * self.top_now);
         }
         if self.since_drop < beat * 8. {
             stomp = stomp.max(on);
@@ -465,9 +484,9 @@ impl Show {
         self.crowd += dt * still * self.knobs[tune::SPEED] * (0.15 + 0.85 * on) * (0.8 + 1.5 * e);
     }
     /// How much this part of a rock song asks for a pit.
-    fn mosh(&self) -> f32 {
+    pub fn mosh(&self) -> f32 {
         let s = |a: f32, b: f32, x: f32| { let t = ((x - a) / (b - a)).clamp(0., 1.); t * t * (3. - 2. * t) };
-        s(0.50, 0.72, self.stomp) * s(0.50, 0.66, self.energy) * (1. - self.tender)
+        s(0.50, 0.72, self.stomp) * s(0.56, 0.68, self.energy) * self.heavy * s(0.45, 0.8, self.top_now) * (1. - self.tender)
     }
     /// Seconds until the next drop, when it's written down.
     pub fn next_drop(&self) -> Option<f32> {

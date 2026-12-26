@@ -999,7 +999,7 @@ impl Lamp {
                 })))
                 .children(self.queue.current().is_some_and(|c| c.id == t.id).then(|| {
                     // only while it plays: that's when lamp knows how it sounds
-                    let slow = self.feels().is_some_and(|m| m > 0.);
+                    let slow = self.slow();
                     let t = t.clone();
                     item("m-slow", if slow { "bolt" } else { "flame" }, if slow { "This one goes hard" } else { "This one is slow" }.into()).on_click(cx.listener(move |this, _, _, cx| {
                         this.menu = None;
@@ -1307,7 +1307,7 @@ impl Lamp {
                     From::On(s) => format!("playlist · {}", s.name()),
                 };
                 let sub = match (&failed, loading && n == 0) {
-                    (Some(e), _) if n == 0 => format!("couldn't load it: {e}"),
+                    (Some(e), _) if n == 0 => why(e),
                     (_, true) => "loading\u{2026}".into(),
                     _ if hunting => format!("{n} of {whole} songs match \u{201c}{q}\u{201d}"),
                     _ if n == 0 => "empty. right-click a song to add it".into(),

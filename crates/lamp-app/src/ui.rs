@@ -7,6 +7,11 @@ use gpui::{
 };
 use std::time::Duration;
 
+/// Why something didn't load, in words that mean something. What only its maker understands goes to the log.
+pub fn why(e: &str) -> String {
+    let inner = ["extraction", "invalid data", "error", "http", "json", "status", "missing field", "os "].iter().any(|w| e.to_lowercase().contains(w));
+    if inner { "couldn't load it".into() } else { format!("couldn't load it: {e}") }
+}
 pub fn icon(name: &str, size: f32) -> gpui::Svg {
     svg().path(SharedString::from(format!("i/{name}.svg"))).size(px(size)).flex_none().text_color(rgb(theme::FG))
 }

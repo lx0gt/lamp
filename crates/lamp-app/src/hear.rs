@@ -5,7 +5,7 @@ use crate::ui::*;
 use crate::*;
 use gpui::{AnyElement, FontWeight};
 use lamp_core::fine::Fine;
-use lamp_core::mood::Mood;
+use lamp_core::mood::{Mood, Part};
 use lamp_core::shape::{thirds, Plan, Shape, STEP};
 use lamp_core::space::{self, Phones, Wish};
 use lamp_core::sound::{self, Heard, Normal, BANDS, PRESETS, REACH, SPEC, WAVE};
@@ -163,18 +163,17 @@ impl Lamp {
         self.plan_again();
     }
     /// Slow and tender, or one to jump to: what you said it is, or else what it sounds like.
-    pub(crate) fn feels(&self) -> Option<f32> {
+    fn feels(&self, sound: &Part) -> Option<f32> {
         let said = self.queue.current().and_then(|t| self.settings.slow_ones.get(&matching::key(t)));
         // (what makes a pop song tender makes half of all metal tender: they're told apart by other things)
         said.map(|s| if *s { 4. } else { -4. }).or_else(|| {
             let k = self.queue.current().map(matching::key).unwrap_or_default();
-            let mood = &self.snd.mood;
             let kind = Some(&self.snd.kind).filter(|s| s.0 == k).and_then(|s| s.1.as_deref());
             match Some(&self.snd.words).filter(|s| s.0 == k).and_then(|s| s.1) {
-                _ if self.rocks() => mood.weeps().map(|w| w - 0.8),
+                _ if self.rocks() => sound.weeps().map(|w| w - 0.8),
                 // sad songs with rap drums sound like a party, so there it matters what they say
-                Some(w) if raps(mood.raps(&w), kind) => mood.aches(&w),
-                _ => mood.tender(),
+                Some(w) if raps(self.snd.mood.raps(&w), kind) => sound.aches(&w),
+                _ => sound.tender(),
             }
         })
     }
@@ -242,9 +241,16 @@ impl Lamp {
             self.feel_again();
         }
     }
+    /// Is the song as a whole a slow one?
+    pub(crate) fn slow(&self) -> bool {
+        self.feels(&self.snd.mood).is_some_and(|m| m > 0.)
+    }
+    /// The plan with what the song is like in it.
+    fn felt(&self, p: Plan) -> Plan {
+        p.feel(&self.snd.mood, |s| self.feels(s)).played(self.rocks())
+    }
     fn feel_again(&mut self) {
-        let (m, r) = (self.feels(), self.rocks());
-        self.snd.plan = Arc::new((*self.snd.plan).clone().felt(m).played(r));
+        self.snd.plan = Arc::new(self.felt((*self.snd.plan).clone()));
     }
     pub(crate) fn call_rock(&mut self, t: &Track, rock: bool, cx: &mut Context<Self>) {
         self.settings.rock_ones.insert(matching::key(t), rock);
@@ -279,7 +285,7 @@ impl Lamp {
             if at(&p) != at(&self.snd.plan) {
                 tracing::info!("{}: drops at {}", self.snd.shape_of, at(&p));
             }
-            self.snd.plan = Arc::new(p.felt(self.feels()).played(self.rocks()));
+            self.snd.plan = Arc::new(self.felt(p));
         }
     }
     /// Another song: put away what was learned about the last one, and look for what's known of this one.
@@ -296,14 +302,14 @@ impl Lamp {
         self.snd.kept = self.snd.shape.seconds();
         self.snd.fine = store::get_bytes("fine", &is).map(|b| Fine::from_bytes(&b)).unwrap_or_default();
         self.snd.fine_kept = self.snd.fine.seconds();
-        self.snd.mood = store::get_bytes("mood", &is).and_then(|b| Mood::from_bytes(&b)).unwrap_or_default();
+        self.snd.mood = store::get_bytes("mood2", &is).and_then(|b| Mood::from_bytes(&b)).unwrap_or_default();
         self.snd.mood_kept = self.snd.mood.seconds();
         let plan = if self.snd.kept > 0. { self.snd.shape.plan().sharpen(&self.snd.fine) } else { Plan::default() };
         let plan = match self.queue.current().and_then(|t| self.settings.drops.get(&matching::key(t))) {
             Some(said) => plan.said(said),
             None => plan,
         };
-        self.snd.plan = Arc::new(plan.felt(self.feels()).played(self.rocks()));
+        self.snd.plan = Arc::new(self.felt(plan));
         self.snd.shape_of = is.clone();
         // the first time around, somebody else has to say where it drops
         if let (Some(Service::Spotify), Some(sp), true, Some(t)) = (self.voice(), self.spotify.clone(), self.snd.kept < 60., self.queue.current()) {
@@ -323,7 +329,7 @@ impl Lamp {
     pub(crate) fn told(&mut self, id: String, p: Plan) {
         if id == self.snd.shape_of && p.whole && !self.snd.plan.whole {
             tracing::info!("Spotify says where it drops: {:?}", p.drops.iter().map(|d| d.at).collect::<Vec<_>>());
-            self.snd.plan = Arc::new(p.clone().felt(self.feels()).played(self.rocks()));
+            self.snd.plan = Arc::new(self.felt(p.clone()));
             self.snd.told = Some((id, p));
         }
     }
@@ -339,7 +345,7 @@ impl Lamp {
         }
         if s.mood.seconds() > (s.mood_kept + 15.).max(40.) {
             let (k, b) = (s.shape_of.clone(), s.mood.bytes());
-            rt().spawn_blocking(move || store::put_bytes("mood", &k, &b));
+            rt().spawn_blocking(move || store::put_bytes("mood2", &k, &b));
         }
     }
     /// The song is about to be left behind while it plays: its last beat echoes away.

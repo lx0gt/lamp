@@ -106,11 +106,21 @@ impl RustyPipeQuery {
                     album.track_count,
                     to_replace.len()
                 );
-                let mut playlist = self.music_playlist(playlist_id).await?;
-                playlist
+                // (lamp: the album is already here, so it's not lost when this doesn't work)
+                let mut playlist = match self.music_playlist(playlist_id).await {
+                    Ok(p) => p,
+                    Err(e) => {
+                        tracing::warn!("no playlist for the album {album_id}: {e}");
+                        return Ok(album);
+                    }
+                };
+                if let Err(e) = playlist
                     .tracks
                     .extend_limit(&self, album.track_count.into())
-                    .await?;
+                    .await
+                {
+                    tracing::warn!("only some of the playlist for the album {album_id}: {e}");
+                }
 
                 for (i, title) in to_replace {
                     let found_track = playlist.tracks.items.iter().find_map(|track| {
@@ -304,17 +314,7 @@ impl MapResponse<MusicPlaylist> for response::MusicPlaylist {
                         "playlist without header or album items",
                     )))?;
 
-                if !map_res.c.iter().all(|t| {
-                    t.album
-                        .as_ref()
-                        .map(|a| a.id == album.id)
-                        .unwrap_or_default()
-                }) {
-                    return Err(ExtractionError::InvalidData(Cow::Borrowed(
-                        "album playlist containing items from different albums",
-                    )));
-                }
-
+                // (lamp: songs that came out as singles first can be filed under those here; they're still this album)
                 (true, None, album.name, cover, None)
             }
         };

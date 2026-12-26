@@ -271,7 +271,10 @@ fn play(s: &Shared, ready: impl Fn()) -> anyhow::Result<()> {
     let mut due = Instant::now();
     let mut spare: Vec<u8> = vec![];
     loop {
-        let mut dec = openh264::decoder::Decoder::new()?;
+        // Pictures aren't stored in the order they're shown. The decoder sorts them, as long as it isn't made to hand each
+        // one over at once: then they come mixed up, and it runs out of room and loses some.
+        let how = openh264::decoder::DecoderConfig::new().flush_after_decode(openh264::decoder::Flush::NoFlush);
+        let mut dec = openh264::decoder::Decoder::with_api_config(openh264::OpenH264API::from_source(), how)?;
         let mut shown = 0usize;
         let mut show = |y: &openh264::decoder::DecodedYUV, ticks: u32| {
             let len = Duration::from_secs_f64((ticks.max(1) as f64 / head.scale as f64).clamp(0.01, 0.2));
@@ -295,7 +298,7 @@ fn play(s: &Shared, ready: impl Fn()) -> anyhow::Result<()> {
             shown += 1;
         };
         let mut i = 1;
-        let mut ticks = 0;
+        let (mut ticks, mut lost) = (0, 0);
         loop {
             let p = match piece(i) { Ok(Some(p)) => p, Ok(None) => break, Err(()) => return Ok(()) };
             for x in mp4::samples(&p, &head) {
@@ -311,8 +314,15 @@ fn play(s: &Shared, ready: impl Fn()) -> anyhow::Result<()> {
                 }
                 ticks = x.ticks;
                 mp4::feed(&p[x.at..x.at + x.size], &head, &mut feed);
-                if let Ok(Some(y)) = dec.decode(&feed) {
-                    show(&y, x.ticks);
+                match dec.decode(&feed) {
+                    Ok(Some(y)) => show(&y, x.ticks),
+                    Ok(None) => {}
+                    Err(e) => {
+                        if lost == 0 {
+                            tracing::info!("a moving picture lost a frame: {e}");
+                        }
+                        lost += 1;
+                    }
                 }
             }
             i += 1;

@@ -211,7 +211,20 @@ impl Shape {
             true
         });
         let whole = n > 600 && size.iter().filter(|v| **v < 0.).count() * 12 < n;
-        Plan { size, drops, whole, mood: None, rock: false }
+        // rock is loud nearly all the time: its high points are only a little over the rest, so they're measured against the
+        // loudest it gets. (Not all of it known: then it may well get louder than it has been.)
+        let bar: Vec<f32> = (0..n)
+            .map(|i| {
+                let k: Vec<f32> = w[i.saturating_sub(8)..(i + 32).min(n)].iter().flatten().copied().collect();
+                if k.len() < 16 { -1. } else { k.iter().sum::<f32>() / k.len() as f32 }
+            })
+            .collect();
+        let mut b: Vec<f32> = bar.iter().copied().filter(|v| *v >= 0.).collect();
+        b.sort_by(f32::total_cmp);
+        let best = b.get(b.len().saturating_sub(1) * 94 / 100).copied().unwrap_or(1.).max(if whole { 0. } else { 0.62 });
+        let flat = b.get(b.len() * 3 / 10).is_some_and(|q| best - q < 0.022);
+        let under = bar.iter().map(|v| if *v < 0. { 1. } else { (best - v).max(0.) }).collect();
+        Plan { size, drops, whole, under, flat, ..Default::default() }
     }
 }
 
@@ -230,10 +243,25 @@ pub struct Plan {
     pub drops: Vec<Drop>,
     /// all of the song is known, not just what has been heard so far
     pub whole: bool,
+    /// how far under its loudest it is, per cell, and whether it's as loud as that most of the time
+    under: Vec<f32>,
+    pub flat: bool,
     /// how sure it is that this is a slow, tender song: above zero it is one (see mood.rs)
     pub mood: Option<f32>,
+    /// the same for each part of it, from when on, and how heavy that part is: a song can start with a voice and a pad
+    /// and still go off
+    pub parts: Vec<Felt>,
     /// rock, metal, punk: a band plays it
     pub rock: bool,
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Felt {
+    pub at: f32,
+    pub mood: f32,
+    pub heavy: f32,
+    /// how big it is, 0..1, and whether it starts with a drop
+    pub big: f32,
+    pub drop: bool,
 }
 impl Plan {
     /// Exactly when, from the same song up close.
@@ -258,7 +286,74 @@ impl Plan {
         self
     }
     pub fn felt(self, mood: Option<f32>) -> Self {
-        Self { mood, ..self }
+        Self { mood, parts: vec![], ..self }
+    }
+    /// What the song is like, and each part of it: `score` says how tender something sounds. Half of what counts is the
+    /// part, half is the song, so the last chorus of a ballad stays one. But a drop that's nothing like the rest of the
+    /// song speaks for itself, and so does a long quiet part.
+    pub fn feel(mut self, m: &crate::mood::Mood, score: impl Fn(&crate::mood::Part) -> Option<f32>) -> Self {
+        self.mood = score(m).filter(|_| m.seconds() > 8.);
+        let Some(all) = self.mood else {
+            self.parts.clear();
+            return self;
+        };
+        let mut cuts = self.turns();
+        cuts.insert(0, 0.);
+        let end = self.size.len() as f32 * STEP + 2.;
+        self.parts = (0..cuts.len())
+            .map(|k| {
+                let to = cuts.get(k + 1).copied().unwrap_or(end);
+                let p = m.between(cuts[k], to);
+                let some: Vec<f32> = self.size.iter().skip((cuts[k] / STEP) as usize).take(((to - cuts[k]) / STEP) as usize).copied().filter(|v| *v >= 0.).collect();
+                let big = some.iter().sum::<f32>() / some.len().max(1) as f32;
+                let drop = self.drops.iter().any(|d| (d.at - cuts[k]).abs() < 0.5);
+                let mood = score(&p).map_or(all, |s| {
+                    let own = match () {
+                        _ if drop && s < 0. => 0.5 + 0.5 * ((big - 0.55) / 0.2).clamp(0., 1.),
+                        _ if to - cuts[k] > 12. && s > 0.8 => 0.5 + 0.35 * ((0.55 - big) / 0.2).clamp(0., 1.),
+                        _ => 0.5,
+                    };
+                    s * own + all * (1. - own)
+                });
+                Felt { at: cuts[k], mood, heavy: p.heavy().or(m.heavy()).unwrap_or(0.), big, drop }
+            })
+            .collect();
+        self
+    }
+    /// When it turns into something else: its drops, and wherever it gets a lot louder or quieter and stays that way.
+    fn turns(&self) -> Vec<f32> {
+        const LONG: usize = 45;
+        let mean = |a: usize, b: usize| {
+            let k: Vec<f32> = self.size.get(a..b)?.iter().copied().filter(|v| *v >= 0.).collect();
+            (k.len() * 10 >= (b - a) * 8).then(|| k.iter().sum::<f32>() / k.len() as f32)
+        };
+        let step: Vec<f32> = (0..self.size.len()).map(|i| match (i.checked_sub(LONG).and_then(|a| mean(a, i)), mean(i, i + LONG)) { (Some(a), Some(b)) => (b - a).abs(), _ => 0. }).collect();
+        let mut at: Vec<f32> = self.drops.iter().map(|d| d.at).collect();
+        let mut by: Vec<usize> = (0..step.len()).filter(|i| step[*i] > 0.17).collect();
+        by.sort_by(|a, b| step[*b].total_cmp(&step[*a]));
+        for i in by {
+            let t = i as f32 * STEP;
+            if at.iter().all(|a| (a - t).abs() > 8.) {
+                at.push(t);
+            }
+        }
+        at.retain(|a| *a > 5.);
+        at.sort_by(f32::total_cmp);
+        at
+    }
+    /// Is this one of its high points? 1: as loud as it gets, 0: clearly less. `on`: it was until now, and it isn't over
+    /// at the first bar that's a little quieter.
+    pub fn top(&self, at: f32, on: bool) -> f32 {
+        let d = self.under.get((at / STEP).max(0.) as usize).copied().unwrap_or(1.);
+        let t = ((if on { 0.058 } else { 0.040 } - d) / 0.024).clamp(0., 1.);
+        t * t * (3. - 2. * t)
+    }
+    /// The part that's on at `at`.
+    pub fn part(&self, at: f32) -> Option<Felt> {
+        self.parts.iter().rev().find(|p| p.at <= at + 0.05).copied()
+    }
+    pub fn mood_at(&self, at: f32) -> Option<f32> {
+        self.part(at).map(|p| p.mood).or(self.mood)
     }
     pub fn played(self, rock: bool) -> Self {
         Self { rock, ..self }
@@ -378,5 +473,25 @@ mod tests {
         let p = s.plan();
         assert!(p.size(20.).is_some() && p.size(29.).is_none() && p.drops.is_empty());
         assert!((Shape::from_bytes(&whole.bytes()).seconds() - 150.).abs() < 0.2);
+    }
+    #[test]
+    fn every_part_has_its_own_mood() {
+        // a voice and a pad, a build, a drop with drums, and the voice again
+        let (mut shape, mut mood) = (Shape::default(), crate::mood::Mood::default());
+        for i in 0..1100 {
+            let t = i as f32 * STEP + 0.01;
+            let hit = |every: f32, fast: f32| (-(t % every) * fast).exp();
+            let loud = (40.0..75.).contains(&t);
+            let b: [f32; 32] = std::array::from_fn(|k| {
+                let x = k as f32 / 31.;
+                if loud { (0.66 + 0.25 * hit(0.47, 9.) * (x < 0.25) as u8 as f32 + 0.2 * hit(0.235, 12.) * (x > 0.6) as u8 as f32).min(1.) } else { (0.40 - 1.4 * (x - 0.42).powi(2) + 0.05 * hit(0.9, 2.)).clamp(0., 1.) }
+            });
+            shape.know(t, thirds(&b));
+            mood.hear(t, &b);
+        }
+        let p = shape.plan().feel(&mood, |s| s.tender());
+        let at = |t: f32| p.mood_at(t).unwrap();
+        assert!(at(20.) > 0.35 && at(55.) < -0.35 && at(95.) > 0.35, "{:?}", p.parts);
+        assert!(p.part(55.).unwrap().drop && !p.part(20.).unwrap().drop);
     }
 }

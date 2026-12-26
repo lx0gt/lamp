@@ -41,7 +41,11 @@ fn main() -> anyhow::Result<()> {
             println!("raps {:?} aches {:?}", mood.raps(w), mood.aches(w));
         }
         // MOOD: tender or not, whatever it sounds like
-        p.mood = std::env::var("MOOD").ok().and_then(|m| m.parse().ok()).or(words.and_then(|w| mood.aches(&w))).or(mood.tender());
+        let said: Option<f32> = std::env::var("MOOD").ok().and_then(|m| m.parse().ok());
+        let rock = p.rock;
+        p = p.feel(&mood, |s| said.or_else(|| words.and_then(|w| s.aches(&w))).or_else(|| if rock { s.weeps().map(|w| w - 0.8) } else { s.tender() }));
+        println!("parts {}", p.parts.iter().map(|f| format!("{:.1}: {:.1}/{:.1} big {:.2}{}", f.at, f.mood, f.heavy, f.big, if f.drop { " drop" } else { "" })).collect::<Vec<_>>().join("  "));
+        println!("drops {:?}", p.drops);
         p
     });
     // MOODS: "0 3 14 -3": tender from the start, not any more from second 14
@@ -118,7 +122,7 @@ fn main() -> anyhow::Result<()> {
         v.step(1. / fps, true);
         if std::env::var("SAY").is_ok() && i % 15 == 0 {
             let o = &v.sho;
-            println!("{:5.1} energy {:.2} size {:.2} stomp {:.2} party {:.2} build {:.2} tender {:.2} leap {:.2?} low {:.2} bpm {:.0} drop {:.1} hue {:.2} lit {:.2} breath {:.2}", from + t, o.energy, o.size, o.stomp, o.party, o.build, o.tender, o.leap, o.low, o.bpm, o.since_drop, o.hue, o.lit, o.breath);
+            println!("{:5.1} pit {:.2} top {:.2} energy {:.2} size {:.2} stomp {:.2} party {:.2} build {:.2} tender {:.2} leap {:.2?} low {:.2} bpm {:.0} drop {:.1} hue {:.2} lit {:.2} breath {:.2}", from + t, o.mosh(), v.sho.plan.top(from + t, false), o.energy, o.size, o.stomp, o.party, o.build, o.tender, o.leap, o.low, o.bpm, o.since_drop, o.hue, o.lit, o.breath);
         }
         if !at_.is_empty() && !at_.iter().any(|a| (0. ..0.17).contains(&(a - from - t))) {
             continue;

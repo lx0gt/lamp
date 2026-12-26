@@ -65,9 +65,11 @@ impl Pit {
     /// `beat`: a beat just fell, the `n`th.
     pub fn step(&mut self, dt: f32, hard: f32, wait: f32, drop: bool, beat: bool, n: f32) {
         let f = |k: f32| 1. - (-dt * k).exp();
-        let want = hard.max(soft(0.15, 0.5, wait));
-        self.open += (want - self.open) * f(if want > self.open { 1.5 } else { 0.5 });
-        self.wait += (soft(0.35, 0.75, wait) - self.wait) * f(if drop { 60. } else { 2.4 });
+        // (only just before the drop, not all through the build)
+        let part = soft(0.55, 0.85, wait);
+        let want = hard.max(part);
+        self.open += (want - self.open) * f(if want <= self.open { 0.5 } else if part > hard { 2.6 } else { 1.5 });
+        self.wait += (soft(0.50, 0.80, wait) - self.wait) * f(if drop { 60. } else { 2.4 });
         self.clash += dt;
         if drop && self.open > 0.3 {
             self.clash = 0.;

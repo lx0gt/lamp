@@ -18,6 +18,10 @@ pub const NOTES: &[Update] = &[Update {
             &[
                 "Rock and metal get their own night in the rave: a band on the stage instead of the DJ, heads going down and round instead of jumping, and a pit right in front of you. Before a drop it splits into two sides. Then they run.",
                 "lamp hears whether a song is rock, and asks Apple's shop what it's filed under. Wrong? Right-click the song while it plays and say so.",
+                "Every part of a song counts by itself now. A calm start gets lighters, they go out while it builds, and on the drop everybody goes. What a drop started goes on until that part is over.",
+                "The pit is for a rock song's high points, not for a noisy build-up or somebody breathing.",
+                "Artists' films and moving covers run smoothly. Their pictures came in the wrong order.",
+                "Albums where some songs came out as singles first open again.",
                 "Sad rap gets lighters. The drums made lamp think it was a party, so for rap it also goes by what the song says.",
                 "Drops land on the drop. lamp used to take the last hit of the build-up for it; now it goes through the song a hundredth of a second at a time and finds the kick itself. The time stays put when you pause, too.",
                 "All the sliders start where they look best, and old values are cleared once. Nothing to set.",

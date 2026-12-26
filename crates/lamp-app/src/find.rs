@@ -419,7 +419,10 @@ impl Lamp {
                         }
                         (s.from, s.art, s.year, s.tracks, s.albums) = (by, r.0, r.1, Arc::new(r.2), r.3);
                     }
-                    Err(e) => s.failed = Some(e),
+                    Err(e) => {
+                        tracing::warn!("didn't load: {e}");
+                        s.failed = Some(e);
+                    }
                 }
                 cx.notify();
             });
@@ -510,7 +513,7 @@ impl Lamp {
                     Place::Mood(m) => ("mood".into(), m.clone()),
                 };
                 let sub = match (&s.failed, s.loading) {
-                    (Some(e), _) => format!("couldn't load it: {e}"),
+                    (Some(e), _) => why(e),
                     (_, true) => "loading\u{2026}".into(),
                     _ => format!("{n} songs · {} · from {}", view::long(ms), s.from.name()),
                 };
@@ -534,7 +537,7 @@ impl Lamp {
         let Place::Artist(name) = &s.place else { return div().into_any_element() };
         let n = s.tracks.len();
         let sub = match (&s.failed, s.loading) {
-            (Some(e), _) => format!("couldn't load it: {e}"),
+            (Some(e), _) => why(e),
             (_, true) => "loading\u{2026}".into(),
             _ if self.has_top() => String::new(),
             _ => format!("{n} top songs · {} records · from {}", s.albums.len(), s.from.name()),

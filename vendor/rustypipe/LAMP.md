@@ -41,3 +41,5 @@ When YouTube breaks it again: update yt-dlp/ejs, rebuild `lamp-solver.js` the sa
 Drop this folder once rustypipe ships a release that plays current players.
 - `src/util/visitor_data.rs`: no crash when YouTube Music's front page answers with a redirect (it does in some countries);
   the visitor data is asked for over the API instead.
+- `src/client/music_playlist.rs`: an album whose songs are partly filed under earlier singles isn't an error, and an album
+  isn't lost when its playlist can't be read (it's only asked for to swap videos for the songs).

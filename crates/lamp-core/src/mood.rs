@@ -24,39 +24,24 @@ pub const SAYS: usize = PARTS * 3;
 /// Seconds between two looks.
 const STEP: f32 = 0.1;
 
+/// Seconds that are kept together, so a part of the song can be asked about by itself.
+const CELL: f32 = 2.;
+
+/// How some of a song sounds: all of it, or the part between two moments.
 #[derive(Clone, Default, Debug, PartialEq)]
-pub struct Mood {
+pub struct Part {
     n: f32,
     sum: [f32; SPEC],
     square: [f32; SPEC],
     up: [f32; SPEC],
-    /// the last look: when, and what
-    last: Option<(i32, [f32; SPEC])>,
-    heard: Vec<bool>,
 }
-impl Mood {
-    /// `at`: seconds into the song. Every moment counts once, however often it's played.
-    pub fn hear(&mut self, at: f32, b: &[f32; SPEC]) {
-        if !(0. ..3600.).contains(&at) || b.iter().sum::<f32>() < 0.8 {
-            return;
-        }
-        let i = (at / STEP) as i32;
-        if self.last.as_ref().is_some_and(|l| l.0 == i) {
-            return;
-        }
-        let was = self.last.replace((i, *b)).filter(|l| l.0 + 1 == i || l.0 + 2 == i);
-        if self.heard.len() <= i as usize {
-            self.heard.resize(i as usize + 1, false);
-        }
-        if std::mem::replace(&mut self.heard[i as usize], true) {
-            return;
-        }
-        let Some((_, w)) = was else { return };
-        self.n += 1.;
+impl Part {
+    fn add(&mut self, p: &Part) {
+        self.n += p.n;
         for k in 0..SPEC {
-            self.sum[k] += b[k];
-            self.square[k] += b[k] * b[k];
-            self.up[k] += (b[k] - w[k]).max(0.);
+            self.sum[k] += p.sum[k];
+            self.square[k] += p.square[k];
+            self.up[k] += p.up[k];
         }
     }
     pub fn seconds(&self) -> f32 {
@@ -83,16 +68,10 @@ impl Mood {
         self.weigh(&RAP, RAP_FROM).map(|m| m + w.rap)
     }
     fn weigh(&self, by: &[f32; SAYS], from: f32) -> Option<f32> {
-        (self.seconds() > 8.).then(|| from + self.says().iter().zip(by).map(|(a, b)| a * b).sum::<f32>())
+        (self.seconds() > 5.5).then(|| from + self.says().iter().zip(by).map(|(a, b)| a * b).sum::<f32>())
     }
-    pub fn bytes(&self) -> Vec<u8> {
-        [self.n].iter().chain(&self.sum).chain(&self.square).chain(&self.up).flat_map(|v| v.to_le_bytes()).collect()
-    }
-    pub fn from_bytes(b: &[u8]) -> Option<Self> {
-        let v: Vec<f32> = b.chunks_exact(4).map(|b| f32::from_le_bytes(b.try_into().unwrap())).collect();
-        let part = |k: usize| v.get(1 + k * SPEC..1 + (k + 1) * SPEC)?.try_into().ok();
-        (v.len() == 1 + 3 * SPEC && v.iter().all(|v| v.is_finite())).then_some(())?;
-        Some(Self { n: v[0], sum: part(0)?, square: part(1)?, up: part(2)?, ..Default::default() })
+    fn floats(&self) -> impl Iterator<Item = &f32> {
+        std::iter::once(&self.n).chain(&self.sum).chain(&self.square).chain(&self.up)
     }
     pub fn says(&self) -> [f32; SAYS] {
         let n = self.n.max(1.);
@@ -103,6 +82,69 @@ impl Mood {
             1 => part(i % PARTS, &|k| self.up[k] / n) * 10.,
             _ => part(i % PARTS, &|k| (self.square[k] / n - (self.sum[k] / n).powi(2)).max(0.).sqrt()),
         })
+    }
+}
+#[derive(Clone, Default, Debug, PartialEq)]
+pub struct Mood {
+    all: Part,
+    cells: Vec<Part>,
+    /// the last look: when, and what
+    last: Option<(i32, [f32; SPEC])>,
+    heard: Vec<bool>,
+}
+impl std::ops::Deref for Mood {
+    type Target = Part;
+    fn deref(&self) -> &Part {
+        &self.all
+    }
+}
+impl Mood {
+    /// `at`: seconds into the song. Every moment counts once, however often it's played.
+    pub fn hear(&mut self, at: f32, b: &[f32; SPEC]) {
+        if !(0. ..3600.).contains(&at) || b.iter().sum::<f32>() < 0.8 {
+            return;
+        }
+        let i = (at / STEP) as i32;
+        if self.last.as_ref().is_some_and(|l| l.0 == i) {
+            return;
+        }
+        let was = self.last.replace((i, *b)).filter(|l| l.0 + 1 == i || l.0 + 2 == i);
+        if self.heard.len() <= i as usize {
+            self.heard.resize(i as usize + 1, false);
+        }
+        if std::mem::replace(&mut self.heard[i as usize], true) {
+            return;
+        }
+        let Some((_, w)) = was else { return };
+        let now = Part { n: 1., sum: *b, square: b.map(|v| v * v), up: std::array::from_fn(|k| (b[k] - w[k]).max(0.)) };
+        self.all.add(&now);
+        let c = (at / CELL) as usize;
+        if self.cells.len() <= c {
+            self.cells.resize(c + 1, Default::default());
+        }
+        self.cells[c].add(&now);
+    }
+    /// Only what's between these two moments.
+    pub fn between(&self, a: f32, b: f32) -> Part {
+        let mut p = Part::default();
+        let (a, b) = ((a / CELL).ceil().max(0.) as usize, (b / CELL).floor().max(0.) as usize);
+        self.cells.get(a..b.min(self.cells.len())).into_iter().flatten().for_each(|c| p.add(c));
+        p
+    }
+    pub fn bytes(&self) -> Vec<u8> {
+        self.cells.iter().flat_map(|c| c.floats()).flat_map(|v| v.to_le_bytes()).collect()
+    }
+    pub fn from_bytes(b: &[u8]) -> Option<Self> {
+        let v: Vec<f32> = b.chunks_exact(4).map(|b| f32::from_le_bytes(b.try_into().unwrap())).collect();
+        const ONE: usize = 1 + 3 * SPEC;
+        (!v.is_empty() && v.len() % ONE == 0 && v.iter().all(|v| v.is_finite())).then_some(())?;
+        let mut m = Self::default();
+        for c in v.chunks_exact(ONE) {
+            let part = |k: usize| c[1 + k * SPEC..1 + (k + 1) * SPEC].try_into().unwrap();
+            m.cells.push(Part { n: c[0], sum: part(0), square: part(1), up: part(2) });
+            m.all.add(&m.cells[m.cells.len() - 1]);
+        }
+        Some(m)
     }
 }
 
@@ -140,7 +182,8 @@ mod tests {
         assert_eq!(m.tender(), None);
         let m = song(true, 0.);
         let back = Mood::from_bytes(&m.bytes()).unwrap();
-        assert_eq!(m.tender(), back.tender());
+        assert!((m.tender().unwrap() - back.tender().unwrap()).abs() < 1e-3);
+        assert_eq!(m.between(10., 30.), back.between(10., 30.));
         assert!(Mood::from_bytes(&[1, 2, 3]).is_none());
     }
 }

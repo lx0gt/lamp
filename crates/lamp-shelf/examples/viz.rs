@@ -38,26 +38,31 @@ fn main() -> anyhow::Result<()> {
         let dim = |px: &[u8]| px.chunks(4).map(|p| p[0].max(p[1]).max(p[2]) as u64).sum::<u64>() < (w * h * 2) as u64;
         // one can come out black on Windows alone, and nobody would know until the right song plays
         if dim(&px) {
-            black.push(name);
+            black.push(name.to_string());
         }
-        // the same place for another song: other people, other lamps
-        let mut p = lamp_core::shape::Plan::default().played(night.unwrap_or_default()).at_night(Some(name == "drift by day"));
+        // the same place for another song: other people, other lamps. And in every kind of moment
+        let mut p = lamp_core::shape::Plan::default().played(night.unwrap_or_default()).at_night(Some(name != "drift by day"));
         p.own = stage.map_or(0.02, |k| (k as f32 + 1.5) / 6. / 3.77);
-        let mut other = vec![];
-        if night.is_some() || stage.is_some() || name.starts_with("drift") {
-            v.plan(std::sync::Arc::new(p));
-            v.show(if name.starts_with("drift") { "drift" } else { "rave" });
-            v.finish();
-            for _ in 0..4 {
+        v.plan(std::sync::Arc::new(p));
+        for pose in 0..=4 {
+            v.pose = pose;
+            let mut px = vec![];
+            for _ in 0..3 {
                 t += 0.4;
                 v.hear(Sound::pretend(t), true);
                 v.step(0.4, true);
-                other = v.draw(w, h, 0.4)?;
+                px = v.draw(w, h, 0.4)?;
+            }
+            if dim(&px) {
+                black.push(format!("{name} {pose}"));
+            }
+            if std::env::var("POSES").is_ok() {
+                px.chunks_mut(4).for_each(|p| p.swap(0, 2));
+                std::fs::create_dir_all(format!("{out}/poses"))?;
+                image::save_buffer(format!("{out}/poses/{name} {pose}.png"), &px, w, h, image::ColorType::Rgba8)?;
             }
         }
-        if !other.is_empty() && dim(&other) && !black.contains(&name) {
-            black.push(name);
-        }
+        v.pose = 0;
         px.chunks_mut(4).for_each(|p| p.swap(0, 2));
         image::save_buffer(format!("{out}/{name}.png"), &px, w, h, image::ColorType::Rgba8)?;
         println!("{name}: ready in {made:.1?}, {:.0} ms a picture here", t0.elapsed().as_secs_f32() * 1000. / 70.);

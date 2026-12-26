@@ -870,6 +870,9 @@ pub struct Viz {
     highway: crate::highway::Highway,
     /// a number only this song has: which stage it gets, and who comes
     own: f32,
+    /// for the pictures the build looks at: 1 in a slow song, 2 as it builds up, 3 right on the drop, 4 the hardest one
+    #[doc(hidden)]
+    pub pose: u8,
     beast: Option<Beast>,
     keys: Keys,
     landed: bool,
@@ -1053,6 +1056,24 @@ fn pipeline(d: &wgpu::Device, label: &str, wgsl: &str, bgl: &wgpu::BindGroupLayo
         cache: None,
     })
 }
+/// As if the song were at that point, see `Viz::pose`.
+fn posed(u: &mut U, pose: u8, rave: bool, goat: bool) {
+    let hard = pose > 1;
+    u.rave[0] = if hard { 1. } else { 0.2 };
+    u.cam[1] = if pose > 2 { 0.12 } else { 30. };
+    u.show[0] = 0.;
+    u.show[2] = (pose > 2) as u8 as f32;
+    u.rave[3] = (pose > 2) as u8 as f32 * 0.7;
+    if !rave {
+        return;
+    }
+    u.more[1] = (pose == 1) as u8 as f32;
+    u.road[1] = (pose == 2) as u8 as f32;
+    u.gait[1] = (pose > 3 && goat) as u8 as f32;
+    if hard {
+        u.cue = [0.4; 4];
+    }
+}
 fn lin(c: u32) -> [f32; 3] {
     [16, 8, 0].map(|s| (((c >> s) & 0xff) as f32 / 255.).powf(2.2))
 }
@@ -1089,6 +1110,7 @@ impl Viz {
             drift: None,
             highway: Default::default(),
             own: 0.,
+            pose: 0,
             beast: None,
             keys: Keys::default(),
             landed: false,
@@ -1532,7 +1554,7 @@ impl Viz {
             c[1][3] = if self.eve { 13. } else { outfit(self.sho.plan.night) as f32 };
         }
         let (s, k) = (&self.s, self.sho.knobs);
-        let u = U {
+        let mut u = U {
             res: [w as f32, h as f32, w as f32 / h as f32, self.time],
             now: [s.bass * k[tune::BASS], s.mid, s.high, s.level],
             beat: [(self.pulse * k[tune::BASS]).clamp(0., 1.5), self.beats, dt.clamp(0.001, 0.05), self.on],
@@ -1560,6 +1582,9 @@ impl Viz {
             say: [self.board.on * self.on, self.board.age, self.board.n, 0.],
             cue: [self.board.since[0], self.board.since[1], self.board.since[2], self.board.since[3]],
         };
+        if self.pose > 0 {
+            posed(&mut u, self.pose, is_rave(&self.scene), matches!(self.scene.as_str(), "rave" | "gig" | "pop") || self.scene.starts_with("rave:"));
+        }
         g.queue.write_buffer(&self.uni, 0, bytemuck::bytes_of(&u));
         // the ones with a build-up and a drop of their own are left alone
         let own = is_rave(&self.scene) || matches!(self.scene.as_str(), "walk" | "cat" | "drift" | "bones" | "highway");

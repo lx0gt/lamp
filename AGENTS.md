@@ -30,6 +30,7 @@ the workflows, and new dependencies.
 - Anything that makes Windows send messages (creating a web page, SetWindowPos, focus, cookies) must run in `cx.spawn`,
   never inside `update` or a redraw. Otherwise lamp dies on Windows only.
 - In shaders, never raise a value that can be negative to a power: black squares on real graphics cards.
+- In shaders, `%` on f32 is off by a hair on Windows unless it's by a power of two. Compare or index with `rest(a, n)`.
 - The pocket player must be stepped before it is placed, and hover must go by where it's headed (`zone`), not by its
   live shape. Otherwise it flickers while turning.
 - Idle must stay idle: nothing may redraw when nothing moves.

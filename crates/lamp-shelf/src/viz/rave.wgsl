@@ -333,7 +333,7 @@ fn screen(q: vec2<f32>) -> vec3<f32> {
         // sometimes side by side with itself, sometimes four of it
         if (hard > 0.5 && look > 3.5) { g.x = abs(g.x) - 1.0667; }
         if (hard > 0.5 && look == 1.0) { g = (fract(g * vec2<f32>(0.46875, 1.0) * 0.5 + 0.5 + 0.5) - 0.5) * vec2<f32>(4.267, 2.0); g = vec2<f32>(abs(g.x) - 1.0667, abs(g.y) - 0.5) * 2.0 * vec2<f32>(sign(g.x + 0.0001), sign(g.y + 0.0001)); }
-        c = loop_(g, select(i32((cut * 3.0 + 8.0) % 10.0), 3 + 4 * (i32(cut) % 2), u.more.y > 0.5), t, k, step(0.5, hash2(vec2<f32>(cut, 8.0))));
+        c = loop_(g, select(i32(rest(cut * 3.0 + 8.0, 10.0)), 3 + 4 * (i32(cut) % 2), u.more.y > 0.5), t, k, step(0.5, hash2(vec2<f32>(cut, 8.0))));
     }
     if (on > 0.0) {
         let own = pal(0.1 * n + 0.3); let at = vec2<f32>(g.x, q.y) - vec2<f32>(0.0, 0.05); let flat_ = floor(n / 2.0) % 2.0 > 0.5 && hard > 0.5;
@@ -496,7 +496,7 @@ fn draw(uv: vec2<f32>, p0: vec2<f32>) -> vec3<f32> {
             let q = vec2<f32>(lx * flip / (1.13 * tall) + 0.5, 1.0 - ((y - hop + duck) / tall - 0.80 + dip * 0.6) / 1.554);
             if (q.x < 0.0 || q.x > 1.0 || q.y < 0.0) { continue; }
             let below = q.y > 0.985;
-            let who = floor(h * 97.0) % 8.0; let whoc = floor(h2 * 89.0) % 6.0;
+            let who = rest(floor(h * 97.0), 8.0); let whoc = rest(floor(h2 * 89.0), 6.0);
             var m = vec4<f32>(0.0); let sx0 = id * gap;
             // slow songs: all of them sway together, over two bars when it's counted fast, and most hold up a light
             let sway_ = fract((u.show.y + ph) * 0.125 + h3 * 0.10 + sx0 * 0.012);
@@ -504,7 +504,7 @@ fn draw(uv: vec2<f32>, p0: vec2<f32>) -> vec3<f32> {
             let stick = NIGHT == 5 && odd < 0 && hash2(vec2<f32>(id, f32(i) + 83.0)) < 0.62; if (stick) { go = 0.0; light_ = 1.0; }
             let whol = 6.0 + step(0.5, h2); let quiet_ = select(whoc, select(0.0, 5.0, h3 > 0.6), tender > 0.5 && (whoc == 1.0 || whoc == 2.0));
             // heads: down, round, horns up, a fist, both hands; or only a nod from whoever has seen it all
-            let m_who = floor(h * 97.0) % 16.0; var bang_ = select(select(select(select(select(select(6.0, 4.0, m_who < 14.0), 3.0, m_who < 12.0), 2.0, m_who < 9.5), 5.0, m_who < 6.5), 1.0, m_who < 5.0), 0.0, m_who < 3.5);
+            let m_who = rest(floor(h * 97.0), 16.0); var bang_ = select(select(select(select(select(select(6.0, 4.0, m_who < 14.0), 3.0, m_who < 12.0), 2.0, m_who < 9.5), 5.0, m_who < 6.5), 1.0, m_who < 5.0), 0.0, m_who < 3.5);
             if (i == 0 && bang_ < 2.0 || i == 0 && bang_ == 5.0) { bang_ = 2.0; } // right beside you nobody swings his hair
             if (NIGHT == 2) { bang_ = floor(fract(h * 7.31 + f32(i) * 0.37) * 5.999); if (i < 2 && bang_ == 3.0) { bang_ = 0.0; } }
             if (NIGHT == 3) { bang_ = floor(fract(h * 7.31 + f32(i) * 0.37) * 3.999); if (h3 > 0.72) { bang_ = 0.0; } }

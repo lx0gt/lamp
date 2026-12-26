@@ -1329,6 +1329,19 @@ mod tests {
         }
         n
     }
+    /// `a % 6.0` is off by a hair on Windows, so nothing may hang on it: rest() is exact. Powers of two are fine.
+    #[test]
+    fn remainders_are_exact() {
+        for name in SCENES.iter().map(|s| s.0).chain(["yard", "gig", "rap", "gulf", "disco", "pop"]) {
+            for line in source(name).lines().map(|l| l.split("//").next().unwrap_or("")) {
+                for by in line.split(" % ").skip(1) {
+                    let n: String = by.chars().take_while(|c| c.is_ascii_digit() || *c == '.').collect();
+                    let two = n.parse::<f32>().is_ok_and(|n| n > 0. && (n as u32).is_power_of_two());
+                    assert!(two || !n.is_empty() && !n.contains('.'), "{name}: {line}");
+                }
+            }
+        }
+    }
     #[test]
     fn the_lights_follow_the_song() {
         let mut s = Show::default();

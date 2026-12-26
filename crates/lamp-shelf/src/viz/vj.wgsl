@@ -39,7 +39,7 @@ fn v_tunnel(q0: vec2<f32>, t: f32, k: f32, seed: f32) -> vec3<f32> {
     let a = atan2(q.y, q.x) / TAU + 0.10 * sin(z * 0.35 - t * 0.6) + t * 0.02;
     let sides = select(12.0, 16.0, sq); let ca = a * sides; let cz = z * 1.1 + run;
     let cell = vec2<f32>(floor(ca), floor(cz)); let f = abs(fract(vec2<f32>(ca, cz)) - 0.5);
-    let on = band(fract(hash2(vec2<f32>(cell.x % sides, cell.y))) * 0.9);
+    let on = band(fract(hash2(vec2<f32>(rest(cell.x, sides), cell.y))) * 0.9);
     let soft = 0.02 + 0.03 * z * 0.5; let line = smoothstep(0.5 - 0.05 - soft, 0.5 - 0.02, max(f.x, f.y));
     let chk = step(0.5, fract((cell.x + cell.y) * 0.5));
     let c = neon(cell.y * 0.07 + 0.1) * (on * on * on * 2.6 * (1.0 - line) + chk * 0.03) + mix(vec3<f32>(1.0), neon(cell.y * 0.07 + 0.4), 0.6) * line * (0.5 + 0.9 * k);

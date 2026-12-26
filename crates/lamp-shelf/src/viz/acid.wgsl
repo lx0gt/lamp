@@ -4,7 +4,7 @@ fn draw(uv: vec2<f32>, p: vec2<f32>) -> vec3<f32> {
     let len = select(32.0, 8.0, hard > 0.5); let cut = floor(n / len); let k = push(hard);
     let strip = floor(uv.y * 14.0 + 9.0 * hash2(vec2<f32>(n, 1.0))); let torn = step(0.78, hash2(vec2<f32>(strip, n))) * hard;
     var q = p * 2.0; q.x += torn * (hash2(vec2<f32>(strip, n + 9.0)) - 0.5) * 0.5 * u.beat.x;
-    let which = i32((cut * 4.0) % 9.0); let seed = step(0.5, hash2(vec2<f32>(cut, 8.0)));
+    let which = i32(rest(cut * 4.0, 9.0)); let seed = step(0.5, hash2(vec2<f32>(cut, 8.0)));
     var c = loop_(q, which, u.run.x * (0.55 + 0.35 * hard), k, seed);
     // what was there a moment ago, pulled toward you
     let back = before((uv - 0.5) * (0.985 - 0.02 * k) + 0.5);

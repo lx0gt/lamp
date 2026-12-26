@@ -293,7 +293,7 @@ fn group(p: vec2<f32>, bg: vec3<f32>, L: Lit) -> vec3<f32> {
     // they change places every eight bars, and one's always in the middle
     let part = (u.show.y + u.rave.y) / 32.0; let i = floor(part); let go_ = smoothstep(0.90, 1.0, fract(part));
     for (var k = 0; k < 5; k++) {
-        let f = f32(k); let a = (f + i * 2.0) % 5.0; let b = (f + i * 2.0 + 2.0) % 5.0; let place = mix(a, b, go_) - 2.0; let deep = abs(mix(a, b, go_) - 2.0); let row = f32(k % 4);
+        let f = f32(k); let a = rest(f + i * 2.0, 5.0); let b = rest(f + i * 2.0 + 2.0, 5.0); let place = mix(a, b, go_) - 2.0; let deep = abs(mix(a, b, go_) - 2.0); let row = f32(k % 4);
         let at_ = vec3<f32>(place * 1.22, BOARDS, 11.2 + 0.30 * deep); let m = someone(p, 0, row, step_(4.0, 0.0), at_, 1.40, k == 4, L.zoom); if (m.a < 0.004) { continue; }
         c = c * (1.0 - m.a) + m.r * back + m.g * lit1 + m.b * lit2;
     }

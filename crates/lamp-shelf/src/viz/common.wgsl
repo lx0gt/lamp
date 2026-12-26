@@ -25,6 +25,8 @@ var<private> alpha: f32 = 1.0;
 const PI: f32 = 3.14159265;
 const TAU: f32 = 6.2831853;
 
+/// What's left of a whole number, divided by another. Windows works `%` out with rounding errors: 7.0 % 6.0 isn't quite 1.0 there.
+fn rest(a: f32, n: f32) -> f32 { return round(a - n * floor((a + 0.5) / n)); }
 fn band(x: f32) -> f32 {
     let k = clamp(x, 0.0, 1.0) * 31.0;
     let i = i32(floor(k)); let j = min(i + 1, 31);

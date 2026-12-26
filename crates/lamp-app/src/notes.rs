@@ -21,6 +21,7 @@ pub const NOTES: &[Update] = &[Update {
                 "Hardbass: a yard between the blocks, tracksuits, and very few frames a second.",
                 "Disco: a lit-up floor, a mirror ball and flares. Pop: a group with moves, and light sticks in every hand.",
                 "lamp picks the night from the song. Wrong? Right-click while it plays, then The rave.",
+                "Phones held up in the crowd now show what they film.",
                 "Rock and metal get their own night in the rave: a band on the stage instead of the DJ, heads going down and round instead of jumping, and a pit right in front of you. Before a drop it splits into two sides. Then they run.",
                 "Every part of a song counts by itself now. A calm start gets lighters, they go out while it builds, and on the drop everybody goes. What a drop started goes on until that part is over.",
                 "The pit is for a rock song's high points, not for a noisy build-up or somebody breathing.",

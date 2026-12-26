@@ -258,6 +258,8 @@ pub struct Plan {
     pub parts: Vec<Felt>,
     /// who plays it, and where
     pub night: crate::night::Night,
+    /// every beat of it, once that's worked out
+    pub grid: std::sync::Arc<crate::grid::Grid>,
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Felt {
@@ -278,6 +280,17 @@ impl Plan {
         }
         self.drops.dedup_by(|b, a| (b.at - a.at).abs() < 3.);
         self
+    }
+    /// When it drops, for whoever looks for its bars: when, and how much that says about where they start.
+    pub fn hints(&self) -> Vec<(f32, f32)> {
+        self.drops.iter().filter(|d| d.exact).map(|d| (d.at, 4. * d.power)).collect()
+    }
+    /// With every beat of it. (Takes a tenth of a second for a whole song.)
+    pub fn beats(self, f: &crate::fine::Fine) -> Self {
+        Self { grid: crate::grid::Grid::of(f, &self.hints()).into(), ..self }
+    }
+    pub fn with_grid(self, grid: std::sync::Arc<crate::grid::Grid>) -> Self {
+        Self { grid, ..self }
     }
     /// Someone who listens knows better: a drop here, or none there.
     pub fn said(mut self, marks: &[(f32, bool)]) -> Self {

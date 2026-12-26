@@ -31,7 +31,7 @@ fn main() -> anyhow::Result<()> {
         song.iter().enumerate().for_each(|(i, h)| s.put(i as f32 / 60., lamp_core::shape::thirds(&h.spec)));
         let mut mood = lamp_core::mood::Mood::default();
         song.iter().enumerate().for_each(|(i, h)| mood.hear(i as f32 / 60., &h.spec));
-        let mut p = if std::env::var("PLAN").is_ok() { s.plan().sharpen(&fine) } else { Default::default() };
+        let mut p = if std::env::var("PLAN").is_ok() { s.plan().sharpen(&fine).beats(&fine) } else { Default::default() };
         // NIGHT: what kind (left out: rock if it sounds like it)
         use lamp_core::night::Night;
         p.night = std::env::var("NIGHT").ok().and_then(|n| Night::from_name(&n)).unwrap_or(match std::env::var("ROCK").map(|r| r != "0").unwrap_or(mood.heavy().is_some_and(|h| h > 0.8)) { true => Night::Band, false => Night::Rave });

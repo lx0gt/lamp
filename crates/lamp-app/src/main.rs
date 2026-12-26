@@ -132,6 +132,8 @@ pub(crate) enum Msg {
     Sp(lamp_spotify::Event),
     /// how a song goes, before it's heard
     Told(String, lamp_core::shape::Plan),
+    /// every beat of a song, and how many seconds of it were known when that was worked out
+    Beats(String, lamp_core::grid::Grid, f32),
     Am(lamp_webplay::AppleEvent),
     File(lamp_audio::player::Event),
     Key(media::Key),
@@ -1254,6 +1256,7 @@ impl Lamp {
                 cx.notify();
             }
             Msg::Told(id, p) => self.told(id, p),
+            Msg::Beats(id, g, secs) => self.beats_of(id, g, secs),
             Msg::SpTrouble(id, e) => {
                 let cur = self.queue.current().map(|t| t.id.clone());
                 if voice == Some(Service::Spotify) && cur.as_ref() == Some(&id) {

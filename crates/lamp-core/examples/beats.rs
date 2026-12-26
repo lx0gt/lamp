@@ -1,6 +1,6 @@
 //! `beats out/ song.f32 ...`: every beat of each song, the way `grid.rs` has them and the way `tempo.rs` hears them live,
 //! one file each, to be held against another beat tracker (44.1 kHz stereo floats, raw).
-use lamp_core::{fine::{Fine, Sieve}, grid::Grid, sound::Ear, tempo::Tempo};
+use lamp_core::{fine::{Fine, Sieve}, grid::Grid, shape::{thirds, Shape}, sound::Ear, tempo::Tempo};
 fn main() {
     let mut a = std::env::args().skip(1);
     let out = a.next().unwrap();
@@ -33,7 +33,20 @@ fn main() {
                 fine
             }
         };
-        let g = Grid::of(&fine);
+        let kept = format!("{out}/{name}.shape");
+        let mut sh = match std::fs::read(&kept) {
+            Ok(b) => Shape::from_bytes(&b),
+            _ => {
+                let s: Vec<f64> = std::fs::read(&f).unwrap().chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]) as f64).collect();
+                let (mut sh, mut n) = (Shape::default(), 0);
+                Ear::new(44_100.).listen(&s, 1., |_, h| { sh.put(n as f32 / 60., thirds(&h.spec)); n += 1; });
+                std::fs::write(&kept, sh.bytes()).unwrap();
+                sh
+            }
+        };
+        let hints: Vec<(f32, f32)> = sh.plan().sharpen(&fine).drops.iter().filter(|d| d.exact).map(|d| (d.at, 4. * d.power)).collect();
+        std::fs::write(format!("{out}/{name}.drops"), hints.iter().map(|d| format!("{:.3}", d.0)).collect::<Vec<_>>().join("\n")).unwrap();
+        let g = Grid::of(&fine, if std::env::var("NODROPS").is_ok() { &[] } else { &hints });
         std::fs::write(format!("{out}/{name}.txt"), g.ticks.iter().zip(&g.sure).map(|(t, s)| format!("{:.3} {} {:.2}", t.at, t.of_bar + 1, s)).collect::<Vec<_>>().join("\n")).unwrap();
     }
 }

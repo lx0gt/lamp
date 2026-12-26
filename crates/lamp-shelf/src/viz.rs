@@ -271,6 +271,9 @@ pub struct Show {
     guessed: f32,
     /// how much earlier than it's heard everything is drawn, in seconds
     ahead: f32,
+    /// every beat of the song is known; and how many the count is off by
+    on_grid: bool,
+    skip: f32,
     /// set by hand, see tune.rs
     pub knobs: Knobs,
     /// is somebody drumming? And how much of it is in how he moves
@@ -284,7 +287,7 @@ pub struct Show {
 }
 impl Default for Show {
     fn default() -> Self {
-        Self { energy: 0., phase: 0., bpm: 110., flash: 0., dark: 0., drop: 0., count: 0., iris: 1., since_drop: 99., warm: 0., lights: 0., crowd: 0., size: 0.3, lift: 0., slow: 0., locked: false, double: false, hit: false, plan: Default::default(), at: 0., rate: 1., past: 0., playing: true, spot: 0., said: 99., hue: 0., lit: 0., breath: 0.4, dropped: 0, build: 0., power: 1., groove: 0., hits: 0., low: 0., deep: 0., stomp: 0., party: 0., crest: 0., wind: 0., gust: 0., top: None, beast: 0., beast_for: 9999., tender: 0., slow_song: false, heavy: 0., top_now: 0., leap: [0.; 3], falls: None, lean: 0., afresh: false, sinks: 0., loud: 0., often: 0., hush: 0., thin: 0., usual: 0., guessed: 99., guess: None, ahead: SCREEN, knobs: tune::usual(), drums: Default::default(), drumming: 0., flashes: true, gaps: vec![], since: 9., last_flash: 9. }
+        Self { energy: 0., phase: 0., bpm: 110., flash: 0., dark: 0., drop: 0., count: 0., iris: 1., since_drop: 99., warm: 0., lights: 0., crowd: 0., size: 0.3, lift: 0., slow: 0., locked: false, double: false, hit: false, plan: Default::default(), at: 0., rate: 1., past: 0., playing: true, spot: 0., said: 99., hue: 0., lit: 0., breath: 0.4, dropped: 0, build: 0., power: 1., groove: 0., hits: 0., low: 0., deep: 0., stomp: 0., party: 0., crest: 0., wind: 0., gust: 0., top: None, beast: 0., beast_for: 9999., tender: 0., slow_song: false, heavy: 0., top_now: 0., leap: [0.; 3], falls: None, lean: 0., afresh: false, sinks: 0., loud: 0., often: 0., hush: 0., thin: 0., usual: 0., guessed: 99., guess: None, ahead: SCREEN, on_grid: false, skip: 0., knobs: tune::usual(), drums: Default::default(), drumming: 0., flashes: true, gaps: vec![], since: 9., last_flash: 9. }
     }
 }
 impl Show {
@@ -292,6 +295,9 @@ impl Show {
     pub fn follow(&mut self, b: Beat, size: f32) {
         self.size = size;
         self.hits = b.hits;
+        if self.on_grid {
+            return; // every beat of this song is known already
+        }
         self.locked = b.sure > if self.locked { 0.16 } else { 0.30 };
         if !self.locked {
             return;
@@ -307,6 +313,22 @@ impl Show {
             d -= n;
         }
         self.lean += d * if d.abs() > 0.3 { 0.06 } else { 0.16 };
+    }
+    /// The whole song is known, and with it every beat: nothing to wait for or to guess. `t`: by the time it's on the screen.
+    fn counted(&mut self, t: f32, dt: f32) {
+        let here = self.plan.grid.at(t);
+        self.on_grid = here.is_some();
+        let Some(h) = here else { return };
+        self.locked = true;
+        let bpm = h.bpm * self.rate; // slowed or sped up
+        self.double = bpm < if self.double { 92. } else { 86. };
+        let n = if self.double { 2. } else { 1. };
+        self.bpm = bpm * n;
+        // beats it's off by are put right on the next one; the rest by going a little faster or slower
+        // (what this step adds by itself doesn't count)
+        let off = h.beat * n - self.count - self.phase - dt * self.bpm / 60.;
+        self.skip = off.round();
+        self.lean = off - self.skip;
     }
     /// How far the beat goes on in `dt`. A clock that's off goes a little faster or slower until it's right: if it
     /// jumped, so would everybody who's in the air.
@@ -378,6 +400,7 @@ impl Show {
         self.tick(dt);
         // by the time the picture is on the screen
         let t = self.at + self.ahead * self.rate;
+        self.counted(t, if self.playing { dt } else { 0. });
         let known = self.plan.size(t + 0.10);
         // one that turns up after it was, is history
         while let Some(d) = self.plan.next(self.past + 1.).filter(|d| d.at < t - 0.30) {
@@ -452,8 +475,13 @@ impl Show {
             // it lands on a beat, and that one is the first of the bar
             if next.is_some_and(|d| d.exact) {
                 if self.leap[2] > 0.9 || self.stomp < 0.15 {
-                    self.count = (self.count + self.phase).round();
-                    (self.phase, self.lean) = (0., 0.);
+                    let n = if self.double { 2. } else { 1. };
+                    // (the drop's own beat, whether that's a moment ago or about to be)
+                    self.count = match self.plan.grid.at(t + 0.4 * beat * n * self.rate) {
+                        Some(h) => h.beat.floor() * n,
+                        None => (self.count + self.phase).round(),
+                    };
+                    (self.phase, self.lean, self.skip) = (0., 0., 0.);
                 } else {
                     self.lean = if self.phase < 0.5 { -self.phase } else { 1. - self.phase };
                 }
@@ -530,9 +558,16 @@ impl Show {
         self.phase = p.fract();
         if hit {
             self.count += 1.;
+            if self.on_grid && self.skip != 0. {
+                // (`skip` was right before this step: a clock that's a little behind counts one less)
+                self.count = (self.count + self.skip).max(0.);
+                self.skip = 0.;
+            }
         }
         if self.afresh && (hit || self.leap[2] > 0.9) {
-            self.count += self.count.rem_euclid(2.);
+            if !self.on_grid {
+                self.count += self.count.rem_euclid(2.);
+            }
             (self.breath, self.afresh) = (1., false);
         }
         if hit {
@@ -587,6 +622,9 @@ impl Show {
         let go = s(0., 0.20, self.stomp - 0.14 - 0.62 * h).max(leap);
         let hop = 0.20 * 4. * a * (1. - a) * (0.35 + 0.80 * self.stomp) * (0.7 + 0.5 * h3) * go;
         hop * (1. - leap) + fly * (0.80 + 0.45 * h3)
+    }
+    pub fn ahead(&self) -> f32 {
+        self.ahead
     }
     /// How fast time goes for the lights, the smoke and the dust.
     pub fn still(&self) -> f32 {
@@ -1555,6 +1593,33 @@ mod tests {
                 top = top.max(was);
             }
             assert!(top > 0.3 && was == 0.);
+        }
+    }
+    #[test]
+    fn it_counts_along_when_every_beat_is_known() {
+        use lamp_core::grid::{Grid, Tick};
+        for (bpm, rate) in [(128f32, 1f32), (76., 1.), (110., 0.82)] {
+            let ticks: Vec<Tick> = (0..200).map(|m| Tick { at: 0.7 + m as f32 * 60. / bpm, of_bar: (m % 4) as u8, num: 64 + m }).collect();
+            let grid = std::sync::Arc::new(Grid { sure: vec![1.; 200], ticks, trust: 1., ones: 1. });
+            let mut s = Show { ..Default::default() };
+            let n = if bpm * rate < 86. { 2. } else { 1. };
+            let mut most = 0f32;
+            for i in 0..60 * 40 {
+                let t = i as f32 / 60. * rate;
+                if i == 90 {
+                    s.plan = std::sync::Arc::new((*s.plan).clone().with_grid(grid.clone())); // it's there after a moment
+                }
+                s.rate = rate;
+                s.place(t);
+                let was = s.count + s.phase;
+                s.step(1. / 60., 1., 1., true);
+                if t > 6. {
+                    let want = (64. + (s.at + s.ahead * rate - 0.7) * bpm / 60.) * n;
+                    most = most.max((s.count + s.phase - want).abs());
+                    assert!(s.count + s.phase >= was, "it went back at {t}");
+                }
+            }
+            assert!(most < 0.03, "{bpm} at {rate}: {most} beats off");
         }
     }
     #[test]

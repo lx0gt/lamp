@@ -23,6 +23,10 @@ pub(crate) struct Hearing {
     /// the same up close, to know exactly when it drops, and how much of it was known when it was last put away
     pub(crate) fine: Fine,
     fine_kept: f32,
+    /// every beat of it; from how much of the song and from which drops; and whether that's being worked out right now
+    grid: Arc<lamp_core::grid::Grid>,
+    grid_from: (f32, String),
+    counting: bool,
     /// is it one to hold up a light to?
     mood: Mood,
     mood_kept: f32,
@@ -232,7 +236,34 @@ impl Lamp {
     }
     /// The plan with what the song is like in it.
     fn felt(&self, p: Plan) -> Plan {
-        p.feel(&self.snd.mood, |s| self.feels(s)).played(self.night())
+        p.feel(&self.snd.mood, |s| self.feels(s)).played(self.night()).with_grid(self.snd.grid.clone())
+    }
+    /// Looks for its beats again, once a good deal more of the song is known, or where it drops. Somewhere else: for a whole
+    /// song that takes longer than one picture may.
+    fn count_beats(&mut self) {
+        let secs = self.snd.fine.seconds();
+        let hints = self.snd.plan.hints();
+        let is = hints.iter().map(|h| format!("{:.1} ", h.0)).collect::<String>();
+        if self.snd.counting || secs < 20. || secs < self.snd.grid_from.0 + 20. && is == self.snd.grid_from.1 {
+            return;
+        }
+        self.snd.counting = true;
+        self.snd.grid_from = (secs, is);
+        let (fine, id, tx) = (self.snd.fine.clone(), self.snd.shape_of.clone(), self.msg_tx.clone());
+        rt().spawn_blocking(move || {
+            let _ = tx.try_send(Msg::Beats(id, lamp_core::grid::Grid::of(&fine, &hints), secs));
+        });
+    }
+    pub(crate) fn beats_of(&mut self, id: String, g: lamp_core::grid::Grid, secs: f32) {
+        self.snd.counting = false;
+        if id == self.snd.shape_of {
+            if let Some(h) = g.at(secs * 0.5) {
+                tracing::info!("{id}: {:.1} beats a minute, sure {:.2}, bars {:.2} ({secs:.0} s of it)", h.bpm, g.trust, g.ones);
+            }
+            self.snd.grid = Arc::new(g);
+            self.snd.plan = Arc::new((*self.snd.plan).clone().with_grid(self.snd.grid.clone()));
+        }
+        self.count_beats(); // more came in meanwhile, or another song
     }
     fn feel_again(&mut self) {
         self.snd.plan = Arc::new(self.felt((*self.snd.plan).clone()));
@@ -275,6 +306,7 @@ impl Lamp {
                 tracing::info!("{}: drops at {}", self.snd.shape_of, at(&p));
             }
             self.snd.plan = Arc::new(self.felt(p));
+            self.count_beats();
         }
     }
     /// Another song: put away what was learned about the last one, and look for what's known of this one.
@@ -298,8 +330,10 @@ impl Lamp {
             Some(said) => plan.said(said),
             None => plan,
         };
+        (self.snd.grid, self.snd.grid_from) = Default::default();
         self.snd.plan = Arc::new(self.felt(plan));
         self.snd.shape_of = is.clone();
+        self.count_beats();
         // the first time around, somebody else has to say where it drops
         if let (Some(Service::Spotify), Some(sp), true, Some(t)) = (self.voice(), self.spotify.clone(), self.snd.kept < 60., self.queue.current()) {
             let (id, tx) = (t.id.clone(), self.msg_tx.clone());

@@ -11,6 +11,7 @@ fn main() -> anyhow::Result<()> {
     v.set_colours([0xff7a3c, 0xffc861, 0xc2417a]);
     let (w, h) = (640, 360);
     let mut t = 0f32;
+    let mut black = vec![];
     // the rave is another place when there's a band
     for name in SCENES.iter().flat_map(|s| if s.0 == "rave" { vec!["rave", "rock", "rap", "gulf", "disco", "pop group", "hardbass", "phonk", "techno", "orchestra", "jazz", "lo-fi", "campfire", "beach", "wedding", "arch", "columns", "wings", "sun", "wires"] } else if s.0 == "drift" { vec!["drift", "drift by day"] } else { vec![s.0] }) {
         let night = lamp_core::night::Night::from_name(name);
@@ -34,9 +35,33 @@ fn main() -> anyhow::Result<()> {
             v.step(1. / 30., true);
             px = v.draw(w, h, 1. / 30.)?;
         }
+        let dim = |px: &[u8]| px.chunks(4).map(|p| p[0].max(p[1]).max(p[2]) as u64).sum::<u64>() < (w * h * 2) as u64;
+        // one can come out black on Windows alone, and nobody would know until the right song plays
+        if dim(&px) {
+            black.push(name);
+        }
+        // the same place for another song: other people, other lamps
+        let mut p = lamp_core::shape::Plan::default().played(night.unwrap_or_default()).at_night(Some(name == "drift by day"));
+        p.own = stage.map_or(0.02, |k| (k as f32 + 1.5) / 6. / 3.77);
+        let mut other = vec![];
+        if night.is_some() || stage.is_some() || name.starts_with("drift") {
+            v.plan(std::sync::Arc::new(p));
+            v.show(if name.starts_with("drift") { "drift" } else { "rave" });
+            v.finish();
+            for _ in 0..4 {
+                t += 0.4;
+                v.hear(Sound::pretend(t), true);
+                v.step(0.4, true);
+                other = v.draw(w, h, 0.4)?;
+            }
+        }
+        if !other.is_empty() && dim(&other) && !black.contains(&name) {
+            black.push(name);
+        }
         px.chunks_mut(4).for_each(|p| p.swap(0, 2));
         image::save_buffer(format!("{out}/{name}.png"), &px, w, h, image::ColorType::Rgba8)?;
         println!("{name}: ready in {made:.1?}, {:.0} ms a picture here", t0.elapsed().as_secs_f32() * 1000. / 70.);
     }
+    anyhow::ensure!(black.is_empty(), "black: {black:?}");
     Ok(())
 }

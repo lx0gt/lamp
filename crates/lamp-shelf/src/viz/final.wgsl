@@ -1,12 +1,16 @@
 struct F { k: vec4<f32>, a: vec4<f32>, a2: vec4<f32>, b: vec4<f32>, b2: vec4<f32>, t: vec4<f32> };
-// k: fade from the old one, width, height, 0; then two panes of glass: left, top, width, height, and corners, how much
+// k: fade from the old one, width, height, a build-up (0..1) or the drop after it (0..-1); then two panes of glass: left, top, width, height, and corners, how much
 @group(0) @binding(0) var<uniform> f: F;
 @group(0) @binding(1) var a: texture_2d<f32>;
 @group(0) @binding(2) var b: texture_2d<f32>;
 @group(0) @binding(3) var s: sampler;
 @group(0) @binding(4) var glow: texture_2d<f32>;
-fn look(uv: vec2<f32>) -> vec3<f32> {
+fn look(uv0: vec2<f32>) -> vec3<f32> {
+    // it leans in while the song builds up, and lets go of it when it drops
+    let in_ = max(f.k.w, 0.0); let hit = max(-f.k.w, 0.0); let m0 = uv0 - 0.5; let uv = 0.5 + m0 * (1.0 - 0.085 * in_ - 0.050 * hit);
     var c = textureSampleLevel(a, s, uv, 0.0).rgb;
+    if (hit > 0.01) { let o = m0 * 0.030 * hit; c = vec3<f32>(textureSampleLevel(a, s, uv - o, 0.0).r, c.g, textureSampleLevel(a, s, uv + o, 0.0).b) * (1.0 + 0.35 * hit); }
+    c *= 1.0 - in_ * (0.18 + 1.1 * dot(m0, m0));
     // light spills round bright things
     c += textureSampleLevel(glow, s, uv, 0.0).rgb * 0.8 * f.t.w;
     if (f.k.x < 1.0) { c = mix(textureSampleLevel(b, s, uv, 0.0).rgb, c, smoothstep(0.0, 1.0, f.k.x)); }

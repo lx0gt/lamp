@@ -778,8 +778,8 @@ const SCREEN: f32 = 0.035;
 /// How far a beat may be from a drop that's written down and still be the one it falls on.
 const CLOSE: f32 = 0.10;
 
-fn panes(fade: f32, w: u32, h: u32, p: &[[f32; 6]; 2], k: &Knobs) -> [[f32; 4]; 6] {
-    let mut u = [[fade, w as f32, h as f32, 0.], [0.; 4], [0.; 4], [0.; 4], [0.; 4], [k[tune::BRIGHT], k[tune::CONTRAST], k[tune::COLOUR], k[tune::GLOW]]];
+fn panes(fade: f32, lean: f32, w: u32, h: u32, p: &[[f32; 6]; 2], k: &Knobs) -> [[f32; 4]; 6] {
+    let mut u = [[fade, w as f32, h as f32, lean], [0.; 4], [0.; 4], [0.; 4], [0.; 4], [k[tune::BRIGHT], k[tune::CONTRAST], k[tune::COLOUR], k[tune::GLOW]]];
     for (k, p) in p.iter().enumerate() {
         u[1 + k * 2] = [p[0] * w as f32, p[1] * h as f32, p[2] * w as f32, p[3] * h as f32];
         u[2 + k * 2] = [p[4] * h as f32, p[5], 0., 0.];
@@ -1518,8 +1518,10 @@ impl Viz {
         } else if is_rave(&self.scene) || matches!(self.scene.as_str(), "bones" | "highway") {
             let s = &self.sho;
             [[s.stomp * s.knobs[tune::STOMP], s.build, s.power, s.low], [s.wind, if matches!(self.scene.as_str(), "rap" | "gulf" | "disco") || elsewhere(&self.scene) { 0. } else { s.beast }, s.gust * s.knobs[tune::POWER], s.party * s.flashes as u8 as f32]]
-        } else {
+        } else if self.scene == "walk" {
             [[0., self.walk.metres, self.walk.rain, self.walk.secs], [now.first_layer, now.between, now.go[0], now.go[1]]]
+        } else {
+            [[self.sho.stomp, self.sho.build, self.sho.power, self.sho.low], [0.; 4]]
         };
         let mut c = if self.scene == "walk" { self.skin.0 } else { self.colours.0 }.map(|c| [c[0], c[1], c[2], 1.]);
         c[0][3] = self.own;
@@ -1556,7 +1558,14 @@ impl Viz {
             cue: [self.board.since[0], self.board.since[1], self.board.since[2], self.board.since[3]],
         };
         g.queue.write_buffer(&self.uni, 0, bytemuck::bytes_of(&u));
-        g.queue.write_buffer(&self.funi, 0, bytemuck::cast_slice(&panes(self.fade, w, h, &self.panes, &{ let mut k = k; if is_rave(&self.scene) { k[tune::COLOUR] *= self.sho.hue.max(least_colour(&self.scene)); } k })));
+        // the ones with a build-up and a drop of their own are left alone
+        let own = is_rave(&self.scene) || matches!(self.scene.as_str(), "walk" | "cat" | "drift" | "bones" | "highway");
+        let lean = if own { 0. } else {
+            let x = &self.sho;
+            let hit = (-x.since_drop * 3.2).exp() * x.power * self.on * x.flashes as u8 as f32 * k[tune::POWER].min(1.);
+            if hit > 0.01 { -hit } else { x.build * x.build * self.on }
+        };
+        g.queue.write_buffer(&self.funi, 0, bytemuck::cast_slice(&panes(self.fade, lean, w, h, &self.panes, &{ let mut k = k; if is_rave(&self.scene) { k[tune::COLOUR] *= self.sho.hue.max(least_colour(&self.scene)); } k })));
         g.queue.write_texture(
             self.past.0.as_image_copy(),
             &self.rows,

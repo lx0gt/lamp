@@ -57,8 +57,9 @@ fn draw(uv: vec2<f32>, p: vec2<f32>) -> vec3<f32> {
     if (rd.y < 0.012) {
         // down the ray to the water: big strides first, then halves
         let dy = min(rd.y, -0.004); var a = max((ro.y - 1.35) / -dy, 0.3); var b = (ro.y + 0.9) / -dy; b = min(b, 90.0); a = min(a, b);
-        var z = a; let stride = (b - a) / 26.0; var was = a;
-        for (var i = 0; i < 26; i++) { let x = ro + rd * z; if (x.y < water(x.xz, 3)) { break; } was = z; z += stride * (0.35 + 1.3 * f32(i) / 26.0); }
+        var z = a; var was = a;
+        // (small steps close by, where a wave could slip through between two of them)
+        for (var i = 1; i < 37; i++) { let x = ro + rd * z; if (x.y < water(x.xz, 3)) { break; } was = z; let k = f32(i) / 36.0; z = a + (b - a) * k * k * (0.25 + 0.75 * k); }
         var lo = was; var hi = z; for (var i = 0; i < 5; i++) { let m = 0.5 * (lo + hi); let x = ro + rd * m; if (x.y < water(x.xz, 3)) { hi = m; } else { lo = m; } }
         let x = ro + rd * hi; let e = 0.012 + 0.0035 * hi; let h = water(x.xz, 5);
         var n = normalize(vec3<f32>(h - water(x.xz + vec2<f32>(e, 0.0), 5), e, h - water(x.xz + vec2<f32>(0.0, e), 5)));
@@ -71,8 +72,9 @@ fn draw(uv: vec2<f32>, p: vec2<f32>) -> vec3<f32> {
         let g = pow(max(dot(r, moon_at()), 0.0), 190.0);
         w += (cover(vec2<f32>(0.5), 6.0) * 0.8 + vec3<f32>(1.0, 0.90, 0.76) * 0.5) * g * (1.1 + 1.4 * u.beat.x * on);
         // foam where a wave stands too steep
-        let foam = smoothstep(0.30, 0.62, h) * smoothstep(0.45, 0.80, noise(x.xz * 7.0 + t * 0.4)) * u.rave.x * on;
-        w += vec3<f32>(0.75, 0.85, 1.0) * foam * 0.09 * exp(-hi * 0.05);
+        let crest = h - water(x.xz, 0); let lace = 1.0 - abs(2.0 * noise(x.xz * 5.0 + vec2<f32>(t * 0.30, 0.0) + 1.6 * noise(x.xz * 2.3)) - 1.0); let fine = noise(x.xz * 23.0 - t * 0.5);
+        let foam = smoothstep(0.17, 0.40, crest) * smoothstep(0.62, 0.98, lace * (0.72 + 0.45 * fine)) * u.rave.x * on;
+        w += vec3<f32>(0.75, 0.85, 1.0) * foam * 0.13 * exp(-hi * 0.05);
         // mist hangs over the horizon
         w = mix(w, sky(normalize(vec3<f32>(rd.x, 0.012, rd.z)), 0.3), smoothstep(22.0, 88.0, hi) * 0.80);
         c = mix(c, w, line);

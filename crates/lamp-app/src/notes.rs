@@ -20,6 +20,7 @@ pub const NOTES: &[Update] = &[Update {
                 "The drift after dark: the cars on the other side have their headlamps on, the truck lights up its own dust, and the phone can barely see. The song picks day or night, or right-click it.",
                 "The rave's stage belongs to the song now: an arch, columns that follow the sound, wings, a sun, or lights on wires over everybody. Same song, same stage. Other people around you too, and the screen shows other things.",
                 "New visual: highway. You're in the car, it's night, and a street lamp goes by on every beat. When the song builds up you go into a tunnel, and you come out of it exactly when it drops. Slow songs get rain, and wipers that keep time. The towers show the sound, the screen in the dashboard shows the cover.",
+                "Every other visual knows about drops now too: the picture leans in while a song builds up, and lets go when it hits.",
                 "The skeleton dresses for the song. Khaleeji, he has a ghutra on. Rap, a cap and a chain. Rock, a mohawk. There are fourteen. When it drops his shades come down. Right-click to dress him for something else.",
                 "The hook goes up on the rave's big screen, word by word. When they sing about fire, there's fire. Money, lights, jumping, lights out: same thing.",
                 "Your keyboard, mouse and headset can play along, SteelSeries or Razer. Settings, connections.",

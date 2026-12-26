@@ -11,6 +11,7 @@ pub mod fine;
 pub mod shape;
 pub mod tempo;
 pub mod voice;
+pub mod words;
 
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};

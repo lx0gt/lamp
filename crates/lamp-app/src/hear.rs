@@ -9,6 +9,8 @@ use lamp_core::mood::Mood;
 use lamp_core::shape::{thirds, Plan, Shape, STEP};
 use lamp_core::space::{self, Phones, Wish};
 use lamp_core::sound::{self, Heard, Normal, BANDS, PRESETS, REACH, SPEC, WAVE};
+use lamp_core::words::Words;
+use crate::lyrics::Lyrics;
 
 #[derive(Default)]
 pub(crate) struct Hearing {
@@ -25,6 +27,8 @@ pub(crate) struct Hearing {
     mood_kept: f32,
     /// what a shop files it under: which song, and what it says
     kind: (String, Option<String>),
+    /// what it's about: which song, and what its words say
+    words: (String, Option<Words>),
     /// how much of it was known when it was last put away
     kept: f32,
     pub(crate) plan: Arc<Plan>,
@@ -78,6 +82,16 @@ fn rocks(sound: Option<f32>, kind: Option<&str>) -> bool {
         -4.5
     };
     sound.unwrap_or(-0.5) + filed > 0.
+}
+
+/// Do its words count? `sound`: how much it sounds and reads like rap (see mood.rs), `kind`: what a shop calls it.
+fn raps(sound: Option<f32>, kind: Option<&str>) -> bool {
+    let k = kind.unwrap_or_default().to_lowercase();
+    let any = |l: &[&str]| l.iter().any(|w| k.contains(w));
+    if any(&["hip-hop", "hip hop", "rap", "trap", "drill", "grime"]) {
+        return true;
+    }
+    sound.is_some_and(|s| s > if any(&["r&b", "soul", "alternative"]) || k.is_empty() { 0. } else { 0.7 })
 }
 
 /// A page's analyser gives 0..255 for -100..-30 dB; this puts it on the same scale as lamp's own ear.
@@ -152,7 +166,17 @@ impl Lamp {
     pub(crate) fn feels(&self) -> Option<f32> {
         let said = self.queue.current().and_then(|t| self.settings.slow_ones.get(&matching::key(t)));
         // (what makes a pop song tender makes half of all metal tender: they're told apart by other things)
-        said.map(|s| if *s { 4. } else { -4. }).or(if self.rocks() { self.snd.mood.weeps().map(|w| w - 0.8) } else { self.snd.mood.tender() })
+        said.map(|s| if *s { 4. } else { -4. }).or_else(|| {
+            let k = self.queue.current().map(matching::key).unwrap_or_default();
+            let mood = &self.snd.mood;
+            let kind = Some(&self.snd.kind).filter(|s| s.0 == k).and_then(|s| s.1.as_deref());
+            match Some(&self.snd.words).filter(|s| s.0 == k).and_then(|s| s.1) {
+                _ if self.rocks() => mood.weeps().map(|w| w - 0.8),
+                // sad songs with rap drums sound like a party, so there it matters what they say
+                Some(w) if raps(mood.raps(&w), kind) => mood.aches(&w),
+                _ => mood.tender(),
+            }
+        })
     }
     /// Is there a band behind this one? What you said, or else how it sounds and what kind of music it's filed under.
     pub(crate) fn rocks(&self) -> bool {
@@ -200,6 +224,23 @@ impl Lamp {
             });
         })
         .detach();
+    }
+    /// The words are here.
+    pub(crate) fn read_words(&mut self) {
+        let (Some(t), Some((id, l))) = (self.queue.current(), &self.lyrics) else { return };
+        let k = matching::key(t);
+        if t.id != *id || self.snd.words.0 == k && self.snd.words.1.is_some() {
+            return;
+        }
+        let w = match l {
+            Lyrics::Synced(l) => Words::read(&l.iter().map(|l| l.text.as_str()).collect::<Vec<_>>().join("\n")),
+            Lyrics::Plain(p) => Words::read(p),
+            Lyrics::None => None,
+        };
+        self.snd.words = (k, w);
+        if self.snd.words.1.is_some() {
+            self.feel_again();
+        }
     }
     fn feel_again(&mut self) {
         let (m, r) = (self.feels(), self.rocks());
@@ -804,11 +845,17 @@ mod phones {
 
 #[cfg(test)]
 mod tests {
-    use super::rocks;
+    use super::{raps, rocks};
     #[test]
     fn a_shop_and_an_ear_agree_on_rock() {
         assert!(rocks(None, Some("Metal")) && rocks(Some(-2.), Some("Hard Rock")) && rocks(Some(0.), Some("Rock")));
         assert!(!rocks(Some(3.9), Some("Dance")) && !rocks(Some(-2.), Some("Rock")) && !rocks(Some(0.5), None) && !rocks(None, None));
         assert!(rocks(Some(2.), None) && rocks(Some(1.), Some("Alternative")) && !rocks(Some(1.), Some("Hip-Hop/Rap")));
+    }
+    #[test]
+    fn knows_when_the_words_count() {
+        assert!(raps(None, Some("Hip-Hop/Rap")) && raps(Some(-2.), Some("Hip-Hop/Rap")));
+        assert!(raps(Some(0.4), None) && raps(Some(0.4), Some("Alternative")) && !raps(Some(0.4), Some("Pop")) && raps(Some(1.), Some("Pop")));
+        assert!(!raps(None, None) && !raps(None, Some("R&B/Soul")) && !raps(Some(-1.), Some("R&B/Soul")));
     }
 }

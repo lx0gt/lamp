@@ -35,8 +35,13 @@ fn main() -> anyhow::Result<()> {
         // ROCK: a band plays it (left out: if it sounds like one)
         p.rock = std::env::var("ROCK").map(|r| r != "0").unwrap_or(mood.heavy().is_some_and(|h| h > 0.8));
         println!("heavy {:?} weeps {:?} tender {:?}", mood.heavy(), mood.weeps(), mood.tender());
+        // WORDS: a file with what it says, for rap
+        let words = std::env::var("WORDS").ok().and_then(|w| lamp_core::words::Words::read(&std::fs::read_to_string(w).ok()?));
+        if let Some(w) = &words {
+            println!("raps {:?} aches {:?}", mood.raps(w), mood.aches(w));
+        }
         // MOOD: tender or not, whatever it sounds like
-        p.mood = std::env::var("MOOD").ok().and_then(|m| m.parse().ok()).or(mood.tender());
+        p.mood = std::env::var("MOOD").ok().and_then(|m| m.parse().ok()).or(words.and_then(|w| mood.aches(&w))).or(mood.tender());
         p
     });
     // MOODS: "0 3 14 -3": tender from the start, not any more from second 14

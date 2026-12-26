@@ -706,6 +706,7 @@ impl Lamp {
                 // Apple's, word by word, may have come first
                 if this.queue.current().is_some_and(|c| c.id == id) && this.lyrics.as_ref().is_none_or(|l| l.0 != id) {
                     this.lyrics = Some((id, l));
+                    this.read_words();
                     this.load_under(cx);
                     cx.notify();
                 }
@@ -755,6 +756,7 @@ impl Lamp {
             let _ = this.update(cx, |this, cx| {
                 if this.queue.current().is_some_and(|c| c.id == id) {
                     this.lyrics = Some((id, lyrics::Lyrics::Synced(lines)));
+                    this.read_words();
                     this.under_is.clear();
                     this.load_under(cx);
                     cx.notify();

@@ -1,7 +1,7 @@
 //! Tells slow, tender songs from the ones people jump to, by the sound alone: which parts of it carry the song, how much
 //! they move about and how hard things are hit. How loud it's played makes no difference.
 
-use crate::sound::SPEC;
+use crate::{sound::SPEC, words::Words};
 
 const PARTS: usize = 8;
 /// Learned from 360 songs, half of them ones people cry to (tools/mood); right about nine in ten it hasn't heard.
@@ -13,6 +13,12 @@ const HEAVY: [f32; SAYS] = [-1.626, 3.901, 2.191, -11.567, -14.465, 17.365, 8.86
 const HEAVY_FROM: f32 = 7.334;
 const WEEP: [f32; SAYS] = [-3.092, -3.286, 4.046, 17.776, 7.826, -13.116, -5.407, -1.546, -3.022, 0.070, -8.006, 3.208, -7.861, 0.457, 1.449, 2.597, 4.741, -14.134, -8.727, 32.769, 12.392, 1.836, -2.854, -11.829];
 const WEEP_FROM: f32 = -0.801;
+/// Sad songs with rap drums: these fooled the ear in 79 of 128, so what they say counts too (words.rs). Learned from 275
+/// songs; for singers it had never heard it's right in 87 of 100. `RAP` tells whether a song is one of those at all.
+const ACHE: [f32; SAYS] = [-2.929, 4.055, 5.485, -0.633, -1.279, 3.137, -5.815, 1.542, -0.942, -0.557, -1.420, -3.834, -1.503, -0.548, 0.054, -1.148, 1.281, 1.473, -11.698, 3.562, 9.734, 2.311, 1.054, 4.711];
+const ACHE_FROM: f32 = 2.401;
+const RAP: [f32; SAYS] = [0.286, -2.881, 0.640, 6.791, -4.034, 3.887, -5.402, 0.306, -1.579, -1.441, -4.313, 4.115, 1.431, 2.953, 2.661, 0.226, 6.315, 1.506, -4.114, -0.155, -7.804, 2.058, -9.246, 3.516];
+const RAP_FROM: f32 = -5.833;
 /// What a song measures: how strong each eighth of the sound is against the rest, how much starts in it, how much it swings.
 pub const SAYS: usize = PARTS * 3;
 /// Seconds between two looks.
@@ -67,6 +73,14 @@ impl Mood {
     /// Above zero: loud guitars, drums played by hand.
     pub fn heavy(&self) -> Option<f32> {
         self.weigh(&HEAVY, HEAVY_FROM)
+    }
+    /// The same for rap and r&b, where the words say more than the drums.
+    pub fn aches(&self, w: &Words) -> Option<f32> {
+        self.weigh(&ACHE, ACHE_FROM).map(|m| m + w.sad)
+    }
+    /// Above zero: it's rap, or r&b that sounds like it.
+    pub fn raps(&self, w: &Words) -> Option<f32> {
+        self.weigh(&RAP, RAP_FROM).map(|m| m + w.rap)
     }
     fn weigh(&self, by: &[f32; SAYS], from: f32) -> Option<f32> {
         (self.seconds() > 8.).then(|| from + self.says().iter().zip(by).map(|(a, b)| a * b).sum::<f32>())

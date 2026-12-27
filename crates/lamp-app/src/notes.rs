@@ -67,6 +67,7 @@ pub const NOTES: &[Update] = &[Update {
                 "Right-click a line for a picture of it.",
                 "Lyrics in chrome, gothic, neon, spray, glitch and pixel. A cassette and a small TV for a cover.",
                 "Artist pages open on the artist's own film. Album covers move.",
+                "The music video plays behind the covers and lyrics on now playing. The song never stops for it, and songs without one show their cover.",
                 "Music videos are sharp from the start and have no black bars. They can look like an old digicam, or a dream.",
                 "Save a look, and have it on whenever an artist plays. Or press surprise me.",
             ],

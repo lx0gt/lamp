@@ -397,7 +397,7 @@ impl Lamp {
     /// The second hidden player, made the first time Records opens.
     pub(crate) fn make_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // one at a time: both pages share a browser profile, so the main one goes first
-        if self.preview.is_some() || self.preview_making || self.web_making || self._preview_ctx.is_some() || !(self.wants_clip() || (self.page == Page::Records && self.sh.img.is_some())) {
+        if self.preview.is_some() || self.preview_making || self.web_making || self._preview_ctx.is_some() || !(self.wants_clip() || self.film_near() || (self.page == Page::Records && self.sh.img.is_some())) {
             return;
         }
         let Some(parent) = lamp_webplay::Parent::of(window) else { return };

@@ -21,6 +21,17 @@ pub(crate) struct Clip {
     none: bool,
 }
 
+/// For trying things where there are no videos: a picture that stands in for one (LAMP_FILM=a file).
+pub(crate) fn stand_in() -> Option<std::path::PathBuf> {
+    static P: std::sync::OnceLock<Option<std::path::PathBuf>> = std::sync::OnceLock::new();
+    P.get_or_init(|| std::env::var_os("LAMP_FILM").map(Into::into)).clone()
+}
+
+/// Only on Windows can lamp draw over a video.
+fn can_stack() -> bool {
+    cfg!(windows) || stand_in().is_some()
+}
+
 /// Where the video is when the song is at `pos`.
 pub(crate) fn on_video(pos: f64, skip: &[(f64, f64)]) -> f64 {
     skip.iter().fold(pos, |p, (a, b)| if p >= *a { p + (b - a) } else { p })
@@ -105,9 +116,10 @@ impl Lamp {
         })
         .detach();
     }
-    /// YouTube Music's own Song/Video switch does it best, when it plays the song and has one.
-    fn own_video(&self) -> bool {
-        self.voice() == Some(Service::YouTubeMusic) && self.av != "none"
+    /// What plays is a video itself. (A song that has one stays a song: YouTube Music's own switch stops the music to get
+    /// the video, so lamp has it come up beside it, silent, and only shows it once it runs.)
+    pub(crate) fn own_video(&self) -> bool {
+        self.voice() == Some(Service::YouTubeMusic) && self.av == "video"
     }
     /// The colours of the picture, for whichever page shows it.
     pub(crate) fn tell_film(&self) {
@@ -120,7 +132,7 @@ impl Lamp {
             k => k.to_string(),
         };
         for p in self.player.as_deref().into_iter().chain(self.preview.as_deref()) {
-            let _ = p.film(&look, self.im.on && self.settings.film_big, self.film_id().and_then(|id| self.settings.clip_zoom.get(&id)).copied().unwrap_or(1.));
+            let _ = p.film(&look, if self.im.on { self.settings.film_big } else { self.film_under() }, self.film_id().and_then(|id| self.settings.clip_zoom.get(&id)).copied().unwrap_or(1.));
         }
     }
 
@@ -131,13 +143,33 @@ impl Lamp {
     /// There's no video for this song: the button is off and the cover shows. The switch itself stays as it was, so
     /// the next song that has one shows it.
     pub(crate) fn filmless(&self) -> bool {
-        self.clip.none && !(self.own_video() && !self.av.is_empty())
+        self.clip.none && !self.own_video() && !self.trying_out()
+    }
+    /// (on the build machine every song has one)
+    fn trying_out(&self) -> bool {
+        stand_in().is_some() || std::env::var_os("LAMP_TRY_FILM").is_some()
     }
     pub(crate) fn film_on(&self) -> bool {
         self.settings.show_film && !self.filmless()
     }
+    /// There's a picture to show now. Until there is, everything stays the way it was.
+    pub(crate) fn film_ready(&self) -> bool {
+        self.trying_film() || if self.own_video() { !self.loading } else { self.clip.live && self.clip.shown.is_some() }
+    }
+    /// The video fills the window and lamp is drawn over it: on the now playing page, or full screen.
+    pub(crate) fn film_under(&self) -> bool {
+        can_stack() && self.film_on() && if self.im.on { self.scene() == "cinema" && self.settings.film_big } else { self.page == Page::Now && self.settings.film_behind }
+    }
+    /// It shows in a frame of its own on the now playing page.
+    pub(crate) fn film_framed(&self) -> bool {
+        self.film_on() && self.film_ready() && !self.film_under()
+    }
+    /// This song has a video and its button is in sight: the page for it is made now, not when the button is pressed.
+    pub(crate) fn film_near(&self) -> bool {
+        self.front && self.playing && (self.im.on || self.page == Page::Now) && self.clock() > 5. && self.clip.found.as_ref().is_some_and(|f| !f.is_empty())
+    }
     pub(crate) fn wants_clip(&self) -> bool {
-        self.watching() && self.queue.current().is_some() && self.parked.is_none() && !self.own_video() && self.ad.is_none() && !self.loading
+        self.watching() && !(self.voice() == Some(Service::YouTubeMusic) && self.av.is_empty()) && self.queue.current().is_some() && self.parked.is_none() && !self.own_video() && self.ad.is_none() && !self.loading
     }
     /// The video that shows, whichever page it's on.
     pub(crate) fn film_id(&self) -> Option<String> {
@@ -190,20 +222,13 @@ impl Lamp {
 
     /// Once per redraw: find the video, show it, put it away.
     pub(crate) fn run_clip(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // a song on YouTube Music with a video of its own: just switch it over
-        if self.watching() && self.voice() == Some(Service::YouTubeMusic) && self.av == "song" && !self.av_switched && !self.loading && self.ad.is_none() {
-            if let Some(p) = &self.player {
-                let _ = p.switch_to_video(true);
-                self.av_switched = true;
-            }
-        }
         let want = self.wants_clip();
         // whether there is one is worth knowing before anyone presses the button
         let ask = want || self.front && (self.im.on || self.page == Page::Now) && self.parked.is_none() && self.ad.is_none() && !self.loading && !self.own_video() && self.clock() > 1.;
-        if self.own_video() && !self.av.is_empty() {
+        if self.own_video() {
             self.clip.none = false;
         }
-        let film = (self.watching(), self.accent, format!("{}{}", self.settings.film, self.im.on && self.settings.film_big), self.film_id());
+        let film = (self.watching(), self.accent, format!("{}{}{}", self.settings.film, self.im.on, self.film_under() || self.settings.film_big), self.film_id());
         if film.0 && film != self.snd.film {
             self.snd.film = film;
             self.tell_film();
@@ -230,13 +255,18 @@ impl Lamp {
                 self.clip.shown = id.clone();
                 (self.clip.live, self.clip.ad) = (false, false);
             }
-            out = id.is_some() && self.clip.live && (self.menu.is_none() || self.film_top) && self.connect.is_none();
-            let b = self.video_bounds.get();
+            out = id.is_some() && self.clip.live && (self.menu.is_none() || self.film_top) && self.connect.is_none() && (self.film_top || !self.film_under());
+            let b = self.film_bounds(window);
             if out && b.size.width > px(10.) {
                 let _ = p.show_at(f32::from(b.origin.x) as f64, f32::from(b.origin.y) as f64, f32::from(b.size.width) as f64, f32::from(b.size.height) as f64);
             } else if self.clip_out {
-                let _ = p.hide();
-                self.keyboard_back(window, cx);
+                let p = p.clone();
+                if self.may_hide(window, cx) {
+                    let _ = p.hide();
+                    self.keyboard_back(window, cx);
+                } else {
+                    out = true;
+                }
             }
         }
         self.clip_out = out;
@@ -249,11 +279,44 @@ impl Lamp {
     /// The build machine can't play a video: there the page itself stands in for one, whatever is on it.
     pub(crate) fn trying_film(&self) -> bool {
         static TRY: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        *TRY.get_or_init(|| std::env::var_os("LAMP_TRY_FILM").is_some()) && self.watching()
+        *TRY.get_or_init(|| std::env::var_os("LAMP_TRY_FILM").is_some() || stand_in().is_some()) && self.watching()
+    }
+    /// Where the picture goes: its frame, or the whole window.
+    pub(crate) fn film_bounds(&self, window: &Window) -> Bounds<Pixels> {
+        if !self.im.on && self.film_under() { Bounds { origin: Default::default(), size: window.viewport_size() } } else { self.video_bounds.get() }
+    }
+    /// How far lamp's own wall is open for the picture behind it, 0..1.
+    pub(crate) fn film_open(&self) -> f32 {
+        // (a moment for the page to be where it should)
+        self.film_since.map_or(0., |s| ((s.elapsed().as_secs_f32() - 0.10) / 0.7).clamp(0., 1.))
+    }
+    /// The picture may go. Behind lamp the wall comes back in front of it first, or the desktop would show for a moment.
+    pub(crate) fn may_hide(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if !self.film_top || self.film_since.take().is_none() {
+            return true;
+        }
+        let me = cx.entity();
+        window.on_next_frame(move |_, cx| me.update(cx, |_, cx| cx.notify()));
+        window.request_animation_frame();
+        false
     }
     /// With the video behind everything, lamp draws over it and not beside it, and gets the clicks.
     pub(crate) fn run_film(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let on = cfg!(windows) && self.im.on && self.scene() == "cinema" && self.settings.film_big && self.film_live();
+        // back beside it only once it's gone: it would be in front of everything
+        let live = self.film_live() || stand_in().is_some() && self.film_under();
+        let on = self.film_under() || self.film_top && live;
+        if on && live && self.film_top && self.film_under() {
+            if self.film_since.is_none() {
+                self.film_since = Some(Instant::now());
+            }
+            if self.film_open() < 1. {
+                let me = cx.entity();
+                window.on_next_frame(move |_, cx| me.update(cx, |_, cx| cx.notify()));
+                window.request_animation_frame();
+            }
+        } else {
+            self.film_since = None;
+        }
         if on == self.film_top {
             return;
         }
@@ -270,9 +333,13 @@ impl Lamp {
     }
     /// Bigger, behind everything; or back in its frame.
     pub(crate) fn size_film(&mut self, big: bool, window: &mut Window, cx: &mut Context<Self>) {
-        self.settings.film_big = big;
+        if self.im.on || !can_stack() {
+            self.settings.film_big = big;
+        } else {
+            self.settings.film_behind = big;
+        }
         self.settings.save();
-        if big && !self.im.on {
+        if big && !self.im.on && !can_stack() {
             self.immerse(window, cx);
         }
         cx.notify();
@@ -433,7 +500,7 @@ impl Lamp {
                     .when(!self.im.on && !self.settings.show_cover, |d| d.child(still)) // otherwise the cover is beside it
                     .child(muted(13.5).max_w(relative(0.8)).truncate().child(line))
                     // the page has one just like it, for when the picture is there
-                    .child(div().absolute().right(px(10.)).top(px(10.)).child(round("film-big", "grow", 36., None, "Full screen").bg(rgba(0x000000a0)).on_click(cx.listener(|this, _, window, cx| this.size_film(true, window, cx)))))
+                    .child(div().absolute().right(px(10.)).top(px(10.)).child(round("film-big", "grow", 36., None, "Behind everything").bg(rgba(0x000000a0)).on_click(cx.listener(|this, _, window, cx| this.size_film(true, window, cx)))))
                     .when(waits, |d| d.child(ghost("clip-wait", Some(120.), 6., 3.))))),
             )
             .into_any_element()

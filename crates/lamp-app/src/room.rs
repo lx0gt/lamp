@@ -18,6 +18,8 @@ pub struct Input {
     pub level: Option<f32>,
     pub beats: u32,
     pub wall: bool,
+    /// as strong as on the cover, black staying black: for the page with the cover on it
+    pub vivid: bool,
     pub glow: f32,
     pub aspect: f32,
 }
@@ -33,6 +35,7 @@ pub struct Room {
     pulse_to: f32,
     beats: u32,
     time: f32,
+    vivid: f32,
 }
 
 pub struct Out {
@@ -78,7 +81,7 @@ fn rgb(c: u32) -> [f32; 3] {
 
 impl Default for Room {
     fn default() -> Self {
-        Self { now: None, old: None, fade: 1., pal: [rgb(0xffb86b), rgb(0xff7a5c), rgb(0x9b6bff)], drift: 0., energy: 0., pulse: 0., pulse_to: 0., beats: 0, time: 0. }
+        Self { now: None, old: None, fade: 1., pal: [rgb(0xffb86b), rgb(0xff7a5c), rgb(0x9b6bff)], drift: 0., energy: 0., pulse: 0., pulse_to: 0., beats: 0, time: 0., vivid: 0. }
     }
 }
 
@@ -109,7 +112,8 @@ impl Room {
             self.fade = 0.;
         }
         self.fade = (self.fade + dt / 1.3).min(1.);
-        let mut colour_left = 0f32;
+        self.vivid += (inp.vivid as u8 as f32 - self.vivid).clamp(-dt / 0.8, dt / 0.8);
+        let mut colour_left = (inp.vivid as u8 as f32 - self.vivid).abs() * 9.;
         for (p, to) in self.pal.iter_mut().zip(inp.palette.map(rgb)) {
             for k in 0..3 {
                 p[k] += (to[k] - p[k]) * (dt * 2.4).min(1.);
@@ -143,6 +147,7 @@ impl Room {
         let t = self.drift * 0.11;
         let fade = self.fade * self.fade * (3. - 2. * self.fade);
         let warm = self.pal[0];
+        let v_ = self.vivid;
         // two copies of the cover turn slowly past each other
         let turn = |a: f32| a.sin_cos();
         let ((s1, c1), (s2, c2)) = (turn(t * 0.55), turn(2.2 - t * 0.38));
@@ -154,10 +159,12 @@ impl Room {
                 let mut c = if inp.wall {
                     // folds in the liquid: each bend is bent again by the next
                     let (mut a, mut b) = (u, v);
-                    a += 0.21 * (b * 3.1 + t * 1.3).sin();
-                    b += 0.19 * (a * 2.7 - t * 1.1).sin();
-                    a += 0.09 * (b * 5.3 - t * 0.9 + 1.7).sin();
-                    b += 0.08 * (a * 4.9 + t * 0.7 + 0.6).sin();
+                    // (less of it where the cover should be known again)
+                    let f = 1. - 0.45 * v_;
+                    a += 0.21 * f * (b * 3.1 + t * 1.3).sin();
+                    b += 0.19 * f * (a * 2.7 - t * 1.1).sin();
+                    a += 0.09 * f * (b * 5.3 - t * 0.9 + 1.7).sin();
+                    b += 0.08 * f * (a * 4.9 + t * 0.7 + 0.6).sin();
                     let (p, q) = ((a * c1 - b * s1) * 0.62 + 0.5, (a * s1 + b * c1) * 0.62 + 0.5);
                     let (g, h) = ((a * c2 - b * s2) * 0.44 + 0.5, (a * s2 + b * c2) * 0.44 + 0.5);
                     let m = 0.5 + 0.5 * (a * 1.9 - b * 2.3 + t * 0.8).sin();
@@ -166,7 +173,15 @@ impl Room {
                     let of = |t: &Option<Tiny>| match t {
                         Some(t) => {
                             let (n, o) = (sample(t, p, q), sample(t, g, h));
-                            deep(std::array::from_fn(|k| n[k] + (o[k] - n[k]) * m), warm)
+                            let m = m * (1. - 0.55 * v_);
+                            let c = std::array::from_fn(|k| n[k] + (o[k] - n[k]) * m);
+                            let d = deep(c, warm);
+                            if v_ > 0. {
+                                let s = strong(c);
+                                std::array::from_fn(|k| d[k] + (s[k] - d[k]) * v_)
+                            } else {
+                                d
+                            }
                         }
                         None => [warm[0] * k * 0.42, warm[1] * k * 0.33, warm[2] * k * 0.32],
                     };
@@ -195,6 +210,15 @@ impl Room {
     }
 }
 
+/// A cover's colour as it is, only darker, and never so light that white words are lost on it.
+fn strong(c: [f32; 3]) -> [f32; 3] {
+    let l = c[0] * 0.30 + c[1] * 0.59 + c[2] * 0.11;
+    let own = c.map(|k| (l + (k - l) * 1.55).max(0.) * 0.62);
+    let b = own[0] * 0.30 + own[1] * 0.59 + own[2] * 0.11;
+    let k = if b > 58. { (58. + (b - 58.) * 0.22) / b } else { 1. };
+    own.map(|x| (x * k).min(175.))
+}
+
 /// A cover's colour, taken down to the depth of the room: every cover ends up about equally dark, with its own colour
 /// kept strong. Grey ones borrow a little of the lamp.
 fn deep(c: [f32; 3], lamp: [f32; 3]) -> [f32; 3] {
@@ -214,7 +238,7 @@ fn deep(c: [f32; 3], lamp: [f32; 3]) -> [f32; 3] {
 mod tests {
     use super::*;
     fn input(playing: bool) -> Input {
-        Input { art: None, palette: [0xff5fb8, 0x5ee7ff, 0x9b6bff], playing, level: None, beats: 0, wall: true, glow: 1., aspect: 1.7 }
+        Input { art: None, palette: [0xff5fb8, 0x5ee7ff, 0x9b6bff], playing, level: None, beats: 0, wall: true, vivid: false, glow: 1., aspect: 1.7 }
     }
     #[test]
     fn rests_when_nothing_plays() {
@@ -242,10 +266,12 @@ mod tests {
         let (Ok(covers), Ok(out)) = (std::env::var("LAMP_COVERS"), std::env::var("LAMP_OUT")) else { return };
         for (n, c) in covers.split(' ').enumerate() {
             let a = crate::art::make(&std::fs::read(c).unwrap(), 300).unwrap();
-            for name in ["warm", "cover"] {
+            for name in ["warm", "cover", "vivid"] {
+
                 let mut i = input(true);
                 i.art = Some(if name == "warm" { a.tiny.iter().map(|c| warm(*c)).collect::<Vec<_>>().into() } else { a.tiny.clone() });
                 i.palette = a.palette;
+                i.vivid = name == "vivid";
                 let mut r = Room::default();
                 let mut o = r.step(&i, 0.03);
                 for k in 0..400 {

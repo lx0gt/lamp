@@ -452,6 +452,9 @@ impl Lamp {
             return;
         }
         (self.menu, self.side) = (None, None);
+        if self.film_under() {
+            self.settings.film_big = true; // it stays behind everything
+        }
         self.im.on = true;
         self.im.moved = Instant::now();
         self.im.bar = lamp_shelf::Spring { x: 1., v: 0. };
@@ -597,7 +600,8 @@ impl Lamp {
         let s = &self.settings;
         match () {
             _ if s.show_vis => "visuals",
-            _ if self.film_on() => "cinema",
+            // until the picture is there, everything stays as it was
+            _ if self.film_on() && self.film_ready() => "cinema",
             _ if s.show_words && !self.wordless() => "words",
             _ if s.cover_style == "dial" => "dial",
             _ => "flow",
@@ -1367,7 +1371,7 @@ impl Lamp {
             .size_full()
             .relative()
             .overflow_hidden()
-            .when(!self.film_top, |d| d.bg(rgb(0x000000)))
+            .when(self.film_open() < 1., |d| d.bg(rgba(theme::a(0x000000, 1. - self.film_open()))))
             .track_focus(&self.focus)
             .capture_any_mouse_down(cx.listener(|this, _, window, cx| this.keyboard_back(window, cx)))
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| this.on_key(e, window, cx)))
@@ -1437,7 +1441,7 @@ impl Lamp {
                 }
                 cx.notify();
             }))
-            .children(self.im.img[VISUAL].clone().filter(|_| SCENES[scene] == "visuals").or(self.im.img[WALL].clone()).filter(|_| !self.film_top).map(|i| img(i).absolute().size_full().object_fit(gpui::ObjectFit::Fill)))
+            .children(self.im.img[VISUAL].clone().filter(|_| SCENES[scene] == "visuals").or(self.im.img[WALL].clone()).filter(|_| self.film_open() == 0.).map(|i| img(i).absolute().size_full().object_fit(gpui::ObjectFit::Fill)))
             .child(arrive(("scene-in", scene), div().absolute().size_full().child(body)))
             .when(self.any_open(), |d| {
                 d.child(div().id("away").absolute().size_full().on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {

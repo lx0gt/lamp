@@ -576,7 +576,7 @@ impl Lamp {
                             .child(if self.filmless() {
                                 off("film", "video", 34., "No music video for this song")
                             } else {
-                                round("film", "video", 34., Some(if self.page == Page::Now && self.settings.show_film { accent } else { theme::FG }), "Music video").on_click(cx.listener(|this, _, _, cx| {
+                                round("film", "video", 34., Some(if self.page == Page::Now && self.settings.show_film { accent } else { theme::FG }), "Music video").when(self.film_on() && self.page == Page::Now && !self.film_ready(), |d| d.opacity(0.5)).on_click(cx.listener(|this, _, _, cx| {
                                     if this.page == Page::Now {
                                         this.flip_look("film");
                                     } else {
@@ -1560,7 +1560,7 @@ impl Lamp {
             (false, "j") if self.im.on && self.settings.show_vis => self.mark_drop(true, cx),
             (_, "c") if self.im.on && self.settings.show_vis => self.copy_visual(cx),
             (false, "f") => self.immerse(window, cx),
-            (false, "b") if self.film_on() => self.size_film(!(self.settings.film_big && self.im.on), window, cx),
+            (false, "b") if self.film_on() => self.size_film(!self.film_under(), window, cx),
             (false, k @ ("1" | "2" | "3" | "4")) if self.im.on => self.flip_look(immerse::LOOKS[k.parse::<usize>().unwrap() - 1].0),
             (false, "up") if self.im.on => self.set_volume(self.volume + 0.05),
             (false, "down") if self.im.on => self.set_volume(self.volume - 0.05),

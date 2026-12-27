@@ -153,7 +153,6 @@ impl Lamp {
         self.tries = 0;
         self.started = Instant::now();
         self.loading = true;
-        self.av_switched = false;
         self.pos = 0.;
         self.heard = 0.;
         self.dur = t.duration_ms.map(|ms| ms as f64 / 1000.).unwrap_or(0.);

@@ -238,7 +238,6 @@ pub(crate) struct Lamp {
     /// "none" / "song" / "video" from the page's Song/Video switch
     av: String,
     /// After flipping Song/Video the page plays a different video id for the same song.
-    av_switched: bool,
     video_shown: bool,
     video_bounds: Rc<Cell<Bounds<Pixels>>>,
     /// all the room there is for it
@@ -351,6 +350,8 @@ pub(crate) struct Lamp {
     pub(crate) sing: sing::Singing,
     /// the video is behind lamp, and lamp is drawn over it
     pub(crate) film_top: bool,
+    /// since when there has been a picture behind lamp to look through at
+    pub(crate) film_since: Option<Instant>,
     pub(crate) st: stage::StagePage,
     pub(crate) im: immerse::Immersive,
     /// a second hidden player, for snippets, so the song you're playing keeps its place
@@ -609,7 +610,6 @@ impl Lamp {
             web_next: None,
             web_signed_in: None,
             av: "none".into(),
-            av_switched: false,
             video_shown: false,
             video_bounds: Rc::default(),
             film_room: Rc::default(),
@@ -693,6 +693,7 @@ impl Lamp {
             sh: shelf::ShelfPage::new(),
             sing: Default::default(),
             film_top: false,
+            film_since: None,
             st: stage::StagePage::new(),
             im: immerse::Immersive::new(),
             preview: None,
@@ -1055,9 +1056,9 @@ impl Lamp {
                 if self.connect == Some(connect::Connect::With(Service::YouTubeMusic)) {
                     return; // the page is busy signing in
                 }
-                // a report from a page that's already been replaced (after Song/Video the id changes on purpose)
+                // a report from a page that's already been replaced 
                 let want = self.alt.as_deref().or(self.queue.current().map(|t| t.id.as_str()));
-                if !self.av_switched && id.is_some() && id.as_deref() != want {
+                if id.is_some() && id.as_deref() != want {
                     return;
                 }
                 self.av = av;
@@ -1097,7 +1098,7 @@ impl Lamp {
             }
             Msg::Web(lamp_webplay::Event::Ended { id }) => {
                 let want = self.alt.as_deref().or(self.queue.current().map(|t| t.id.as_str()));
-                if self.av_switched || id.as_deref() == want {
+                if id.as_deref() == want {
                     self.next(true, cx);
                 }
             }
@@ -1438,21 +1439,27 @@ impl Lamp {
     /// The hidden page shows itself in two places: the video on the Now page, and Google's sign-in.
     fn place_web(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(p) = &self.player else { return };
-        let video = self.trying_film() || self.watching() && self.queue.current().is_some() && self.voice() == Some(Service::YouTubeMusic) && self.av != "none" && (self.menu.is_none() || self.film_top) && self.connect.is_none();
+        let video = self.trying_film() || self.watching() && self.queue.current().is_some() && self.own_video() && (self.menu.is_none() || self.film_top) && self.connect.is_none();
         // Google's page shows while it has something to ask; lamp covers the hops before and after
         let sign = self.connect == Some(connect::Connect::With(Service::YouTubeMusic)) && self.yt.asking();
         if video != self.video_shown {
             let _ = p.video_mode(video);
             self.video_shown = video;
         }
-        let b = self.video_bounds.get();
-        if (video || sign) && b.size.width > px(10.) {
+        let b = if sign { self.video_bounds.get() } else { self.film_bounds(window) };
+        // (it stands over lamp until lamp is told to draw on top of it)
+        let early = video && self.film_under() && !self.film_top;
+        if (video && !early || sign) && b.size.width > px(10.) {
             let _ = p.show_at(f32::from(b.origin.x) as f64, f32::from(b.origin.y) as f64, f32::from(b.size.width) as f64, f32::from(b.size.height) as f64);
             if !std::mem::replace(&mut self.web_out, true) && sign {
                 let p = p.clone();
                 cx.spawn(async move |_, _| p.focus()).detach(); // so you can type your email right away
             }
         } else if self.web_out {
+            if !self.may_hide(window, cx) {
+                return;
+            }
+            let Some(p) = &self.player else { return };
             let _ = p.hide();
             self.web_out = false;
             self.keyboard_back(window, cx);
@@ -1552,9 +1559,12 @@ impl Shell {
                     let l = s.lamp.read(cx);
                     let now = l.now_art();
                     let st = &l.settings;
+                    // beside its cover, the song's colours are the cover's
+                    let own = l.page == Page::Now;
                     (
                         room::Input {
-                            art: now.map(|n| if st.room == "cover" { n.2.clone() } else { n.3.clone() }),
+                            art: now.map(|n| if st.room == "cover" || own { n.2.clone() } else { n.3.clone() }),
+                            vivid: own && st.room != "plain",
                             palette: l.palette,
                             playing: l.playing,
                             level: l.level,
@@ -1615,8 +1625,9 @@ impl Shell {
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let vp = window.viewport_size();
-        // the video is behind lamp: nothing may stand in front of it
-        let clear = self.lamp.read(cx).film_top;
+        // a video behind lamp shows through as far as this is open
+        let l = self.lamp.read(cx);
+        let (open, dim) = (l.film_open(), if l.im.on { 0. } else { 0.52 });
         self.aspect = (f32::from(vp.width) / f32::from(vp.height).max(1.)).clamp(0.4, 5.);
         if let Some(w) = self.fresh.take() {
             if let Some(old) = self.wall.replace(w) {
@@ -1627,10 +1638,13 @@ impl Render for Shell {
             .size_full()
             .relative()
             .overflow_hidden()
-            .when(!clear, |d| d.bg(rgb(theme::INK)))
+            .children(clip::stand_in().filter(|_| open > 0.).map(|p| img(p).absolute().size_full().object_fit(gpui::ObjectFit::Cover)))
+            .when(open < 1., |d| d.child(div().absolute().size_full().bg(rgba(theme::a(theme::INK, 1. - open)))))
+            // as dark as it takes to read what's on it
+            .when(open * dim > 0., |d| d.child(div().absolute().size_full().bg(rgba(theme::a(0x000000, open * dim)))))
             .font_family(theme::SANS)
             .text_color(rgb(theme::FG))
-            .when_some(self.wall.clone().filter(|_| !clear), |d, w| d.child(img(w).absolute().left(gpui::relative(-0.02)).top(gpui::relative(-0.02)).w(gpui::relative(1.04)).h(gpui::relative(1.04)).object_fit(gpui::ObjectFit::Fill)))
+            .when_some(self.wall.clone().filter(|_| open < 1.), |d, w| d.child(img(w).opacity(1. - open).absolute().left(gpui::relative(-0.02)).top(gpui::relative(-0.02)).w(gpui::relative(1.04)).h(gpui::relative(1.04)).object_fit(gpui::ObjectFit::Fill)))
             .child(gpui::AnyView::from(self.lamp.clone()).cached(gpui::StyleRefinement::default().absolute().top_0().left_0().size_full()))
     }
 }

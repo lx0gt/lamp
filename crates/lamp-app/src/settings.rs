@@ -80,6 +80,8 @@ pub struct Settings {
     pub show_vis: bool,
     /// the music video fills everything behind the rest
     pub film_big: bool,
+    /// on the now playing page: the video behind everything, not in a frame
+    pub film_behind: bool,
     pub edge_light: bool,
     pub clock24: bool,
     /// the picture on its music video: "", "noir", "tint", "polaroid", "film", "vhs", "digicam" or "dream"
@@ -198,6 +200,7 @@ impl Default for Settings {
             show_film: false,
             show_vis: false,
             film_big: false,
+            film_behind: true,
             edge_light: true,
             clock24: false,
             film: String::new(),

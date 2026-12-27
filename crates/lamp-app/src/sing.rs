@@ -146,7 +146,7 @@ impl Lamp {
             return;
         }
         let Some(tx) = self.sing.tx.clone() else { return };
-        let way = if self.film_on() || (self.im.on && self.settings.show_vis) { Way::Over } else { Way::Page };
+        let way = if if self.im.on { matches!(self.scene(), "cinema" | "visuals") } else { self.film_framed() } { Way::Over } else { Way::Page };
         if self.sing.way.replace(way) != Some(way) {
             let _ = tx.send(Cmd::Way(way));
         }

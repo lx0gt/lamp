@@ -149,7 +149,7 @@ impl Lamp {
         if let Some(u) = self.queue.current().and_then(|t| t.artwork.clone()) {
             self.cover(Some(&u), view::BIG, cx);
         }
-        let on = !self.queue.is_empty() && if self.im.on { matches!(self.scene(), "flow" | "words") && self.settings.cover_style != "dial" } else { self.page == Page::Now && !self.film_on() };
+        let on = !self.queue.is_empty() && if self.im.on { matches!(self.scene(), "flow" | "words") && self.settings.cover_style != "dial" } else { self.page == Page::Now && !self.film_framed() };
         if on != self.st.on {
             self.st.on = on;
             if on && self.st.thread.is_none() {
@@ -237,7 +237,7 @@ impl Lamp {
         };
         // little room, as with a panel open: the words get the page to themselves
         let tight = self.wide < 520.;
-        let (words, film) = (self.settings.show_words, self.film_on());
+        let (words, film) = (self.settings.show_words, self.film_framed());
         let none = words && self.wordless();
         // over a video it's on the video
         let has_words = words && self.can_sing();
@@ -250,7 +250,7 @@ impl Lamp {
             _ => ("", "Only the lyrics"),
         };
         let small = has_words.then(|| round("under", "under", 38., (!under.is_empty()).then_some(lit), hint).on_click(cx.listener(move |this, _, _, cx| this.set_under(next, cx))));
-        let grow = (!film).then(|| div().absolute().top(px(6.)).right(px(6.)).flex().gap(px(4.)).children(small).child(round("immersive", "grow", 38., None, "Full screen (F)").on_click(cx.listener(|this, _, window, cx| this.immerse(window, cx)))));
+        let grow = (!film).then(|| div().absolute().top(px(6.)).right(px(6.)).flex().gap(px(4.)).children(small).children(self.film_under().then(|| round("film-small", "shrink", 38., None, "Put the video in a frame").on_click(cx.listener(|this, _, window, cx| this.size_film(false, window, cx))))).child(round("immersive", "grow", 38., None, "Full screen (F)").on_click(cx.listener(|this, _, window, cx| this.immerse(window, cx)))));
         let page = div().relative().size_full().pt(px(8.));
         let page = match (film, words) {
             (true, _) => {

@@ -76,6 +76,15 @@ Step "5b-playing" 30 { SendText "{ENTER}" }
 Step "5b2-google" 6 -same
 Step "5b3-closed" 3 { Click 750 72 }
 Step "5c-now" 12 { Click 111 129 }
+# the video on this page: behind everything with lamp drawn on top and getting the clicks, in its frame, and gone again
+Step "5c2-film" 7 { Click 836 687 }
+$p.Refresh(); $r = New-Object U+R; [void][U]::GetWindowRect($p.MainWindowHandle, [ref]$r)
+$q = New-Object U+P; $q.x = [int](($r.l + $r.r) / 2); $q.y = [int](($r.t + $r.b) / 2)
+$mine = [U]::WindowFromPoint($q) -eq $p.MainWindowHandle
+Write-Host "film on the page: clicks reach lamp over it: $mine"
+if (-not $mine) { $script:bad = $true }
+Step "5c3-framed" 5 { SendText "b" }
+Step "5c4-cover" 5 { SendText "b"; Start-Sleep 2; Click 836 687 }
 # a song as a picture, on the clipboard
 Step "5d-menu" 2 -same { RClick 160 640 }
 Step "5e-card" 6 -same { Click 250 660 }

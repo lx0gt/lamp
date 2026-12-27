@@ -29,6 +29,8 @@ enum Cmd {
     Lines(u64, Vec<Line>, bool),
     Now(Now),
     Heard(Heard),
+    /// a picture of the music video, as it came from the page
+    Film(String),
     Active(bool),
 }
 /// How the music sounds, how far into the song that is, how fast it goes, and what's known of the song.
@@ -41,6 +43,12 @@ struct Heard {
     /// when it's heard, and how much earlier than that the visuals should be
     due: Instant,
     ahead: f32,
+}
+/// A picture of the video, as the page packs it.
+fn still(j: &str) -> Option<image::RgbaImage> {
+    use base64::Engine;
+    let b = base64::engine::general_purpose::STANDARD.decode(j).ok()?;
+    Some(image::load_from_memory_with_format(&b, image::ImageFormat::Jpeg).ok()?.to_rgba8())
 }
 #[derive(Clone, PartialEq)]
 struct Now {
@@ -126,6 +134,12 @@ fn start(rx: mpsc::Receiver<Cmd>, out: Frames, alive: Alive, on_frame: impl Fn()
                         m.set_lines(&l, stepped)
                     }
                     Cmd::Cover(..) | Cmd::Lines(..) => Ok(()),
+                    Cmd::Film(j) => {
+                        if let (Some(v), Some(p)) = (&mut viz, still(&j)) {
+                            v.film(p.as_raw(), p.width(), p.height());
+                        }
+                        Ok(())
+                    }
                     Cmd::Now(w) => {
                         (m.playing, m.level, m.light, m.hover, m.tilt_to) = (w.playing, w.level, w.light, w.hover, w.tilt);
                         (m.progress, m.volume) = (w.progress, w.volume);
@@ -531,6 +545,12 @@ impl Lamp {
             self.im.vis = (self.draw_visual(), Instant::now(), song);
         }
         self.im.vis.0
+    }
+    /// A small picture of the video came in, for the stage.
+    pub(crate) fn film_came(&self, j: String) {
+        if let (Some(t), true) = (&self.im.tx, self.film_on_stage()) {
+            let _ = t.send(Cmd::Film(j));
+        }
     }
     /// The visual that's on, whoever picked it.
     pub(crate) fn on_visual(&self) -> &'static str {
@@ -1467,5 +1487,19 @@ mod new_year_tests {
         assert_eq!(t("2026-12-31 23:59:50"), Some((-10., 2027)));
         assert_eq!(t("2027-01-01 00:00:05"), Some((5., 2027)));
         assert!(t("2026-12-31 23:59:40").is_none() && t("2027-01-01 00:01:00").is_none() && t("2026-07-01 00:00:00").is_none());
+    }
+}
+
+#[cfg(test)]
+mod stills {
+    #[test]
+    fn a_page_s_picture_is_read() {
+        use base64::Engine;
+        let mut b = std::io::Cursor::new(vec![]);
+        image::RgbImage::from_pixel(256, 144, image::Rgb([200, 40, 90])).write_to(&mut b, image::ImageFormat::Jpeg).unwrap();
+        let p = super::still(&base64::engine::general_purpose::STANDARD.encode(b.into_inner())).unwrap();
+        assert_eq!(p.dimensions(), (256, 144));
+        assert!(p.get_pixel(100, 70)[0].abs_diff(200) < 6);
+        assert!(super::still("no").is_none());
     }
 }

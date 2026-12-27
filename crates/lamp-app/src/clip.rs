@@ -131,8 +131,8 @@ impl Lamp {
             }
             k => k.to_string(),
         };
-        for p in self.player.as_deref().into_iter().chain(self.preview.as_deref()) {
-            let _ = p.film(&look, if self.im.on { self.settings.film_big } else { self.film_under() }, self.film_id().and_then(|id| self.settings.clip_zoom.get(&id)).copied().unwrap_or(1.));
+        for (p, beside) in self.player.as_deref().into_iter().map(|p| (p, false)).chain(self.preview.as_deref().map(|p| (p, true))) {
+            let _ = p.film(&look, if self.im.on { self.settings.film_big } else { self.film_under() }, self.film_id().and_then(|id| self.settings.clip_zoom.get(&id)).copied().unwrap_or(1.), beside && !self.watching());
         }
     }
 
@@ -160,6 +160,10 @@ impl Lamp {
     pub(crate) fn film_under(&self) -> bool {
         can_stack() && self.film_on() && if self.im.on { self.scene() == "cinema" && self.settings.film_big } else { self.page == Page::Now && self.settings.film_behind }
     }
+    /// It takes turns with what's on the big screen of the rave.
+    pub(crate) fn film_on_stage(&self) -> bool {
+        self.settings.film_stage && !self.settings.easy && !self.filmless() && self.on_visual() == "rave" && lamp_shelf::viz::has_screen(self.night())
+    }
     /// It shows in a frame of its own on the now playing page.
     pub(crate) fn film_framed(&self) -> bool {
         self.film_on() && self.film_ready() && !self.film_under()
@@ -169,7 +173,7 @@ impl Lamp {
         self.front && self.playing && (self.im.on || self.page == Page::Now) && self.clock() > 5. && self.clip.found.as_ref().is_some_and(|f| !f.is_empty())
     }
     pub(crate) fn wants_clip(&self) -> bool {
-        self.watching() && !(self.voice() == Some(Service::YouTubeMusic) && self.av.is_empty()) && self.queue.current().is_some() && self.parked.is_none() && !self.own_video() && self.ad.is_none() && !self.loading
+        (self.watching() || self.film_on_stage()) && !(self.voice() == Some(Service::YouTubeMusic) && self.av.is_empty()) && self.queue.current().is_some() && self.parked.is_none() && !self.own_video() && self.ad.is_none() && !self.loading
     }
     /// The video that shows, whichever page it's on.
     pub(crate) fn film_id(&self) -> Option<String> {
@@ -228,7 +232,8 @@ impl Lamp {
         if self.own_video() {
             self.clip.none = false;
         }
-        let film = (self.watching(), self.accent, format!("{}{}{}", self.settings.film, self.im.on, self.film_under() || self.settings.film_big), self.film_id());
+        let stage = self.film_on_stage();
+        let film = (self.watching() || stage, self.accent, format!("{}{}{}{stage}{}", self.settings.film, self.im.on, self.film_under() || self.settings.film_big, self.watching()), self.film_id());
         if film.0 && film != self.snd.film {
             self.snd.film = film;
             self.tell_film();
@@ -255,7 +260,7 @@ impl Lamp {
                 self.clip.shown = id.clone();
                 (self.clip.live, self.clip.ad) = (false, false);
             }
-            out = id.is_some() && self.clip.live && (self.menu.is_none() || self.film_top) && self.connect.is_none() && (self.film_top || !self.film_under());
+            out = id.is_some() && self.watching() && self.clip.live && (self.menu.is_none() || self.film_top) && self.connect.is_none() && (self.film_top || !self.film_under());
             let b = self.film_bounds(window);
             if out && b.size.width > px(10.) {
                 let _ = p.show_at(f32::from(b.origin.x) as f64, f32::from(b.origin.y) as f64, f32::from(b.size.width) as f64, f32::from(b.size.height) as f64);
@@ -270,6 +275,14 @@ impl Lamp {
             }
         }
         self.clip_out = out;
+        // the stage gets small pictures of it, from whichever page plays it
+        let ask = (stage && self.film_ready(), self.own_video(), self.film_id());
+        if ask != self.snd.frames {
+            for (p, own) in self.player.iter().map(|p| (p, true)).chain(self.preview.iter().map(|p| (p, false))) {
+                let _ = p.frames(if ask.0 && ask.1 == own { 15 } else { 0 });
+            }
+            self.snd.frames = ask;
+        }
     }
 
     /// The picture is on the screen.

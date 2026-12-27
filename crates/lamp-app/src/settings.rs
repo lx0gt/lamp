@@ -82,6 +82,8 @@ pub struct Settings {
     pub film_big: bool,
     /// on the now playing page: the video behind everything, not in a frame
     pub film_behind: bool,
+    /// the video now and then on the rave's big screen
+    pub film_stage: bool,
     pub edge_light: bool,
     pub clock24: bool,
     /// the picture on its music video: "", "noir", "tint", "polaroid", "film", "vhs", "digicam" or "dream"
@@ -201,6 +203,7 @@ impl Default for Settings {
             show_vis: false,
             film_big: false,
             film_behind: true,
+            film_stage: true,
             edge_light: true,
             clock24: false,
             film: String::new(),

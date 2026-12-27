@@ -12,7 +12,7 @@ use wry::{WebView, WebViewBuilder};
 pub mod apple;
 pub use apple::{AmAlbum, AmArtist, AmPick, AmPlaylist, AmRow, AmTrack, AppleEvent, ApplePlayer};
 
-const YTM_BRIDGE: &str = concat!("(() => {\n", include_str!("sound.js"), include_str!("ahead.js"), include_str!("smooth.js"), include_str!("picture.js"), include_str!("ytm_bridge.js"), "\n})();");
+const YTM_BRIDGE: &str = concat!("(() => {\n", include_str!("sound.js"), include_str!("ahead.js"), include_str!("smooth.js"), include_str!("picture.js"), include_str!("frames.js"), include_str!("ytm_bridge.js"), "\n})();");
 /// Google refuses sign-in from browsers it doesn't recognise, so the page introduces itself as Chrome.
 const CHROME_UA: &str =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
@@ -82,6 +82,8 @@ pub enum Event {
     Sharp { id: Option<String>, tall: u32, want: u32, best: u32 },
     /// How wide the picture is for its height, without any black bars that are part of the video.
     Shape { id: Option<String>, a: f32 },
+    /// A small picture of the video as a JPEG, base64. See `frames`.
+    Frame { j: String },
     /// The page needs this response (see `space`).
     Want { id: u32 },
     /// The last beat of a song that's being skipped, as loud as it was: 16 bits, stereo, base64. `t`: when it stopped, in ms since 1970.
@@ -390,8 +392,9 @@ impl YtmWebPlayer {
     }
     /// "noir", "tint:<hue in degrees>", "film", "vhs", "digicam", "dream", or "" for the picture as it is.
     /// `whole`: it fills its window, cropped if it has to be; `zoom`: closer than that, 1..2.
-    pub fn film(&self, look: &str, whole: bool, zoom: f32) -> anyhow::Result<()> {
-        let payload = serde_json::json!({ "cmd": "film", "look": look, "whole": whole, "zoom": zoom });
+    /// `small`: nobody looks at the page itself, so the smallest picture will do.
+    pub fn film(&self, look: &str, whole: bool, zoom: f32, small: bool) -> anyhow::Result<()> {
+        let payload = serde_json::json!({ "cmd": "film", "look": look, "whole": whole, "zoom": zoom, "small": small });
         self.webview.evaluate_script(&format!("window.__lamp && window.__lamp({payload});"))?;
         Ok(())
     }
@@ -399,6 +402,11 @@ impl YtmWebPlayer {
     /// Flip YouTube Music's Song/Video switch (for songs that have a music video).
     pub fn switch_to_video(&self, video: bool) -> anyhow::Result<()> {
         self.cmd("av", Some(if video { 1.0 } else { 0.0 }))
+    }
+
+    /// So many small pictures of the video a second (`Event::Frame`), or none.
+    pub fn frames(&self, a_second: u32) -> anyhow::Result<()> {
+        self.cmd("frames", Some(a_second as f64))
     }
 
     fn cmd(&self, cmd: &str, value: Option<f64>) -> anyhow::Result<()> {

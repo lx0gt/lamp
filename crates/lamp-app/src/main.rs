@@ -1040,6 +1040,7 @@ impl Lamp {
                     let _ = p.space_is(id, &s.wav, s.gain);
                 }
             }
+            Msg::Web(lamp_webplay::Event::Frame { j }) | Msg::Clip(lamp_webplay::Event::Frame { j }) => self.film_came(j),
             Msg::Web(lamp_webplay::Event::Grow) | Msg::Clip(lamp_webplay::Event::Grow) => self.grow = true,
             Msg::Web(lamp_webplay::Event::Sharp { id, tall, want, best }) | Msg::Clip(lamp_webplay::Event::Sharp { id, tall, want, best }) => tracing::info!("the video {} is {tall} lines tall, asked for {want}, YouTube has {best}", id.unwrap_or_default()),
             Msg::Web(lamp_webplay::Event::Shape { a, .. }) => self.shape_film(true, a, cx),

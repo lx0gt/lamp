@@ -1,5 +1,17 @@
 //! `viz out_dir [cover]`: a picture of every visual, after a few seconds of made-up music.
 use lamp_shelf::viz::{Sound, Viz, SCENES};
+/// Something like a music video: a street at dusk, somebody in the middle of it, lights going by.
+fn film(t: f32) -> Vec<u8> {
+    (0..144 * 256).flat_map(|i| {
+        let (x, y) = ((i % 256) as f32 / 256. - 0.5, (i / 256) as f32 / 144.);
+        let sky = [255. * (0.25 + 0.75 * y), 110. * (0.4 + 0.9 * y), 170. * (1.2 - y)];
+        let him = (x.powi(2) * 60. + (y - 0.34).powi(2) * 40. < 0.30) || (y > 0.45 && x.abs() < 0.10 + 0.22 * (y - 0.45).min(0.12));
+        let road = y > 0.72;
+        let lamp = [-0.38f32, -0.22, 0.24, 0.40].iter().any(|l| (x - l - 0.02 * (t * 2.).sin()).powi(2) + ((y - 0.30) * 0.56).powi(2) < 0.0011);
+        let c = if lamp { [255., 244., 205.] } else if him { [24., 16., 34.] } else if road { [46., 40., 66.] } else { sky };
+        [c[0] as u8, c[1] as u8, c[2].min(255.) as u8, 255]
+    }).collect()
+}
 fn main() -> anyhow::Result<()> {
     let mut a = std::env::args().skip(1);
     let out = a.next().unwrap_or("/tmp/viz".into());
@@ -50,6 +62,10 @@ fn main() -> anyhow::Result<()> {
             let mut px = vec![];
             for _ in 0..3 {
                 t += 0.4;
+                // half of them with a music video on the big screen
+                if pose % 2 == 0 && pose > 0 {
+                    v.film(&film(t), 256, 144);
+                }
                 v.hear(Sound::pretend(t), true);
                 v.step(0.4, true);
                 px = v.draw(w, h, 0.4)?;

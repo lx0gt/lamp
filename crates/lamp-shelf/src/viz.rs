@@ -84,6 +84,17 @@ fn outfit(n: lamp_core::night::Night) -> u8 {
     }
 }
 /// Those with a big screen.
+/// How big the pictures of a music video are for `Viz::film`.
+pub const FILM: (u32, u32) = (256, 144);
+/// Whether it's the video's turn, so many beats into the song.
+fn film_turn(beats: f32, own: f32) -> bool {
+    ((beats + 0.5) / 16.).floor() as i64 % 2 == ((own * 97.) as i64 + 1) % 2
+}
+/// A night whose stage has a screen to put a music video on.
+pub fn has_screen(n: Night) -> bool {
+    big(scene_of(n, 0.))
+}
+/// The nights with a real stage, and a big screen on it.
 fn big(scene: &str) -> bool {
     scene.starts_with("rave") || matches!(scene, "gig" | "pop")
 }
@@ -897,6 +908,9 @@ pub struct Viz {
     mark: Sheet,
     /// the words on the big screen
     say: Sheet,
+    /// the song's music video for the big screen, small; and how old its last picture is
+    film: Sheet,
+    film_age: f32,
     board: crate::sung::Board,
     /// the last seconds of a year: how long until midnight (below zero) or since
     year: Option<f32>,
@@ -1086,7 +1100,7 @@ impl Viz {
         let tex_e = |b| wgpu::BindGroupLayoutEntry { binding: b, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, count: None };
         let smp_e = |b| wgpu::BindGroupLayoutEntry { binding: b, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None };
         let arr_e = |b| wgpu::BindGroupLayoutEntry { binding: b, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2Array, multisampled: false }, count: None };
-        let bgl = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("visuals"), entries: &[uni_e(0), tex_e(1), tex_e(2), tex_e(3), smp_e(4), smp_e(5), arr_e(6), tex_e(7), arr_e(8), arr_e(9), tex_e(10)] });
+        let bgl = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("visuals"), entries: &[uni_e(0), tex_e(1), tex_e(2), tex_e(3), smp_e(4), smp_e(5), arr_e(6), tex_e(7), arr_e(8), arr_e(9), tex_e(10), tex_e(11)] });
         let fbgl = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("visuals end"), entries: &[uni_e(0), tex_e(1), tex_e(2), smp_e(3), tex_e(4)] });
         let end = pipeline(d, "visuals end", concat!(include_str!("full.wgsl"), include_str!("viz/final.wgsl")), &fbgl, wgpu::TextureFormat::Bgra8Unorm);
         let down = pipeline(d, "glow down", concat!(include_str!("full.wgsl"), include_str!("viz/down.wgsl")), &fbgl, HDR);
@@ -1127,6 +1141,8 @@ impl Viz {
             donut: Default::default(),
             pit: Default::default(),
             mark: mark(g).ok_or_else(|| anyhow::anyhow!("no logo"))?,
+            film: texture(d, FILM.0, FILM.1, 5, wgpu::TextureFormat::Rgba8Unorm, use_),
+            film_age: 99.,
             say: texture(d, crate::sung::SIZE.0, crate::sung::SIZE.1, 1, wgpu::TextureFormat::R8Unorm, use_),
             board: Default::default(),
             year: None,
@@ -1255,6 +1271,27 @@ impl Viz {
     }
     pub fn scene(&self) -> &str {
         if is_rave(&self.scene) { "rave" } else { &self.scene }
+    }
+    /// The next picture of the song's music video, RGBA, any size. The rave's big screen shows it now and then.
+    pub fn film(&mut self, rgba: &[u8], w: u32, h: u32) {
+        let Ok(g) = gpu() else { return };
+        let mut level = if (w, h) == FILM { rgba.to_vec() } else { crate::spine::resize_rgba(rgba, w, h, FILM.0, FILM.1) };
+        let (mut w, mut h) = FILM;
+        for mip in 0..5 {
+            g.queue.write_texture(
+                wgpu::TexelCopyTextureInfo { texture: &self.film.0, mip_level: mip, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+                &level,
+                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * 4), rows_per_image: Some(h) },
+                wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+            );
+            level = crate::spine::half(&level, w, h);
+            (w, h) = (w / 2, h / 2);
+        }
+        self.film_age = 0.;
+    }
+    /// It takes turns with the loops, four bars each. A video that stopped sending pictures doesn't stand there still.
+    fn film_shows(&self) -> bool {
+        self.film_age < 1. && big(&self.scene) && (self.pose > 0 || film_turn(self.sho.count, self.own))
     }
     /// RGBA, any size.
     pub fn set_cover(&mut self, rgba: &[u8], w: u32, h: u32) {
@@ -1419,6 +1456,7 @@ impl Viz {
     }
     /// Move on by `dt` seconds. True while something can still be seen moving.
     pub fn step(&mut self, dt: f32, playing: bool) -> bool {
+        self.film_age += dt * playing as u8 as f32;
         let dt = dt.clamp(0.001, 0.05);
         let f = |k: f32| 1. - (-dt * k).exp();
         self.on += (playing as u8 as f32 - self.on) * f(2.2);
@@ -1584,7 +1622,7 @@ impl Viz {
                 "rap" | "yard" | "beach" => self.props.numbers(false),
                 _ => [[0.; 4]; 34],
             },
-            say: [self.board.on * self.on, self.board.age, self.board.n, 0.],
+            say: [self.board.on * self.on, self.board.age, self.board.n, self.film_shows() as u8 as f32],
             cue: [self.board.since[0], self.board.since[1], self.board.since[2], self.board.since[3]],
         };
         if self.pose > 0 {
@@ -1642,6 +1680,7 @@ impl Viz {
                 wgpu::BindGroupEntry { binding: 8, resource: tv(him) },
                 wgpu::BindGroupEntry { binding: 9, resource: tv(fog) },
                 wgpu::BindGroupEntry { binding: 10, resource: tv(&self.say.1) },
+                wgpu::BindGroupEntry { binding: 11, resource: tv(&self.film.1) },
             ],
         });
         let mut enc = g.device.create_command_encoder(&Default::default());
@@ -1707,6 +1746,14 @@ mod tests {
         n
     }
     /// `a % 6.0` is off by a hair on Windows, so nothing may hang on it: rest() is exact. Powers of two are fine.
+    #[test]
+    fn the_video_and_the_loops_take_turns() {
+        let on = |own: f32| (0..640).filter(|b| film_turn(*b as f32, own)).count();
+        assert_eq!((on(0.1), on(0.73)), (320, 320));
+        // it changes on a bar, not in the middle of one
+        assert!((1..640).filter(|b| film_turn(*b as f32, 0.3) != film_turn(*b as f32 - 1., 0.3)).all(|b| b % 16 == 0));
+        assert!(has_screen(Night::Rave) && has_screen(Night::Band) && !has_screen(Night::Camp));
+    }
     #[test]
     fn remainders_are_exact() {
         for name in SCENES.iter().map(|s| s.0).chain(["yard", "gig", "rap", "gulf", "disco", "pop", "meet", "club", "hall", "lounge", "den", "camp", "beach", "wedding"]) {

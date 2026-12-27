@@ -65,6 +65,8 @@ pub(crate) struct Hearing {
     asking: bool,
     /// what the video page was last told
     pub film: (bool, u32, String, Option<String>),
+    /// which page sends small pictures for the stage, and of which video
+    pub frames: (bool, bool, Option<String>),
     /// the equalizer's graph on screen, and the band being dragged
     graph: Rc<Cell<Bounds<Pixels>>>,
     held: Option<usize>,

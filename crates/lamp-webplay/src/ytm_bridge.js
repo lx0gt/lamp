@@ -113,6 +113,7 @@
   try { noTap = Date.now() - (+localStorage.getItem(NO_TAP) || 0) < 600000; } catch (e) {}
   const sound = lampSound(send, () => { try { localStorage.setItem(NO_TAP, String(Date.now())); } catch (e) {} noTap = true; const v = video(), t = v ? Math.floor(v.currentTime) : 0, i = id(); if (i) location.assign("https://music.youtube.com/watch?v=" + encodeURIComponent(i) + "&t=" + t + "s"); });
   const ahead = lampAhead(send), smooth = lampSmooth(), picture = lampPicture(send);
+  const frames = lampFrames(send, () => picture.box());
   setInterval(() => {
     const v = video(); if (v && !v.paused && !noTap && !window.__lampQuiet) sound.tap(v);
     sound.watch(v);
@@ -217,8 +218,8 @@
   // the day, burnt into the corner by a camera nobody ever set up
   const day = () => { const d = new Date(); return `'${String(d.getFullYear()).slice(2)} ${d.getMonth() + 1} ${d.getDate()}`; };
   // `whole`: it fills its window, cropped if it has to be; `zoom`: closer than that
-  function film(look, whole, zoom) {
-    picture.set(whole, zoom);
+  function film(look, whole, zoom, small) {
+    picture.set(whole, zoom, small);
     document.documentElement.classList.toggle("lamp-whole", !!whole);
     const [name, hue] = look.split(":"), f = FILMS[name];
     let st = document.getElementById("lamp-film"); if (!st) { st = document.createElement("style"); st.id = "lamp-film"; (document.head || document.documentElement).appendChild(st); }
@@ -284,7 +285,8 @@
     else if (c.cmd === "space") sound.space(c);
     else if (c.cmd === "look") sound.look(!!c.value);
     else if (c.cmd === "last") { if (!follow && !adNow() && !window.__lampQuiet) sound.last(+c.value || 0.45); }
-    else if (c.cmd === "film") film(String(c.look || ""), c.whole, +c.zoom || 1);
+    else if (c.cmd === "film") film(String(c.look || ""), c.whole, +c.zoom || 1, c.small);
+    else if (c.cmd === "frames") frames.ask(+c.value || 0);
     else if (c.cmd === "av") { switched = Date.now(); setAv(!!c.value); }
   };
   // A song that never starts: say what the page says, so lamp can tell you instead of "loading" forever.

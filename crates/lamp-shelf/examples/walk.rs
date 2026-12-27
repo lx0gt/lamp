@@ -1,6 +1,7 @@
 //! `walk out_dir [all] [width height] [cover.png...]`: LX22's walk: a wet night while the song goes from quiet to loud, as numbered pictures.
 use lamp_shelf::viz::{Sound, Viz};
 fn main() -> anyhow::Result<()> {
+    let film = std::env::var("FILM").ok().and_then(|p| image::open(p).ok()).map(|p| p.to_rgba8()).map(|p| (p.as_raw().clone(), p.width(), p.height()));
     let mut a = std::env::args().skip(1);
     let out = a.next().unwrap_or("/tmp/walk".into());
     let all = a.next().is_some_and(|a| a == "all");
@@ -144,6 +145,10 @@ fn main() -> anyhow::Result<()> {
             });
         }
         felt(&mut v, from + t);
+        // FILM=picture: a still as the song's music video
+        if let Some((p, w, h)) = &film {
+            v.film(p, *w, *h);
+        }
         v.step(1. / fps, true);
         if std::env::var("SAY").is_ok() && i % 15 == 0 {
             let o = &v.sho;

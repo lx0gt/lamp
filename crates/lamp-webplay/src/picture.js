@@ -1,7 +1,7 @@
 // The picture of a music video: as sharp as the screen can show, and without black bars that are part of the video.
 const lampPicture = (send) => {
   const TALL = { highres: 4320, hd2880: 2880, hd2160: 2160, hd1440: 1440, hd1080: 1080, hd720: 720, large: 480, medium: 360, small: 240, tiny: 144 };
-  let on = false, whole = false, zoom = 1;
+  let on = false, whole = false, zoom = 1, small = false;
 
   // ---- sharp ----
   // Left alone, YouTube goes by how big its player was when the video started, and lamp's was out of sight and small.
@@ -16,7 +16,7 @@ const lampPicture = (send) => {
     // it keeps running dry: the line can't carry this much, so one size smaller for this video
     dry = !v.paused && v.readyState < 3 && !v.seeking ? dry + 1 : Math.max(0, dry - 0.1);
     if (dry > 7 && TALL[asked] > 480) { most = TALL[asked] - 1; dry = 0; asked = ""; }
-    const need = Math.max(1080, innerHeight * (window.devicePixelRatio || 1)), can = has.filter((q) => TALL[q] <= most);
+    const need = small ? 240 : Math.max(1080, innerHeight * (window.devicePixelRatio || 1)), can = has.filter((q) => TALL[q] <= most);
     const pick = can.find((q) => TALL[q] >= need * 0.95) || can[can.length - 1] || has[0];
     if (pick !== asked || (now && now !== pick && TALL[now] && Date.now() - at > 8000)) {
       asked = pick; at = Date.now();
@@ -97,7 +97,8 @@ const lampPicture = (send) => {
   return {
     // twice a second, with the player and the video that shows
     watch(show, p, v, id) { on = show; if (!v) return; sharp(p, v, id); if (!on) shape = ""; else { bars(v, id); fit(v); } },
-    set(w, z) { whole = !!w; const g = z !== zoom; zoom = Math.max(1, Math.min(2, z || 1)); fit(document.querySelector("#movie_player video"), g); },
+    set(w, z, s) { whole = !!w; small = !!s; const g = z !== zoom; zoom = Math.max(1, Math.min(2, z || 1)); fit(document.querySelector("#movie_player video"), g); },
+    box: () => box,
     tools: { edges, pair, place, box: () => box },
   };
 };

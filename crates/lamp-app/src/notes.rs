@@ -36,6 +36,7 @@ pub const NOTES: &[Update] = &[Update {
                 "Quiet parts get lighters. Light and colour come with the build-up.",
                 "The goat only comes for the hardest hit there is.",
                 "Some smoke, some drink, one is a devil. There's one more. Good luck.",
+                "The song's music video plays on the big screen now and then.",
             ],
         ),
         (

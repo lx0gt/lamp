@@ -1450,7 +1450,7 @@ impl Lamp {
         let b = if sign { self.video_bounds.get() } else { self.film_bounds(window) };
         // (it stands over lamp until lamp is told to draw on top of it)
         let early = video && self.film_under() && !self.film_top;
-        if (video && !early || sign) && b.size.width > px(10.) {
+        if (video && !early && !self.film_moves() || sign) && b.size.width > px(10.) {
             let _ = p.show_at(f32::from(b.origin.x) as f64, f32::from(b.origin.y) as f64, f32::from(b.size.width) as f64, f32::from(b.size.height) as f64);
             if !std::mem::replace(&mut self.web_out, true) && sign {
                 let p = p.clone();

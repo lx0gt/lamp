@@ -160,6 +160,10 @@ impl Lamp {
     pub(crate) fn film_under(&self) -> bool {
         can_stack() && self.film_on() && if self.im.on { self.scene() == "cinema" && self.settings.film_big } else { self.page == Page::Now && self.settings.film_behind }
     }
+    /// From behind lamp to its frame: the page goes away for a moment, or lamp would still be in front of it there.
+    pub(crate) fn film_moves(&self) -> bool {
+        self.film_top && !self.film_under()
+    }
     /// It takes turns with what's on the big screen of the rave.
     pub(crate) fn film_on_stage(&self) -> bool {
         self.settings.film_stage && !self.settings.easy && !self.filmless() && self.on_visual() == "rave" && lamp_shelf::viz::has_screen(self.night())
@@ -260,7 +264,7 @@ impl Lamp {
                 self.clip.shown = id.clone();
                 (self.clip.live, self.clip.ad) = (false, false);
             }
-            out = id.is_some() && self.watching() && self.clip.live && (self.menu.is_none() || self.film_top) && self.connect.is_none() && (self.film_top || !self.film_under());
+            out = id.is_some() && self.watching() && !self.film_moves() && self.clip.live && (self.menu.is_none() || self.film_top) && self.connect.is_none() && (self.film_top || !self.film_under());
             let b = self.film_bounds(window);
             if out && b.size.width > px(10.) {
                 let _ = p.show_at(f32::from(b.origin.x) as f64, f32::from(b.origin.y) as f64, f32::from(b.size.width) as f64, f32::from(b.size.height) as f64);

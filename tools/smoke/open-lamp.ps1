@@ -84,6 +84,10 @@ $mine = [U]::WindowFromPoint($q) -eq $p.MainWindowHandle
 Write-Host "film on the page: clicks reach lamp over it: $mine"
 if (-not $mine) { $script:bad = $true }
 Step "5c3-framed" 5 { SendText "b" }
+$q.x = [int]($r.l + 663); $q.y = [int]($r.t + 280)
+$top = [U]::WindowFromPoint($q) -ne $p.MainWindowHandle
+Write-Host "film in its frame: in front of lamp there: $top"
+if (-not $top) { $script:bad = $true }
 Step "5c4-cover" 5 { SendText "b"; Start-Sleep 2; Click 836 661 }
 # a song as a picture, on the clipboard
 Step "5d-menu" 2 -same { RClick 160 640 }

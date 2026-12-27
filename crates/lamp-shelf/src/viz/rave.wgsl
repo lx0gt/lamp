@@ -383,31 +383,36 @@ fn film_(q0: vec2<f32>, k: f32, two_: f32) -> vec3<f32> {
     let l = dot(c, vec3<f32>(0.30, 0.55, 0.15)); let two = mix(neon(0.12) * 0.10, neon(0.52) * 1.5 + 0.15, smoothstep(0.02, 0.95, l));
     return mix(c, two, two_);
 }
-/// Everybody holds up a light, and the screens burn low with them: the video plays as it is, or nothing much.
-fn low_(q: vec2<f32>) -> vec3<f32> { if (u.say.w > 0.5) { return film_(q, 0.0, 0.0) * 0.62; } return dusk_(q); }
 /// What's on the big screen, `q` with 1 at its top: loops cut to the bars, torn by the beat, and the logo.
 fn screen(q: vec2<f32>) -> vec3<f32> {
     if (u.gait.y > 0.5) { return min(beast(q), vec3<f32>(3.0)) * 1.6; }
     let n = floor(u.show.y + 0.5); let ph = u.rave.y; let e = u.rave.x; let hard = smoothstep(0.45, 0.75, e);
     let t = u.run.x * (0.5 + 0.4 * hard); let kick = u.beat.x * hard; let k = push(hard);
     let on = branded() * (1.0 - u.more.y); var c = vec3<f32>(0.0);
-    if (u.more.y > 0.97) { return low_(q); }
-    let two = step(0.67, hash2(vec2<f32>(floor(n / 8.0), 12.0)));
+    // where on the picture: torn and split while it's loud
+    let strip = floor(q.y * 7.0 + 11.0 * hash2(vec2<f32>(n, 1.0))); let torn = step(0.72, hash2(vec2<f32>(strip, n)));
+    let len = select(16.0, 4.0, hard > 0.5); let cut = floor(n / len) + floor(u.c0.w * 97.0); let look = floor(hash2(vec2<f32>(cut, 4.0)) * 5.0);
+    var g = q;
+    if (!GIG) {
+        g.x += torn * (hash2(vec2<f32>(strip, n + 9.0)) - 0.5) * 0.7 * kick;
+        // sometimes side by side with itself, sometimes four of it
+        if (on < 0.99 && hard > 0.5 && look > 3.5) { g.x = abs(g.x) - 1.0667; }
+        if (on < 0.99 && hard > 0.5 && look == 1.0) { g = (fract(g * vec2<f32>(0.46875, 1.0) * 0.5 + 0.5 + 0.5) - 0.5) * vec2<f32>(4.267, 2.0); g = vec2<f32>(abs(g.x) - 1.0667, abs(g.y) - 0.5) * 2.0 * vec2<f32>(sign(g.x + 0.0001), sign(g.y + 0.0001)); }
+    }
+    // (both are worked out in one place only: every call is another copy for Windows to compile)
+    let film = u.say.w > 0.5; var pic = vec3<f32>(0.0); if (film) { pic = film_(g, select(k, kick, GIG) * (1.0 - u.more.y), step(0.67, hash2(vec2<f32>(floor(n / 8.0), 12.0))) * step(u.more.y, 0.5)); }
+    // everybody holds up a light: the screens burn low with them
+    var low = pic * 0.62; if (!film && u.more.y > 0.0) { low = dusk_(q); }
+    if (u.more.y > 0.97) { return low; }
     if (GIG) {
-        var g_ = vec3<f32>(0.0); if (u.say.w > 0.5) { g_ = film_(q, kick, two); } else { g_ = camera_(q, 0.0); } let own = pal(0.1 * n + 0.3); let d = logo((q - vec2<f32>(0.0, 0.05)) / 1.34);
+        var g_ = pic; if (!film) { g_ = camera_(q, 0.0); } let own = pal(0.1 * n + 0.3); let d = logo((q - vec2<f32>(0.0, 0.05)) / 1.34);
         // midnite's logo burned over it
         let edge_ = exp(min(d, 0.0) * 14.0); g_ = mix(g_, mix(own * 0.4 * edge_, vec3<f32>(1.5, 1.42, 1.30), smoothstep(-0.008, 0.008, d + 0.05 * (fbm(q * 7.0) - 0.5))), on * mix(0.55, 1.0, smoothstep(-0.6, 0.0, d)));
         if (u.say.x > 0.004) { g_ = words_(g_, q, 0.0, kick); }
-        return mix(min(g_, vec3<f32>(3.0)) * (1.15 + 0.6 * e), low_(q), smoothstep(0.0, 0.97, u.more.y));
+        return mix(min(g_, vec3<f32>(3.0)) * (1.15 + 0.6 * e), low, smoothstep(0.0, 0.97, u.more.y));
     }
-    let strip = floor(q.y * 7.0 + 11.0 * hash2(vec2<f32>(n, 1.0))); let torn = step(0.72, hash2(vec2<f32>(strip, n)));
-    var g = q; g.x += torn * (hash2(vec2<f32>(strip, n + 9.0)) - 0.5) * 0.7 * kick;
     if (on < 0.99) {
-        let len = select(16.0, 4.0, hard > 0.5); let cut = floor(n / len) + floor(u.c0.w * 97.0); let look = floor(hash2(vec2<f32>(cut, 4.0)) * 5.0);
-        // sometimes side by side with itself, sometimes four of it
-        if (hard > 0.5 && look > 3.5) { g.x = abs(g.x) - 1.0667; }
-        if (hard > 0.5 && look == 1.0) { g = (fract(g * vec2<f32>(0.46875, 1.0) * 0.5 + 0.5 + 0.5) - 0.5) * vec2<f32>(4.267, 2.0); g = vec2<f32>(abs(g.x) - 1.0667, abs(g.y) - 0.5) * 2.0 * vec2<f32>(sign(g.x + 0.0001), sign(g.y + 0.0001)); }
-        if (u.say.w > 0.5) { c = film_(g, k, two); } else { c = loop_(g, select(i32(rest(cut * 3.0 + 8.0, 10.0)), 3 + 4 * (i32(cut) % 2), u.more.y > 0.5), t, k, step(0.5, hash2(vec2<f32>(cut, 8.0)))); }
+        if (film) { c = pic; } else { c = loop_(g, select(i32(rest(cut * 3.0 + 8.0, 10.0)), 3 + 4 * (i32(cut) % 2), u.more.y > 0.5), t, k, step(0.5, hash2(vec2<f32>(cut, 8.0)))); }
     }
     if (on > 0.0) {
         let own = pal(0.1 * n + 0.3); let at = vec2<f32>(g.x, q.y) - vec2<f32>(0.0, 0.05); let flat_ = floor(n / 2.0) % 2.0 > 0.5 && hard > 0.5;
@@ -420,7 +425,7 @@ fn screen(q: vec2<f32>) -> vec3<f32> {
     }
     if (u.say.x > 0.004) { c = words_(c, q, torn * (hash2(vec2<f32>(strip, n + 9.0)) - 0.5) * 2.0, kick); }
     c = min(c, vec3<f32>(3.0));
-    return mix(c * (1.25 + 0.75 * e + 0.4 * kick) * mix(1.35, 1.0, on), low_(q), smoothstep(0.0, 0.97, u.more.y));
+    return mix(c * (1.25 + 0.75 * e + 0.4 * kick) * mix(1.35, 1.0, on), low, smoothstep(0.0, 0.97, u.more.y));
 }
 
 fn draw(uv: vec2<f32>, p0: vec2<f32>) -> vec3<f32> {
@@ -466,6 +471,7 @@ fn draw(uv: vec2<f32>, p0: vec2<f32>) -> vec3<f32> {
     if (NIGHT == 3) { wash = mix(BULB * dot(wash, vec3<f32>(0.33)) * 1.4, wash, 0.38) * 0.42; wash2 = mix(vec3<f32>(0.34, 0.46, 1.0) * dot(wash2, vec3<f32>(0.33)), wash2, 0.38) * 0.42; }
     // while it builds the room gets darker, and brighter than ever when it lands
     let room = (1.0 - 0.45 * u.gait.y) * (1.0 - 0.52 * u.more.y) * (0.05 + 0.30 * e) * (1.0 - 0.94 * u.show.x) * (0.3 + 0.7 * u.beat.w) * (1.0 - 0.45 * build + 0.9 * hit + 0.35 * thump);
+    { let own = textureSampleLevel(cov, smp, vec2<f32>(0.5), 5.0).rgb * 0.6 + pal(0.1 + 0.05 * floor(u.show.y + 0.5)) * 0.5; let shown = textureSampleLevel(clip, smp, vec2<f32>(0.5), 4.0).rgb * 1.5 + 0.03; thrown = mix(mix(own, shown, u.say.w), vec3<f32>(0.75, 0.05, 0.03) * (0.5 + 0.9 * u.beat.x), u.gait.y); }
     let wall_on = (1.0 - 0.50 * u.more.y) * (0.25 + 0.65 * e) * (1.0 - 0.40 * u.show.x * (1.0 - branded())) * (0.5 + 0.5 * u.beat.w);
 
     // ------------------------------------------------ the crowd, nearest first
@@ -973,4 +979,6 @@ fn draw(uv: vec2<f32>, p0: vec2<f32>) -> vec3<f32> {
     alpha = through;
     return max(c, vec3<f32>(0.0));
 }
-fn screen_glow(on: f32) -> vec3<f32> { let own = textureSampleLevel(cov, smp, vec2<f32>(0.5), 5.0).rgb * 0.6 + pal(0.1 + 0.05 * floor(u.show.y + 0.5)) * 0.5; let shown = textureSampleLevel(clip, smp, vec2<f32>(0.5), 4.0).rgb * 1.5 + 0.03; return mix(mix(own, shown, u.say.w), vec3<f32>(0.75, 0.05, 0.03) * (0.5 + 0.9 * u.beat.x), u.gait.y) * on; }
+/// What the big screen throws on everything in front of it. Worked out once, see `draw`.
+var<private> thrown: vec3<f32>;
+fn screen_glow(on: f32) -> vec3<f32> { return thrown * on; }

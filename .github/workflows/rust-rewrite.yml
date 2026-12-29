@@ -5,7 +5,8 @@ name: lamp
 on:
   push:
     branches: [main, chatgpt-polish]
-    paths-ignore: ["**.md"]
+    # (the iPhone app has a workflow of its own: phone.yml)
+    paths-ignore: ["**.md", "phone/**", "crates/lamp-light/**", ".github/workflows/phone.yml"]
   workflow_dispatch:
 permissions:
   contents: read

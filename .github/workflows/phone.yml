@@ -1,0 +1,84 @@
+# midnite lamp for iPhone (phone/): the light engine's tests, the app, and pictures of it running against a pretend
+# Hue bridge. Nothing here is signed or sent to anybody.
+name: lamp for iPhone
+on:
+  push:
+    branches: [main, phone]
+    paths: ["phone/**", "crates/lamp-light/**", "crates/lamp-core/**", ".github/workflows/phone.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: phone-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    # iOS 27's Music Understanding is only in this one's SDK
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with: { targets: "aarch64-apple-ios,aarch64-apple-ios-sim" }
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --release -p lamp-light
+      - run: ./phone/engine.sh
+      - name: The app
+        working-directory: phone
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | grep -v -i -E 'beta|candidate|_rc' | sort -V | tail -1)"; xcodebuild -version | head -1
+          which xcodegen || brew install xcodegen
+          xcodegen generate
+          say() { grep -q "BUILD SUCCEEDED" $1 && return 0; echo "ERRORS"; grep -E "error: |ld: |Undefined symbols" $1 | sed "s#$GITHUB_WORKSPACE/##" | sort -u | cut -c1-300 | head -60; return 1; }
+          xcodebuild -project Lamp.xcodeproj -scheme Lamp -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build/sim ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO build > sim.log 2>&1; say sim.log
+          tar czf ../app.tgz -C build/sim/Build/Products/Debug-iphonesimulator Lamp.app
+          xcodebuild -project Lamp.xcodeproj -scheme Lamp -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build/phone ARCHS=arm64 MARKETING_VERSION=1.0.${{ github.run_number }} CURRENT_PROJECT_VERSION=${{ github.run_number }} CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build > phone.log 2>&1; say phone.log
+          grep -E "warning: " sim.log | grep "phone/Lamp" | sed "s#$GITHUB_WORKSPACE/##" | sort -u | cut -c1-200 | head -30 || true
+          mkdir Payload; cp -R build/phone/Build/Products/Release-iphoneos/Lamp.app Payload/; zip -qr ../lamp.ipa Payload; ls -la ../lamp.ipa ../app.tgz
+      - name: What Apple hears in the demo songs
+        continue-on-error: true
+        timeout-minutes: 6
+        run: |
+          swiftc -O phone/tools/understand.swift -o understand
+          for s in club slow; do ./understand phone/Lamp/Files/$s.mp3 | tee $s.txt | cut -c1-600; done
+      - uses: actions/upload-artifact@v4
+        with: { name: simapp, path: app.tgz }
+      - uses: actions/upload-artifact@v4
+        with: { name: lamp-iphone-unsigned, path: lamp.ipa }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: heard, path: "*.txt", if-no-files-found: ignore }
+  look:
+    needs: build
+    # an ordinary Mac: its simulator keeps up, iOS 27's often doesn't
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: simapp }
+      - run: |
+          set +e
+          at() { echo "NOTE $(date +%H:%M:%S) $*"; }
+          soon() { perl -e 'alarm shift; exec @ARGV' "$@"; }
+          tar xzf app.tgz; mkdir -p pics
+          export OPENSSL=$(brew --prefix openssl@3)/bin/openssl
+          python3 phone/tools/pretend.py 8443 2100 > pics/bridge.txt 2>&1 &
+          DEV=$(xcrun simctl list devices available | grep -E "iPhone 1[678] Pro \(" | tail -1 | grep -oE "[0-9A-F-]{36}"); xcrun simctl list devices available | grep "$DEV"; xcrun simctl list runtimes | grep iOS
+          at boot; soon 60 xcrun simctl boot "$DEV"; soon 500 xcrun simctl bootstatus "$DEV" -b | tail -1
+          xcrun simctl status_bar "$DEV" override --time "9:41" --batteryState charged --batteryLevel 100 --wifiBars 3 --cellularBars 4 --dataNetwork wifi
+          at install; soon 400 xcrun simctl install "$DEV" Lamp.app
+          B=com.midnite.lamp
+          go() { soon 30 xcrun simctl terminate "$DEV" $B >/dev/null 2>&1; soon 120 xcrun simctl launch --stdout="$PWD/pics/out.txt" --stderr="$PWD/pics/err.txt" "$DEV" $B "$@"; }
+          shot() { soon 60 xcrun simctl io "$DEV" screenshot "pics/$1.png" >/dev/null 2>&1; }
+          at welcome; go; sleep 14; shot 1-welcome
+          at now; go -demo club -at 21 -bridge 127.0.0.1:8443:2100 -on -tab now; for i in 1 2 3 4 5 6 7 8; do sleep 2; shot 2-now-$i; done; cat pics/out.txt
+          at look; go -demo club -at 23 -bridge 127.0.0.1:8443:2100 -on -tab now -looksheet YES; sleep 13; shot 3-look
+          at songs; go -demo slow -at 26 -bridge 127.0.0.1:8443:2100 -tab songs; sleep 13; shot 4-songs
+          at lights; go -demo club -at 23 -bridge 127.0.0.1:8443:2100 -on -tab lights; sleep 13; shot 5-lights; cat pics/out.txt
+          xcrun simctl spawn "$DEV" log show --last 6m --predicate 'process == "Lamp"' --style compact 2>/dev/null | grep -iE "fatal|crash|metal|error" | cut -c1-220 | tail -25
+          for f in $(ls -t ~/Library/Logs/DiagnosticReports/Lamp*.ips 2>/dev/null | head -2); do echo "CRASH $f"; head -c 3000 "$f"; done
+          tail -8 pics/bridge.txt; at over
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: pics, path: pics }

@@ -10,6 +10,7 @@ members = [
     "crates/lamp-shelf",
     "crates/lamp-motion",
     "crates/lamp-win",
+    "crates/lamp-light",
     "crates/lamp-app",
     "tools/ytm-probe",
     "tools/apple-probe",

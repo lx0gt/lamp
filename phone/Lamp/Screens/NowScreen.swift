@@ -29,6 +29,8 @@ struct NowScreen: View {
                 Lamps(look: $look).padding(.top, 14)
             }
             .padding(.horizontal, 22).padding(.bottom, 14)
+            // only the ceiling is left to see behind the sheet
+            .opacity(look ? 0 : 1).animation(.easeOut(duration: 0.2), value: look)
         }
         .background(Color.night)
         .sheet(isPresented: $look) { LookSheet().presentationDetents([.medium, .large]).presentationBackgroundInteraction(.enabled(upThrough: .medium)) }

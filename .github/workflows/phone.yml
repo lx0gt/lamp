@@ -13,22 +13,16 @@ concurrency:
   cancel-in-progress: true
 jobs:
   look:
-    # ordinary Macs, whose simulator keeps up. Two kinds, because GitHub sometimes has none of one left
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: macos-latest, arch: arm64, rust: aarch64-apple-ios-sim }
-          - { os: macos-26-intel, arch: x86_64, rust: x86_64-apple-ios }
-    runs-on: ${{ matrix.os }}
+    # an ordinary Mac, whose simulator keeps up
+    runs-on: macos-latest
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-        with: { targets: "${{ matrix.rust }}" }
+        with: { targets: "aarch64-apple-ios-sim" }
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --release -p lamp-light
-      - run: ./phone/engine.sh sim ${{ matrix.rust }}
+      - run: ./phone/engine.sh sim
       - name: The app
         working-directory: phone
         run: |
@@ -36,7 +30,7 @@ jobs:
           which xcodegen || brew install xcodegen
           xcodegen generate
           xcrun --sdk iphoneos metal --version >/dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain | tail -1
-          xcodebuild -project Lamp.xcodeproj -scheme Lamp -IDEBuildingContinueBuildingAfterErrors=YES -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build/sim ARCHS=${{ matrix.arch }} ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO build > sim.log 2>&1 || true
+          xcodebuild -project Lamp.xcodeproj -scheme Lamp -IDEBuildingContinueBuildingAfterErrors=YES -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build/sim ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO build > sim.log 2>&1 || true
           ./say.sh sim.log
           cp -R build/sim/Build/Products/Debug-iphonesimulator/Lamp.app ..
       - name: Pictures, with a pretend bridge
@@ -66,7 +60,7 @@ jobs:
           tail -8 pics/bridge.txt; at over
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "pics-${{ matrix.arch }}", path: pics }
+        with: { name: pics, path: pics }
   build:
     # iOS 27's Music Understanding is only in this one's SDK
     runs-on: xcode-27

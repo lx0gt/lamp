@@ -45,21 +45,7 @@ struct SongMap: View {
         let long = max(1, home.player.track?.seconds ?? 0, f.parts.last?.to ?? 0)
         GeometryReader { g in
             TimelineView(.animation(minimumInterval: 0.1, paused: !home.player.playing && drag == nil)) { _ in
-                let t = drag ?? home.player.time
-                ZStack(alignment: .bottomLeading) {
-                    ForEach(Array(f.parts.enumerated()), id: \.offset) { _, p in
-                        let on = t >= p.from && t < p.to
-                        RoundedRectangle(cornerRadius: 4, style: .continuous)
-                            .fill(on ? AnyShapeStyle(Color(f.colours.first ?? 0xefe7dc)) : AnyShapeStyle(Color.white.opacity(0.17)))
-                            .frame(width: max(2, g.size.width * (p.to - p.from) / long - 2), height: 7 + (g.size.height - 15) * p.size)
-                            .offset(x: g.size.width * p.from / long)
-                    }
-                    ForEach(Array(f.drops.filter { $0.power > 0.4 }.enumerated()), id: \.offset) { _, d in
-                        Rectangle().fill(Color.cream).frame(width: 5, height: 5).rotationEffect(.degrees(45)).offset(x: g.size.width * d.at / long - 2.5, y: -(g.size.height - 5))
-                    }
-                    Capsule().fill(Color.cream).frame(width: 2.5, height: g.size.height).offset(x: g.size.width * min(1, t / long) - 1)
-                }
-                .frame(width: g.size.width, height: g.size.height, alignment: .bottomLeading)
+                blocks(f, drag ?? home.player.time, long, g.size)
             }
             .contentShape(.rect)
             .gesture(DragGesture(minimumDistance: 0).onChanged { drag = long * max(0, min(0.995, $0.location.x / g.size.width)) }.onEnded { _ in
@@ -72,6 +58,27 @@ struct SongMap: View {
         .accessibilityValue("\(Int(home.player.time)) of \(Int(long)) seconds")
         .accessibilityAdjustableAction { home.player.seek(max(0, min(long - 1, home.player.time + ($0 == .increment ? 10 : -10)))) }
         .sensoryFeedback(.selection, trigger: drag.map { d in f.parts.firstIndex { d < $0.to } ?? 0 })
+    }
+
+    private func blocks(_ f: Facts, _ t: Double, _ long: Double, _ size: CGSize) -> some View {
+        let lit = Color(f.colours.first ?? 0xefe7dc)
+        let drops: [Double] = f.drops.filter { $0.power > 0.4 }.map(\.at)
+        let tall: CGFloat = size.height
+        let wide: (Double) -> CGFloat = { size.width * CGFloat($0 / long) }
+        return ZStack(alignment: .bottomLeading) {
+            ForEach(Array(f.parts.enumerated()), id: \.offset) { _, p in
+                let on: Bool = t >= p.from && t < p.to
+                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                    .fill(on ? lit : Color.white.opacity(0.17))
+                    .frame(width: max(2, wide(p.to - p.from) - 2), height: 7 + (tall - 15) * CGFloat(p.size))
+                    .offset(x: wide(p.from))
+            }
+            ForEach(drops, id: \.self) { d in
+                Rectangle().fill(Color.cream).frame(width: 5, height: 5).rotationEffect(.degrees(45)).offset(x: wide(d) - 2.5, y: 5 - tall)
+            }
+            Capsule().fill(Color.cream).frame(width: 2.5, height: tall).offset(x: min(size.width, wide(t)) - 1)
+        }
+        .frame(width: size.width, height: tall, alignment: .bottomLeading)
     }
 }
 

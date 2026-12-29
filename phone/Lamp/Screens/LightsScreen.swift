@@ -198,7 +198,10 @@ private struct CeilingGlow: View {
     let box: CGFloat
     var body: some View {
         TimelineView(.animation(minimumInterval: 1 / 30)) { _ in
-            Canvas { c, size in
+            Canvas { c, whole in
+                // the glow of the strip reaches past the edges
+                let size = CGSize(width: whole.width - 80, height: whole.height - 80)
+                c.translateBy(x: 40, y: 40)
                 var lit = [Float](repeating: 0, count: max(1, spots.count) * 4)
                 _ = light.lit(&lit)
                 let colour = { (i: Int) in Color(red: Double(lit[i * 4]), green: Double(lit[i * 4 + 1]), blue: Double(lit[i * 4 + 2])) }
@@ -216,6 +219,7 @@ private struct CeilingGlow: View {
                     c.fill(dot, with: .color(colour(i).opacity(min(1, v * 1.5))))
                 }
             }
+            .padding(-40)
         }
         .accessibilityHidden(true)
     }

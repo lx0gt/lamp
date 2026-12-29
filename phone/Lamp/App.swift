@@ -90,6 +90,7 @@ enum Tryout {
     @MainActor static func run(_ home: Home) async -> Bool {
         let d = UserDefaults.standard, a = ProcessInfo.processInfo.arguments
         guard a.contains("-demo") || a.contains("-bridge") else { return false }
+        setvbuf(stdout, nil, _IOLBF, 0)
         if let b = d.string(forKey: "bridge") {
             home.bridge.pair(ip: b)
             for _ in 0..<100 where home.bridge.state != .ready { try? await Task.sleep(for: .milliseconds(100)) }

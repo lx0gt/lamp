@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Network
 import Observation
@@ -47,6 +48,8 @@ final class Bridge {
         /// what the bridge calls this app when it streams
         var app: String
         var area = ""
+        /// the certificate it showed when its button was pressed: nobody else on the Wi-Fi can pass for it afterwards
+        var cert: String?
     }
     enum State: Equatable {
         case none, looking, press, ready, trouble(String)
@@ -63,6 +66,7 @@ final class Bridge {
     init() {
         key = Safe.load()
         if key != nil { state = .ready }
+        web.only = key?.cert
     }
 
     // MARK: finding and pairing
@@ -74,11 +78,13 @@ final class Bridge {
         task = Task {
             do {
                 let (ip, port, stream) = try await find(typed)
+                web.only = nil
                 state = .press
                 for _ in 0..<60 {
                     try Task.checkCancellation()
                     if let k = try await ask(ip, port, stream) {
                         key = k
+                        web.only = k.cert
                         try await load()
                         Safe.save(key)
                         state = .ready
@@ -98,7 +104,16 @@ final class Bridge {
         task?.cancel()
         state = key == nil ? .none : .ready
     }
+    /// The bridge isn't where it was: the router may have given it another address.
+    func again() async -> Bool {
+        guard let k = key, k.cert != nil, k.port == 443, let ip = await Finder.look(for: 6), Web.home(ip), ip != k.ip else { return false }
+        guard let (_, r) = try? await web.send(ip, k.port, "GET", "/auth/v1", nil, key: k.user), r.statusCode == 200 else { return false }
+        key?.ip = ip
+        Safe.save(key)
+        return true
+    }
     func forget() {
+        web.only = nil
         Safe.save(nil)
         (key, areas, fixtures, state) = (nil, [], [], .none)
     }
@@ -133,7 +148,7 @@ final class Bridge {
         if let s = a["success"] as? [String: Any], let u = s["username"] as? String, let c = s["clientkey"] as? String {
             let (_, r) = try await web.send(ip, port, "GET", "/auth/v1", nil, key: u)
             // older ones go by the same name for both
-            return Key(ip: ip, port: port, stream: stream, user: u, secret: c, app: r.value(forHTTPHeaderField: "hue-application-id") ?? u)
+            return Key(ip: ip, port: port, stream: stream, user: u, secret: c, app: r.value(forHTTPHeaderField: "hue-application-id") ?? u, cert: web.seen)
         }
         let e = a["error"] as? [String: Any]
         if e?["type"] as? Int == 101 { return nil }
@@ -228,12 +243,20 @@ final class Bridge {
     }
 }
 
-/// Web requests to the bridge. It signs its own certificate, so that can't be checked the usual way: this is only for
-/// addresses inside your home, never for anything on the internet.
+/// Web requests to the bridge. It signs its own certificate, so that can't be checked the usual way: it has to be the one
+/// it showed while pairing, at an address inside your home.
 private final class Web: NSObject, URLSessionDelegate, @unchecked Sendable {
+    private let lock = NSLock()
+    private var last: String?
+    private var want: String?
+    private var odd = false
+    /// the certificate it showed last
+    var seen: String? { lock.withLock { last } }
+    /// the only one that will do
+    var only: String? { get { lock.withLock { want } } set { lock.withLock { want = newValue } } }
     private lazy var session: URLSession = {
         let c = URLSessionConfiguration.ephemeral
-        c.timeoutIntervalForRequest = 5
+        c.timeoutIntervalForRequest = 7
         c.waitsForConnectivity = false
         return URLSession(configuration: c, delegate: self, delegateQueue: nil)
     }()
@@ -244,7 +267,14 @@ private final class Web: NSObject, URLSessionDelegate, @unchecked Sendable {
     }
     func urlSession(_ s: URLSession, didReceive c: URLAuthenticationChallenge) async -> (URLSession.AuthChallengeDisposition, URLCredential?) {
         guard c.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust, let t = c.protectionSpace.serverTrust, Self.home(c.protectionSpace.host) else { return (.performDefaultHandling, nil) }
-        return (.useCredential, URLCredential(trust: t))
+        let leaf = (SecTrustCopyCertificateChain(t) as? [SecCertificate])?.first
+        let print = leaf.map { SHA256.hash(data: SecCertificateCopyData($0) as Data).map { String(format: "%02x", $0) }.joined() }
+        let ok = lock.withLock { () -> Bool in
+            last = print
+            odd = want != nil && want != print
+            return !odd
+        }
+        return ok ? (.useCredential, URLCredential(trust: t)) : (.cancelAuthenticationChallenge, nil)
     }
     func send(_ ip: String, _ port: Int, _ how: String, _ path: String, _ body: [String: Any]?, key: String?) async throws -> (Data, HTTPURLResponse) {
         guard Self.home(ip), let u = URL(string: "https://\(ip):\(port)\(path)") else { throw HueTrouble.gone }
@@ -259,7 +289,9 @@ private final class Web: NSObject, URLSessionDelegate, @unchecked Sendable {
             let (d, a) = try await session.data(for: r)
             guard let a = a as? HTTPURLResponse else { throw HueTrouble.gone }
             return (d, a)
-        } catch let e as URLError where e.code != .cancelled {
+        } catch let e as URLError {
+            if lock.withLock({ odd }) { throw HueTrouble.said("connect the bridge again") }
+            if e.code == .cancelled { throw e }
             throw HueTrouble.gone
         }
     }

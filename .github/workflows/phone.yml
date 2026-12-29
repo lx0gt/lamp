@@ -54,11 +54,13 @@ jobs:
           B=com.midnite.lamp
           go() { soon 30 xcrun simctl terminate "$DEV" $B >/dev/null 2>&1; soon 120 xcrun simctl launch --stdout="$PWD/pics/out.txt" --stderr="$PWD/pics/err.txt" "$DEV" $B "$@"; }
           shot() { soon 60 xcrun simctl io "$DEV" screenshot "pics/$1.png" >/dev/null 2>&1; }
-          at welcome; go; sleep 14; shot 1-welcome
-          at now; go -demo club -at 21 -bridge 127.0.0.1:8443:2100 -on YES -tab now; for i in 1 2 3 4 5 6 7 8; do sleep 2; shot 2-now-$i; done; cat pics/out.txt
-          at look; go -demo club -at 23 -bridge 127.0.0.1:8443:2100 -on YES -tab now -looksheet YES; sleep 13; shot 3-look
-          at songs; go -demo slow -at 26 -bridge 127.0.0.1:8443:2100 -tab songs; sleep 13; shot 4-songs
-          at lights; go -demo club -at 23 -bridge 127.0.0.1:8443:2100 -on YES -tab lights; sleep 13; shot 5-lights; cat pics/out.txt
+          # till it says that it's there, however slow the Mac is
+          there() { for i in $(seq 1 60); do grep -q "LAMP line" pics/out.txt 2>/dev/null && break; sleep 2; done; cat pics/out.txt; }
+          at welcome; go; sleep 25; shot 1-welcome
+          at now; rm -f pics/out.txt; go -demo club -at 21 -bridge 127.0.0.1:8443:2100 -on YES -tab now; there; for i in 1 2 3 4 5 6 7 8; do shot 2-now-$i; done
+          at look; rm -f pics/out.txt; go -demo club -at 23 -bridge 127.0.0.1:8443:2100 -on YES -tab now -looksheet YES; there; sleep 4; shot 3-look
+          at songs; rm -f pics/out.txt; go -demo slow -at 26 -bridge 127.0.0.1:8443:2100 -tab songs; there; sleep 4; shot 4-songs
+          at lights; rm -f pics/out.txt; go -demo club -at 23 -bridge 127.0.0.1:8443:2100 -on YES -tab lights; there; sleep 4; shot 5-lights; shot 5-lights-b
           xcrun simctl spawn "$DEV" log show --last 6m --predicate 'process == "Lamp"' --style compact 2>/dev/null | grep -iE "fatal|crash|metal|error" | cut -c1-220 | tail -25
           for f in $(ls -t ~/Library/Logs/DiagnosticReports/Lamp*.ips 2>/dev/null | head -2); do echo "CRASH $f"; head -c 3000 "$f"; done
           tail -8 pics/bridge.txt; at over

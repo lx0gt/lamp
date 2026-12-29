@@ -42,7 +42,7 @@ final class Home {
                 try? await Task.sleep(for: .milliseconds(100))
             }
         }
-        if bridge.key != nil { Task { await refresh() } }
+        if bridge.key != nil { Task { await refresh(quietly: true) } }
     }
     private static func load<T: Decodable>(_ k: String) -> T? { UserDefaults.standard.data(forKey: k).flatMap { try? JSONDecoder().decode(T.self, from: $0) } }
     private func save<T: Encodable>(_ k: String, _ v: T) { UserDefaults.standard.set(try? JSONEncoder().encode(v), forKey: k) }
@@ -72,11 +72,12 @@ final class Home {
 
     // MARK: lamps
 
-    func refresh() async {
+    /// Quietly: you may just not be home.
+    func refresh(quietly: Bool = false) async {
         do {
             try await bridge.load()
             place()
-        } catch { trouble = error.localizedDescription }
+        } catch { if !quietly { trouble = error.localizedDescription } }
     }
     /// Where everything hangs: as you put it, or as the bridge has it.
     func place() {
@@ -132,9 +133,17 @@ final class Home {
     }
     private func open() async {
         opening = true
-        do {
+        let ask = { [self] in
             if bridge.areas.isEmpty { try await bridge.load(); place() }
             try await bridge.listen(true)
+        }
+        do {
+            do { try await ask() } catch HueTrouble.gone {
+                // slow to answer, or it has another address now
+                _ = await bridge.again()
+                guard on else { return }
+                try await ask()
+            }
             guard on, let k = bridge.key, let a = bridge.area else { return }
             light.open(ip: k.ip, port: UInt16(k.stream), who: k.app, key: k.secret, area: a.id)
             // give it a moment before anybody asks how it went

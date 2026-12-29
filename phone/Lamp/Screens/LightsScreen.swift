@@ -87,7 +87,7 @@ struct Finding: Equatable {
     var bulbs: Int
     /// where the first piece of the strip turned out to be
     var first: Double?
-    var strip: Bool { left.first.map(belt.contains) ?? false }
+    var strip: Bool { left.first.map { belt.contains($0) } ?? false }
 }
 
 /// The box from below, with a dot for each lamp: drag them where they hang, or tap the one that glows.
@@ -110,9 +110,10 @@ private struct Board: View {
                 if let f = finding {
                     if f.strip {
                         ForEach(0..<16, id: \.self) { i in
-                            let k = (Double(i) + 0.5) / 16, (x, y) = around(k)
+                            let k = (Double(i) + 0.5) / 16
+                            let p = around(k)
                             Button { strip(f, k) } label: { Circle().fill(.white.opacity(0.16)).frame(width: 18, height: 18).frame(width: 40, height: 40).contentShape(.circle) }
-                                .position(x: w / 2 + CGFloat(x) * (box / 2 + 14), y: w / 2 + CGFloat(y) * (box / 2 + 14)).accessibilityLabel("Place \(i + 1) of 16 around the box")
+                                .position(x: w / 2 + CGFloat(p.0) * (box / 2 + 14), y: w / 2 + CGFloat(p.1) * (box / 2 + 14)).accessibilityLabel("Place \(i + 1) of 16 around the box")
                         }
                     } else if f.bulbs <= 5 {
                         ForEach(0..<5, id: \.self) { i in
@@ -127,14 +128,21 @@ private struct Board: View {
             .gesture(DragGesture(minimumDistance: finding == nil ? 2 : 0).onChanged { d in
                 // tapping anywhere puts it there when it isn't a dice
                 guard finding == nil else { return }
-                if held == nil { held = bulbs.min { hypot(at($0).x - d.startLocation.x, at($0).y - d.startLocation.y) < hypot(at($1).x - d.startLocation.x, at($1).y - d.startLocation.y) }?.id; home.light.point(held) }
+                if held == nil {
+                    let far = { (s: Spot) -> CGFloat in hypot(at(s).x - d.startLocation.x, at(s).y - d.startLocation.y) }
+                    held = bulbs.min { far($0) < far($1) }?.id
+                    home.light.point(held)
+                }
                 guard let i = home.spots.firstIndex(where: { $0.id == held }) else { return }
                 var s = home.spots
-                let k = { (v: CGFloat) in Float(max(-1, min(1, (v - w / 2) / (box * 0.31)))) * Float(wide) }
+                let k = { (v: CGFloat) -> Float in Float(max(-1, min(1, (v - w / 2) / (box * 0.31)))) * Float(wide) }
                 (s[i].x, s[i].y) = (k(d.location.x), k(d.location.y))
                 home.put(s)
             }.onEnded { d in
-                if let f = finding, !f.strip, f.bulbs > 5 { bulb(f, (Float(max(-1, min(1, (d.location.x - w / 2) / (box * 0.31)))), Float(max(-1, min(1, (d.location.y - w / 2) / (box * 0.31)))))) }
+                if let f = finding, !f.strip, f.bulbs > 5 {
+                    let k = { (v: CGFloat) -> Float in Float(max(-1, min(1, (v - w / 2) / (box * 0.31)))) }
+                    bulb(f, (k(d.location.x), k(d.location.y)))
+                }
                 held = nil
                 if finding == nil { home.light.point(nil) }
             })

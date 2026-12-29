@@ -85,7 +85,7 @@ struct Dice: View {
     }
 }
 
-/// For trying it out on a computer: `-demo club -bridge 127.0.0.1:8443:2100 -on -tab lights`.
+/// For trying it out on a computer: `-demo club -bridge 127.0.0.1:8443:2100 -on YES -tab lights`.
 enum Tryout {
     @MainActor static func run(_ home: Home) async -> Bool {
         let d = UserDefaults.standard, a = ProcessInfo.processInfo.arguments

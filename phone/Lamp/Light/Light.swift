@@ -30,6 +30,8 @@ struct About: Codable, Equatable {
     var seconds: Double = 0
     var cover: [UInt32] = []
     var lyrics = ""
+    /// the same with a time for every word
+    var words = ""
 }
 
 /// What the engine makes of the song.

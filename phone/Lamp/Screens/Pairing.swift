@@ -41,9 +41,7 @@ struct Pairing: View {
         ZStack {
             RoundedRectangle(cornerRadius: 26, style: .continuous).fill(LinearGradient(colors: [Color(white: 0.22), Color(white: 0.13)], startPoint: .top, endPoint: .bottom)).frame(width: 116, height: 116)
             Circle().strokeBorder(Color(white: 0.34), lineWidth: 2).frame(width: 52, height: 52)
-            PhaseAnimator([0.25, 1.0], trigger: home.bridge.state) { _ in
-                Circle().fill(Color.cream).frame(width: 40, height: 40).opacity(home.bridge.state == .press ? 1 : 0.18)
-            }
+            Circle().fill(Color.cream).frame(width: 40, height: 40).opacity(home.bridge.state == .press ? 1 : 0.18)
             .phaseAnimator([1.0, 0.35]) { v, p in v.opacity(home.bridge.state == .press ? p : 1) } animation: { _ in .easeInOut(duration: 0.7) }
         }
         .accessibilityHidden(true)

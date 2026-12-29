@@ -28,6 +28,8 @@ pub struct About {
     pub cover: Vec<u32>,
     /// lyrics as `[mm:ss.xx] words`
     pub lyrics: String,
+    /// lyrics with a time for every word (see `say::timed`)
+    pub words: String,
 }
 
 /// What Apple's Music Understanding heard, times in seconds from the start of what it was given.
@@ -134,6 +136,8 @@ pub struct Song {
     pub said: Vec<say::Said>,
     /// when somebody sings
     pub voice: Vec<[f32; 2]>,
+    /// when each word starts, where that's known
+    pub sung: Vec<f32>,
     /// slow and tender, 0..1
     pub tender: f32,
     /// loud guitars, 0..1
@@ -180,6 +184,11 @@ impl Song {
     }
     pub fn sings(&self, t: f32) -> bool {
         self.voice.iter().any(|v| (v[0]..v[1]).contains(&t))
+    }
+    /// Seconds since a word started.
+    pub fn word(&self, t: f32) -> Option<f32> {
+        let i = self.sung.partition_point(|s| *s <= t);
+        Some(t - self.sung.get(i.checked_sub(1)?)?)
     }
     /// What it is, in a few words, for people.
     pub fn name(&self) -> String {
@@ -434,7 +443,10 @@ impl Known {
 
     pub fn work_out(&self) -> Song {
         let about = self.about.clone();
-        let lines = say::lrc(&about.lyrics);
+        let mut lines = say::timed(&about.words);
+        if lines.is_empty() {
+            lines = say::lrc(&about.lyrics);
+        }
         let text = if lines.is_empty() { about.lyrics.clone() } else { lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>().join("\n") };
         let words = Words::read(&text);
         let long = about.seconds.max(self.shape.seconds()).max(lines.last().map_or(0., |l| l.at + 8.)).max(30.);
@@ -501,13 +513,14 @@ impl Known {
                 .iter()
                 .enumerate()
                 .filter(|(_, l)| !l.text.is_empty())
-                .map(|(i, l)| [l.at, (l.at + 0.8 + l.text.chars().count() as f32 * 0.09).min(lines.get(i + 1).map_or(f32::MAX, |n| n.at))])
+                .map(|(i, l)| [l.at, l.end.unwrap_or(l.at + 0.8 + l.text.chars().count() as f32 * 0.09).min(lines.get(i + 1).map_or(f32::MAX, |n| n.at))])
                 .collect(),
         };
         let size: Vec<f32> = if whole { (0..(long * 10.) as usize).map(|i| plan.size(i as f32 / 10. + 0.05).unwrap_or(-1.)).collect() } else { vec![] };
         let own = hash(if about.key.is_empty() { &about.title } else { &about.key });
         let palette = Palette::of_cover(&about.cover).unwrap_or(if tender > 0.6 && happy < 0. { Palette::of_tears() } else { Palette::of_night(night) });
-        Song { night, beats, parts, drops, said: say::acts(&lines, 11.), voice, tender, heavy, happy, palette, own, sure: whole, size, about }
+        let sung = lines.iter().flat_map(|l| l.words.iter().map(|w| w.0)).collect();
+        Song { night, beats, parts, drops, said: say::acts(&lines, 11.), voice, sung, tender, heavy, happy, palette, own, sure: whole, size, about }
     }
 }
 
@@ -658,8 +671,11 @@ impl Joined for Vec<Part> {
         self.retain(|p| p.from < long - 1.);
         let mut out: Vec<Part> = vec![];
         for p in self {
-            if out.last().is_none_or(|o| p.from - o.from > 2.) {
-                out.push(p);
+            match out.last_mut() {
+                // too short to be a part, or just more of the same
+                Some(o) if p.from - o.from <= 2. => {}
+                Some(o) if o.kind == p.kind && matches!(p.kind, Kind::Verse | Kind::Chorus) && p.from - o.from < 13. => o.size = o.size.max(p.size),
+                _ => out.push(p),
             }
         }
         for i in 0..out.len() {

@@ -30,9 +30,9 @@ jobs:
           which xcodegen || brew install xcodegen
           xcodegen generate
           say() { grep -q "BUILD SUCCEEDED" $1 && return 0; echo "ERRORS"; grep -E "error: |ld: |Undefined symbols" $1 | sed "s#$GITHUB_WORKSPACE/##" | sort -u | cut -c1-300 | head -60; return 1; }
-          xcodebuild -project Lamp.xcodeproj -scheme Lamp -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build/sim ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO build > sim.log 2>&1; say sim.log
+          xcodebuild -project Lamp.xcodeproj -scheme Lamp -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build/sim ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO build > sim.log 2>&1 || true; say sim.log
           tar czf ../app.tgz -C build/sim/Build/Products/Debug-iphonesimulator Lamp.app
-          xcodebuild -project Lamp.xcodeproj -scheme Lamp -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build/phone ARCHS=arm64 MARKETING_VERSION=1.0.${{ github.run_number }} CURRENT_PROJECT_VERSION=${{ github.run_number }} CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build > phone.log 2>&1; say phone.log
+          xcodebuild -project Lamp.xcodeproj -scheme Lamp -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build/phone ARCHS=arm64 MARKETING_VERSION=1.0.${{ github.run_number }} CURRENT_PROJECT_VERSION=${{ github.run_number }} CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build > phone.log 2>&1 || true; say phone.log
           grep -E "warning: " sim.log | grep "phone/Lamp" | sed "s#$GITHUB_WORKSPACE/##" | sort -u | cut -c1-200 | head -30 || true
           mkdir Payload; cp -R build/phone/Build/Products/Release-iphoneos/Lamp.app Payload/; zip -qr ../lamp.ipa Payload; ls -la ../lamp.ipa ../app.tgz
       - name: What Apple hears in the demo songs
@@ -72,10 +72,10 @@ jobs:
           go() { soon 30 xcrun simctl terminate "$DEV" $B >/dev/null 2>&1; soon 120 xcrun simctl launch --stdout="$PWD/pics/out.txt" --stderr="$PWD/pics/err.txt" "$DEV" $B "$@"; }
           shot() { soon 60 xcrun simctl io "$DEV" screenshot "pics/$1.png" >/dev/null 2>&1; }
           at welcome; go; sleep 14; shot 1-welcome
-          at now; go -demo club -at 21 -bridge 127.0.0.1:8443:2100 -on -tab now; for i in 1 2 3 4 5 6 7 8; do sleep 2; shot 2-now-$i; done; cat pics/out.txt
-          at look; go -demo club -at 23 -bridge 127.0.0.1:8443:2100 -on -tab now -looksheet YES; sleep 13; shot 3-look
+          at now; go -demo club -at 21 -bridge 127.0.0.1:8443:2100 -on YES -tab now; for i in 1 2 3 4 5 6 7 8; do sleep 2; shot 2-now-$i; done; cat pics/out.txt
+          at look; go -demo club -at 23 -bridge 127.0.0.1:8443:2100 -on YES -tab now -looksheet YES; sleep 13; shot 3-look
           at songs; go -demo slow -at 26 -bridge 127.0.0.1:8443:2100 -tab songs; sleep 13; shot 4-songs
-          at lights; go -demo club -at 23 -bridge 127.0.0.1:8443:2100 -on -tab lights; sleep 13; shot 5-lights; cat pics/out.txt
+          at lights; go -demo club -at 23 -bridge 127.0.0.1:8443:2100 -on YES -tab lights; sleep 13; shot 5-lights; cat pics/out.txt
           xcrun simctl spawn "$DEV" log show --last 6m --predicate 'process == "Lamp"' --style compact 2>/dev/null | grep -iE "fatal|crash|metal|error" | cut -c1-220 | tail -25
           for f in $(ls -t ~/Library/Logs/DiagnosticReports/Lamp*.ips 2>/dev/null | head -2); do echo "CRASH $f"; head -c 3000 "$f"; done
           tail -8 pics/bridge.txt; at over

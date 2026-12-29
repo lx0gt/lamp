@@ -57,7 +57,7 @@ final class Learn {
                 busy = false
                 return
             }
-            await run { light.song(about, fresh: true) }
+            await run { [about] in light.song(about, fresh: true) }
             tell(t.id)
             // everything at once, each shows as soon as it's there
             async let cover = Cover.colours(t.art)
@@ -65,7 +65,7 @@ final class Learn {
             async let sound = Self.listen(t)
             about.cover = await cover
             await put(about)
-            about.lyrics = await words
+            (about.lyrics, about.words) = await words
             await put(about)
             let s = await sound
             guard !Task.isCancelled, key == t.id else { return }
@@ -222,7 +222,7 @@ final class Learn {
                 let own = Light()
                 var a = About(key: t.id, title: t.title, who: t.who, genre: t.genre, seconds: t.seconds)
                 a.cover = await Cover.colours(t.art)
-                a.lyrics = await Words.find(t)
+                (a.lyrics, a.words) = await Words.find(t)
                 let s = await Self.listen(t)
                 if Task.isCancelled || s == nil && a.lyrics.isEmpty { continue }
                 let about = a
@@ -269,9 +269,11 @@ enum Words {
     private struct Hit: Decodable {
         var duration: Double?
         var syncedLyrics: String?
+        var lyricsfile: String?
+        var both: (String, String)? { syncedLyrics.flatMap { $0.isEmpty ? nil : ($0, lyricsfile ?? "") } }
     }
-    static func find(_ t: Track) async -> String {
-        guard !t.title.isEmpty, t.file == nil else { return "" }
+    static func find(_ t: Track) async -> (String, String) {
+        guard !t.title.isEmpty, t.file == nil else { return ("", "") }
         let ask = { (path: String, q: [String: String]) async -> Data? in
             var c = URLComponents(string: "https://lrclib.net/api/\(path)")!
             c.queryItems = q.map { URLQueryItem(name: $0.key, value: $0.value) }
@@ -281,12 +283,13 @@ enum Words {
             return d
         }
         // "Song (feat. Somebody) - Remastered" is called "Song" there
-        let name = t.title.replacing(/\s*[\(\[](feat|ft|with)[^\)\]]*[\)\]]/.ignoresCase(), with: "").replacing(/\s+-\s+(remaster|single|radio).*/.ignoresCase(), with: "")
+        let name = t.title.replacing(#/\s*[\(\[](feat|ft|with)[^\)\]]*[\)\]]/#.ignoresCase(), with: "").replacing(#/\s+-\s+(remaster|single|radio).*/#.ignoresCase(), with: "")
         let who = t.who.split(whereSeparator: { ",&".contains($0) }).first.map { $0.trimmingCharacters(in: .whitespaces) } ?? t.who
-        if let d = await ask("get", ["track_name": name, "artist_name": t.who, "album_name": t.album, "duration": String(Int(t.seconds.rounded()))]), let h = try? JSONDecoder().decode(Hit.self, from: d), let l = h.syncedLyrics, !l.isEmpty { return l }
-        guard let d = await ask("search", ["track_name": name, "artist_name": who]), let all = try? JSONDecoder().decode([Hit].self, from: d) else { return "" }
+        if let d = await ask("get", ["track_name": name, "artist_name": t.who, "album_name": t.album, "duration": String(Int(t.seconds.rounded()))]), let h = try? JSONDecoder().decode(Hit.self, from: d), let l = h.both { return l }
+        guard let d = await ask("search", ["track_name": name, "artist_name": who]), let all = try? JSONDecoder().decode([Hit].self, from: d) else { return ("", "") }
         // another version has other times
-        return all.first { $0.syncedLyrics?.isEmpty == false && abs(($0.duration ?? 0) - t.seconds) < 3 }?.syncedLyrics ?? ""
+        let same = all.filter { $0.both != nil && abs(($0.duration ?? 0) - t.seconds) < 3 }
+        return (same.first { $0.lyricsfile?.contains("words:") == true } ?? same.first)?.both ?? ("", "")
     }
 }
 

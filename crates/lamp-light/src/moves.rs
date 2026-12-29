@@ -21,6 +21,8 @@ pub struct Cue<'a> {
     pub since: f32,
     /// somebody sings, 0..1
     pub voice: f32,
+    /// a word just started, 1 .. 0
+    pub word: f32,
     /// how much hiss there is, 1 is normal
     pub high: f32,
     /// seconds, for what doesn't follow the beat
@@ -180,7 +182,7 @@ fn rain(c: &Cue, l: &Lamp) -> Dab {
 fn lone(c: &Cue, l: &Lamp) -> Dab {
     let me = middle(l) || c.place.lamps.iter().all(|l| !middle(l)) && l.nth == 0 && !l.spot.strip;
     let b = hit(age(c, 1., 0.), 0.9);
-    if me { dab(0.22 + 0.42 * c.voice + 0.10 * b, 0.) } else { dab((0.05 + 0.05 * (0.5 + 0.5 * ((l.turn + c.beat / 16.) * TAU).cos())) * (0.6 + c.e), 1.) }
+    if me { dab(0.18 + 0.32 * c.voice + 0.26 * c.word + 0.08 * b, 0.) } else { dab((0.05 + 0.05 * (0.5 + 0.5 * ((l.turn + c.beat / 16.) * TAU).cos())) * (0.6 + c.e), 1.) }
 }
 /// From one lamp to another, never in a hurry.
 fn wander(c: &Cue, l: &Lamp) -> Dab {
@@ -305,7 +307,7 @@ pub fn named(n: &str) -> Option<Move> {
 mod tests {
     use super::*;
     fn cue(p: &Place, beat: f32) -> Cue<'_> {
-        Cue { place: p, beat, e: 0.6, fade: 0.55, left: None, since: 99., voice: 1., high: 1., t: beat * 0.5, seed: 7 }
+        Cue { place: p, beat, e: 0.6, fade: 0.55, left: None, since: 99., voice: 1., word: 0., high: 1., t: beat * 0.5, seed: 7 }
     }
     fn lit(p: &Place, m: &str, c: Cue) -> Vec<u8> {
         let mut v: Vec<u8> = p.lamps.iter().filter(|l| l.pip.is_some() && (named(m).unwrap().go)(&c, l).lev > 0.3).map(|l| l.pip.unwrap()).collect();

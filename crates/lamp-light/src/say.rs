@@ -27,6 +27,10 @@ pub struct Said {
 pub struct Line {
     pub at: f32,
     pub text: String,
+    /// when each word starts and ends, and how many letters come before it, where that's known
+    pub words: Vec<(f32, f32, usize)>,
+    /// when it's over, if somebody said
+    pub end: Option<f32>,
 }
 
 /// Two words that belong together come before the ones that stand alone.
@@ -89,7 +93,10 @@ pub fn acts(lines: &[Line], gap: f32) -> Vec<Said> {
         let n = low.chars().count().max(1) as f32;
         // how long it takes to sing it: until the next line, but nobody stretches one for ever
         let long = lines.get(i + 1).map_or(4., |x| x.at - l.at).clamp(0.4, 0.8 + n * 0.09);
-        let when = |b: usize| l.at + long * low[..b].chars().count() as f32 / n;
+        let when = |b: usize| {
+            let k = low[..b].chars().count();
+            l.words.iter().rev().find(|w| w.2 <= k).map_or(l.at + long * k as f32 / n, |w| w.0)
+        };
         // a number only counts when it's counting: "one, two, three", not "you're the one"
         let faces: Vec<bool> = words.iter().map(|w| matches!(one(w.1), Some(Act::Face(_)))).collect();
         let counting = |k: usize| faces[k] && (k > 0 && faces[k - 1] || faces.get(k + 1) == Some(&true));
@@ -127,8 +134,63 @@ pub fn lrc(text: &str) -> Vec<Line> {
             ats.push(at);
             rest = r.trim();
         }
-        out.extend(ats.into_iter().map(|at| Line { at, text: rest.to_string() }));
+        out.extend(ats.into_iter().map(|at| Line { at, text: rest.to_string(), words: vec![], end: None }));
     }
+    out.sort_by(|a, b| a.at.total_cmp(&b.at));
+    out
+}
+
+/// Lyrics with a time for every single word, the way LRCLIB writes them down (its "lyricsfile").
+pub fn timed(text: &str) -> Vec<Line> {
+    let mut out: Vec<Line> = vec![];
+    let mut inside = false;
+    for l in text.lines() {
+        let word = l.starts_with("  ") && l.trim_start().starts_with("- text:");
+        let t = l.trim_start().trim_start_matches("- ").trim();
+        if t == "lines:" {
+            inside = true;
+        }
+        if !inside {
+            continue;
+        }
+        let ms = |s: &str| s.trim().parse::<f32>().ok().map(|v| v / 1000.);
+        if let Some(s) = t.strip_prefix("text:") {
+            let s = s.trim();
+            let s = s.strip_prefix(['"', '\'']).and_then(|s| s.strip_suffix(['"', '\''])).unwrap_or(s).replace("\\\"", "\"");
+            if word {
+                if let Some(l) = out.last_mut() {
+                    // (what counts is how long it is: that says where the next one starts)
+                    l.words.push((l.at, l.at, s.chars().count()));
+                }
+            } else {
+                out.push(Line { at: 0., text: s, words: vec![], end: None });
+            }
+        } else if let (Some(v), Some(l)) = (t.strip_prefix("start_ms:").and_then(ms), out.last_mut()) {
+            match l.words.last_mut() {
+                Some(w) => (w.0, w.1) = (v, v),
+                None => l.at = v,
+            }
+        } else if let (Some(v), Some(l)) = (t.strip_prefix("end_ms:").and_then(ms), out.last_mut()) {
+            match l.words.last_mut() {
+                Some(w) => w.1 = v,
+                None => l.end = Some(v),
+            }
+        }
+    }
+    for l in &mut out {
+        let mut k = 0;
+        for w in &mut l.words {
+            k += std::mem::replace(&mut w.2, k);
+        }
+        l.words.retain(|w| w.0 >= l.at - 1.);
+        // most don't say when a word is over: when the next one starts
+        for i in 0..l.words.len() {
+            if l.words[i].1 <= l.words[i].0 {
+                l.words[i].1 = l.words.get(i + 1).map(|w| w.0).or(l.end).unwrap_or(l.words[i].0 + 0.4);
+            }
+        }
+    }
+    out.retain(|l| l.at > 0. && !l.text.trim().is_empty());
     out.sort_by(|a, b| a.at.total_cmp(&b.at));
     out
 }
@@ -154,6 +216,14 @@ mod tests {
         // a line before a long pause isn't sung for all of it
         let a = acts(&lrc("[00:10.00] into the dark\n[00:40.00] x"), 10.);
         assert!(a[0].at < 12., "{a:?}");
+    }
+    #[test]
+    fn every_word_at_its_own_time() {
+        let f = "version: \"1.0\"\nmetadata:\n  title: a text\nlines:\n- text: \"it is all red \"\n  start_ms: 9000\n  end_ms: 12500\n  words:\n  - text: \"it \"\n    start_ms: 9000\n    end_ms: 9100\n  - text: \"is all \"\n    start_ms: 9100\n    end_ms: 9500\n  - text: \"red \"\n    start_ms: 11800\n- text: 'no words'\n  start_ms: 14000\n  end_ms: 15000\n";
+        let l = timed(f);
+        assert_eq!((l.len(), l[0].words.len(), l[0].words[2], l[1].at, l[1].end), (2, 3, (11.8, 12.5, 10), 14., Some(15.)));
+        assert_eq!(acts(&l, 10.), [Said { at: 11.8, act: Act::Colour(0xff0c14) }]);
+        assert!(timed("rubbish: 3\n- text:").is_empty() && timed("lines:\n- text: \"").is_empty());
     }
     #[test]
     fn reads_what_people_write() {

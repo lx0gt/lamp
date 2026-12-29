@@ -232,13 +232,14 @@ impl Show {
         let fade = (secs / spb).clamp(0.22, if self.look.fade > 0.85 { 1.3 } else { 0.86 });
 
         let voice = if song.voice.is_empty() { 0.5 + 0.3 * e } else { song.sings(t) as i32 as f32 };
-        self.voice += (voice - self.voice) * near(7.);
+        self.voice += (voice - self.voice) * near(if voice > self.voice { 20. } else { 7. });
+        let word = song.word(t).map_or(0., |s| hit(s, 0.34));
         let (mv, seed) = match left {
             Some(_) if self.look.only.is_empty() => (named("climb").unwrap(), song.own),
             _ => self.choose(kind, nth, beat - b0, e),
         };
         self.doing = mv.name;
-        let cue = Cue { place: &self.place, beat, e, fade, left, since, voice: self.voice, high: live.as_ref().map_or(1., |l| l.0.high), t, seed };
+        let cue = Cue { place: &self.place, beat, e, fade, left, since, voice: self.voice, word, high: live.as_ref().map_or(1., |l| l.0.high), t, seed };
 
         // the colours of this part
         let pal = self.palette();
@@ -299,7 +300,7 @@ impl Show {
         for (o, n) in self.out.iter_mut().zip(new) {
             // up at once, down no faster than a bulb can
             let lev = n.lev * self.look.bright;
-            let slew = if mv.soft { 9. } else { 60. };
+            let slew = if mv.name == "lone" { 22. } else if mv.soft { 9. } else { 60. };
             o.lev += (lev - o.lev) * near(if lev > o.lev { slew * 1.6 } else { slew });
             o.col = if o.lev < 0.03 || !mv.soft { n.col } else { mix(o.col, n.col, near(9.)) };
         }

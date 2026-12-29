@@ -55,7 +55,6 @@ final class Home {
             learn.song(player.track)
             learn.ahead(player.next.map(Track.init))
         }
-        if let t = player.track?.id, learn.facts.key == t || learn.facts.key.isEmpty { /* it's up to date */ }
         guard on else { return }
         switch light.line {
         case 2: (opening, tries) = (false, 0)
@@ -90,7 +89,16 @@ final class Home {
         if let kept, Set(kept.map(\.id)) == Set(a.channels.map(\.id)) { spots = kept } else { spots = Self.guess(a, bridge.fixtures) }
         light.room(spots)
     }
-    static let sample: [Spot] = [(-1, -1), (1, -1), (1, 1), (-1, 1), (0, 0)].enumerated().map { Spot(id: $0.offset, x: Float($0.element.0) * 0.5, y: Float($0.element.1) * 0.5) } + (0..<12).map { let (x, y) = around((Double($0) + 0.5) / 12); return Spot(id: 5 + $0, x: x, y: y, strip: true) }
+    static let sample: [Spot] = {
+        let five: [(Float, Float)] = [(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5), (0, 0)]
+        var s: [Spot] = []
+        for (i, p) in five.enumerated() { s.append(Spot(id: i, x: p.0, y: p.1)) }
+        for i in 0..<12 {
+            let p = around((Double(i) + 0.5) / 12)
+            s.append(Spot(id: 5 + i, x: p.0, y: p.1, strip: true))
+        }
+        return s
+    }()
     static func guess(_ a: Area, _ f: [Fixture]) -> [Spot] {
         let many = Dictionary(grouping: a.channels, by: \.light)
         let strip = { (c: Area.Channel) in (many[c.light]?.count ?? 1) > 1 || (f.first { $0.id == c.light }?.pieces ?? 1) > 1 }

@@ -15,7 +15,7 @@ struct SongsScreen: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            List { Group {
                 if !words.isEmpty {
                     ForEach(hits) { s in SongRow(song: s) { home.player.play(s, in: hits); picked() } }
                 } else {
@@ -35,8 +35,9 @@ struct SongsScreen: View {
                         }
                     }
                 }
-            }
+            }.listRowBackground(Color.clear) }
             .listStyle(.plain)
+            .scrollContentBackground(.hidden).background(Color.night)
             .navigationTitle("Songs")
             .navigationDestination(for: Playlist.self) { PlaylistScreen(list: $0, picked: picked) }
             .searchable(text: $words, prompt: "Songs on Apple Music")
@@ -108,8 +109,8 @@ struct PlaylistScreen: View {
     @Environment(Home.self) private var home
     @State private var songs: [Song]?
     var body: some View {
-        List(songs ?? []) { s in SongRow(song: s) { home.player.play(s, in: songs ?? []); picked() } }
-            .listStyle(.plain).navigationTitle(list.name)
+        List(songs ?? []) { s in SongRow(song: s) { home.player.play(s, in: songs ?? []); picked() }.listRowBackground(Color.clear) }
+            .listStyle(.plain).scrollContentBackground(.hidden).background(Color.night).navigationTitle(list.name)
             .overlay { if songs == nil { ProgressView() } else if songs?.isEmpty == true { ContentUnavailableView("No songs", systemImage: "music.note") } }
             .task {
                 let t = try? await list.with([.tracks]).tracks

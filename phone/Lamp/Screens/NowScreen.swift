@@ -9,8 +9,12 @@ struct NowScreen: View {
         @Bindable var home = home
         ZStack(alignment: .bottom) {
             CeilingView(light: home.light, spots: home.spots, zoom: 0.95, lift: [0, look ? -0.52 : -0.36]).ignoresSafeArea()
-            LinearGradient(stops: [.init(color: .night.opacity(0), location: 0), .init(color: .night.opacity(0.85), location: 0.42), .init(color: .night, location: 1)], startPoint: .top, endPoint: .bottom)
-                .frame(height: 430).ignoresSafeArea().allowsHitTesting(false)
+            // down to the very edge, behind the tabs too
+            VStack(spacing: 0) {
+                Spacer(minLength: 0)
+                LinearGradient(stops: [.init(color: .night.opacity(0), location: 0), .init(color: .night.opacity(0.85), location: 0.38), .init(color: .night, location: 0.8)], startPoint: .top, endPoint: .bottom).frame(height: 520)
+            }
+            .ignoresSafeArea().allowsHitTesting(false)
             VStack(alignment: .leading, spacing: 0) {
                 if let t = home.player.track {
                     Text(t.title).font(.hand(36, .largeTitle)).lineLimit(2).minimumScaleFactor(0.7)

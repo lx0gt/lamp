@@ -169,25 +169,42 @@ pub fn perhaps<'a>(want: &Track, found: &'a [Track]) -> Option<&'a Track> {
     }).map(|(_, t)| t)
 }
 
-/// Many libraries in one: taken in turns so no service buries the others, each song once.
-pub fn merge(lists: Vec<Vec<Track>>) -> Vec<Track> {
-    let mut seen = std::collections::HashSet::new();
-    let mut out = Vec::new();
-    let mut its: Vec<_> = lists.into_iter().map(|l| l.into_iter()).collect();
-    loop {
-        let mut any = false;
-        for it in &mut its {
-            if let Some(t) = it.next() {
-                any = true;
-                if seen.insert(key(&t)) {
-                    out.push(t);
-                }
+/// What you like on every service in one list, the newest first, each song once. Every service keeps the order it has in
+/// its own app. `when` knows the day of some songs; one without goes where songs like it would be: between the ones
+/// around it, or as far down as it is in its own list.
+pub fn by_date(lists: &[Vec<Track>], when: &std::collections::HashMap<String, i64>) -> Vec<Track> {
+    let mut known: Vec<i64> = lists.iter().flatten().filter_map(|t| when.get(&key(t)).copied()).collect();
+    known.sort_unstable_by(|a, b| b.cmp(a));
+    let place = |k: f64| -> f64 {
+        match known.len() {
+            0 => -k,
+            n => {
+                let x = k * (n - 1) as f64;
+                let (i, f) = (x as usize, x.fract());
+                known[i] as f64 * (1. - f) + known[(i + 1).min(n - 1)] as f64 * f
             }
         }
-        if !any {
-            return out;
+    };
+    let mut all: Vec<(f64, &Track)> = Vec::new();
+    for l in lists {
+        let day: Vec<Option<f64>> = l.iter().map(|t| when.get(&key(t)).map(|w| *w as f64)).collect();
+        // the day of the next song that has one
+        let mut below = vec![f64::MIN; l.len()];
+        let mut d = f64::MIN;
+        for i in (0..l.len()).rev() {
+            d = day[i].unwrap_or(d);
+            below[i] = d;
+        }
+        let mut above = f64::MAX;
+        for (i, t) in l.iter().enumerate() {
+            let w = day[i].unwrap_or_else(|| place(i as f64 / l.len() as f64).max(below[i]).min(above));
+            above = above.min(w);
+            all.push((w, t));
         }
     }
+    all.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let mut seen = std::collections::HashSet::new();
+    all.into_iter().filter(|(_, t)| seen.insert(key(t))).map(|(_, t)| t.clone()).collect()
 }
 
 #[cfg(test)]
@@ -240,8 +257,18 @@ mod tests {
         assert!(perhaps(&t("Runaway", "Kanye West", 548), &[t("Runaway", "Ye", 547)]).is_some());
     }
     #[test]
-    fn merges_without_doubles() {
-        let m = merge(vec![vec![t("A", "x", 1), t("B", "x", 1)], vec![t("a (feat. y)", "X", 1), t("C", "z", 1)]]);
-        assert_eq!(m.iter().map(|t| t.title.as_str()).collect::<Vec<_>>(), ["A", "B", "C"]);
+    fn liked_songs_by_date() {
+        let l = |s: &str| s.split(' ').map(|n| t(n, "x", 1)).collect::<Vec<_>>();
+        let names = |v: Vec<Track>| v.iter().map(|t| t.title.clone()).collect::<Vec<_>>().join(" ");
+        let day = |d: &[(&str, i64)]| d.iter().map(|(n, w)| (key(&t(n, "x", 1)), *w)).collect::<std::collections::HashMap<_, _>>();
+        // Apple knows its days, YouTube only the order
+        let out = names(by_date(&[l("a1 a2 a3"), l("y1 y2 y3")], &day(&[("a1", 300), ("a2", 200), ("a3", 100)])));
+        assert_eq!(out, "a1 y1 y2 a2 y3 a3");
+        // one that was just liked is on top, and its list stays in order
+        let out = names(by_date(&[l("a1 a2 a3"), l("new y1 y2")], &day(&[("a1", 300), ("a2", 200), ("a3", 100), ("new", 900)])));
+        assert!(out.starts_with("new a1") || out.starts_with("new y1"), "{out}");
+        assert!(out.find("y1") < out.find("y2"));
+        // no days at all: in turns; the same song twice: once
+        assert_eq!(names(by_date(&[l("a b"), l("A c")], &day(&[]))), "a b c");
     }
 }

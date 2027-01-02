@@ -56,7 +56,7 @@ pub fn bytes(url: &str) -> anyhow::Result<Vec<u8>> {
 }
 
 /// Video thumbnails often come with black above and below the picture: just the picture, then.
-fn unboxed(img: image::DynamicImage) -> image::DynamicImage {
+pub fn unboxed(img: image::DynamicImage) -> image::DynamicImage {
     use image::GenericImageView;
     let (w, h) = img.dimensions();
     if w * 5 < h * 6 || h < 60 {

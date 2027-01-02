@@ -33,7 +33,8 @@ impl Lamp {
         // the clock runs differently from here on
         let at = self.clock();
         self.warp = w;
-        (self.pos, self.pos_at) = (at, Instant::now());
+        self.pos = at;
+        self.clock(); // it runs at the new speed from here
         if self.sp_anchor.is_some() {
             self.sp_anchor = Some((Instant::now(), at));
         }

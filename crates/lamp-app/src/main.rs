@@ -19,7 +19,10 @@ mod float;
 mod ghost;
 mod hear;
 mod home;
+mod dust;
+mod glide;
 mod hue;
+mod steady;
 mod icons;
 mod immerse;
 mod input;
@@ -38,6 +41,7 @@ mod records;
 mod rgb;
 mod room;
 mod rope;
+mod samples;
 mod saved;
 mod services;
 mod settings;
@@ -92,7 +96,6 @@ pub(crate) enum Page {
     /// the song playing now: covers and words
     Now,
     Stats,
-    Settings,
 }
 
 /// Where a playlist lives.
@@ -125,6 +128,8 @@ pub(crate) struct Open {
 pub(crate) enum Msg {
     /// take the pocket player out, or put it away
     Pocket,
+    Hue(hue::Note),
+    HueAt(hue::Pair),
     Web(lamp_webplay::Event),
     /// the second page, showing a music video
     Clip(lamp_webplay::Event),
@@ -246,9 +251,18 @@ pub(crate) struct Lamp {
     // what's on the pages
     page: Page,
     back: Vec<Been>,
+    /// where "back" came from
+    ahead_of: Vec<Been>,
+    /// the settings are up, since then
+    setting: Option<Instant>,
+    glide: glide::Gliding,
     home: Option<Arc<Home>>,
     home_error: Option<String>,
+    lib: library::Lively,
+    samples: samples::Samples,
     liked: Vec<Track>,
+    /// the same, as each service has it
+    liked_on: Vec<(Service, Vec<Track>)>,
     liked_keys: std::collections::HashSet<String>,
     favs: store::Favs,
     /// songs you didn't want just now: up next leaves them out
@@ -315,7 +329,8 @@ pub(crate) struct Lamp {
     /// the song the last mix was made from
     mix_seed: String,
     pos: f64,
-    pos_at: Instant,
+    /// the song's clock, see steady.rs
+    steady: std::cell::RefCell<steady::Steady>,
     dur: f64,
     playing: bool,
     loading: bool,
@@ -339,7 +354,15 @@ pub(crate) struct Lamp {
     /// how much room a page has, sideways
     wide: f32,
     palette: [u32; 3],
-    hue_sent: [u32; 3],
+    /// what the lamps were last told about the song
+    hue_knows: String,
+    /// connecting to a bridge: how far that is, and the way to call it off
+    hue_pair: Option<(hue::Pair, Arc<std::sync::atomic::AtomicBool>)>,
+    hue_areas: Vec<(String, String)>,
+    /// it wasn't found: then you can say where it is
+    hue_lost: bool,
+    /// signing in with Hue works; None until somebody asked
+    hue_signs: Option<bool>,
     level: Option<f32>,
     level_at: Instant,
     beats: u32,
@@ -369,6 +392,11 @@ pub(crate) struct Lamp {
     hue: std::sync::mpsc::Sender<hue::Cmd>,
     pub(crate) rgb: std::sync::mpsc::Sender<rgb::Cmd>,
     island: Option<WindowHandle<island::Island>>,
+    /// it wants the music video, and the newest picture of it, numbered
+    pocket_film: bool,
+    pocket_still: (u64, Option<Arc<str>>),
+    /// lamp's own window
+    shell: Option<gpui::AnyWindowHandle>,
     float: Option<WindowHandle<float::Float>>,
     phone: Option<phone::Remote>,
     /// the visuals were asked for from somewhere without a window
@@ -400,6 +428,8 @@ pub(crate) struct Lamp {
     want_full: bool,
     /// the button on the video was pressed
     grow: bool,
+    /// a side button pressed over a page: back, or forward
+    thumb: Option<bool>,
     /// how far each sideways row has been scrolled
     strips: RefCell<HashMap<SharedString, ScrollHandle>>,
     /// what each service puts on Home for you
@@ -489,18 +519,19 @@ impl Lamp {
             let _ = discord.send(discord::Cmd::App(discord::APP.into()));
         }
         let say = tx.clone();
-        let hue = hue::start(move |s| {
-            let _ = say.try_send(Msg::Say(s));
-        });
-        if settings.hue_on {
-            let _ = hue.send(hue::Cmd::Link(settings.hue_ip.clone(), settings.hue_key.clone()));
-        }
-        let say = tx.clone();
         let rgb = rgb::start(move |s| {
             let _ = say.try_send(Msg::Say(s));
         });
         if settings.rgb_on {
             let _ = rgb.send(rgb::Cmd::On(true));
+        }
+        let say = tx.clone();
+        let hue = hue::start(rgb.clone(), move |n| {
+            let _ = say.try_send(Msg::Hue(n));
+        });
+        let _ = hue.send(hue::Cmd::Bright(settings.hue_bright as f32 / 100.));
+        if settings.hue_on && !settings.hue.user.is_empty() {
+            let _ = hue.send(hue::Cmd::Link(Some(settings.hue.clone())));
         }
         // the next lamp to be opened comes here instead
         let door = tx.clone();
@@ -537,7 +568,7 @@ impl Lamp {
             shop: field("find a record", ""),
             within: field("find in this playlist", ""),
             filter: field("find in liked songs", ""),
-            hue_ip: field("192.168.1.20", &settings.hue_ip),
+            hue_ip: field("192.168.1.20", ""),
             name: field("your name", &settings.name),
             relay: field(together::RELAY, &settings.relay),
             code: field("paste a room code", ""),
@@ -615,9 +646,15 @@ impl Lamp {
             film_room: Rc::default(),
             page: Page::Home,
             back: Vec::new(),
+            ahead_of: Vec::new(),
+            setting: None,
+            glide: Default::default(),
             home: None,
             home_error: None,
+            lib: Default::default(),
+            samples: Default::default(),
             liked: Vec::new(),
+            liked_on: Vec::new(),
             liked_keys: Default::default(),
             favs: store::favs(),
             skipped: Vec::new(),
@@ -665,7 +702,7 @@ impl Lamp {
             fetching_mix: false,
             mix_seed: String::new(),
             pos: 0.,
-            pos_at: now,
+            steady: Default::default(),
             dur: 0.,
             playing: false,
             loading: false,
@@ -685,7 +722,11 @@ impl Lamp {
             accent: theme::ACCENT,
             wide: 1000.,
             palette: [0xffb86b, 0xff7a5c, 0x9b6bff],
-            hue_sent: [0; 3],
+            hue_knows: String::new(),
+            hue_pair: None,
+            hue_areas: vec![],
+            hue_lost: false,
+            hue_signs: None,
             level: None,
             level_at: now,
             beats: 0,
@@ -708,6 +749,9 @@ impl Lamp {
             hue,
             rgb,
             island: None,
+            pocket_film: false,
+            pocket_still: (0, None),
+            shell: None,
             float: None,
             phone: None,
             want_visuals: false,
@@ -730,6 +774,7 @@ impl Lamp {
             opened_at: now,
             want_full: false,
             grow: false,
+            thumb: None,
             strips: Default::default(),
             feed: Default::default(),
             art_seen: HashMap::new(),
@@ -891,6 +936,7 @@ impl Lamp {
         self.queue.repeat = repeat;
         self.queue.jump(i);
         (self.pos, self.dur, self.parked) = (pos, dur, Some(pos));
+        self.steady.get_mut().put(pos, true);
     }
 
     /// Home can show a thousand covers: the ones nobody has seen for a while make room.
@@ -957,11 +1003,7 @@ impl Lamp {
     }
     pub(crate) fn refresh_light(&mut self) {
         if let Some(p) = self.now_art().map(|a| a.1) {
-            // Hue lamps get the cover's true colours; the screen only if you like it that way
-            if self.settings.hue_on && p != self.hue_sent {
-                self.hue_sent = p;
-                let _ = self.hue.send(hue::Cmd::Colours(p));
-            }
+            // the lamps in the room get the cover's true colours (see `light_song`); the screen only if you like it that way
             if self.settings.rgb_on {
                 let _ = self.rgb.send(rgb::Cmd::Colours(p));
             }
@@ -977,15 +1019,21 @@ impl Lamp {
     }
 
     /// Remember this page before another takes its place.
-    pub(crate) fn leave(&mut self) {
+    fn here(&self) -> Been {
         let (page, open, spot) = (self.page, &self.open, &self.spot);
-        self.back.push(Been { page, open: open.clone().filter(|_| page == Page::Playlist), spot: spot.clone().filter(|_| page == Page::Place) });
+        Been { page, open: open.clone().filter(|_| page == Page::Playlist), spot: spot.clone().filter(|_| page == Page::Place) }
+    }
+    pub(crate) fn leave(&mut self) {
+        self.setting = None;
+        self.ahead_of.clear();
+        self.back.push(self.here());
         if self.back.len() > 30 {
             self.back.remove(0);
         }
     }
     pub(crate) fn go(&mut self, p: Page, cx: &mut Context<Self>) {
         self.leave_immersive();
+        self.setting = None;
         if self.page != p {
             self.leave();
             self.page = p;
@@ -998,13 +1046,53 @@ impl Lamp {
         }
         cx.notify();
     }
+    fn be(&mut self, b: Been, cx: &mut Context<Self>) {
+        self.page = b.page;
+        self.open = b.open.or(self.open.take());
+        self.spot = b.spot.or(self.spot.take());
+        self.menu = None;
+        cx.notify();
+    }
     pub(crate) fn go_back(&mut self, cx: &mut Context<Self>) {
         if let Some(b) = self.back.pop() {
-            self.page = b.page;
-            self.open = b.open.or(self.open.take());
-            self.spot = b.spot.or(self.spot.take());
-            cx.notify();
+            self.ahead_of.push(self.here());
+            self.be(b, cx);
         }
+    }
+    pub(crate) fn go_on(&mut self, cx: &mut Context<Self>) {
+        if let Some(b) = self.ahead_of.pop() {
+            self.back.push(self.here());
+            self.be(b, cx);
+        }
+    }
+    /// The mouse's side buttons: back closes whatever is on top first.
+    pub(crate) fn side_button(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if on {
+            if self.setting.is_none() && self.connect.is_none() && !self.im.on {
+                self.go_on(cx);
+            }
+        } else if self.menu.take().is_some() || self.setting.take().is_some() {
+        } else if self.connect.is_some() {
+            self.close_connect(cx);
+        } else if self.im.finding {
+            self.explore(false, window, cx);
+        } else if self.im.on {
+            if self.any_open() { self.close_all(cx) } else { self.leave_immersive() }
+        } else if self.page == Page::Records && self.put_back() {
+        } else {
+            self.go_back(cx);
+        }
+        cx.notify();
+    }
+    /// The settings, over whatever is on; at one part of them, or put away again.
+    pub(crate) fn open_settings(&mut self, part: Option<&'static str>, cx: &mut Context<Self>) {
+        self.menu = None;
+        if part.is_none() && self.setting.take().is_some() {
+            return cx.notify();
+        }
+        self.jump = part.or(self.jump);
+        self.setting = Some(Instant::now());
+        cx.notify();
     }
 
     pub(crate) fn toast(&mut self, s: impl Into<SharedString>, cx: &mut Context<Self>) {
@@ -1040,7 +1128,8 @@ impl Lamp {
                     let _ = p.space_is(id, &s.wav, s.gain);
                 }
             }
-            Msg::Web(lamp_webplay::Event::Frame { j }) | Msg::Clip(lamp_webplay::Event::Frame { j }) => self.film_came(j),
+            Msg::Web(lamp_webplay::Event::Frame { j }) | Msg::Clip(lamp_webplay::Event::Frame { j }) => return self.film_came(j, cx),
+            Msg::Web(lamp_webplay::Event::Thumb { on }) | Msg::Clip(lamp_webplay::Event::Thumb { on }) => self.thumb = Some(on),
             Msg::Web(lamp_webplay::Event::Grow) | Msg::Clip(lamp_webplay::Event::Grow) => self.grow = true,
             Msg::Web(lamp_webplay::Event::Sharp { id, tall, want, best }) | Msg::Clip(lamp_webplay::Event::Sharp { id, tall, want, best }) => tracing::info!("the video {} is {tall} lines tall, asked for {want}, YouTube has {best}", id.unwrap_or_default()),
             Msg::Web(lamp_webplay::Event::Shape { a, .. }) => self.shape_film(true, a, cx),
@@ -1259,7 +1348,7 @@ impl Lamp {
                     }
                     lamp_spotify::Event::Position { id, pos_ms } if id == cur => {
                         self.pos = pos_ms as f64 / 1000.;
-                        self.pos_at = Instant::now();
+                        self.steady.get_mut().told(self.pos);
                         if self.playing {
                             self.sp_anchor = Some((Instant::now(), self.pos));
                         }
@@ -1284,6 +1373,13 @@ impl Lamp {
             Msg::Shelf(ev) => self.on_shelf(ev, cx),
             Msg::Room(m) => self.on_room(m, cx),
             Msg::Say(s) => self.toast(s, cx),
+            Msg::Hue(n) => self.hue_says(n, cx),
+            Msg::HueAt(p) => {
+                if let Some(h) = &mut self.hue_pair {
+                    h.0 = p;
+                    cx.notify();
+                }
+            }
             Msg::Phone(a, back) => self.on_phone(a, back, cx),
             Msg::Open(l) => {
                 self.want_front = true;
@@ -1368,9 +1464,13 @@ impl Lamp {
 
     /// Things that need the window, once per redraw.
     fn before_draw(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.shell = Some(window.window_handle());
         self.accent = theme::lit(if self.settings.tone == 0 { self.palette[0] } else { self.settings.tone });
         self.wide = f32::from(window.viewport_size().width) - if self.settings.rail_small { 122. } else { 318. } - if self.side.is_some() { 346. } else { 0. };
         self.listen();
+        if let Some(on) = self.thumb.take() {
+            self.side_button(on, window, cx);
+        }
         if std::mem::take(&mut self.grow) {
             self.size_film(true, window, cx);
         }
@@ -1440,7 +1540,7 @@ impl Lamp {
     /// The hidden page shows itself in two places: the video on the Now page, and Google's sign-in.
     fn place_web(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(p) = &self.player else { return };
-        let video = self.trying_film() || self.watching() && self.queue.current().is_some() && self.own_video() && (self.menu.is_none() || self.film_top) && self.connect.is_none();
+        let video = self.trying_film() || self.watching() && self.queue.current().is_some() && self.own_video() && (self.menu.is_none() && self.setting.is_none() || self.film_top) && self.connect.is_none();
         // Google's page shows while it has something to ask; lamp covers the hops before and after
         let sign = self.connect == Some(connect::Connect::With(Service::YouTubeMusic)) && self.yt.asking();
         if video != self.video_shown {

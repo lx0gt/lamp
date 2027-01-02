@@ -18,6 +18,7 @@ lamp-spotify.workspace = true
 lamp-audio.workspace = true
 lamp-shelf.workspace = true
 lamp-motion.workspace = true
+lamp-light.workspace = true
 lamp-win.workspace = true
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 cpal = "0.15"

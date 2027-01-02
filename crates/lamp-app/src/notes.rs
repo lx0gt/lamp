@@ -9,6 +9,40 @@ pub struct Update {
 }
 
 pub const NOTES: &[Update] = &[Update {
+    version: "0.2.1",
+    name: "lights on",
+    short: "Your Hue lights and keyboard play the same show, one Liked songs, and a real lamp in the record store.",
+    parts: &[
+        (
+            "lights",
+            &[
+                "Philips Hue follows the whole song now: its beats, its parts, its words, and dark before the drop.",
+                "Your keyboard, mouse and headset show the same as the lights in your room, at the same moment.",
+                "Connecting waits until you press the bridge's button. If the bridge gets a new address, lamp finds it.",
+                "Connected before? Once more, please: lamp has a faster way to the lights.",
+            ],
+        ),
+        (
+            "library",
+            &[
+                "Apple Music's favourites and YouTube Music's liked songs are one list: Liked songs, the newest first.",
+                "Playlists are in the order your apps have them. The button over the list changes that.",
+                "Covers rise, turn and trade places, with a bit of dust.",
+            ],
+        ),
+        (
+            "everywhere",
+            &[
+                "Settings open over the page you're on.",
+                "Scrolling is smooth, and the mouse's side buttons go back and forward.",
+                "Lyrics don't jump back and forth any more.",
+                "The CD case shines like one. The buttons for looks show the song that's on.",
+                "The pocket player has the music video: press until it comes up.",
+                "The record store has a lamp, a plant and walnut shelves, and scrolls the other way.",
+            ],
+        ),
+    ],
+}, Update {
     version: "0.2.0",
     name: "after dark",
     short: "The highway, the drift at night, a stage for every song, and a skeleton who dresses up.",

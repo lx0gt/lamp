@@ -106,9 +106,9 @@ pub struct Settings {
     pub phones: Option<lamp_core::space::Phones>,
     pub studio: String,
     pub around: String,
-    /// the library beside the pages: "lists", "albums" or "artists"; "recent" or "name" first; as covers
+    /// the library beside the pages: "lists", "albums" or "artists"; in which order: "" (as in your apps), "opened" or "name"; as covers
     pub lib_show: String,
-    pub lib_sort: String,
+    pub lib_order: String,
     pub lib_grid: bool,
     /// kept at the top, and when each was last opened
     pub pins: Vec<String>,
@@ -151,9 +151,15 @@ pub struct Settings {
     /// the phone remote, and the word its address has in it
     pub phone_on: bool,
     pub phone_word: String,
+    pub hue: crate::hue::Bridge,
+    /// from before lamp kept all of it in one place
+    #[serde(skip_serializing)]
     pub hue_ip: String,
+    #[serde(skip_serializing)]
     pub hue_key: String,
     pub hue_on: bool,
+    /// how bright it gets at most, in percent
+    pub hue_bright: u32,
     /// the song on the keyboard, mouse and headset
     pub rgb_on: bool,
     pub name: String,
@@ -220,7 +226,7 @@ impl Default for Settings {
             studio: String::new(),
             around: String::new(),
             lib_show: "lists".into(),
-            lib_sort: "recent".into(),
+            lib_order: String::new(),
             lib_grid: false,
             pins: Vec::new(),
             opened: Default::default(),
@@ -244,9 +250,11 @@ impl Default for Settings {
             portable: false,
             phone_on: false,
             phone_word: String::new(),
+            hue: Default::default(),
             hue_ip: String::new(),
             hue_key: String::new(),
             hue_on: false,
+            hue_bright: 80,
             rgb_on: false,
             name: String::new(),
             country: String::new(),
@@ -267,6 +275,10 @@ impl Settings {
         s.fresh_sliders();
         for (k, rock) in std::mem::take(&mut s.rock_ones) {
             s.nights.entry(k).or_insert(if rock { "rock" } else { "rave" }.into());
+        }
+        let (ip, key) = (std::mem::take(&mut s.hue_ip), std::mem::take(&mut s.hue_key));
+        if s.hue.user.is_empty() && !key.is_empty() {
+            (s.hue.ip, s.hue.user) = (ip, key);
         }
         // closed while an artist's look was on
         if let Some(l) = s.own_look.take() {

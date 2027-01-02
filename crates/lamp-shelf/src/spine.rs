@@ -1,4 +1,4 @@
-//! Hand-lettered divider cards, the sign, and small image helpers.
+//! Hand-lettered divider cards, and everything else that's drawn for the store.
 
 use crate::canvas::{self, hand, Align, Canvas};
 
@@ -12,44 +12,12 @@ pub fn label(text: &str, w: u32, h: u32) -> Vec<u8> {
     c.rgba()
 }
 
-/// lamp's mark as a sign maker bends it: what goes round it, and what's drawn inside it.
-const TUBE: [&str; 2] = [
-    "M82.0 20.0C88.7 15.0 119.9 13.3 128.0 12.0C136.1 10.7 166.6 2.6 172.0 6.0C177.4 9.4 184.9 42.3 188.0 50.0C191.1 57.7 202.8 84.9 206.0 92.0C209.2 99.1 226.1 124.0 223.0 129.0C219.9 134.0 181.4 145.2 172.0 148.0C162.6 150.8 127.7 158.5 118.0 160.0C108.3 161.5 73.5 165.0 64.0 165.0C54.5 165.0 16.0 164.2 13.0 160.0C10.0 155.8 27.3 126.3 31.0 118.0C34.7 109.7 49.4 76.8 54.0 68.0C58.6 59.2 75.3 25.0 82.0 20.0ZM100.0 166.0C100.0 166.0 108.0 210.0 108.0 210.0M146.0 158.0C146.0 158.0 152.0 206.0 152.0 206.0M58.0 214.0C65.6 210.4 89.2 208.0 104.0 206.0C118.8 204.0 150.6 200.3 164.0 200.0C177.4 199.7 193.3 201.2 200.0 204.0C206.7 206.8 211.7 215.2 212.0 220.0C212.3 224.8 209.3 234.4 202.0 238.0C194.7 241.6 173.2 244.3 160.0 246.0C146.8 247.7 121.2 250.0 108.0 250.0C94.8 250.0 74.1 248.5 66.0 246.0C57.9 243.5 51.1 236.5 50.0 232.0C48.9 227.5 50.4 217.6 58.0 214.0Z",
-    "M60.4 129.4C61.5 124.8 65.1 110.5 67.3 101.8C69.5 93.0 72.0 80.6 73.9 76.7C75.7 72.9 76.8 75.9 78.4 78.6C80.1 81.3 81.8 89.0 83.6 93.1C85.5 97.3 87.8 103.2 89.5 103.3C91.2 103.5 92.1 98.8 93.7 94.1C95.3 89.4 97.3 80.6 99.2 75.2C101.0 69.8 103.7 61.4 104.7 61.5C105.8 61.6 105.4 70.2 105.7 75.9C105.9 81.5 105.5 89.8 106.0 95.5C106.4 101.3 107.0 107.8 108.4 110.5C109.8 113.3 111.7 114.9 114.3 112.2C117.0 109.5 120.9 100.1 124.2 94.3C127.5 88.5 130.1 82.5 134.2 77.3C138.3 72.1 146.5 65.3 148.9 62.9M162.0 50.0C163.7 55.5 173.4 85.7 176.0 96.0C178.6 106.3 183.0 131.2 184.0 136.0",
-];
-/// One of the sign's two tubes. Red = the glass, green = its close glow, blue = its wide glow.
-pub fn neon(which: usize, size: u32) -> Vec<u8> {
-    let mut c = Canvas::new(512., 512., size as f32 / 512.);
-    let path = format!(r#"<g transform="rotate(-3.2 128 128)"><path d="{}" fill="none" stroke="currentColor" stroke-width="{}" stroke-linecap="round" stroke-linejoin="round"/></g>"#, TUBE[which], [4.6, 5.2][which]);
-    c.icon(&path, 256., 64., 64., 384., 0xffffff, 1.);
-    let core: Vec<f32> = c.rgba().chunks_exact(4).map(|p| p[3] as f32 / 255.).collect();
-    let n = size as usize;
-    let (near, far) = (blur(&core, n, n / 100), blur(&core, n, n / 14));
-    (0..n * n).flat_map(|i| [(core[i] * 255.) as u8, (near[i] * 1.2 * 255.).min(255.) as u8, (far[i] * 4. * 255.).min(255.) as u8, 255]).collect()
-}
-/// Two passes of a box each way: close enough to a gaussian.
-fn blur(src: &[f32], n: usize, r: usize) -> Vec<f32> {
-    let mut a = src.to_vec();
-    for _ in 0..2 {
-        for flip in [false, true] {
-            let at = |i: usize, j: usize| if flip { j * n + i } else { i * n + j };
-            let mut b = vec![0f32; n * n];
-            for i in 0..n {
-                let mut sum: f32 = (0..=r).map(|j| a[at(i, j)]).sum();
-                for j in 0..n {
-                    b[at(i, j)] = sum / (2 * r + 1) as f32;
-                    if j + r + 1 < n {
-                        sum += a[at(i, j + r + 1)];
-                    }
-                    if j >= r {
-                        sum -= a[at(i, j - r)];
-                    }
-                }
-            }
-            a = b;
-        }
-    }
-    a
+/// What's drawn inside lamp's mark, for the shade of the lamp in the store.
+const SCRIBBLE: &str = "M60.4 129.4C61.5 124.8 65.1 110.5 67.3 101.8C69.5 93.0 72.0 80.6 73.9 76.7C75.7 72.9 76.8 75.9 78.4 78.6C80.1 81.3 81.8 89.0 83.6 93.1C85.5 97.3 87.8 103.2 89.5 103.3C91.2 103.5 92.1 98.8 93.7 94.1C95.3 89.4 97.3 80.6 99.2 75.2C101.0 69.8 103.7 61.4 104.7 61.5C105.8 61.6 105.4 70.2 105.7 75.9C105.9 81.5 105.5 89.8 106.0 95.5C106.4 101.3 107.0 107.8 108.4 110.5C109.8 113.3 111.7 114.9 114.3 112.2C117.0 109.5 120.9 100.1 124.2 94.3C127.5 88.5 130.1 82.5 134.2 77.3C138.3 72.1 146.5 65.3 148.9 62.9M162.0 50.0C163.7 55.5 173.4 85.7 176.0 96.0C178.6 106.3 183.0 131.2 184.0 136.0";
+pub fn scribble(size: u32) -> Vec<u8> {
+    let mut c = Canvas::new(256., 256., size as f32 / 256.);
+    c.icon(&format!(r#"<path d="{SCRIBBLE}" fill="none" stroke="currentColor" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round"/>"#), 256., 0., 0., 256., 0xffffff, 1.);
+    c.rgba().chunks_exact(4).flat_map(|p| [p[3], p[3], p[3], 255]).collect()
 }
 
 /// Sixteen stickers people left on the bins, four by four.

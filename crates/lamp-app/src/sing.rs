@@ -81,9 +81,10 @@ pub(crate) fn start(rx: mpsc::Receiver<Cmd>, out: Arc<Mutex<Option<Sung>>>, on_f
             last = t0;
             // the players say where they are now and then, a little early or late: lean toward it, don't jump
             let want = told.0 + told.1.elapsed().as_secs_f32() * told.2;
-            now += dt * told.2;
-            let off = want - now;
-            now += if off.abs() > 0.4 { off } else { off * 0.10 };
+            let off = want - (now + dt * told.2);
+            let next = now + dt * told.2 + off * 0.10;
+            // sung words don't get unsung: unless it's somewhere else in the song, it waits rather than going back
+            now = if off.abs() > 0.6 { want } else if told.2 > 0. { next.max(now) } else { next };
             moving = c.step(now, dt, told.2 > 0.) || off.abs() > 0.01;
             match c.draw() {
                 Ok(px) => {
@@ -156,10 +157,12 @@ impl Lamp {
             let _ = tx.send(Cmd::Font(font));
         }
         if let Some((id, lyrics::Lyrics::Synced(l))) = &self.lyrics {
-            let key = (id.clone(), l.len(), l.iter().any(|l| !l.words.is_empty()), l.iter().map(|l| l.under.len()).sum::<usize>() * 1000 + (self.dur / 3.).round() as usize);
+            // (a player that changes its mind about how long the song is doesn't start the words over)
+            let tail = self.dur > 0. && l.last().is_some_and(|l| self.dur - l.at > 12.);
+            let key = (id.clone(), l.len(), l.iter().any(|l| !l.words.is_empty()), l.iter().map(|l| l.under.len()).sum::<usize>() * 2 + tail as usize);
             if key != self.sing.words {
                 let title = self.queue.current().map(|t| t.title.clone()).unwrap_or_default();
-                let _ = tx.send(Cmd::Words(lyrics::to_the_end(lyrics::verses(l, &title), self.dur as f32)));
+                let _ = tx.send(Cmd::Words(lyrics::to_the_end(lyrics::verses(l, &title), if tail { self.dur as f32 } else { 0. })));
                 self.sing.words = key;
                 self.sing.clock = None;
             }

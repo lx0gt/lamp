@@ -55,32 +55,34 @@ impl Lamp {
             }
         }
     }
-    pub(crate) fn ask_liked(&self, s: Service) -> Ask<Vec<Track>> {
+    /// What you like there, the newest first, and the day of each song where the service says so.
+    pub(crate) fn ask_liked(&self, s: Service) -> Ask<(Vec<Track>, Vec<i64>)> {
         match s {
             Service::YouTubeMusic => {
                 let y = self.ytm.clone();
-                job(async move { y.liked(5000).await })
+                job(async move { Ok((y.liked(5000).await?, vec![])) })
             }
             Service::Spotify => match self.spotify.clone() {
-                Some(sp) => job(async move { sp.liked(5000).await }),
+                Some(sp) => job(async move { Ok((sp.liked(5000).await?, vec![])) }),
                 None => no("Spotify isn't set up yet"),
             },
             Service::AppleMusic => match &self.apple {
                 Some(a) => {
                     let f = a.liked();
-                    Box::pin(async move { f.await.map(|l| l.into_iter().map(am_track).collect()) })
+                    Box::pin(async move { f.await.map(|l| { let days = l.iter().map(|t| t.added.unwrap_or(0)).collect(); (l.into_iter().map(am_track).collect(), days) }) })
                 }
                 None => no("Apple Music isn't set up yet"),
             },
             // your folders have a place of their own in the library
-            Service::Files => Box::pin(async { Ok(vec![]) }),
+            Service::Files => Box::pin(async { Ok((vec![], vec![])) }),
         }
     }
+    /// (not the one with your favourites: those are in Liked songs)
     pub(crate) fn ask_lists(&self, s: Service) -> Ask<Vec<PlaylistSummary>> {
         match s {
             Service::YouTubeMusic => {
                 let y = self.ytm.clone();
-                job(async move { y.playlists().await })
+                job(async move { Ok(y.playlists().await?.into_iter().filter(|p| !matches!(p.id.trim_start_matches("VL"), "LM" | "LL")).collect()) })
             }
             Service::Spotify => match self.spotify.clone() {
                 Some(sp) => job(async move { Ok(sp.playlists().await?.into_iter().map(|p| PlaylistSummary { id: p.id, name: p.name, artwork: p.artwork, track_count: p.track_count }).collect()) }),
@@ -248,9 +250,14 @@ impl Lamp {
     }
 
     pub(crate) fn load_library(&mut self, cx: &mut Context<Self>) {
+        // somebody's library from a file, to look at the app with something in it
+        if let Some(l) = std::env::var_os("LAMP_LIBRARY").and_then(|p| std::fs::read(p).ok()).and_then(|b| serde_json::from_slice(&b).ok()) {
+            (self.liked_on, self.lists) = l;
+            return self.blend_favs();
+        }
         let from: Vec<Service> = self.showing().into_iter().filter(|s| self.connected(*s)).collect();
         if from.is_empty() {
-            self.liked.clear();
+            self.liked_on.clear();
             self.lists.clear();
             self.blend_favs();
             return;
@@ -259,8 +266,8 @@ impl Lamp {
         if self.library_key != key {
             self.library_key = key.clone();
             // what it looked like last time, while the real thing loads
-            let (l, p) = store::get("library", &key, 24 * 60).unwrap_or_default();
-            self.liked = l;
+            let (l, p) = store::get("library 2", &key, 24 * 60).unwrap_or_default();
+            self.liked_on = l;
             self.lists = p;
             self.blend_favs();
         }
@@ -275,7 +282,7 @@ impl Lamp {
             let (mut liked, mut lists, mut errors) = (Vec::new(), Vec::new(), Vec::new());
             for (s, l, p) in asks {
                 match l.await {
-                    Ok(v) => liked.push(v),
+                    Ok(v) => liked.push((s, v)),
                     Err(e) => errors.push(format!("{} songs: {e}", s.name())),
                 }
                 match p.await {
@@ -289,15 +296,24 @@ impl Lamp {
                 }
                 this.library_loading = false;
                 // (an empty answer doesn't wipe out what was there: YouTube has bad moments)
-                if liked.iter().any(|l: &Vec<Track>| !l.is_empty()) {
-                    this.liked = if liked.len() == 1 { liked.pop().unwrap() } else { matching::merge(liked) };
+                let mut new = false;
+                for (s, (songs, days)) in liked.into_iter().filter(|l: &(Service, (Vec<Track>, Vec<i64>))| !l.1.0.is_empty()) {
+                    new = true;
+                    this.note_days(s, &songs, &days);
+                    match this.liked_on.iter_mut().find(|l| l.0 == s) {
+                        Some(l) => l.1 = songs,
+                        None => this.liked_on.push((s, songs)),
+                    }
+                }
+                if new {
+                    this.liked_on.retain(|l| from.contains(&l.0));
                     this.blend_favs();
                 }
                 if errors.is_empty() || !lists.is_empty() {
                     this.lists = lists;
                 }
                 this.library_error = errors.into_iter().next();
-                store::put("library", &key, &(&this.liked, &this.lists));
+                store::put("library 2", &key, &(&this.liked_on, &this.lists));
                 cx.notify();
             });
         })
@@ -398,10 +414,30 @@ impl Lamp {
     /// kept here.
     pub(crate) fn blend_favs(&mut self) {
         let hide: std::collections::HashSet<&String> = self.favs.hide.iter().collect();
-        let mut seen = std::collections::HashSet::new();
-        let all: Vec<Track> = self.favs.add.iter().chain(&self.liked).filter(|t| { let k = matching::key(t); !hide.contains(&k) && seen.insert(k) }).cloned().collect();
-        self.liked = all;
-        self.liked_keys = seen;
+        let lists: Vec<Vec<Track>> = std::iter::once(&self.favs.add).chain(self.liked_on.iter().map(|l| &l.1)).filter(|l| !l.is_empty()).cloned().collect();
+        self.liked = matching::by_date(&lists, &self.favs.when);
+        self.liked.retain(|t| !hide.contains(&matching::key(t)));
+        self.liked_keys = self.liked.iter().map(matching::key).collect();
+    }
+    /// The day each song was liked: what the service says, or today for one that's new on top of its list.
+    fn note_days(&mut self, s: Service, songs: &[Track], days: &[i64]) {
+        let before = self.favs.when.len();
+        let mut changed = false;
+        for (t, d) in songs.iter().zip(days).filter(|d| *d.1 > 0) {
+            changed |= self.favs.when.insert(matching::key(t), *d) != Some(*d);
+        }
+        if days.iter().all(|d| *d == 0) {
+            if let Some((_, old)) = self.liked_on.iter().find(|l| l.0 == s).filter(|l| !l.1.is_empty()) {
+                let old: std::collections::HashSet<String> = old.iter().map(matching::key).collect();
+                let now = together::now_ms();
+                for (i, t) in songs.iter().take_while(|t| !old.contains(&matching::key(t))).take(200).enumerate() {
+                    self.favs.when.entry(matching::key(t)).or_insert(now - i as i64);
+                }
+            }
+        }
+        if changed || self.favs.when.len() != before {
+            store::save_favs(&self.favs);
+        }
     }
     /// Keep this song, or let it go again.
     pub(crate) fn fav(&mut self, t: &Track, cx: &mut Context<Self>) {
@@ -413,6 +449,7 @@ impl Lamp {
         } else {
             self.favs.hide.retain(|x| *x != k);
             self.favs.add.insert(0, t.clone());
+            self.favs.when.insert(k.clone(), together::now_ms());
             self.toast("added to favourites", cx);
         }
         store::save_favs(&self.favs);

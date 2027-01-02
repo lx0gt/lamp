@@ -15,6 +15,8 @@ pub enum Cmd {
     Playing(bool),
     /// how it sounds, how far into the song that is, how fast it goes, what's known of it, when it's heard
     Heard(Box<Heard>, f32, f32, Arc<Plan>, Instant),
+    /// the lamps in the room, as keys: while they come the keyboard shows the same
+    Room(Box<Frame>),
 }
 /// Pictures a second: more than the lights can show would only pile up.
 const EVERY: Duration = Duration::from_millis(40);
@@ -130,10 +132,12 @@ pub fn start(say: impl Fn(String) + Send + 'static) -> mpsc::Sender<Cmd> {
         let mut looked = None::<Instant>;
         let mut keys = Keys::default();
         let mut now = None::<(Box<Heard>, f32, f32, Arc<Plan>, Instant)>;
+        let mut room = None::<(Box<Frame>, Instant)>;
         let (mut last, mut n) = (Instant::now(), 0u32);
         loop {
             // nothing plays, or nobody wants it: nothing to do until somebody says something
-            let live = on && playing && now.as_ref().is_some_and(|n| n.4.elapsed() < Duration::from_secs(3));
+            let lamps = room.as_ref().is_some_and(|r| r.1.elapsed() < Duration::from_millis(700));
+            let live = on && (lamps || playing && now.as_ref().is_some_and(|n| n.4.elapsed() < Duration::from_secs(3)));
             if !live {
                 steel.take().into_iter().for_each(Steel::close);
                 razer.take().into_iter().for_each(Razer::close);
@@ -151,6 +155,7 @@ pub fn start(say: impl Fn(String) + Send + 'static) -> mpsc::Sender<Cmd> {
                     }
                     Cmd::Colours(c) => colours = c,
                     Cmd::Playing(p) => playing = p,
+                    Cmd::Room(f) => room = Some((f, Instant::now())),
                     Cmd::Heard(h, at, rate, plan, due) => {
                         beat |= h.beat;
                         playing = true;
@@ -158,7 +163,8 @@ pub fn start(say: impl Fn(String) + Send + 'static) -> mpsc::Sender<Cmd> {
                     }
                 }
             }
-            if !on || !playing || now.is_none() {
+            let lamps = room.as_ref().filter(|r| r.1.elapsed() < Duration::from_millis(700)).map(|r| r.0.clone());
+            if !on || lamps.is_none() && (!playing || now.is_none()) {
                 continue;
             }
             if let Some(n) = &mut now {
@@ -183,11 +189,17 @@ pub fn start(say: impl Fn(String) + Send + 'static) -> mpsc::Sender<Cmd> {
             }
             let dt = last.elapsed().as_secs_f32().min(0.1);
             last = Instant::now();
-            let Some((h, at, rate, plan, due)) = &mut now else { continue };
-            // (the lights take a moment as well)
-            let t = *at + (Instant::now().saturating_duration_since(*due).as_secs_f32() - due.saturating_duration_since(Instant::now()).as_secs_f32() + 0.03) * *rate;
-            let f = keys.step(dt, h, t, *rate, plan, colours);
-            h.beat = false;
+            let f = match (lamps, &mut now) {
+                (Some(f), _) => *f,
+                (None, Some((h, at, rate, plan, due))) => {
+                    // (the lights take a moment as well)
+                    let t = *at + (Instant::now().saturating_duration_since(*due).as_secs_f32() - due.saturating_duration_since(Instant::now()).as_secs_f32() + 0.03) * *rate;
+                    let f = keys.step(dt, h, t, *rate, plan, colours);
+                    h.beat = false;
+                    f
+                }
+                _ => continue,
+            };
             n = n.wrapping_add(1);
             if steel.as_ref().is_some_and(|s| s.show(n, &f).is_err()) {
                 steel = None;

@@ -70,11 +70,11 @@
     };
   }
   const api = async (path, query) => (await music.api.music(path, query || {})).data;
-  async function allPages(path, max) {
+  async function allPages(path, max, query) {
     let out = [], offset = 0;
     while (out.length < max) {
       let d;
-      try { d = await api(path, { limit: 100, offset }); } catch (e) { if (out.length) break; throw e; }
+      try { d = await api(path, { limit: 100, offset, ...query }); } catch (e) { if (out.length) break; throw e; }
       const items = d.data || [];
       out = out.concat(items);
       if (!items.length || !d.next) break;
@@ -95,6 +95,14 @@
     if (!hit) throw new Error("not on Apple Music");
     return hit.id;
   }
+  // Apple's player counts whole seconds; the sound it plays knows better
+  const exact = () => {
+    const t = music.currentPlaybackTime || 0, m = music.isPlaying && [...document.querySelectorAll("audio,video")].find((m) => !m.paused && m.readyState >= 2 && Math.abs(m.currentTime - t) < 1.6);
+    return m ? m.currentTime : t;
+  };
+  // "Favourite Songs" is a playlist to Apple, with a tag on it
+  const playlists = () => allPages("/v1/me/library/playlists", 300, { "extend[library-playlists]": "tags" }).catch(() => allPages("/v1/me/library/playlists", 300));
+  const starred = (p) => { const a = p.attributes || {}; return !!(a.tags && a.tags.includes("favorited")) || (!a.canEdit && /^(favou?rite songs|الأغاني المفضلة|الأغاني المفضّلة)$/i.test(a.name || "")); };
   const handlers = {
     artist: async (c) => {
       const id = await findId("artists", c.value);
@@ -117,8 +125,18 @@
     },
     // more by the same artist
     mix: async (c) => (await songs(c.value)).filter((t) => t.id !== c.id),
-    liked: async () => (await allPages("/v1/me/library/songs", 500)).map(track),
-    playlists: async () => (await allPages("/v1/me/library/playlists", 300)).map((p) => ({ id: p.id, name: (p.attributes || {}).name || "", artwork: art(p.attributes, 600) })),
+    // the songs with a star, the newest first, as in Apple's own app; without that playlist, everything in the library
+    liked: async () => {
+      const list = (await playlists()).find(starred), dated = (x) => ({ ...track(x), added: Date.parse((x.attributes || {}).dateAdded || "") || null });
+      const ask = async (path, max) => {
+        for (const q of [{ sort: "-dateAdded", "extend[library-songs]": "dateAdded" }, { "extend[library-songs]": "dateAdded" }, {}]) { try { return await allPages(path, max, q); } catch (e) { if (!Object.keys(q).length) throw e; } }
+      };
+      let out = [];
+      if (list) out = (await ask(`/v1/me/library/playlists/${encodeURIComponent(list.id)}/tracks`, 5000).catch(() => [])).map(dated);
+      if (!out.length) out = (await ask("/v1/me/library/songs", 2000)).map(dated);
+      return out.length && out.every((t) => t.added) ? out.sort((a, b) => b.added - a.added) : out;
+    },
+    playlists: async () => (await playlists()).filter((p) => !starred(p)).map((p) => ({ id: p.id, name: (p.attributes || {}).name || "", artwork: art(p.attributes, 600) })),
     // Apple's own Home: rows it puts together for whoever is signed in
     picks: async () => {
       const d = (await api("/v1/me/recommendations", { limit: 30 })).data || [], say = (x) => (x && (x.stringForDisplay || x)) || "";
@@ -302,7 +320,7 @@
         else if ((music.currentPlaybackTime || 0) > 4 && stored(LOCK) !== "google") stored(LOCK, "google");
       }
       send({
-        ev: "time", id: want, pos: mine ? music.currentPlaybackTime || 0 : 0, dur: mine ? dur : 0, playing: mine && !!music.isPlaying, authorized: !!music.isAuthorized && settled, asking,
+        ev: "time", id: want, pos: mine ? exact() : 0, dur: mine ? dur : 0, playing: mine && !!music.isPlaying, authorized: !!music.isAuthorized && settled, asking,
         // what the player itself says it got: 1 is a preview, 2 and 3 are the whole song
         preview: !!(mine && music.isPlaying && it.playbackType === 1), active,
       });

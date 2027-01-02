@@ -223,7 +223,7 @@ impl Flow {
             res: [w as f32, h as f32, all / h as f32, n as f32],
             accent: [a(16), a(8), a(0), self.beat],
             extra: [refl, ring, self.grow.x, self.time.rem_euclid(3600.)],
-            more: [self.through.clamp(0., 1.), self.named as u8 as f32, 0., 0.],
+            more: [self.through.clamp(0., 1.), self.named as u8 as f32, ty, tx],
             c,
         };
         self.painter.draw(bytemuck::bytes_of(&u), w, h)

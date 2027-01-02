@@ -21,10 +21,11 @@ use lamp_shelf::Spring;
 enum Screen {
     Now,
     Cover,
+    Film,
     Lyrics,
     Queue,
 }
-const SCREENS: [(Screen, &str); 4] = [(Screen::Now, "now"), (Screen::Cover, "cover"), (Screen::Lyrics, "lyrics"), (Screen::Queue, "queue")];
+const SCREENS: [(Screen, &str); 5] = [(Screen::Now, "now"), (Screen::Cover, "cover"), (Screen::Film, "video"), (Screen::Lyrics, "lyrics"), (Screen::Queue, "queue")];
 
 /// A finish by name: its metal and its wheel, as 0xRRGGBB.
 pub(crate) fn finish(name: &str, accent: u32) -> (u32, u32) {
@@ -86,6 +87,8 @@ struct Face {
     side: bool,
     /// the first line or row shown
     top: usize,
+    /// which picture of the video, 0 for none
+    film: u64,
 }
 impl Face {
     /// How the screen gets from this to `to`. None: at once.
@@ -124,7 +127,7 @@ impl Face {
 /// What the drawing thread is asked for.
 struct Job {
     shot: Shot,
-    face: Option<(Face, Option<Arc<Picture>>, Option<Change>)>,
+    face: Option<(Face, Option<Arc<Picture>>, Option<Change>, Option<Arc<str>>)>,
     /// where this picture belongs: the middle, the size, and the cable that goes with it
     at: (f32, f32),
     dims: (f32, f32),
@@ -160,8 +163,9 @@ fn draw_apart(mut brush: Brush) -> (mpsc::Sender<Job>, Arc<Mutex<Desk>>) {
                 job = Job { face: None, ..j_with(j.shot, j.at, j.dims, j.line) };
                 face = f.or(face);
             }
-            if let Some((f, art, change)) = face {
-                brush.set_front(&paint_face(&f, art.as_deref()), change);
+            if let Some((f, art, change, film)) = face {
+                let film = film.and_then(|j| immerse::still(&j)).and_then(|p| Picture::from_rgba(p.as_raw(), p.width(), p.height()));
+                brush.set_front(&paint_face(&f, film.as_ref().or(art.as_deref())), change);
             }
             let img = brush.draw(&job.shot).ok().and_then(|(px, w, h)| art::from_bgra(px, w, h));
             let mut d = out.lock().unwrap();
@@ -231,7 +235,11 @@ pub struct Island {
 
 const BODY: Body = Body::Tall;
 fn screen_of(l: &Lamp) -> Screen {
-    SCREENS.iter().find(|s| s.1 == l.settings.pocket_screen).map(|s| s.0).unwrap_or(Screen::Now)
+    match SCREENS.iter().find(|s| s.1 == l.settings.pocket_screen).map_or(Screen::Now, |s| s.0) {
+        // this song has none: its cover, until one comes that does
+        Screen::Film if l.filmless() => Screen::Cover,
+        s => s,
+    }
 }
 /// The screen's own size, as you'd read it: turned when the player lies down.
 fn glass(side: bool) -> (f32, f32) {
@@ -407,9 +415,12 @@ impl Island {
     }
 
     fn menu(&mut self, cx: &mut Context<Self>) {
-        let cur = screen_of(self.lamp.read(cx));
-        let i = SCREENS.iter().position(|s| s.0 == cur).unwrap_or(0);
-        self.set_screen(SCREENS[(i + 1) % SCREENS.len()].1, cx);
+        let l = self.lamp.read(cx);
+        let mut i = SCREENS.iter().position(|s| s.1 == l.settings.pocket_screen).unwrap_or(0) + 1;
+        if l.filmless() && SCREENS[i % SCREENS.len()].0 == Screen::Film {
+            i += 1;
+        }
+        self.set_screen(SCREENS[i % SCREENS.len()].1, cx);
     }
 
     // ---------- the layer ----------
@@ -839,9 +850,12 @@ impl Island {
                 f.rows = l.queue.tracks().iter().enumerate().skip(from).take(fit).map(|(i, t)| (t.title.clone(), i == sel, Some(i) == cur)).collect();
             }
             _ => {
+                if screen == Screen::Film && l.pocket_still.1.is_some() {
+                    f.film = l.pocket_still.0;
+                }
                 f.secs = (pos as u32, l.dur as u32);
                 // the line being sung, under the title
-                if let Some((_, y @ lyrics::Lyrics::Synced(v))) = &l.lyrics {
+                if let Some((_, y @ lyrics::Lyrics::Synced(v))) = l.lyrics.as_ref().filter(|_| screen != Screen::Film) {
                     f.lines = y.current(l.lyric_clock()).map(|i| vec![(v[i].text.clone(), true)]).unwrap_or_default();
                 }
                 // a title that doesn't fit slides across
@@ -938,6 +952,28 @@ fn paint_face(f: &Face, art: Option<&Picture>) -> Vec<u8> {
                 c.grad(sx, sy + h * 0.45, w, h * 0.55, r, rgb_(0, 0.), rgb_(0, 0.88));
                 c.text(&f.title, sx + 12., sy + h - 44., w - 24., bold(15.), fg, Align::Left, slide);
                 c.text(&f.artist, sx + 12., sy + h - 25., w - 24., sans(11.5), muted, Align::Left, 0.);
+            }
+            Screen::Film => {
+                // the picture as wide as the glass, and under it what it is
+                let (wide, tall) = (w, w * 9. / 16.);
+                let y = if down { sy } else { sy + 16. };
+                match (f.film > 0, art) {
+                    (true, Some(p)) => c.image(p, sx, y, wide, tall, if down { r } else { 0. }),
+                    // on its way: the song's cover, cut to the same shape
+                    (_, Some(p)) => c.image(p, sx + (w - tall) / 2., y, tall, tall, 6.),
+                    _ => c.icon(canvas::LAMP_MARK, 64., sx + w / 2. - 30., y + tall / 2. - 32., 60., 0xffffff, 0.3),
+                }
+                let under = y + tall;
+                if down {
+                    bar(&mut c, sx + 12., under + 9., w - 24.);
+                    c.text(&f.title, sx + 12., under + 19., w - 24., bold(13.), fg, Align::Left, slide);
+                } else {
+                    c.text(&f.title, sx + 12., under + 14., w - 24., bold(15.), fg, Align::Left, slide);
+                    c.text(&f.artist, sx + 12., under + 34., w - 24., sans(11.5), muted, Align::Left, 0.);
+                    bar(&mut c, sx + 12., sy + h - 26., w - 24.);
+                    c.text(&view::clock(f.secs.0 as f64), sx + 12., sy + h - 18., 60., sans(9.5), dim, Align::Left, 0.);
+                    c.text(&left(f), sx + w - 72., sy + h - 18., 60., sans(9.5), dim, Align::Right, 0.);
+                }
             }
             Screen::Lyrics => {
                 let mut y = sy + 11.;
@@ -1046,6 +1082,23 @@ impl Render for Island {
             (Paint { metal: if c.1 == 0 { l.accent } else { c.1 }, rough: c.2, wheel: c.3, accent: l.accent }, l.pulse)
         };
         let away = !self.out && !self.hover && self.pull.is_none() && (self.left.x - SHOWING).abs() < 0.5;
+        // the video comes from lamp's second page, whether lamp itself is on the screen or not
+        let film = !away && self.shown && self.lamp.read(cx).settings.pocket_screen == "video";
+        if film || self.lamp.read(cx).pocket_film {
+            let lamp = self.lamp.clone();
+            cx.defer(move |cx| {
+                let Some(shell) = lamp.read(cx).shell else { return };
+                let _ = shell.update(cx, |_, window, cx| {
+                    lamp.update(cx, |l, cx| {
+                        if std::mem::replace(&mut l.pocket_film, film) != film {
+                            cx.notify();
+                        }
+                        l.make_preview(window, cx);
+                        l.seek_clip(cx);
+                    })
+                });
+            });
+        }
         // out of sight, only the edge shows: no need to keep its screen up to date
         let (mut dirty, mut face) = (false, None);
         if !away || self.shown_at.is_none() {
@@ -1056,7 +1109,8 @@ impl Render for Island {
                 if let Some(c) = change {
                     self.until = self.until.max(Instant::now() + Duration::from_secs_f32(c.secs + 0.08));
                 }
-                face = Some((f.clone(), self.art.as_ref().map(|a| a.1.clone()), change));
+                let film = (f.film > 0).then(|| self.lamp.read(cx).pocket_still.1.clone()).flatten();
+                face = Some((f.clone(), self.art.as_ref().map(|a| a.1.clone()), change, film));
                 self.face = f;
                 dirty = true;
             }
@@ -1184,4 +1238,29 @@ fn draw_cable(p: &[(f32, f32)], window: &mut Window) {
     bit(-6., 16., 9.2, 0xf1ece2ff);
     bit(16., 24., 6.6, 0xe2dcd0ff);
     bit(-6., 4., 9.8, 0xb9b6b2ff);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// Writes them to look at: SAMPLES=dir STILL=picture cargo test -p lamp-app --bins the_video_is -- --nocapture
+    #[test]
+    fn the_video_is_on_the_glass() {
+        let still = match std::env::var("STILL") {
+            Ok(p) => image::open(p).unwrap().resize_to_fill(432, 243, image::imageops::FilterType::Triangle).to_rgba8(),
+            _ => image::RgbaImage::from_pixel(432, 243, image::Rgba([200, 40, 90, 255])),
+        };
+        let p = Picture::from_rgba(still.as_raw(), 432, 243).unwrap();
+        let at = SCREENS.iter().position(|s| s.0 == Screen::Film).unwrap();
+        for (film, side) in [(0, false), (1, false), (0, true), (1, true)] {
+            let f = Face { screen: at, accent: 0xffb469, ink: 0xb9b4c4, title: "Party Tyme".into(), artist: "Midnite".into(), playing: true, secs: (61, 200), film, side, lights: 12, ..Default::default() };
+            let px = paint_face(&f, Some(&p));
+            let s = BODY.shape();
+            let (w, h) = ((s.w * PRINT).round() as u32, (s.h * PRINT).round() as u32);
+            assert_eq!(px.len(), (w * h * 4) as usize);
+            if let Ok(d) = std::env::var("SAMPLES") {
+                image::RgbaImage::from_raw(w, h, px).unwrap().save(format!("{d}/pocket_{film}_{side}.png")).unwrap();
+            }
+        }
+    }
 }

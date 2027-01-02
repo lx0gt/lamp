@@ -142,6 +142,9 @@ pub struct Favs {
     pub add: Vec<Track>,
     /// liked on a service, but let go of here (see `matching::key`)
     pub hide: Vec<String>,
+    /// when a song was liked, in thousandths since 1970 (see `matching::by_date`)
+    #[serde(default)]
+    pub when: std::collections::HashMap<String, i64>,
 }
 pub fn favs() -> Favs {
     std::fs::read(dir().join("favourites.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()

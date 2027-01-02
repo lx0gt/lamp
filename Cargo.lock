@@ -131,6 +131,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "aes-gcm"
+version = "0.10.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "831010a0f742e1209b3bcea8fab6a8e149051ba6099432c8cb2cc117dec3ead1"
+dependencies = [
+ "aead",
+ "aes 0.8.4",
+ "cipher 0.4.4",
+ "ctr",
+ "ghash",
+ "subtle",
+]
+
+[[package]]
 name = "ahash"
 version = "0.8.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -232,7 +246,7 @@ checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 
 [[package]]
 name = "apple-probe"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "serde_json",
@@ -2657,6 +2671,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "ghash"
+version = "0.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f0d8a4362ccb29cb0b265253fb0a2728f592895ee6854fd9bc13f2ffda266ff1"
+dependencies = [
+ "opaque-debug",
+ "polyval",
+]
+
+[[package]]
 name = "gif"
 version = "0.14.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4280,7 +4304,7 @@ dependencies = [
 
 [[package]]
 name = "lamp-app"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -4294,6 +4318,7 @@ dependencies = [
  "image",
  "lamp-audio",
  "lamp-core",
+ "lamp-light",
  "lamp-motion",
  "lamp-shelf",
  "lamp-spotify",
@@ -4322,7 +4347,7 @@ dependencies = [
 
 [[package]]
 name = "lamp-audio"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "cpal 0.15.3",
@@ -4337,7 +4362,7 @@ dependencies = [
 
 [[package]]
 name = "lamp-core"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4346,8 +4371,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "lamp-light"
+version = "0.2.1"
+dependencies = [
+ "aes-gcm",
+ "anyhow",
+ "getrandom 0.3.4",
+ "hmac 0.12.1",
+ "lamp-core",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+]
+
+[[package]]
 name = "lamp-motion"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "image",
@@ -4360,7 +4399,7 @@ dependencies = [
 
 [[package]]
 name = "lamp-shelf"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -4376,7 +4415,7 @@ dependencies = [
 
 [[package]]
 name = "lamp-spotify"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4399,7 +4438,7 @@ dependencies = [
 
 [[package]]
 name = "lamp-webplay"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -4412,7 +4451,7 @@ dependencies = [
 
 [[package]]
 name = "lamp-win"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "tracing",
@@ -4422,7 +4461,7 @@ dependencies = [
 
 [[package]]
 name = "lamp-ytm"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -6403,6 +6442,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "50596ddc09eb5ad5f75cacd40209568e66df71baf86e1499a0e99c4cff12a5a6"
 dependencies = [
  "arrayvec",
+]
+
+[[package]]
+name = "polyval"
+version = "0.6.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9d1fe60d06143b2430aa532c94cfe9e29783047f06c0d7fd359a9a51b729fa25"
+dependencies = [
+ "cfg-if",
+ "cpufeatures 0.2.17",
+ "opaque-debug",
+ "universal-hash",
 ]
 
 [[package]]
@@ -10714,7 +10765,7 @@ dependencies = [
 
 [[package]]
 name = "ytm-probe"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "lamp-audio",

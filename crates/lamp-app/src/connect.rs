@@ -730,8 +730,7 @@ impl Lamp {
             .when(small, |d| d.justify_center().tooltip(tip(if any { "Your accounts" } else { "Connect your music" })))
             .on_click(cx.listener(move |this, _, _, cx| {
                 if any {
-                    this.jump = Some("account");
-                    this.go(Page::Settings, cx);
+                    this.open_settings(Some("account"), cx);
                 } else {
                     this.open_connect(Connect::Pick, cx);
                 }

@@ -20,6 +20,9 @@ pub struct AmTrack {
     #[serde(rename = "durationMs")]
     pub duration_ms: Option<u64>,
     pub artwork: Option<String>,
+    /// when you gave it a star, in thousandths since 1970
+    #[serde(default)]
+    pub added: Option<i64>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

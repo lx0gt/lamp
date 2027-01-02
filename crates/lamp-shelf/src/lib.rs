@@ -24,6 +24,7 @@ mod drift;
 mod highway;
 mod skin;
 mod marble;
+mod nook;
 mod pit;
 mod props;
 mod donut;
@@ -95,7 +96,7 @@ const SPINE_H: u32 = 128;
 const LABELS: u32 = 64;
 const SPINE_MIPS: u32 = 7;
 const MAX_RECORDS: u32 = 240;
-/// five more pictures: the neon sign's two tubes, stickers, posters, signs painted by hand
+/// five more pictures: what's drawn on the lamp's shade (and one free), stickers, posters, signs painted by hand
 const SIGN: u32 = MAX_RECORDS;
 const STICKERS: u32 = SIGN + 2;
 const SIGNS: u32 = SIGN + 4;
@@ -197,7 +198,7 @@ pub struct Shelf {
     vb: wgpu::Buffer,
     ib: wgpu::Buffer,
     /// index range and base vertex of each mesh
-    meshes: [(std::ops::Range<u32>, i32); 3],
+    meshes: [(std::ops::Range<u32>, i32); 7],
     inst: wgpu::Buffer,
     globals: wgpu::Buffer,
     scene_bg: wgpu::BindGroup,
@@ -232,6 +233,7 @@ pub struct Shelf {
     focus_on: f32,
     /// where dust was shaken off a record, and how long ago
     puff: [f32; 4],
+    plant: nook::Plant,
 }
 
 impl Shelf {
@@ -378,7 +380,7 @@ impl Shelf {
 
         // --- meshes ---
         let (mut verts, mut idx) = (Vec::new(), Vec::new());
-        let meshes = [cube_mesh(), disc_mesh(96), marble::mesh()].map(|(v, i)| {
+        let meshes = [cube_mesh(), disc_mesh(96), marble::mesh(), nook::foot(), nook::shade(), nook::pot(), nook::leaf()].map(|(v, i)| {
             let r = (idx.len() as u32..(idx.len() + i.len()) as u32, verts.len() as i32);
             verts.extend(v);
             idx.extend(i);
@@ -388,7 +390,7 @@ impl Shelf {
         let ib = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("mesh indices"), contents: bytemuck::cast_slice(&idx), usage: wgpu::BufferUsages::INDEX });
         let inst = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("instances"),
-            size: (std::mem::size_of::<Instance>() * (MAX_RECORDS as usize + 1100)) as u64,
+            size: (std::mem::size_of::<Instance>() * (MAX_RECORDS as usize + 2000)) as u64,
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -505,10 +507,9 @@ impl Shelf {
             focus: Spring { x: REST, v: 0. },
             focus_on: REST,
             puff: [0., 0., 0., 99.],
+            plant: nook::plant(),
         };
-        for k in 0..2 {
-            me.upload_art(SIGN as usize + k, &spine::neon(k, ART));
-        }
+        me.upload_art(SIGN as usize, &spine::scribble(ART));
         me.upload_art(STICKERS as usize, &spine::stickers(ART));
         me.upload_art(POSTERS as usize, &spine::posters(ART));
         me.upload_art(SIGNS as usize, &spine::signs(ART));
@@ -874,7 +875,7 @@ impl Shelf {
         // spots: warm white, a touch of the song's colour, a little lower while the sun is out
         let on = (0.88 + 0.12 * self.lamp_on.x) * (1.10 - 0.04 * sun[0].min(8.));
         let lamp = [0.92 + 0.08 * ac[0], 0.92 * 0.76 + 0.08 * ac[1], 0.92 * 0.50 + 0.08 * ac[2]];
-        let sign_on = (0.35 + 0.65 * ((self.lamp_on.x - 0.42) / 0.58).clamp(0., 1.)) * (1. + 0.45 * self.beat);
+        let lit = (0.35 + 0.65 * ((self.lamp_on.x - 0.42) / 0.58).clamp(0., 1.)) * (1. + 0.45 * self.beat);
         let ahead = (cam.target - cam.eye).normalize();
         let right = ahead.cross(Vec3::Y).normalize();
         let (up, tan) = (right.cross(ahead), 1. / cam.proj.y_axis.y);
@@ -887,10 +888,10 @@ impl Shelf {
             fill_dir: [0.70, 0.36, 0.62, 0.],
             fill_col: [0.10 + sun[0] * 0.018, 0.095 + sun[1] * 0.021, 0.10 + sun[2] * 0.027, 0.],
             misc: [self.scene.time, self.beat, self.scene.cols() as f32, self.scene.cam_x.x],
-            lamp_pos: [PICK_STEP * 2., pair_x(NEON_COL), 0., on],
+            lamp_pos: [PICK_STEP * 2., pair_x(NOOK_COL), 0., on],
             lamp_col: [lamp[0], lamp[1], lamp[2], 0.],
-            sign_pos: [pair_x(NEON_COL), MIDDLE, WALL_Z + 0.02, 0.60],
-            sign_col: [ac[0], ac[1], ac[2], sign_on],
+            sign_pos: [pair_x(NOOK_COL) + nook::LAMP.x, nook::TOP + nook::BULB, WALL_Z + nook::LAMP.z, nook::TOP],
+            sign_col: [1.02 + 0.14 * ac[0], 0.56 + 0.14 * ac[1], 0.21 + 0.14 * ac[2], lit],
             marble: [pair_x(MARBLE_COL), MIDDLE, WALL_N as f32 * PICK_STEP, SUN_X],
             lens: [self.focus.x, h as f32 * BLUR, w as f32, h as f32],
             puff: self.puff,
@@ -923,7 +924,7 @@ impl Shelf {
         let cols = self.scene.cols();
         {
             // params: how deep inside a bin the board is (it darkens there), left as wood, grain, bevel
-            let mut board = |c: Vec3, half: Vec3, axis: f32, inside: f32| put(Room, Cube, Mat4::from_translation(c), half, 2., [inside.min(1.), (inside > 1.5) as u8 as f32, axis, BEVEL], [0.; 4]);
+            let mut board = |c: Vec3, half: Vec3, axis: f32, inside: f32| put(Room, Cube, Mat4::from_translation(c), half, 2., [if inside > 1.5 { 0. } else { inside }, (inside > 1.5) as u8 as f32, axis, BEVEL], [0.; 4]);
             let (x0, x1) = (-COL / 2., (cols as f32 - 0.5) * COL);
             let (mid, half) = ((x0 + x1) / 2., (x1 - x0) / 2.);
             for t in 0..TIERS {
@@ -932,7 +933,7 @@ impl Shelf {
                 let skirt = if t == 0 { 0.16 } else { 0.56 };
                 // the long front board, its cap, and the panel under it
                 board(Vec3::new(mid, y + 0.010, z + 0.011), Vec3::new(half + 0.022, 0.062, 0.011), 0., 0.);
-                board(Vec3::new(mid, y + 0.076, z + 0.010), Vec3::new(half + 0.026, 0.006, 0.017), 0., 0.);
+                board(Vec3::new(mid, y + 0.076, z + 0.010), Vec3::new(half + 0.026, 0.006, 0.017), 0., 2.);
                 board(Vec3::new(mid, y - 0.052 - skirt / 2., z - 0.006), Vec3::new(half + 0.018, skirt / 2., 0.010), 0., 0.);
                 // the panel is in fields, with a plinth under them
                 for c in (0..=cols).step_by(2) {
@@ -961,8 +962,8 @@ impl Shelf {
                 let (a, b) = (wall_x(run[0]) - PICK_STEP / 2. - 0.03, wall_x(run[run.len() - 1]) + PICK_STEP / 2. + 0.03);
                 for y in ROW_Y {
                     let y = y - SLEEVE / 2. - 0.010;
-                    board(Vec3::new((a + b) / 2., y, WALL_Z + 0.036), Vec3::new((b - a) / 2., 0.008, 0.036), 0., 0.);
-                    board(Vec3::new((a + b) / 2., y + 0.010, WALL_Z + 0.075), Vec3::new((b - a) / 2., 0.018, 0.004), 0., 0.);
+                    board(Vec3::new((a + b) / 2., y, WALL_Z + 0.036), Vec3::new((b - a) / 2., 0.008, 0.036), 0., 2.);
+                    board(Vec3::new((a + b) / 2., y + 0.010, WALL_Z + 0.075), Vec3::new((b - a) / 2., 0.018, 0.004), 0., 2.);
                 }
             }
         }
@@ -973,9 +974,9 @@ impl Shelf {
         const BLACK: [f32; 3] = [0.010, 0.010, 0.011];
         // the track the spots hang from
         satin!(Cube, Mat4::from_translation(Vec3::new(cx, TRACK.1 + 0.165, TRACK.0)), Vec3::new(9., 0.012, 0.016), 0.45, 0.2, BLACK, 0.002);
-        let first = ((cx - reach - pair_x(NEON_COL)) / (PICK_STEP * 2.)).floor() as i32;
+        let first = ((cx - reach - pair_x(NOOK_COL)) / (PICK_STEP * 2.)).floor() as i32;
         for k in first..=first + (2. * reach / (PICK_STEP * 2.)).ceil() as i32 + 1 {
-            let x = pair_x(NEON_COL) + k as f32 * PICK_STEP * 2.;
+            let x = pair_x(NOOK_COL) + k as f32 * PICK_STEP * 2.;
             let can = Mat4::from_translation(Vec3::new(x, TRACK.1 + 0.052, TRACK.0 + 0.050)) * Mat4::from_rotation_x(0.82);
             satin!(Disc, can, Vec3::new(0.034, 0.058, 0.034), 0.42, 0.3, BLACK, 0.);
             satin!(Cube, Mat4::from_translation(Vec3::new(x, TRACK.1 + 0.115, TRACK.0 + 0.020)), Vec3::new(0.005, 0.045, 0.005), 0.42, 0.3, BLACK, 0.);
@@ -988,6 +989,40 @@ impl Shelf {
             let x = pair_x(MARBLE_COL) + off;
             if near(x, reach + 0.4) {
                 put(Room, Marble, Mat4::from_translation(Vec3::new(x, MIDDLE, WALL_Z + 0.012)), Vec3::ONE, 12., [0.; 4], [0.; 4]);
+            }
+            // a shelf with the lamp on it
+            let x = pair_x(NOOK_COL) + off;
+            if near(x, reach + 0.3) {
+                let at = Mat4::from_translation(Vec3::new(x, nook::TOP, WALL_Z));
+                let brass = [0.72, 0.43, 0.17];
+                put(Room, Cube, at * Mat4::from_translation(Vec3::new(0., -0.012, nook::DEEP / 2.)), Vec3::new(nook::HALF, 0.012, nook::DEEP / 2.), 2., wood(0., 0.), [0.; 4]);
+                for s in [-1f32, 1.] {
+                    let b = at * Mat4::from_translation(Vec3::new(s * (nook::HALF - 0.085), -0.024, 0.));
+                    satin!(Cube, b * Mat4::from_translation(Vec3::new(0., -0.045, 0.004)), Vec3::new(0.007, 0.045, 0.003), 0.30, 1., brass, 0.002);
+                    satin!(Cube, b * Mat4::from_translation(Vec3::new(0., -0.003, 0.062)), Vec3::new(0.007, 0.003, 0.062), 0.30, 1., brass, 0.002);
+                    let (m, half) = nook::stick(Vec3::new(0., -0.080, 0.006), Vec3::new(0., -0.006, 0.108));
+                    satin!(Disc, b * m, Vec3::new(0.0032, half, 0.0032), 0.30, 1., brass, 0.);
+                }
+                let lamp = at * Mat4::from_translation(nook::LAMP);
+                satin!(Foot, lamp, Vec3::ONE, 0.24, 1., brass, 0.);
+                // crooked, like the one it's named after
+                let bulb = Mat4::from_translation(Vec3::new(0., nook::BULB, 0.));
+                put(Room, Shade, lamp * bulb * Mat4::from_rotation_z(-0.105) * bulb.inverse(), Vec3::ONE, 15., [SIGN as f32, 0., 0., 0.], [0.; 4]);
+                satin!(Pot, at * Mat4::from_translation(nook::PLANT), Vec3::ONE, 0.78, 0., [0.42, 0.155, 0.072], 0.);
+                for (m, size, tone) in &self.plant.leaves {
+                    put(Room, Leaf, at * *m, Vec3::splat(*size), 16., [0.; 4], [*tone, 0., 0., 0.]);
+                }
+                for (a, b) in &self.plant.stalks {
+                    let (m, half) = nook::stick(*a, *b);
+                    satin!(Disc, at * m, Vec3::new(0.0011, half, 0.0011), 0.6, 0., [0.085, 0.120, 0.028], 0.);
+                }
+                // a few records on their side, the last one leaning
+                for k in 0..6usize {
+                    let c = self.albums.get((k * 7 + lap.rem_euclid(5) as usize * 3) % self.albums.len().max(1)).map_or([90, 60, 40], |a| a.color).map(|c| (c as f32 / 255.).powf(2.2) * 0.9 + 0.01);
+                    let lean = if k == 5 { 0.16 } else { 0.012 * (scene::hash(k + 60) - 0.5) };
+                    let m = at * Mat4::from_translation(Vec3::new(-0.368 + k as f32 * 0.0085 + if k == 5 { 0.006 } else { 0. }, 0., 0.080 + 0.006 * scene::hash(k + 66))) * Mat4::from_rotation_z(lean) * Mat4::from_translation(Vec3::new(0., 0.0905, 0.));
+                    satin!(Cube, m, Vec3::new(0.0036, 0.0905, 0.0740), 0.62, 0., c, 0.001);
+                }
             }
             let x = wall_x(POSTER_COL) + off;
             if near(x, reach) {
@@ -1348,6 +1383,10 @@ enum Mesh {
     Cube,
     Disc,
     Marble,
+    Foot,
+    Shade,
+    Pot,
+    Leaf,
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Layer {

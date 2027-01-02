@@ -45,7 +45,7 @@ struct Heard {
     ahead: f32,
 }
 /// A picture of the video, as the page packs it.
-fn still(j: &str) -> Option<image::RgbaImage> {
+pub(crate) fn still(j: &str) -> Option<image::RgbaImage> {
     use base64::Engine;
     let b = base64::engine::general_purpose::STANDARD.decode(j).ok()?;
     Some(image::load_from_memory_with_format(&b, image::ImageFormat::Jpeg).ok()?.to_rgba8())
@@ -547,7 +547,14 @@ impl Lamp {
         self.im.vis.0
     }
     /// A small picture of the video came in, for the stage.
-    pub(crate) fn film_came(&self, j: String) {
+    pub(crate) fn film_came(&mut self, j: String, cx: &mut Context<Self>) {
+        if self.film_in_pocket() {
+            self.pocket_still = (self.pocket_still.0 + 1, Some(j.clone().into()));
+            if let Some(h) = self.island {
+                // (only that window: nothing else of lamp's changed)
+                cx.defer(move |cx| drop(h.update(cx, |_, _, cx| cx.notify())));
+            }
+        }
         if let (Some(t), true) = (&self.im.tx, self.film_on_stage()) {
             let _ = t.send(Cmd::Film(j));
         }
@@ -606,10 +613,7 @@ impl Lamp {
     pub(crate) fn wheel_volume(&mut self, e: &gpui::ScrollEvent, cx: &mut Context<Self>) {
         let d = f32::from(e.delta.pixel_delta(px(20.)).y);
         if d != 0. {
-            let step = match e.delta {
-                gpui::ScrollDelta::Lines(_) => d.signum() * 0.04,
-                gpui::ScrollDelta::Pixels(_) => (d / 900.).clamp(-0.04, 0.04),
-            };
+            let step = d / glide::NOTCH * 0.05;
             self.set_volume((self.volume + step as f64).clamp(0., 1.));
             self.im.turned = Some(Instant::now());
             cx.notify();
@@ -665,7 +669,7 @@ impl Lamp {
 
     /// Once per redraw, before anything is laid out.
     pub(crate) fn run_immersive(&mut self, window: &mut Window) {
-        let looking = self.im.on && self.settings.show_vis || self.settings.rgb_on;
+        let looking = self.im.on && self.settings.show_vis || self.settings.rgb_on || self.settings.hue_on;
         if looking != self.snd.looking {
             self.snd.looking = looking;
             self.tell_sound();
@@ -1121,10 +1125,10 @@ impl Lamp {
     }
 
     /// Something is open over the picture.
-    fn any_open(&self) -> bool {
+    pub(crate) fn any_open(&self) -> bool {
         self.im.picking || self.im.finding || self.im.tuned || self.tuning.open && self.settings.show_vis
     }
-    fn close_all(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn close_all(&mut self, cx: &mut Context<Self>) {
         self.blur |= self.im.finding;
         (self.im.picking, self.im.finding, self.im.tuned, self.tuning.open) = (false, false, false, false);
         cx.notify();
@@ -1385,6 +1389,8 @@ impl Lamp {
         });
         let tuning = (self.tuning.open && SCENES[scene] == "visuals").then(|| self.tune_panel(h, cx));
         let menu = self.menu.is_some().then(|| self.menu_view(window, cx));
+        let setting = self.setting.is_some().then(|| self.settings_sheet(window, cx));
+        let catch = self.catch(cx);
         let drag = self.im.dial.clone();
         div()
             .id("lamp")
@@ -1461,6 +1467,7 @@ impl Lamp {
                 }
                 cx.notify();
             }))
+            .child(catch)
             .children(self.im.img[VISUAL].clone().filter(|_| SCENES[scene] == "visuals").or(self.im.img[WALL].clone()).filter(|_| self.film_open() == 0.).map(|i| img(i).absolute().size_full().object_fit(gpui::ObjectFit::Fill)))
             .child(arrive(("scene-in", scene), div().absolute().size_full().child(body)))
             .when(self.any_open(), |d| {
@@ -1473,6 +1480,7 @@ impl Lamp {
             .children(tuning)
             .children(turned)
             .child(div().absolute().top(px(40.)).w_full().flex().flex_col().items_center().gap(px(8.)).children(self.toasts.iter().map(|t| div().px(px(18.)).py(px(9.)).max_w(px(620.)).rounded(px(15.)).bg(rgba(theme::GLASS_DEEP)).font_family(theme::HAND).text_size(px(19.)).child(t.0.clone()))))
+            .children(setting)
             .children(menu)
             .into_any_element()
     }

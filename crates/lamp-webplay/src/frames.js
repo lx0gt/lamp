@@ -1,6 +1,6 @@
-// The music video, small, for the screen behind the DJ: lamp draws the rave itself and needs its pictures.
+// The music video, small, for the screens lamp draws itself: the one behind the DJ and the pocket player's.
 const lampFrames = (send, box) => {
-  const W = 256, H = 144;
+  let W = 256, H = 144;
   let every = 0, last = -1, cv = null, ctx = null, blind = false, at = 0;
   setInterval(() => {
     if (!every || blind) return;
@@ -16,5 +16,5 @@ const lampFrames = (send, box) => {
       send({ ev: "frame", j: cv.toDataURL("image/jpeg", 0.7).slice(23) });
     } catch (e) { blind = true; }
   }, 16);
-  return { ask(n) { every = n > 0 ? 1000 / n : 0; blind = false; } };
+  return { ask(n, sharp) { [W, H] = sharp ? [432, 243] : [256, 144]; cv = null; every = n > 0 ? 1000 / n : 0; blind = false; } };
 };

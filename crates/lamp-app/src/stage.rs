@@ -132,7 +132,7 @@ fn key_of(url: &str) -> u64 {
 }
 
 /// A cassette's name, written by hand: it goes where the label doesn't show the cover (see flow.wgsl), ink on nothing.
-fn write_on(p: &mut image::RgbaImage, name: &str) {
+pub(crate) fn write_on(p: &mut image::RgbaImage, name: &str) {
     use lamp_shelf::canvas::{hand, rgb, Align, Canvas};
     let (w, h) = (PIC, 96);
     let mut c = Canvas::new(w as f32, h as f32, 1.);
@@ -250,7 +250,8 @@ impl Lamp {
             _ => ("", "Only the lyrics"),
         };
         let small = has_words.then(|| round("under", "under", 38., (!under.is_empty()).then_some(lit), hint).on_click(cx.listener(move |this, _, _, cx| this.set_under(next, cx))));
-        let grow = (!film).then(|| div().absolute().top(px(6.)).right(px(6.)).flex().gap(px(4.)).children(small).children(self.film_under().then(|| round("film-small", "shrink", 38., None, "Put the video in a frame").on_click(cx.listener(|this, _, window, cx| this.size_film(false, window, cx))))).child(round("immersive", "grow", 38., None, "Full screen (F)").on_click(cx.listener(|this, _, window, cx| this.immerse(window, cx)))));
+        // (a click on one of these is for it alone: what's under them is a button too)
+        let grow = (!film).then(|| div().absolute().top(px(6.)).right(px(6.)).occlude().flex().gap(px(4.)).children(small).children(self.film_under().then(|| round("film-small", "shrink", 38., None, "Put the video in a frame").on_click(cx.listener(|this, _, window, cx| this.size_film(false, window, cx))))).child(round("immersive", "grow", 38., None, "Full screen (F)").on_click(cx.listener(|this, _, window, cx| this.immerse(window, cx)))));
         let page = div().relative().size_full().pt(px(8.));
         let page = match (film, words) {
             (true, _) => {

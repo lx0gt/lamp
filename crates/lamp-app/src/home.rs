@@ -392,8 +392,7 @@ impl Lamp {
                 .child(hand(24.).flex_none().text_color(rgb(accent)).child("new in lamp"))
                 .child(muted(13.5).flex_1().min_w_0().truncate().child(notes::NOTES[0].short))
                 .child(button("notes", "read").on_click(cx.listener(|this, _, _, cx| {
-                    this.jump = Some("what's new");
-                    this.go(Page::Settings, cx);
+                    this.open_settings(Some("what's new"), cx);
                 })))
                 .child(round("seen", "x", 30., Some(theme::MUTED), "Got it").on_click(cx.listener(|this, _, _, cx| {
                     this.settings.seen_version = update::CURRENT.to_string();

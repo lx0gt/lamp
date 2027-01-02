@@ -156,6 +156,73 @@ fn tv(l: vec2<f32>, aa: f32, layer: i32, yaw: f32, here: f32) -> vec3<f32> {
     return col;
 }
 
+fn lump(p: vec2<f32>) -> f32 {
+    let i = floor(p); let f = p - i; let w = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash2(i), hash2(i + vec2<f32>(1.0, 0.0)), w.x), mix(hash2(i + vec2<f32>(0.0, 1.0)), hash2(i + vec2<f32>(1.0, 1.0)), w.x), w.y);
+}
+/// The room a CD's case mirrors, along `r`: a tall window in the evening with a bar across it, a lamp on the other side,
+/// a pale ceiling. `soft`: how blurred.
+fn mirrored(r: vec3<f32>, soft: f32) -> vec3<f32> {
+    var p = r.xy / max(r.z, 0.2);
+    // (a room with a few of each, so there's always something to mirror)
+    p.x = p.x - 0.265; p.x = p.x - 0.80 * round(p.x / 0.80);
+    let w = p - vec2<f32>(0.0, 0.118);
+    let leaf = vec2<f32>(abs(w.x + 0.03 * w.y) - 0.072, w.y);
+    let pane = on(sd_rect(vec2<f32>(leaf.x, abs(leaf.y + 0.02) - 0.088), vec2<f32>(0.064, 0.080), 0.004), soft);
+    let sky = mix(vec3<f32>(0.62, 0.70, 0.88), vec3<f32>(1.0, 0.95, 0.90), smoothstep(-0.16, 0.16, w.y));
+    let bulb = length((vec2<f32>(abs(p.x), p.y) - vec2<f32>(0.37, 0.05)) * vec2<f32>(1.0, 0.8));
+    return sky * pane * (0.72 + 1.4 * w.y) + vec3<f32>(1.0, 0.72, 0.42) * (0.85 * exp(-bulb * bulb * 160.0) + 0.16 * exp(-bulb * bulb * 14.0)) + vec3<f32>(0.10, 0.10, 0.115) * smoothstep(-0.25, 0.75, p.y);
+}
+/// A CD in its case, `l` from the middle of the booklet: clear plastic over paper, mirroring the room twice (its front
+/// and its back), never quite flat, with the hair-thin scratches a case gets from being used.
+fn jewel(l: vec2<f32>, pic: vec3<f32>, aa: f32, d: f32, rd: vec3<f32>, nrm: vec3<f32>, right: vec3<f32>, yaw: f32) -> vec3<f32> {
+    let di = sd_rect(l, vec2<f32>(0.5), 0.004);
+    let ribs = 0.5 + 0.5 * sin(l.y * 210.0);
+    var tray = vec3<f32>(0.022, 0.021, 0.023) + vec3<f32>(0.045) * ribs * smoothstep(-0.548, -0.556, l.x) * smoothstep(-0.612, -0.604, l.x);
+    tray += vec3<f32>(0.10) * smoothstep(0.003, 0.0, abs(l.x + 0.535)) + vec3<f32>(0.05) * smoothstep(0.003, 0.0, abs(l.x + 0.508));
+    // the booklet lies a little under the plastic: the lid's edge shades it
+    let under = pic * (0.93 - 0.30 * exp(-max(-di, 0.0) * 60.0) - 0.10 * smoothstep(0.38, 0.5, l.y));
+    var col = mix(tray, under, on(di, aa));
+    let tab = sd_rect(vec2<f32>(l.x - 0.485, abs(l.y) - 0.27), vec2<f32>(0.018, 0.045), 0.016);
+    col = mix(col, col * 0.82 + vec3<f32>(0.035), on(tab, aa));
+    col += vec3<f32>(0.20) * smoothstep(0.0035, 0.0, abs(tab)) * smoothstep(0.02, -0.02, l.y - sign(l.y) * 0.27 - 0.02);
+
+    let up = vec3<f32>(0.0, 1.0, 0.0);
+    let eye = normalize(rd);
+    // pressed plastic bows a little, and ripples
+    let wave = vec2<f32>(lump(l * 3.1 + 4.0) - 0.5, lump(l * 2.7 + 19.0) - 0.5) * 0.030 + vec2<f32>(lump(l * 11.0) - 0.5, lump(l * 9.0 + 7.0) - 0.5) * 0.0045;
+    let bow = l * vec2<f32>(0.050, 0.060);
+    let flatn = normalize(nrm + right * (bow.x + wave.x) + up * (bow.y + wave.y + u.more.z * 0.05));
+    let face = clamp(-dot(eye, flatn), 0.0, 1.0);
+    let fres = 0.055 + 0.945 * pow(1.0 - face, 5.0);
+    let front = mirrored(reflect(eye, flatn), 0.006);
+    // the back of the lid, a bit deeper: the same room again, shifted and dimmer
+    let backn = normalize(flatn + right * 0.012 + up * (0.008 + (lump(l * 5.0 + 30.0) - 0.5) * 0.02));
+    let back = mirrored(reflect(eye, backn), 0.016);
+    var light = front * fres * 2.9 + back * fres * 1.25;
+    // scratches: only where the light nearly is, each one a piece of a circle around it
+    let near = max(front.b, 0.55 * mirrored(reflect(eye, flatn), 0.10).b);
+    for (var i = 0; i < 3; i++) {
+        let turn = 0.5 + 1.9 * f32(i); let q = vec2<f32>(l.x * cos(turn) + l.y * sin(turn), l.y * cos(turn) - l.x * sin(turn));
+        let lane = floor(q.y * 46.0 + 3.0 * lump(vec2<f32>(q.x * 2.0, f32(i))));
+        let r1 = hash2(vec2<f32>(lane, f32(i) + 3.0)); let r2 = hash2(vec2<f32>(lane, f32(i) + 9.0));
+        let off = abs(fract(q.y * 46.0 + 3.0 * lump(vec2<f32>(q.x * 2.0, f32(i)))) - 0.5) / 46.0;
+        let long = smoothstep(0.03 + 0.5 * (r2 - 0.80), 0.0, abs(q.x - (r1 - 0.5) * 0.9));
+        light += vec3<f32>(0.060) * step(0.80, r2) * long * smoothstep(0.0009 + aa, 0.0, off) * near;
+    }
+    // where the plastic is under strain its light breaks into colours
+    let strain = exp(-length(vec2<f32>(l.x - 0.47, abs(l.y) - 0.27)) * 15.0) + 0.6 * exp(-abs(l.x + 0.52) * 30.0);
+    light += (0.5 + 0.5 * cos(vec3<f32>(0.0, 2.1, 4.2) + strain * 15.0)) * strain * 0.05 * (0.3 + near);
+    // its edges: polished, so each takes light from one side and passes it on to the other
+    let lip = smoothstep(0.016, 0.004, abs(d + 0.010)); let rim = smoothstep(0.0045, 0.0, abs(d + 0.0035));
+    let c = vec2<f32>(l.x + 0.062, l.y) / vec2<f32>(0.575, 0.515);
+    let side = select(vec2<f32>(sign(c.x), 0.0), vec2<f32>(0.0, sign(c.y)), abs(c.y) > abs(c.x));
+    let lit = clamp(dot(side, normalize(vec2<f32>(-0.5 - yaw, 0.85))), 0.0, 1.0);
+    col = mix(col, col * 0.55 + vec3<f32>(0.02), lip * 0.7);
+    light += vec3<f32>(0.95, 0.97, 1.0) * (rim * (0.10 + 0.62 * lit) + lip * 0.07 * lit);
+    return col * (1.0 - fres) + light;
+}
+
 @fragment
 fn fs(i: FullOut) -> @location(0) vec4<f32> {
     let q = vec2<f32>((i.uv.x - 0.5) * u.res.x, (0.5 - i.uv.y) * u.res.y) * u.res.z;
@@ -224,26 +291,16 @@ fn fs(i: FullOut) -> @location(0) vec4<f32> {
                 let paper = vec3<f32>(0.945, 0.925, 0.886) * (0.97 + 0.03 * hash2(floor(lr * 420.0)));
                 col = mix(paper, col, smoothstep(aa, -aa, di));
             }
-            if (kind == 3) {
-                let di = sd_rect(lr, vec2<f32>(0.5), 0.004);
-                let ribs = 0.5 + 0.5 * sin(lr.y * 210.0);
-                var tray = vec3<f32>(0.035, 0.034, 0.036) + vec3<f32>(0.05) * ribs * smoothstep(-0.548, -0.556, lr.x) * smoothstep(-0.612, -0.604, lr.x);
-                tray += vec3<f32>(0.20) * smoothstep(0.004, 0.0, abs(lr.x + 0.535)) + vec3<f32>(0.12) * smoothstep(0.003, 0.0, abs(lr.x + 0.508));
-                col = mix(tray, col, smoothstep(aa, -aa, di));
-                // the two little tabs that hold the booklet, and light caught in the plastic's edges
-                let tab = min(sd_rect(vec2<f32>(lr.x - 0.485, abs(lr.y) - 0.27), vec2<f32>(0.018, 0.045), 0.016), 1.0);
-                col = mix(col, col * 0.75 + vec3<f32>(0.14), smoothstep(aa, -aa, tab));
-                col += vec3<f32>(0.30) * smoothstep(0.006, 0.0, abs(d + 0.007));
-                let g2 = lr.x - lr.y * 0.45 + sin(yaw) * 1.1 - 0.12;
-                col += vec3<f32>(0.075) * smoothstep(0.0, 0.012, g2) * smoothstep(0.20, 0.185, g2) + vec3<f32>(0.045) * smoothstep(0.24, 0.252, g2) * smoothstep(0.30, 0.29, g2);
-            }
+            if (kind == 3) { col = jewel(lr, col, aa, d, rd, nrm, right, yaw); }
             if (kind == 4) { col = tape(lr, aa, layer, c.kind.y, yaw); }
             if (kind == 5) { col = tv(lr, aa, layer, yaw, clamp(c.look.z * 2.0 - 1.0, 0.0, 1.0)); }
             // a sheet of light slides over glossy card as it turns
             let g = lr.x * 0.8 + lr.y * 0.6 - sin(yaw) * 1.3 - 0.35;
-            col += vec3<f32>(0.10) * exp(-g * g * 9.0) * (1.0 - 0.6 * step(0.5, f32(kind)));
-            // lit rim
-            col += vec3<f32>(0.16) * smoothstep(0.010, 0.0, abs(d + 0.005)) * smoothstep(-0.1, 0.5, lr.y);
+            if (kind != 3) {
+                col += vec3<f32>(0.10) * exp(-g * g * 9.0) * (1.0 - 0.6 * step(0.5, f32(kind)));
+                // lit rim
+                col += vec3<f32>(0.16) * smoothstep(0.010, 0.0, abs(d + 0.005)) * smoothstep(-0.1, 0.5, lr.y);
+            }
             o = over(o, col * c.look.z, m);
         }
         // reflection in the floor

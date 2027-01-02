@@ -157,6 +157,13 @@
   };
   setInterval(tell, 500);
 
+  // While there's only the picture the mouse's side buttons are lamp's, not the page's own history.
+  for (const k of ["mousedown", "mouseup", "auxclick"]) window.addEventListener(k, (e) => {
+    if (e.button !== 3 && e.button !== 4 || !document.documentElement.classList.contains("lamp-video")) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (k === "mousedown") send({ ev: "thumb", on: e.button === 4 });
+  }, true);
+
   // Video page: show only the picture, full size, no YouTube Music chrome.
   const VIDEO_CSS = `
     html.lamp-video, html.lamp-video body { background:#000 !important; overflow:hidden !important; }
@@ -286,7 +293,7 @@
     else if (c.cmd === "look") sound.look(!!c.value);
     else if (c.cmd === "last") { if (!follow && !adNow() && !window.__lampQuiet) sound.last(+c.value || 0.45); }
     else if (c.cmd === "film") film(String(c.look || ""), c.whole, +c.zoom || 1, c.small);
-    else if (c.cmd === "frames") frames.ask(+c.value || 0);
+    else if (c.cmd === "frames" || c.cmd === "sharp") frames.ask(+c.value || 0, c.cmd === "sharp");
     else if (c.cmd === "av") { switched = Date.now(); setAv(!!c.value); }
   };
   // A song that never starts: say what the page says, so lamp can tell you instead of "loading" forever.

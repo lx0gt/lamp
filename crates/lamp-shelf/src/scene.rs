@@ -22,8 +22,8 @@ pub const WALL_Z: f32 = -1.52;
 pub const ROW_Y: [f32; 3] = [1.462, 1.840, 2.218];
 pub const PICK_STEP: f32 = 0.430;
 pub const WALL_N: i32 = 12;
-/// What's there instead of covers: the neon lamp, midnite's marble and a window (two columns each), a poster (one).
-pub const NEON_COL: i32 = 1;
+/// What's there instead of covers: a shelf with a lamp on it, midnite's marble and a window (two columns each), a poster (one).
+pub const NOOK_COL: i32 = 1;
 pub const MARBLE_COL: i32 = 4;
 pub const WINDOW_COL: i32 = 7;
 pub const POSTER_COL: i32 = -1;
@@ -37,7 +37,7 @@ pub fn wall_x(c: i32) -> f32 {
 /// Does a cover hang in this column?
 fn covers_at(c: i32) -> bool {
     let k = c.rem_euclid(WALL_N);
-    ![NEON_COL, MARBLE_COL, WINDOW_COL].iter().any(|p| k == *p || k == p + 1) && k != POSTER_COL.rem_euclid(WALL_N)
+    ![NOOK_COL, MARBLE_COL, WINDOW_COL].iter().any(|p| k == *p || k == p + 1) && k != POSTER_COL.rem_euclid(WALL_N)
 }
 /// Bottom of the records, and the inside of the bin's front board, for each tier (0 = back and higher).
 pub fn tier(t: usize) -> (f32, f32) {

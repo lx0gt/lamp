@@ -7,6 +7,9 @@ fn main() -> anyhow::Result<()> {
     std::fs::create_dir_all(&a[0])?;
     let mut f = Flow::new()?;
     (f.accent, f.playing) = (0xffb070, true);
+    if let Some(x) = opt("turn=").and_then(|b| b.parse().ok()) {
+        f.look(Some((x, 0.)));
+    }
     f.go(3, 9);
     let pics: Vec<_> = a[1..].iter().filter(|x| !x.contains('=')).collect();
     for i in 0..9 {

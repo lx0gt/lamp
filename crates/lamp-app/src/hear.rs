@@ -66,7 +66,7 @@ pub(crate) struct Hearing {
     /// what the video page was last told
     pub film: (bool, u32, String, Option<String>),
     /// which page sends small pictures for the stage, and of which video
-    pub frames: (bool, bool, Option<String>),
+    pub frames: (u32, bool, Option<String>),
     /// the equalizer's graph on screen, and the band being dragged
     graph: Rc<Cell<Bounds<Pixels>>>,
     held: Option<usize>,
@@ -106,8 +106,11 @@ impl Lamp {
         self.level_at = Instant::now();
         // somewhere else in the song than it is: that's not about what's playing, and the visuals would jump there and back
         let at = at.filter(|p| self.loading || (*p as f64 - self.clock()).abs() < 2.5);
+        if let Some(p) = at.filter(|_| self.playing && !self.loading && self.ad.is_none()) {
+            self.steady.get_mut().told(p as f64); // far more often, and to the thousandth
+        }
         if beat {
-            self.on_beat(e);
+            self.on_beat();
             let at = at.unwrap_or(self.clock() as f32);
             if self.snd.hits.last().is_some_and(|l| at < *l) {
                 self.snd.hits.clear(); // another song, or further back in this one
@@ -202,7 +205,7 @@ impl Lamp {
     }
     /// Only the rave needs to know, so only then is anyone asked. Once for every song.
     pub(crate) fn run_kind(&mut self, cx: &mut Context<Self>) {
-        let Some(t) = self.queue.current().filter(|_| self.settings.show_vis && matches!(self.settings.visual.as_str(), "rave" | "drift" | "bones" | "auto" | "shuffle") && self.front).cloned() else { return };
+        let Some(t) = self.queue.current().filter(|_| self.settings.hue_on || self.settings.show_vis && matches!(self.settings.visual.as_str(), "rave" | "drift" | "bones" | "auto" | "shuffle") && self.front).cloned() else { return };
         let k = matching::key(&t);
         if self.snd.kind.0 == k {
             return;
@@ -450,11 +453,8 @@ impl Lamp {
         });
     }
 
-    fn on_beat(&mut self, e: f32) {
+    fn on_beat(&mut self) {
         self.beats = self.beats.wrapping_add(1);
-        if self.settings.hue_on {
-            let _ = self.hue.send(hue::Cmd::Beat(e));
-        }
     }
     /// Spotify's songs and your own are played by lamp itself: ask what is coming out right now.
     pub(crate) fn listen(&mut self) {
@@ -470,15 +470,54 @@ impl Lamp {
         self.level = Some(h.level);
         self.level_at = Instant::now();
         if h.beat {
-            self.on_beat(h.level);
+            self.on_beat();
         }
         let at = Some(self.clock() as f32);
         self.remember_sound(at, &h.spec);
         self.show_sound(h, at, 0.);
     }
+    /// Where the song is, for the lamps in the room. `when` it's heard.
+    pub(crate) fn tell_hue(&self, when: Instant) {
+        if self.settings.hue_on {
+            let when = when + Duration::from_millis(self.settings.sound_late.max(0) as u64);
+            let _ = self.hue.send(hue::Cmd::Clock(self.clock() as f32, self.rate() as f32, self.playing && !self.loading && self.ad.is_none(), when));
+        }
+    }
+    /// What's known of the song, for the lamps in the room, whenever that's a good deal more than it was.
+    fn light_song(&mut self) {
+        if !self.settings.hue_on || !self.playing || self.loading || self.queue.current().is_none() {
+            return;
+        }
+        self.shape_for_now();
+        let Some(t) = self.queue.current() else { return };
+        let key = matching::key(t);
+        let kind = Some(&self.snd.kind).filter(|s| s.0 == key).and_then(|s| s.1.clone()).unwrap_or_default();
+        let cover = self.now_art().map(|a| a.1.to_vec()).unwrap_or_default();
+        let known = if self.snd.shape_of.is_empty() { 0. } else { self.snd.fine.seconds() };
+        let words = self.lyrics.as_ref().filter(|l| l.0 == t.id).map_or(0, |l| match &l.1 { Lyrics::Synced(v) => v.len(), _ => 0 });
+        let is = format!("{key} {kind} {cover:?} {} {words} {} {} {}", (known / 15.) as u32, self.dur as u32, self.snd.grid.ticks.len() / 16, self.snd.plan.whole);
+        if is == self.hue_knows {
+            return;
+        }
+        let lyrics = match &self.lyrics {
+            Some((id, Lyrics::Synced(v))) if *id == t.id => v.iter().map(|l| format!("[{:02}:{:05.2}] {}\n", (l.at / 60.) as u32, l.at % 60., l.text)).collect(),
+            _ => String::new(),
+        };
+        let about = lamp_light::song::About { key, title: t.title.clone(), who: t.artist_line(), genre: kind, seconds: self.dur as f32, cover, lyrics, words: String::new() };
+        let all = lamp_light::song::Known::of(about, &self.snd.shape, &self.snd.fine, &self.snd.mood, self.snd.grid.clone());
+        self.hue_knows = is;
+        let _ = self.hue.send(hue::Cmd::Song(Box::new(all)));
+    }
     /// `late`: how long until this comes out of the speakers.
     fn show_sound(&mut self, h: Heard, at: Option<f32>, late: f32) {
         let at = at.unwrap_or(self.clock() as f32);
+        if self.settings.hue_on {
+            self.snd.lit = Lit::default();
+            self.tell_hue(Instant::now());
+            if !self.snd.plan.whole {
+                let _ = self.hue.send(hue::Cmd::Heard(Box::new(h.clone()), at));
+            }
+        }
         if self.settings.rgb_on {
             self.snd.lit = Lit::default();
             let _ = self.rgb.send(rgb::Cmd::Heard(Box::new(h.clone()), at, self.rate() as f32, self.snd.plan.clone(), Instant::now() + Duration::from_secs_f32((late + self.settings.sound_late as f32 / 1000.).clamp(0., 1.))));
@@ -488,6 +527,10 @@ impl Lamp {
 
     /// Twice a second: whoever plays may not say how it sounds while lamp is out of sight. The beat goes on.
     pub(crate) fn keep_lit(&mut self) {
+        self.light_song();
+        if self.playing && self.snd.lit.0.elapsed() > Duration::from_secs(1) {
+            self.tell_hue(Instant::now());
+        }
         if self.settings.rgb_on && self.playing && self.snd.lit.0.elapsed() > Duration::from_secs(1) {
             let h = Heard { spec: [0.25; SPEC], level: 0.6, ..Default::default() };
             let _ = self.rgb.send(rgb::Cmd::Heard(Box::new(h), self.clock() as f32, self.rate() as f32, self.snd.plan.clone(), Instant::now()));

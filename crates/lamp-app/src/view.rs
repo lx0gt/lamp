@@ -321,8 +321,14 @@ impl Lamp {
             .child(div().flex_1().h_full().window_control_area(WindowControlArea::Drag))
             .child(round("styles", "style", 36., (self.side == Some(Side::Styles)).then_some(accent), "Looks").on_click(cx.listener(|this, _, _, cx| this.flip_side(Side::Styles, cx))))
             .child(round("pocket", "pocket", 36., self.island.is_some().then_some(accent), "Pocket player").on_click(cx.listener(|this, _, _, cx| this.toggle_island(cx))))
-            .child(round("set", "settings", 36., (self.page == Page::Settings).then_some(accent), "Settings").on_click(cx.listener(|this, _, _, cx| this.go(Page::Settings, cx))))
+            .child(round("set", "settings", 36., self.setting.is_some().then_some(accent), "Settings").on_click(cx.listener(|this, _, _, cx| this.open_settings(None, cx))))
             .child(div().flex().flex_none().child(win("min", "min", WindowControlArea::Min, theme::HOVER)).child(win("max", "max", WindowControlArea::Max, theme::HOVER)).child(win("close", "x", WindowControlArea::Close, 0xe8112399)))
+    }
+
+    /// The wheel and the side buttons, wherever the mouse is.
+    pub(crate) fn catch(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let me = cx.entity();
+        glide::catch(self.glide.clone(), move |on, window, cx| me.update(cx, |this, cx| this.side_button(on, window, cx)))
     }
 
     pub(crate) fn flip_side(&mut self, s: Side, cx: &mut Context<Self>) {
@@ -391,7 +397,7 @@ impl Lamp {
             .child(
                 div()
                     .id("play")
-                    .size(px(44.))
+                    .size(px(39.))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -402,7 +408,7 @@ impl Lamp {
                     .hover(|s| s.bg(rgb(theme::FG)))
                     .active(|s| s.opacity(0.8))
                     .on_click(cx.listener(|this, _, _, cx| this.toggle(cx)))
-                    .child(icon(if self.playing { "pause" } else { "play" }, 23.).text_color(rgb(theme::INK))),
+                    .child(icon(if self.playing { "pause" } else { "play" }, 21.).text_color(rgb(theme::INK))),
             )
             .child(round("next", "next", 36., None, "Next").on_click(cx.listener(|this, _, _, cx| this.next(false, cx))))
             .child(
@@ -511,14 +517,14 @@ impl Lamp {
                     .on_scroll(cx.listener(|this, e: &gpui::ScrollEvent, _, cx| {
                         let d = f32::from(e.delta.pixel_delta(px(20.)).y);
                         if d != 0. {
-                            this.set_volume(this.volume + d.signum() as f64 * 0.04);
+                            this.set_volume(this.volume + (d / glide::NOTCH) as f64 * 0.05);
                             cx.notify();
                         }
                     }))
                     .child(
-                        div()
+                        // only the cover and the words are a button, not the room after them
+                        div().flex_1().min_w_0().flex().child(div()
                             .id("np")
-                            .flex_1()
                             .min_w_0()
                             .flex()
                             .items_center()
@@ -533,8 +539,8 @@ impl Lamp {
                             })
                             .child(cover.shadow(vec![shadow(a(if self.playing { accent } else { 0 }, 0.45), 4., 20., -4.)]))
                             .child(
-                                div().min_w_0().flex_1().flex().flex_col().gap(px(1.)).child(div().truncate().text_size(px(14.5)).font_weight(FontWeight::SEMIBOLD).when(ad, |d| d.text_color(rgb(0xffc861))).child(title)).child(muted(13.).min_w_0().when(bad, |d| d.text_color(rgb(theme::BAD))).child(line)).children(source),
-                            ),
+                                div().min_w_0().flex().flex_col().gap(px(1.)).child(div().truncate().text_size(px(14.5)).font_weight(FontWeight::SEMIBOLD).when(ad, |d| d.text_color(rgb(0xffc861))).child(title)).child(muted(13.).min_w_0().when(bad, |d| d.text_color(rgb(theme::BAD))).child(line)).children(source),
+                            )),
                     )
                     .child(self.keepers(34., accent, cx).flex_none())
                     .child(
@@ -1512,8 +1518,7 @@ impl Lamp {
             (true, "up") if !typing => self.set_volume(self.volume + 0.05),
             (true, "down") if !typing => self.set_volume(self.volume - 0.05),
             (_, "escape") => {
-                if self.menu.is_some() {
-                    self.menu = None;
+                if self.menu.take().is_some() || self.setting.take().is_some() {
                 } else if !self.im.on && self.page == Page::Records && self.put_back() {
                 } else if self.connect.is_some() {
                     self.close_connect(cx);
@@ -1565,8 +1570,7 @@ impl Lamp {
             (false, "up") if self.im.on => self.set_volume(self.volume + 0.05),
             (false, "down") if self.im.on => self.set_volume(self.volume - 0.05),
             (false, "?") => {
-                self.jump = Some("shortcuts");
-                self.go(Page::Settings, cx);
+                self.open_settings(Some("shortcuts"), cx);
             }
             _ => return,
         }
@@ -1622,13 +1626,15 @@ impl Render for Lamp {
             Page::Place => self.place_page(cx),
             Page::Now => self.now_page(cx),
             Page::Stats => self.stats_page(cx),
-            Page::Settings => self.settings_page(window, cx),
         };
         let accent = self.accent;
         let rail = self.rail(window, cx);
         let dock = self.dock(f32::from(window.viewport_size().width), cx);
         let side = self.side.map(|s| self.drawer(s, window, cx));
         let menu = self.menu.is_some().then(|| self.menu_view(window, cx));
+        let setting = self.setting.is_some().then(|| self.settings_sheet(window, cx));
+        let catch = self.catch(cx);
+        self.glide.borrow_mut().raw = (page == Page::Records && self.setting.is_none()).then(|| self.sh_bounds());
         let join = self.connect.map(|c| self.connect_view(c, window, cx));
         // the room keeps moving as you change pages; only the page itself arrives
         let arriving = ("page", page as usize * 1000 + self.back.len());
@@ -1678,6 +1684,7 @@ impl Render for Lamp {
             }))
             .flex()
             .flex_col()
+            .child(catch)
             .child(self.top(window, cx))
             .child(
                 div()
@@ -1695,6 +1702,8 @@ impl Render for Lamp {
             .child(div().absolute().bottom(px(112.)).w_full().flex().flex_col().items_center().gap(px(8.)).children(self.toasts.iter().enumerate().map(|(i, t)| {
                 arrive(("toast", t.1.duration_since(self.opened_at).as_millis() as usize * 4 + i), div().px(px(18.)).py(px(9.)).max_w(px(620.)).rounded(px(15.)).bg(rgba(theme::GLASS_DEEP)).border_1().border_color(rgba(a(accent, 0.45))).shadow(vec![shadow(0x00000080, 10., 30., -8.)]).font_family(theme::HAND).text_size(px(19.)).child(t.0.clone()))
             })))
+            .children(self.lib.air())
+            .children(setting)
             .children(join)
             .children(menu)
             // files held over lamp

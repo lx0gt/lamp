@@ -92,6 +92,11 @@ pub(crate) fn past_talk(pos: f64, cuts: &[(f64, f64)]) -> Option<f64> {
     cuts.iter().find(|(a, b)| b - a > 2.5 && pos >= *a && pos < b - 1.).map(|c| c.1)
 }
 
+/// Where a colour is on the wheel, in degrees.
+pub(crate) fn hue_of(c: u32) -> f32 {
+    let [r, g, b] = [16, 8, 0].map(|s| ((c >> s) & 0xff) as f32);
+    (3f32.sqrt() * (g - b)).atan2(2. * r - g - b).to_degrees()
+}
 /// Along its line: tenths of a second round the middle, up to fifteen seconds at the ends.
 fn nudge_of(f: f32) -> f64 {
     let x = f as f64 * 2. - 1.;
@@ -125,15 +130,21 @@ impl Lamp {
     pub(crate) fn tell_film(&self) {
         let look = match self.settings.film.as_str() {
             "tint" => {
-                let [r, g, b] = [16, 8, 0].map(|s| ((self.accent >> s) & 0xff) as f32);
-                let hue = (3f32.sqrt() * (g - b)).atan2(2. * r - g - b).to_degrees();
-                format!("tint:{}", (hue - 40.).round()) // sepia is about 40 degrees already
+                format!("tint:{}", (hue_of(self.accent) - 40.).round()) // sepia is about 40 degrees already
             }
             k => k.to_string(),
         };
         for (p, beside) in self.player.as_deref().into_iter().map(|p| (p, false)).chain(self.preview.as_deref().map(|p| (p, true))) {
             let _ = p.film(&look, if self.im.on { self.settings.film_big } else { self.film_under() }, self.film_id().and_then(|id| self.settings.clip_zoom.get(&id)).copied().unwrap_or(1.), beside && !self.watching());
         }
+    }
+
+    /// A still of the song's video.
+    pub(crate) fn clip_still(&self) -> Option<String> {
+        if self.own_video() {
+            return self.queue.current().and_then(|t| t.artwork.clone());
+        }
+        self.clip.found.as_ref()?.get(self.clip.at).map(|v| format!("https://i.ytimg.com/vi/{}/hqdefault.jpg", v.id))
     }
 
     /// A video is what's being looked at.
@@ -168,6 +179,10 @@ impl Lamp {
     pub(crate) fn film_on_stage(&self) -> bool {
         self.settings.film_stage && !self.settings.easy && !self.filmless() && self.on_visual() == "rave" && lamp_shelf::viz::has_screen(self.night())
     }
+    /// The pocket player is showing it.
+    pub(crate) fn film_in_pocket(&self) -> bool {
+        self.pocket_film && self.island.is_some() && !self.filmless()
+    }
     /// It shows in a frame of its own on the now playing page.
     pub(crate) fn film_framed(&self) -> bool {
         self.film_on() && self.film_ready() && !self.film_under()
@@ -177,7 +192,7 @@ impl Lamp {
         self.front && self.playing && (self.im.on || self.page == Page::Now) && self.clock() > 5. && self.clip.found.as_ref().is_some_and(|f| !f.is_empty())
     }
     pub(crate) fn wants_clip(&self) -> bool {
-        (self.watching() || self.film_on_stage()) && !(self.voice() == Some(Service::YouTubeMusic) && self.av.is_empty()) && self.queue.current().is_some() && self.parked.is_none() && !self.own_video() && self.ad.is_none() && !self.loading
+        (self.watching() || self.film_on_stage() || self.film_in_pocket()) && !(self.voice() == Some(Service::YouTubeMusic) && self.av.is_empty()) && self.queue.current().is_some() && self.parked.is_none() && !self.own_video() && self.ad.is_none() && !self.loading
     }
     /// The video that shows, whichever page it's on.
     pub(crate) fn film_id(&self) -> Option<String> {
@@ -228,16 +243,16 @@ impl Lamp {
         )
     }
 
-    /// Once per redraw: find the video, show it, put it away.
-    pub(crate) fn run_clip(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// Find the video and tell its page what to play. Also asked for by the pocket player, which may be all there is to see.
+    pub(crate) fn seek_clip(&mut self, cx: &mut Context<Self>) {
         let want = self.wants_clip();
         // whether there is one is worth knowing before anyone presses the button
-        let ask = want || self.front && (self.im.on || self.page == Page::Now) && self.parked.is_none() && self.ad.is_none() && !self.loading && !self.own_video() && self.clock() > 1.;
+        let ask = want || self.pocket_film || self.front && (self.im.on || self.page == Page::Now) && self.parked.is_none() && self.ad.is_none() && !self.loading && !self.own_video() && self.clock() > 1.;
         if self.own_video() {
             self.clip.none = false;
         }
-        let stage = self.film_on_stage();
-        let film = (self.watching() || stage, self.accent, format!("{}{}{}{stage}{}", self.settings.film, self.im.on, self.film_under() || self.settings.film_big, self.watching()), self.film_id());
+        let (stage, pocket) = (self.film_on_stage(), self.film_in_pocket());
+        let film = (self.watching() || stage || pocket, self.accent, format!("{}{}{}{stage}{pocket}{}", self.settings.film, self.im.on, self.film_under() || self.settings.film_big, self.watching()), self.film_id());
         if film.0 && film != self.snd.film {
             self.snd.film = film;
             self.tell_film();
@@ -249,7 +264,6 @@ impl Lamp {
             }
         }
         let id = self.clip.found.as_ref().filter(|_| want).and_then(|f| f.get(self.clip.at)).map(|v| v.id.clone());
-        let mut out = false;
         if let Some(p) = &self.preview {
             if id != self.clip.shown {
                 match &id {
@@ -263,13 +277,31 @@ impl Lamp {
                 }
                 self.clip.shown = id.clone();
                 (self.clip.live, self.clip.ad) = (false, false);
+                self.pocket_still.1 = None;
             }
-            out = id.is_some() && self.watching() && !self.film_moves() && self.clip.live && (self.menu.is_none() || self.film_top) && self.connect.is_none() && (self.film_top || !self.film_under());
+        }
+        // the stage and the pocket player get small pictures of it, from whichever page plays it
+        let ready = self.film_ready();
+        let ask = (if pocket && ready { 24 } else if stage && ready { 15 } else { 0 }, self.own_video(), self.film_id());
+        if ask != self.snd.frames {
+            for (p, own) in self.player.iter().map(|p| (p, true)).chain(self.preview.iter().map(|p| (p, false))) {
+                let _ = p.frames(if ask.1 == own { ask.0 } else { 0 }, pocket);
+            }
+            self.pocket_still.1 = None;
+            self.snd.frames = ask;
+        }
+    }
+
+    /// Once per redraw: show the video, put it away.
+    pub(crate) fn run_clip(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.seek_clip(cx);
+        let mut out = false;
+        if let Some(p) = self.preview.clone() {
+            out = self.clip.shown.is_some() && self.watching() && !self.film_moves() && self.clip.live && (self.menu.is_none() && self.setting.is_none() || self.film_top) && self.connect.is_none() && (self.film_top || !self.film_under());
             let b = self.film_bounds(window);
             if out && b.size.width > px(10.) {
                 let _ = p.show_at(f32::from(b.origin.x) as f64, f32::from(b.origin.y) as f64, f32::from(b.size.width) as f64, f32::from(b.size.height) as f64);
             } else if self.clip_out {
-                let p = p.clone();
                 if self.may_hide(window, cx) {
                     let _ = p.hide();
                     self.keyboard_back(window, cx);
@@ -279,14 +311,6 @@ impl Lamp {
             }
         }
         self.clip_out = out;
-        // the stage gets small pictures of it, from whichever page plays it
-        let ask = (stage && self.film_ready(), self.own_video(), self.film_id());
-        if ask != self.snd.frames {
-            for (p, own) in self.player.iter().map(|p| (p, true)).chain(self.preview.iter().map(|p| (p, false))) {
-                let _ = p.frames(if ask.0 && ask.1 == own { 15 } else { 0 });
-            }
-            self.snd.frames = ask;
-        }
     }
 
     /// The picture is on the screen.

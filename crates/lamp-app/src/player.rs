@@ -154,6 +154,7 @@ impl Lamp {
         self.started = Instant::now();
         self.loading = true;
         self.pos = 0.;
+        self.steady.get_mut().put(0., true);
         self.heard = 0.;
         self.dur = t.duration_ms.map(|ms| ms as f64 / 1000.).unwrap_or(0.);
         self.sp_anchor = None;
@@ -481,9 +482,7 @@ impl Lamp {
         if let Some(m) = &mut self.media {
             m.state(self.playing, self.pos);
         }
-        if self.settings.hue_on {
-            let _ = self.hue.send(hue::Cmd::Playing(self.playing));
-        }
+        self.tell_hue(Instant::now());
         if self.settings.rgb_on {
             let _ = self.rgb.send(rgb::Cmd::Playing(self.playing));
         }
@@ -515,14 +514,13 @@ impl Lamp {
             None => {}
         }
         self.pos = secs;
-        self.pos_at = Instant::now();
+        self.steady.get_mut().put(secs, false);
         self.tell_clip();
     }
 
     /// The clock between the players' reports, so the seek bar and lyrics glide instead of stepping.
     pub(crate) fn clock(&self) -> f64 {
-        let ahead = if self.playing && !self.loading && self.ad.is_none() { self.pos_at.elapsed().as_secs_f64().min(1.2) * self.rate() } else { 0. };
-        let p = self.pos + ahead;
+        let p = self.steady.borrow_mut().at(self.playing && !self.loading && self.ad.is_none(), self.rate());
         if self.dur > 0. { p.min(self.dur) } else { p }
     }
 
@@ -633,7 +631,9 @@ impl Lamp {
             }
         }
         self.pos = new_pos;
-        self.pos_at = Instant::now();
+        if self.ad.is_none() {
+            self.steady.get_mut().told(new_pos);
+        }
     }
 
     pub(crate) fn tell_discord(&mut self) {

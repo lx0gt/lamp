@@ -256,37 +256,123 @@ impl Lamp {
 
     // ---------- settings ----------
 
+    /// Look for the bridge and wait for its button, or stop doing that.
     pub(crate) fn pair_hue(&mut self, cx: &mut Context<Self>) {
+        if let Some((_, stop)) = self.hue_pair.take() {
+            stop.store(true, std::sync::atomic::Ordering::Relaxed);
+            return cx.notify();
+        }
         let typed = self.f.hue_ip.read(cx).text().trim().to_string();
-        self.toast("looking for the bridge\u{2026}", cx);
-        let job = rt().spawn_blocking(move || {
-            let ip = if typed.is_empty() { hue::find()? } else { typed };
-            Ok::<_, anyhow::Error>((ip.clone(), hue::pair(&ip)))
-        });
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        self.hue_pair = Some((hue::Pair::Looking, stop.clone()));
+        let (tx, call) = (self.msg_tx.clone(), stop.clone());
+        let job = rt().spawn_blocking(move || hue::pair(&typed, &call, |p| drop(tx.try_send(Msg::HueAt(p)))));
+        let ask = self.hue_signs.is_none().then(|| rt().spawn_blocking(hue::signs_in));
+        cx.spawn(async move |this, cx| {
+            if let Some(a) = ask {
+                let yes = a.await.ok();
+                let _ = this.update(cx, |this, cx| {
+                    this.hue_signs = yes.filter(|y| *y); // (no: ask again next time)
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
         cx.spawn(async move |this, cx| {
             let res = job.await;
-            let _ = this.update(cx, |this, cx| match res {
-                Ok(Ok((ip, Ok(key)))) => {
-                    this.f.hue_ip.clone().update(cx, |i, cx| i.set_text(&ip, cx));
-                    (this.settings.hue_ip, this.settings.hue_key, this.settings.hue_on) = (ip.clone(), key.clone(), true);
-                    this.settings.save();
-                    let _ = this.hue.send(hue::Cmd::Colours(this.palette));
-                    let _ = this.hue.send(hue::Cmd::Link(ip, key));
-                    cx.notify();
+            let _ = this.update(cx, |this, cx| {
+                if stop.load(std::sync::atomic::Ordering::Relaxed) {
+                    return; // called off
                 }
-                Ok(Ok((ip, Err(e)))) => {
-                    this.f.hue_ip.clone().update(cx, |i, cx| i.set_text(&ip, cx));
-                    this.toast(e.to_string(), cx);
+                this.hue_pair = None;
+                match res.map_err(anyhow::Error::from).and_then(|r| r) {
+                    Ok(b) => {
+                        (this.settings.hue, this.settings.hue_on) = (b.clone(), true);
+                        this.settings.save();
+                        this.hue_knows.clear();
+                        let _ = this.hue.send(hue::Cmd::Link(Some(b)));
+                        this.tell_hue(Instant::now());
+                        if !this.playing {
+                            this.toast("Hue is connected", cx);
+                        }
+                    }
+                    Err(e) => {
+                        this.hue_lost = true;
+                        this.toast(e.to_string(), cx)
+                    }
                 }
-                Ok(Err(e)) => this.toast(e.to_string(), cx),
-                Err(e) => this.toast(e.to_string(), cx),
+                cx.notify();
             });
         })
         .detach();
+        cx.notify();
+    }
+    pub(crate) fn hue_says(&mut self, n: hue::Note, cx: &mut Context<Self>) {
+        match n {
+            hue::Note::Say(s) => self.toast(s, cx),
+            hue::Note::Is(b) => {
+                self.settings.hue = b;
+                self.settings.save();
+            }
+            hue::Note::Areas(a) => self.hue_areas = a,
+        }
+        cx.notify();
+    }
+    /// Everything about the lamps in the room.
+    fn hue_options(&self, ip: impl IntoElement, cx: &mut Context<Self>) -> Vec<Opt> {
+        let linked = !self.settings.hue.user.is_empty();
+        let go = |this: &mut Self, _: &gpui::ClickEvent, _: &mut Window, cx: &mut Context<Self>| this.pair_hue(cx);
+        let line = match &self.hue_pair {
+            Some((hue::Pair::Looking, _)) => self.opt("Philips Hue", "Looking for the bridge\u{2026}", button("hue-stop", "stop").on_click(cx.listener(go))),
+            Some((hue::Pair::Press, _)) => self.opt(
+                "Philips Hue",
+                if self.hue_signs == Some(true) { "Press the round button on the bridge, or sign in with Hue." } else { "Press the round button on the bridge." },
+                div().flex().gap(px(8.)).when(self.hue_signs == Some(true), |d| d.child(button("hue-in", "sign in with Hue").on_click(cx.listener(|_, _, _, cx| cx.open_url(hue::SIGN_IN))))).child(button("hue-stop", "stop").on_click(cx.listener(go))),
+            ),
+            None if linked => self.opt("Philips Hue", if self.settings.hue.secret.is_empty() { "Connect it again: lamp has a faster way to the lights now." } else { "Connected." }, button("hue-pair", "connect again").on_click(cx.listener(go))),
+            None => self.opt("Philips Hue", if self.hue_lost { "Its address is in the Hue app, under the bridge's settings." } else { "Your lights follow the music." }, div().flex().items_center().gap(px(8.)).when(self.hue_lost, |d| d.child(ip)).child(button("hue-pair", "connect").on_click(cx.listener(go)))),
+        };
+        let mut l = vec![line];
+        if !linked {
+            return l;
+        }
+        l.push(self.flip("t-hue", "Lights follow the music", "", |s| s.hue_on, |l, v, _| {
+            l.settings.hue_on = v;
+            l.hue_knows.clear();
+            let _ = l.hue.send(hue::Cmd::Link(v.then(|| l.settings.hue.clone())));
+            l.tell_hue(Instant::now());
+        }, cx));
+        if self.settings.hue_on {
+            let accent = theme::mix(self.accent, 0xffffff, 0.12);
+            let me = cx.entity();
+            let now = self.settings.hue_bright.to_string();
+            l.push(self.opt("How bright", "", segments("hue-bright", &[("30", "low"), ("55", "medium"), ("80", "bright"), ("100", "full")], &now, move |k, _, cx| {
+                me.update(cx, |this, cx| {
+                    this.settings.hue_bright = k.parse().unwrap_or(80);
+                    this.settings.save();
+                    let _ = this.hue.send(hue::Cmd::Bright(this.settings.hue_bright as f32 / 100.));
+                    cx.notify();
+                })
+            })));
+            if self.hue_areas.len() > 1 {
+                let all = div().flex().flex_wrap().gap(px(7.)).children(self.hue_areas.iter().enumerate().map(|(i, (id, name))| {
+                    let id = id.clone();
+                    tag(("hue-area", i), name.clone(), id == self.settings.hue.area, accent).on_click(cx.listener(move |this, _, _, cx| {
+                        this.settings.hue.area = id.clone();
+                        this.settings.save();
+                        let _ = this.hue.send(hue::Cmd::Link(Some(this.settings.hue.clone())));
+                        cx.notify();
+                    }))
+                }));
+                l.push(self.wide("Which lights", "entertainment area room", all));
+            }
+        }
+        l.iter_mut().for_each(|o| o.0.push_str(" philips hue lights bridge bulbs"));
+        l
     }
 
-    /// Every setting on one page. Type to find one; the names at the top jump to their part.
-    pub(crate) fn settings_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    /// Every setting, over whatever page is on. Type to find one; the names on the left jump to their part.
+    pub(crate) fn settings_sheet(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let accent = theme::mix(self.accent, 0xffffff, 0.12);
         let q = self.f.option.read(cx).text().trim().to_lowercase();
         if q != self.set_q {
@@ -311,20 +397,26 @@ impl Lamp {
             window.request_animation_frame();
             self.set_at = Some(i);
         }
-        let find = self.boxed(&self.f.option.clone(), window, cx).w(px(320.));
+        let view = window.viewport_size();
+        let (w, h) = ((f32::from(view.width) - 90.).clamp(520., 1020.), (f32::from(view.height) - 90.).clamp(360., 760.));
+        let slim = w < 820.;
+        let find = self.boxed(&self.f.option.clone(), window, cx).w(px(if slim { 220. } else { 300. }));
         // the last parts can't get to the top: what you picked stays lit until you scroll
         let here = self.set_at.unwrap_or_else(|| self.set_scroll.top_item());
-        let jump = div().flex().flex_wrap().gap(px(2.)).children(names.iter().enumerate().map(|(i, n)| {
+        let jump = div().flex_none().w(px(if slim { 136. } else { 176. })).flex().flex_col().gap(px(1.)).pt(px(4.)).children(names.iter().enumerate().map(|(i, n)| {
             let (n, on) = (*n, i == here);
             div()
                 .id(("jump", i))
-                .px(px(10.))
-                .py(px(5.))
-                .rounded(px(10.))
+                .px(px(12.))
+                .h(px(34.))
+                .flex()
+                .items_center()
+                .rounded(px(11.))
                 .cursor_pointer()
-                .text_size(px(13.5))
-                .font_weight(FontWeight::MEDIUM)
+                .text_size(px(14.))
+                .font_weight(if on { FontWeight::BOLD } else { FontWeight::MEDIUM })
                 .text_color(rgb(if on { theme::FG } else { theme::MUTED }))
+                .when(on, |d| d.bg(rgba(0xffffff1a)))
                 .hover(|s| s.bg(rgba(theme::HOVER)).text_color(rgb(theme::FG)))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.jump = Some(n);
@@ -333,22 +425,47 @@ impl Lamp {
                 .child(n)
         }));
         let nothing = parts.is_empty();
-        div()
-            .size_full()
+        let since = self.setting.map_or(0, |s| s.duration_since(self.opened_at).as_millis() as usize);
+        let body = div().id("set-body").flex_1().min_w_0().h_full().overflow_y_scroll().track_scroll(&self.set_scroll).on_scroll(cx.listener(|this, _, _, _| this.set_at = None)).flex().flex_col().gap(px(24.)).pr(px(6.)).pb(px(30.)).children(parts.into_iter().map(|(t, rows)| {
+            let n = rows.len();
+            div().flex_none().w_full().flex().flex_col().gap(px(7.)).child(hand(26.).pl(px(4.)).text_color(rgb(accent)).child(t)).child(
+                div().bg(rgba(0xffffff0c)).border_1().border_color(rgba(theme::LINE)).rounded(px(18.)).px(px(18.)).py(px(5.)).flex().flex_col().children(rows.into_iter().enumerate().map(|(i, r)| div().py(px(12.)).when(i + 1 < n, |d| d.border_b_1().border_color(rgba(theme::LINE))).child(r.1))),
+            )
+        }));
+        let sheet = sheet()
+            .bg(rgba(0x131316fa))
+            .rounded(px(26.))
+            .w(px(w))
+            .h(px(h))
             .flex()
             .flex_col()
-            .gap(px(8.))
-            .child(div().flex_none().w_full().max_w(px(900.)).flex().items_center().justify_between().gap(px(20.)).pt(px(2.)).child(hand(46.).child("settings")).child(find))
-            .child(div().flex_none().child(jump))
-            .when(nothing, |d| d.child(div().pt(px(40.)).child(muted(15.).child("No setting by that name."))))
+            .overflow_hidden()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(
-                div().id("set-body").flex_1().min_h_0().overflow_y_scroll().track_scroll(&self.set_scroll).on_scroll_wheel(cx.listener(|this, _, _, _| this.set_at = None)).flex().flex_col().gap(px(26.)).pt(px(6.)).pb(px(40.)).children(parts.into_iter().map(|(t, rows)| {
-                    let n = rows.len();
-                    div().flex_none().w_full().max_w(px(900.)).flex().flex_col().gap(px(9.)).child(hand(27.).pl(px(4.)).text_color(rgb(accent)).child(t)).child(
-                        glass().px(px(20.)).py(px(6.)).flex().flex_col().children(rows.into_iter().enumerate().map(|(i, r)| div().py(px(13.)).when(i + 1 < n, |d| d.border_b_1().border_color(rgba(theme::LINE))).child(r.1))),
-                    )
-                })),
+                div().flex_none().flex().items_center().gap(px(12.)).pl(px(26.)).pr(px(16.)).pt(px(16.)).pb(px(12.)).child(hand(36.).flex_1().child("settings")).child(find).child(round("set-x", "x", 36., Some(theme::MUTED), "Close").on_click(cx.listener(|this, _, _, cx| {
+                    this.setting = None;
+                    cx.notify();
+                }))),
             )
+            .child(
+                div().flex_1().min_h_0().flex().gap(px(16.)).pl(px(16.)).pr(px(12.)).child(jump).map(|d| if nothing { d.child(div().pt(px(20.)).child(muted(15.).child("No setting by that name."))) } else { d.child(body) }),
+            );
+        div()
+            .id("set-away")
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .occlude()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(rgba(0x0000008c))
+            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                this.setting = None;
+                cx.notify();
+            }))
+            .child(arrive(("set-in", since), div().child(sheet)))
             .into_any_element()
     }
 
@@ -468,17 +585,15 @@ impl Lamp {
             self.flip("t-full", "Hide during full-screen games", "", |s| s.pocket_hide_full, |l, v, _| l.settings.pocket_hide_full = v, cx),
         ];
 
-        let linked = !self.settings.hue_key.is_empty();
-        let hue = div().flex().items_center().gap(px(8.)).child(ip).child(button("hue-pair", if linked { "pair again" } else { "connect" }).on_click(cx.listener(|this, _, _, cx| this.pair_hue(cx))));
         let mut links = vec![
             self.flip("t-dc", "Discord status", "Shows what you're playing on your profile.", |s| s.discord_on, |l, v, _| {
                 l.settings.discord_on = v;
                 let _ = l.discord.send(discord::Cmd::App(if v { discord::APP.into() } else { String::new() }));
                 l.tell_discord();
             }, cx),
-            self.opt("Philips Hue bridge", "Press its button, then connect within 30 seconds. Empty address: lamp looks for it.", hue),
         ];
-        links.push(self.flip("t-rgb", "Keyboard, mouse and headset lights", "SteelSeries and Razer.", |s| s.rgb_on, |l, v, _| {
+        links.extend(self.hue_options(ip, cx));
+        links.push(self.flip("t-rgb", "Keyboard, mouse and headset lights", if self.settings.hue_on { "The same as your Hue lights. SteelSeries and Razer." } else { "SteelSeries and Razer." }, |s| s.rgb_on, |l, v, _| {
             l.settings.rgb_on = v;
             let p = l.now_art().map_or(l.palette, |a| a.1);
             let _ = l.rgb.send(crate::rgb::Cmd::Colours(p));
@@ -490,13 +605,6 @@ impl Lamp {
             let code = div().flex().items_center().gap(px(22.)).child(img(r.code.clone()).size(px(188.)).rounded(px(14.))).child(div().flex().flex_col().gap(px(8.)).child(hand(26.).child("point your phone at it")).child(muted(13.5).child("On the same Wi-Fi. Add it to your home screen to keep it.")).child(muted(13.).text_color(rgb(theme::FG)).child(r.address.clone())));
             links.insert(1, Opt("phone remote qr code address iphone android".into(), code.py(px(10.)).into_any_element()));
         }
-        if linked {
-            links.push(self.flip("t-hue", "Hue lights follow the music", "", |s| s.hue_on, |l, v, _| {
-                l.settings.hue_on = v;
-                let _ = l.hue.send(if v { hue::Cmd::Link(l.settings.hue_ip.clone(), l.settings.hue_key.clone()) } else { hue::Cmd::Off });
-            }, cx));
-        }
-
         let lamp = {
             let (home, there) = (lamp_win::is_home(), cfg!(windows));
             let runs = lamp_win::starts_with_windows();

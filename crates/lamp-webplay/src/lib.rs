@@ -76,6 +76,8 @@ pub enum Event {
     },
     /// The button on the video that makes it fill the screen.
     Grow,
+    /// a side button of the mouse over the page while it only shows a picture: back, or (`on`) forward
+    Thumb { on: bool },
     /// Going to a song without loading the page again didn't work; the page is loading now.
     Slow { why: String },
     /// The music video that shows is this many lines tall; lamp asked for `want`, and `best` is all YouTube has.
@@ -405,8 +407,9 @@ impl YtmWebPlayer {
     }
 
     /// So many small pictures of the video a second (`Event::Frame`), or none.
-    pub fn frames(&self, a_second: u32) -> anyhow::Result<()> {
-        self.cmd("frames", Some(a_second as f64))
+    /// `sharp`: somebody looks at them from close by.
+    pub fn frames(&self, a_second: u32, sharp: bool) -> anyhow::Result<()> {
+        self.cmd(if sharp { "sharp" } else { "frames" }, Some(a_second as f64))
     }
 
     fn cmd(&self, cmd: &str, value: Option<f64>) -> anyhow::Result<()> {

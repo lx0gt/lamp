@@ -84,6 +84,10 @@ impl Lamp {
         Look::Vhs
     }
 
+    /// Where the store is on screen: one notch is one record there.
+    pub(crate) fn sh_bounds(&self) -> Bounds<Pixels> {
+        self.sh.bounds.get()
+    }
     pub(crate) fn on_shelf(&mut self, ev: lamp_shelf::Event, cx: &mut Context<Self>) {
         match ev {
             lamp_shelf::Event::Hover(Some(i)) => self.start_snippet(i, cx),
@@ -584,7 +588,7 @@ impl Lamp {
                 let i = if dx.abs() > dy.abs() {
                     lamp_shelf::Input::Walk(-dx * 0.5)
                 } else if e.modifiers.shift {
-                    lamp_shelf::Input::Walk(-dy.clamp(-1., 1.))
+                    lamp_shelf::Input::Walk(dy.clamp(-1., 1.))
                 } else {
                     // one notch is one record, whatever Windows makes of a notch; a trackpad adds up to one
                     let (sum, at) = &mut this.sh.flip;
@@ -599,7 +603,7 @@ impl Lamp {
                     }
                     let way = sum.signum();
                     *sum = 0.;
-                    lamp_shelf::Input::Flip(-way)
+                    lamp_shelf::Input::Flip(way)
                 };
                 if let Some(s) = &this.sh.thread {
                     s.send(records::Cmd::Input(i));
